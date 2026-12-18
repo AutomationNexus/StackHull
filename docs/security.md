@@ -360,8 +360,8 @@ than its general rules, because the feature needs it.
   and answers `GET` on a short list of paths only. The `:ro` bind is not a write barrier; the GET allowlist
   is. Through it Alloy can still read every container's environment,
   where apps keep their secrets, so only a bundled, reviewed app can use it; a custom app cannot ask for it.
-  Logs themselves can hold secrets an app prints: Loki keeps them for 14 days, and Grafana's admin can read them.
-  Loki, Prometheus and Alloy have no login of their own, so each defaults to the domain behind the StackHull
+  Logs themselves can hold secrets an app prints: Loki keeps them for its retention (14 days, 30 on a hub), and Grafana's admin can read them.
+  Prometheus has a basic-auth login and Loki a login gateway, but both are for StackHull's own clients (the edge fills them in); Alloy has none. Each defaults to the domain behind the StackHull
   sign-in, or internal on request; never a LAN port. They sit on their own `hull-observe` network, so the other apps
   cannot reach them there ([networking.md](networking.md#the-observe-network)).
 - **Homepage** (the Manage stack's start page) also reads the Docker API, through its own

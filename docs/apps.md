@@ -161,8 +161,9 @@ many earlier lines it dropped.
 ## Observe: metrics, logs and dashboards
 
 The Observe stack shows how your apps run. It takes Prometheus (a metrics store), Grafana (dashboards), Loki (a log
-store), Alloy (the log shipper) and ntfy (push notifications); Uptime Kuma (an uptime checker) and the PVE exporter
-(metrics of your Proxmox hosts) are optional extras.
+store), Alloy (the log shipper) and ntfy (push notifications); Uptime Kuma (an uptime checker) is an optional extra.
+Hosts StackHull does not run on, such as Proxmox nodes, push their metrics and logs to a hub with their own Alloy
+([Observe agents](observe-agents.md)).
 Nothing is configured by hand: StackHull links the apps, so a new app that exposes metrics shows up in Prometheus,
 Prometheus and Loki show up in Grafana, Alloy ships every StackHull container's log to Loki, and ntfy shows up in Grafana as
 a contact point, with no operator step. The one exception is a credential only you can make: Uptime Kuma's API key
@@ -170,13 +171,12 @@ a contact point, with no operator step. The one exception is a credential only y
 
 | App | What it does | Default exposure | Who signs in |
 |---|---|---|---|
-| Prometheus | Stores the metrics of every app that provides them | `domain` (or `internal` on request) | StackHull's sign-in on a domain; no login of its own |
+| Prometheus | Stores the metrics of every app that provides them | `domain` (or `internal` on request) | StackHull's sign-in on a domain; its own basic-auth login, which the edge fills in and StackHull's clients use |
 | Grafana | Dashboards and alerts over Prometheus and Loki | `domain` (`lan` with no domain yet) | Its own login (`admin`); the StackHull sign-in can be added |
-| Loki | Stores the container logs | `domain` (or `internal` on request) | StackHull's sign-in on a domain; no login of its own |
+| Loki | Stores the container logs | `domain` (or `internal` on request) | StackHull's sign-in on a domain; a login gateway in front of it, which the edge fills in and StackHull's clients use |
 | Alloy | Ships every StackHull container's log to Loki | `domain` (or `internal` on request) | StackHull's sign-in on a domain; no login of its own |
 | ntfy | Push notifications for StackHull, Grafana and Kuma | `domain` (`lan` with no domain yet) | Its own logins (`admin`, and the publish-only `hull-bot`) |
 | Uptime Kuma | Checks that your apps answer (optional) | `domain` (a first install is behind StackHull's sign-in; `lan` with no domain yet) | Its own admin, created by StackHull (the StackHull sign-in can be turned back on) |
-| PVE exporter | Reads the metrics of your Proxmox VE hosts for Prometheus (optional) | `internal` only (no web page for people) | None: nothing outside `hull-observe` can reach it |
 
 The built-in Traefik dashboard is not one of these apps: it is off by default, and when you turn it on it is
 already served on its own host name behind the StackHull sign-in.
@@ -192,13 +192,12 @@ without one.
 
 A hub is an ordinary install too: if it runs Observe, that is its own Prometheus, Loki, Grafana,
 ntfy and Kuma, scraping and alerting on the hub alone. The Fleet page does not read that
-Prometheus. It reads each spoke's `/api/federation/metrics` directly, over the network, with the
-token stored for that site, so a hub with no Observe apps still shows its fleet. Nothing central is
-required: a site keeps serving and running with the hub off, and the hub never writes to a spoke
-(see [Federation](federation.md)).
+Prometheus alone: each site's Alloy pushes its metrics and logs to the hub's ingest host with a token
+minted on the hub, so the hub's Prometheus and Loki hold the whole fleet. Nothing central is required: a site keeps
+serving and running with the hub off, and the hub never connects to a site (see [Federation](federation.md)).
 
 - **Prometheus** ([Apache-2.0](https://github.com/prometheus/prometheus)) runs the upstream image
-  `docker.io/prom/prometheus` (pinned, semver `v3.x`) on port 9090. It has no login of its own, so it is never opened
+  `docker.io/prom/prometheus` (pinned, semver `v3.x`) on port 9090. Its basic-auth login is for StackHull's own clients (nobody types it), so it is never opened
   on the LAN: it defaults to `domain` behind the StackHull login, and `internal` is available on request. Every app that provides `metrics` becomes a
   scrape target (Alloy, Loki, ntfy, Uptime Kuma, the built-in Traefik and the download-pipeline exporters below): StackHull
   writes one file per target into
@@ -245,7 +244,7 @@ required: a site keeps serving and running with the hub off, and the hub never w
 - **Loki** ([AGPL-3.0](https://github.com/grafana/loki), run unmodified) runs `docker.io/grafana/loki` (pinned,
   semver `3.x`) on port 3100. It has no login of its own, so it defaults to `domain` behind the StackHull login;
   `internal` is available on request, and it is never a LAN port. Grafana and Alloy still reach it over `hull-observe`.
-  It keeps 14 days of logs (fixed: a bigger window is a follow-up) and the compactor
+  It keeps 14 days of logs (30 on a hub; change it with `observe.retention_logs_days`) and the compactor
   deletes what is older. The store lives under the config dir (`<config_root>/Loki/data`) and is not part of a
   snapshot. Open Grafana, then Explore, then Loki, and filter on the labels below.
 - **Alloy** ([Apache-2.0](https://github.com/grafana/alloy)) runs `docker.io/grafana/alloy` (pinned, semver `v1.x`)
@@ -270,10 +269,10 @@ required: a site keeps serving and running with the hub off, and the hub never w
   (mode 0640, readable by the media group only), the one place ntfy reads it from, so treat that directory like the
   secret store. Metrics are served on port
   9091, which the edge never routes, and Prometheus scrapes them over the StackHull network.
-  - **Alerts from Grafana.** The `alert-sink` link provisions a contact point named `ntfy` that posts to the topic
-    `hull-grafana` with the Bearer token. StackHull never provisions a notification policy (that would replace the one you
-    edit), so one step stays yours: in Grafana, Alerting, Notification policies, set the default contact point to
-    `ntfy`. The same checklist item is on the Grafana card. Removing the link deletes the contact point again.
+  - **Alerts from Grafana.** StackHull provisions Grafana's contact points and the whole notification policy from your
+    notification channels (see [observe.md](observe.md#where-alerts-go)): critical alerts go to ntfy and email at once,
+    warnings to email and repeat every 12 hours. There is no checklist step for it, and the policy tree is StackHull's:
+    edits made in Grafana are overwritten. Muting the `ntfy-local` channel also mutes Grafana's ntfy route.
   - **StackHull's own notifications.** With ntfy installed and on `domain`, StackHull adds a notification channel named
     `ntfy-local` (topic `hull-alerts`, the same token) under Settings, Notifications, with the default events on.
     You can mute it or change its events and StackHull keeps that; the server, topic and token are put back whenever they
@@ -310,7 +309,7 @@ required: a site keeps serving and running with the hub off, and the hub never w
   `hull-observe` too, but only an allowlisted `(app, sidecar)` pair: the six download-pipeline exporters. See
   [networking.md](networking.md#the-observe-network).
 - **Logs can hold secrets.** An app that prints a password, a token or a cookie into its log has that line stored
-  in Loki for 14 days, and Grafana's admin can read it. StackHull cannot know what an app prints; at the default
+  in Loki for its retention (14 days, 30 on a hub), and Grafana's admin can read it. StackHull cannot know what an app prints; at the default
   `domain` exposure the StackHull sign-in is the only barrier, so keep both it and the Grafana admin login to people
   who may read every log (move Loki to `internal` to take the page off the domain altogether).
 - **Data.** `<config_root>/Grafana/data` holds `grafana.db` (dashboards, users, preferences; SQLite, backed up with
@@ -532,7 +531,7 @@ With no domain (none set, or the step skipped) a **new install** therefore takes
   **Cleanuparr** (it removes downloads, so it is never put on a LAN port), **Vaultwarden** (the web vault needs
   https, and a LAN port is plain http), **SnappyMail** (its session cookie is only sent over https, so a login would
   not stay on a LAN port), and **Heimdall**, **Maintainerr**, **Threadfin**, **Homepage**,
-  **Prometheus**, **Loki** and **Alloy** (they have no login of their own, and a LAN port skips the StackHull
+  **Prometheus**, **Loki** and **Alloy** (their only login is for StackHull's own clients, and a LAN port skips the StackHull
   sign-in, so the app would be open to your network). In the stack checklist and the wizard its row is disabled
   and says "Needs a domain", with a link to Domain settings (in the wizard, back to the Domain step).
   In the Store, Confirm install stays off until you set a domain, or choose another exposure the app allows under
