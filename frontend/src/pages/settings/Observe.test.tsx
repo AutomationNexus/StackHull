@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
@@ -325,8 +325,10 @@ test('a host that is not a hub offers no Config for a leftover agent', async () 
 })
 
 test('leaving the page mid-mint is remembered by agent id only, and the next visit offers to mint again', async () => {
-  let release: (v: Response) => void = () => {}
-  const held = new Promise<Response>((r) => { release = r })
+  let release: (v: ReturnType<typeof res>) => void = () => {}
+  const held = new Promise<ReturnType<typeof res>>((r) => { release = r })
+  const answer = res({ id: 9, agent_id: 'pve-a', created_at: '2026-12-17T10:00:00Z', value: SECRET }, 201)
+  const read = vi.spyOn(answer, 'json') // the client reads the body only once the request has been answered
   const f = open([row(agent())], { [MINT]: (() => held) as never })
   const first = await screen.findByRole('button', { name: 'Mint token for Proxmox A' })
   await userEvent.click(first)
@@ -335,7 +337,10 @@ test('leaving the page mid-mint is remembered by agent id only, and the next vis
   expect(mintsCutOff()).toEqual([])
   cleanup() // the route changes away: the dialog unmounts with the request in flight
   expect(mintsCutOff()).toEqual(['pve-a'])
-  release(new Response(JSON.stringify({ id: 9, agent_id: 'pve-a', created_at: '2026-12-17T10:00:00Z', value: SECRET }), { status: 201 }))
+  release(answer)
+  await waitFor(() => expect(read).toHaveBeenCalled())
+  await act(async () => { await read.mock.results[0].value; await new Promise((r) => setTimeout(r, 0)) })
+  expect(mintsCutOff()).toEqual(['pve-a']) // the late answer changes nothing: the cut-off is still on record
   expect(document.body).not.toHaveTextContent(SECRET)
 
   open([row(agent())]) // coming back

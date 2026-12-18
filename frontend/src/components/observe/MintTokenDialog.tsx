@@ -32,6 +32,7 @@ export function MintTokenDialog({ agent, onClose, onMinted }: {
   const [refused, setRefused] = useState<string | null>(null)
   const { error, pending, run } = useAction()
   const closed = useRef(false)
+  const mounted = useRef(true)
   const atRisk = pending || (value !== null && copy !== 'copied')
   const risk = useRef(atRisk)
   useEffect(() => { risk.current = atRisk })
@@ -47,14 +48,22 @@ export function MintTokenDialog({ agent, onClose, onMinted }: {
   // Unmounted by anything but this dialog's own close (a route change): the token, if made, is lost.
   useEffect(() => () => { if (risk.current && !closed.current) markMintCutOff(agent.id) }, [agent.id])
 
+  // Whether the dialog is still on screen when the request answers. A request that outlives the dialog has nowhere
+  // to show its token, so its answer must change nothing: least of all the record of the cut-off made at unmount.
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
   const mint = () =>
     run(async () => {
       setRefused(null)
       try {
         const minted = await post<Schemas['MintedAgentToken']>(`/api/observe/agents/${encodeURIComponent(agent.id)}/tokens`)
+        if (!mounted.current) return // left mid-mint: the token is lost, and the cut-off stays on record for the page
         setValue(minted.value)
         setCopy('idle')
-        clearMintCutOff(agent.id) // this mint stands in for the one that was cut off
+        clearMintCutOff(agent.id) // this mint, shown to the user, stands in for the one that was cut off
         onMinted()
       } catch (e) {
         // A conflict is the hub declining for now (no receiver in this build yet, or the agent's tokens are all in
