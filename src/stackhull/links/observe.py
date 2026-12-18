@@ -36,6 +36,10 @@ from stackhull.apps.dockerapi import DOCKER_HOST
 from stackhull.observe.prometheus_login import APP as PROMETHEUS_APP  # noqa: F401  (re-exported for app hooks)
 from stackhull.observe.prometheus_login import SECRET as PROMETHEUS_SECRET  # noqa: F401
 from stackhull.observe.prometheus_login import USER as PROMETHEUS_USER  # noqa: F401
+from stackhull.observe.loki_login import APP as LOKI_APP  # noqa: F401  (re-exported for app hooks)
+from stackhull.observe.loki_login import CRED_FILE as LOKI_CRED_FILE  # noqa: F401
+from stackhull.observe.loki_login import SECRET as LOKI_SECRET  # noqa: F401
+from stackhull.observe.loki_login import USER as LOKI_USER  # noqa: F401
 from stackhull.core import naming
 from stackhull.core.secrets import api_key_conforms
 
@@ -195,18 +199,33 @@ _ALLOY_HUB_LOGS = 'loki.write "hub" {'
 _ALLOY_LOCAL_URL = re.compile(r'\nloki\.write "[a-z0-9_]+" \{\n  endpoint \{\n    url = "(http://[A-Za-z0-9._~:/-]+)"\n')
 
 
-def alloy_config(push_url: str | None, push: str | None = None) -> str:
+# The bundled Loki's gateway login: the password is a credential file (``LOKI_CRED_FILE``, the secret file mode) the
+# pipeline reads with ``local.file``, never a value in this config.
+ALLOY_LOGIN_LABEL = "loki_login"
+_ALLOY_LOGIN_FILE = (f'local.file "{ALLOY_LOGIN_LABEL}" {{\n  filename  = "/etc/alloy/{LOKI_CRED_FILE}"\n'
+                     "  is_secret = true\n}\n\n")  # fmt: skip
+_ALLOY_URL_LINE = '    url = "@PUSH_URL@"\n'
+_ALLOY_LOGIN_AUTH = (f'\n    basic_auth {{\n      username = "{LOKI_USER}"\n'
+                     f"      password = local.file.{ALLOY_LOGIN_LABEL}.content\n    }}\n")  # fmt: skip
+
+
+def alloy_config(push_url: str | None, push: str | None = None, *, login: bool = False) -> str:
     """Return ``config.alloy``: the log pipeline pushing to ``push_url``, or the comment-only unlinked form.
 
     ``push`` is the hub section of a site that pushes to its hub (never a credential: it names credential files);
-    ``None`` gives the bytes this function gave before pushing existed.
+    ``None`` gives the bytes this function gave before pushing existed. ``login`` sends the bundled Loki's gateway
+    login, read from ``LOKI_CRED_FILE``; ``False`` gives the bytes this function gave before the login existed.
     """
     if push_url is None:
         text = _ALLOY_UNLINKED
     elif not re.fullmatch(r"http://[A-Za-z0-9._~:/-]+", push_url):
         raise ValueError(f"not a push URL: {push_url!r}")
     else:
-        text = (ALLOY_HEADER + _ALLOY_PIPELINE.replace("@COMPONENT@", naming.ALLOY_COMPONENT)
+        pipeline = _ALLOY_PIPELINE
+        if login:
+            pipeline = pipeline.replace('loki.write "@COMPONENT@" {', _ALLOY_LOGIN_FILE + 'loki.write "@COMPONENT@" {')
+            pipeline = pipeline.replace(_ALLOY_URL_LINE, _ALLOY_URL_LINE + _ALLOY_LOGIN_AUTH)
+        text = (ALLOY_HEADER + pipeline.replace("@COMPONENT@", naming.ALLOY_COMPONENT)
                 .replace("@DOCKER_HOST@", DOCKER_HOST).replace("@PUSH_URL@", push_url))  # fmt: skip
     if push is None:
         return text
@@ -230,12 +249,29 @@ def alloy_parse(data: bytes | str | None) -> tuple[str | None, str | None] | Non
         text = data.decode("utf-8") if isinstance(data, bytes) else data
     except UnicodeDecodeError:
         return None
+    parsed = _alloy_parse(text)
+    return None if parsed is None else parsed[:2]
+
+
+def alloy_login(data: bytes | str | None) -> bool:
+    """Whether a ``config.alloy`` this module wrote sends the Loki gateway login (``False`` for any other text)."""
+    if isinstance(data, bytes):
+        try:
+            data = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return False
+    parsed = _alloy_parse(data) if data is not None else None
+    return parsed is not None and parsed[2]
+
+
+def _alloy_parse(text: str) -> tuple[str | None, str | None, bool] | None:
     head, marker, push = text.partition(ALLOY_PUSH_MARKER)
     match = _ALLOY_LOCAL_URL.search(head)
     url = match.group(1) if match else None
+    login = url is not None and f'local.file "{ALLOY_LOGIN_LABEL}" {{' in head
     parsed = (url, push if marker else None)
     try:
-        return parsed if alloy_config(*parsed) == text else None
+        return (*parsed, login) if alloy_config(*parsed, login=login) == text else None
     except ValueError:
         return None
 

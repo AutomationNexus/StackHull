@@ -362,7 +362,9 @@ def sync_alloy(rt: Any, ctx: Any) -> bool:
 
     A ``config.alloy`` this module cannot read back (hand-edited) is left alone; the next link sync rewrites it.
     """
-    current = obs.alloy_parse(ctx.files.read("stack", obs.ALLOY_FILE))
+    on_disk = ctx.files.read("stack", obs.ALLOY_FILE)
+    current = obs.alloy_parse(on_disk)
+    login = obs.alloy_login(on_disk)  # the link hook's Loki login stays as it wrote it
     try:
         plan = push_plan(rt)
     except (OSError, ValueError, KeyError) as exc:  # the message never carries a value
@@ -373,11 +375,11 @@ def sync_alloy(rt: Any, ctx: Any) -> bool:
         text, token, bearer = plan
         changed = ctx.files.write("stack", agent_config.PUSH_CRED, token, secret=True)  # before the config
         changed = ctx.files.write("stack", agent_config.DAEMON_CRED, bearer, secret=True) or changed
-        config = obs.alloy_config(current[0], text)
+        config = obs.alloy_config(current[0], text, login=login)
     else:
         if plan is not None:
             log.warning("hub push not configured: config.alloy is not a file the link sync wrote")
-        config = obs.alloy_config(current[0]) if current is not None else None
+        config = obs.alloy_config(current[0], login=login) if current is not None else None
     if config is not None and ctx.files.write("stack", obs.ALLOY_FILE, config):
         obs.restart_if_running(ctx)  # Alloy has no reload endpoint StackHull enables
         changed = True

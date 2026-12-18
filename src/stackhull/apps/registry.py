@@ -63,6 +63,9 @@ APP_WATCH_ALLOWED = frozenset({"homepage"})
 # ``(app, sidecar)`` like DOCKER_API_ALLOWED. They are the metrics exporters of the VPN-capable apps, whose main cannot
 # join one: the exporter is on the StackHull network (it reaches its app by ``<app>:<web port>``) and on hull-observe
 # (Prometheus reaches it), and never in the VPN namespace. Any other sidecar's networks never change.
+# the bundled sidecars that run in their main's network namespace (``netns: main``), keyed ``(app, sidecar)``: Loki's
+# login gateway, the one listener in front of a Loki that listens on loopback only
+NETNS_ALLOWED: frozenset[tuple[str, str]] = frozenset({("loki", "gateway")})
 SIDECAR_LINK_NETWORK_ALLOWED: frozenset[tuple[str, str]] = frozenset(
     (app, "exporter") for app in ("sonarr", "radarr", "lidarr", "prowlarr", "sabnzbd", "qbittorrent"))
 
@@ -83,6 +86,8 @@ def _privilege_problems(m: AppManifest) -> Iterable[str]:
             yield f"{m.id}: containers.{key}.docker_api is not allowed"
         if any(mo.kind == "config_root" for mo in c.mounts) and where not in CONFIG_ROOT_ALLOWED:
             yield f"{m.id}: containers.{key}.mounts config_root is not allowed"
+        if getattr(c, "netns", None) is not None and (custom or where not in NETNS_ALLOWED):
+            yield f"{m.id}: containers.{key}.netns is not allowed"
         if c.link_networks or not c.on_default_network:
             allowed = where in SIDECAR_LINK_NETWORK_ALLOWED if key != "main" else m.id in LINK_NETWORK_ALLOWED
             if custom or not allowed:

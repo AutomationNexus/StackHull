@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from stackhull.observe import loki_login
 from stackhull.observe.prometheus_login import rendered_with_login
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 
@@ -114,6 +115,12 @@ def _web_config_rendered(ctx: CheckContext) -> bool | None:
     return None if paths is None else rendered_with_login(paths)  # unreadable: None, as on a host that is no hub
 
 
+def _loki_without_login(ctx: CheckContext) -> bool:
+    """Whether an installed Loki was rendered without its login gateway (a build before it); False: nothing to judge."""
+    paths = getattr(ctx, "paths", None)
+    return paths is not None and "loki" in _installed(ctx) and loki_login.rendered_with_login(paths) is False
+
+
 def _receiver_rendered(ctx: CheckContext) -> bool | None:
     """Whether the hub's rendered Prometheus compose file carries the remote-write receiver flag.
 
@@ -145,6 +152,10 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
             return CheckResult(INGEST_CHECK, "warn", "Prometheus on this host was rendered without its login",
                                "redeploy it (`hull redeploy prometheus`) so only StackHull can read or write it",
                                {"login": False})  # fmt: skip
+        if _loki_without_login(ctx):
+            return CheckResult(INGEST_CHECK, "warn", "Loki on this host was rendered without its login",
+                               "redeploy it (`hull redeploy loki`) so only StackHull can read or write it",
+                               {"login": False})  # fmt: skip
         return None
     absent = [app for app in INGEST_APPS if app not in _installed(ctx)]
     if absent:
@@ -161,6 +172,10 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
     if _web_config_rendered(ctx) is False:
         return CheckResult(INGEST_CHECK, "warn", "Prometheus on this hub was rendered without its login",
                            "redeploy it (`hull redeploy prometheus`) so only StackHull can write to it",
+                           {"absent": [], "receiver": True, "login": False})  # fmt: skip
+    if _loki_without_login(ctx):
+        return CheckResult(INGEST_CHECK, "warn", "Loki on this hub was rendered without its login",
+                           "redeploy it (`hull redeploy loki`) so only StackHull can write to it",
                            {"absent": [], "receiver": True, "login": False})  # fmt: skip
     return CheckResult(INGEST_CHECK, "ok", "this hub stores pushed metrics and logs",
                        data={"absent": [], "receiver": True})  # fmt: skip

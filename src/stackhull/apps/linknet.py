@@ -59,6 +59,8 @@ def on_cs(m: Any, key: str, exposure: str) -> bool:
     A ``domain`` or ``lan`` exposure keeps it there, so Traefik's ``http://<id>:<port>`` backend still resolves.
     """
     spec = m.all_containers[key]
+    if getattr(spec, "netns", None):  # in main's namespace: on main's networks, never on one of its own
+        return False
     return bool(spec.on_default_network) or exposure != "internal"
 
 
@@ -68,7 +70,7 @@ def container_networks(m: Any, key: str, exposure: str) -> set[str]:
     A ``network_mode`` container joins none (the manifest never lets it declare a link network).
     """
     spec = m.all_containers[key]
-    if spec.network_mode:
+    if spec.network_mode or getattr(spec, "netns", None):  # a ``netns: main`` sidecar has main's, never its own
         return set()
     out = set(spec.link_networks)
     if on_cs(m, key, exposure):

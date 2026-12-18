@@ -37,9 +37,14 @@ def password(store: Any) -> str | None:
         return None
 
 
+def basic(user: str, value: str) -> str:
+    """Return the ``Authorization`` value of basic auth for ``user`` and password ``value``."""
+    return "Basic " + base64.b64encode(f"{user}:{value}".encode()).decode("ascii")
+
+
 def header(value: str) -> str:
     """Return the ``Authorization`` value of the login for password ``value``."""
-    return "Basic " + base64.b64encode(f"{USER}:{value}".encode()).decode("ascii")
+    return basic(USER, value)
 
 
 def edge_logins(store: Any) -> dict[str, str]:
@@ -66,7 +71,7 @@ def rendered_with_login(paths: Any) -> bool | None:
     return WEB_CONFIG_FLAG in text
 
 
-def _skip_reason(db: Any) -> str | None:
+def _skip_reason(db: Any, app: str = APP, origin: str = ORIGIN) -> str | None:
     """Why the startup redeploy must not be queued: the operator stopped Prometheus, or a redeploy is pending or failed.
 
     A redeploy brings the app up and records ``running`` as its intent, so it would start a Prometheus the operator
@@ -76,14 +81,14 @@ def _skip_reason(db: Any) -> str | None:
     own reason does not hold the hook back: only a payload carrying ``ORIGIN`` counts.
     """
     conn = db.connection()
-    row = conn.execute("SELECT desired_state FROM apps WHERE id = ?", (APP,)).fetchone()
+    row = conn.execute("SELECT desired_state FROM apps WHERE id = ?", (app,)).fetchone()
     if row is None or row["desired_state"] != "running":
         return "stopped"
     cutoff = (datetime.now(UTC) - RETRY_AFTER).isoformat(timespec="seconds").replace("+00:00", "Z")
     busy = conn.execute(
         "SELECT 1 FROM jobs WHERE kind = ? AND app_id = ? AND (status IN ('queued', 'running') "
         "OR (status = 'failed' AND finished_at >= ? AND json_valid(params_json) "
-        "AND json_extract(params_json, '$.origin') = ?)) LIMIT 1", (REDEPLOY, APP, cutoff, ORIGIN),
+        "AND json_extract(params_json, '$.origin') = ?)) LIMIT 1", (REDEPLOY, app, cutoff, origin),
     ).fetchone()  # fmt: skip
     return "pending or recently failed" if busy else None
 
@@ -129,4 +134,4 @@ def request_edge(rt: Any) -> None:
     try:
         edge.trigger_reconcile(rt)
     except Exception as exc:  # the nightly edge.reconcile repairs it
-        log.warning("prometheus login: the edge re-render was not queued (%s)", type(exc).__name__)
+        log.warning("store login: the edge re-render was not queued (%s)", type(exc).__name__)

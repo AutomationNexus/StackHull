@@ -567,7 +567,7 @@ def _check_inputs(manifest: AppManifest, ctx: RenderContext) -> None:
         if not _DIGEST_RE.match(ctx.digests.get(key, "")):
             raise RenderError(f"app {manifest.id}: missing or malformed digest for {key}")
         # every container joins a network (or runs in another's namespace); never none at all
-        if not spec.network_mode and not linknet.container_networks(manifest, key, ctx.exposure):
+        if not spec.network_mode and not _netns(spec) and not linknet.container_networks(manifest, key, ctx.exposure):
             raise RenderError(f"app {manifest.id}: container {key} would be on no network")
         if ctx.addresses.get(key) and _own(manifest, key, ctx) is None:
             raise RenderError(f"app {manifest.id}: container {key} is off the StackHull network, so it has no static address; "
@@ -772,6 +772,10 @@ def _service(
     if spec.network_mode:  # host: Docker refuses networks and published ports next to it
         c.pop("networks")
         c["network_mode"] = spec.network_mode
+    elif _netns(spec):  # main's namespace: main's networks and address are this container's too
+        c.pop("networks")
+        c["network_mode"] = f"service:{manifest.id}"
+        c["depends_on"] = {manifest.id: {"condition": "service_started"}}
     if spec.privileged:
         c["privileged"] = True
     if spec.devices:
@@ -933,6 +937,11 @@ def _isolate_sidecars(manifest: AppManifest, ctx: RenderContext, services: dict[
     return {name: _sidecar_net(name, ctx.settings.network.v6_mode != "off", ctx.vpn_subnets)}
 
 
+def _netns(spec: Any) -> bool:
+    """Whether a container runs in main's network namespace (a sidecar's ``netns: main``)."""
+    return getattr(spec, "netns", None) == "main"
+
+
 def render_app(
     manifest: AppManifest, ctx: RenderContext, templates: Mapping[str, str]
 ) -> RenderResult:
@@ -952,7 +961,7 @@ def render_app(
         services[svc] = c
         managed_config_dirs += managed
         override_config_dirs += overridden
-    needs = [f"{manifest.id}-{k}" for k in manifest.sidecars]
+    needs = [f"{manifest.id}-{k}" for k, sc in manifest.sidecars.items() if not _netns(sc)]  # those wait for main
     if dockerapi.enabled(manifest):  # not a manifest sidecar: the project holds it, main waits for it
         proxy, proxy_service = _dockerapi_service(manifest)
         services[proxy] = proxy_service

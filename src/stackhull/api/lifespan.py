@@ -29,7 +29,7 @@ from stackhull.lifecycle import (
     switch_state,
 )
 from stackhull.lifecycle import startup as startup_reconcile
-from stackhull.observe import prometheus_login
+from stackhull.observe import loki_login, prometheus_login
 from stackhull.observe import upgrade as observe_upgrade
 from stackhull.backups import run as backups_run
 from stackhull.links import reconcile as links_reconcile
@@ -82,6 +82,7 @@ STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     stack_net.start_triggers,  # a migrated host: repair the live joins in a job
     net_grants.start_triggers,  # a timed grant that expired while the daemon was down loses its join
     prometheus_login.ensure_on_upgrade,  # an upgraded Prometheus without its login gets one queued redeploy
+    loki_login.ensure_on_upgrade,  # an upgraded Loki without its login gateway gets one queued redeploy
     startup_reconcile.start_reconcile,  # last: the update journal is settled before any app starts
 ]
 SCHEDULES: list[Callable[[Scheduler], None]] = [

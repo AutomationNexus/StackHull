@@ -752,9 +752,18 @@ class SidecarSpec(ContainerSpec):
     essential: bool = True
     # main waits for this sidecar to be ``healthy`` (needs an image HEALTHCHECK) rather than ``started``
     wait_healthy: bool = False
+    # ``main``: run in main's network namespace (compose ``network_mode: service:<app>``) and join no network of its
+    # own. Main's address is then this sidecar's too: a login gateway in front of a store that listens on loopback
+    # only (Loki), so nothing on main's networks can reach the store but through the gateway. Main does not wait for
+    # it (it waits for main).
+    netns: Literal["main"] | None = None
 
     @model_validator(mode="after")
     def _probe(self) -> SidecarSpec:
+        if self.netns is not None and (self.network_mode or self.link_networks or self.ports
+                                       or not self.on_default_network or self.wait_healthy):
+            raise ValueError("netns: main goes with no network_mode, link_networks, on_default_network, ports or "
+                             "wait_healthy (the sidecar has main's networks and main does not wait for it)")
         if self.health is not None and "timeout" in self.health.model_fields_set:
             raise ValueError("health.timeout is not used on a sidecar: main's timeout covers the gate")
         if self.health is not None and not self.essential:

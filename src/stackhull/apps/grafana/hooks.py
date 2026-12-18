@@ -20,17 +20,27 @@ from stackhull.lifecycle.hooks import LinkFailed, ManagedRef
 import stackhull.links.observe as obs
 
 
-def _prometheus_login(provider):
-    """Return (user, password) of the bundled Prometheus' login, or None before its first redeploy made it.
+def _store_login(provider, app, user, secret):
+    """Return (user, password) of a bundled store's login, or None before its first redeploy made it.
 
-    A Prometheus rendered before the login existed asks for none, so a datasource without it still works.
+    A store rendered before the login existed asks for none, so a datasource without it still works.
     """
-    if provider.id != obs.PROMETHEUS_APP:
+    if provider.id != app:
         return None
     try:
-        return obs.PROMETHEUS_USER, provider.secret(obs.PROMETHEUS_SECRET).reveal()
+        return user, provider.secret(secret).reveal()
     except KeyError:  # SecretNotFound (a KeyError): a hook may not import core.secrets
         return None
+
+
+def _prometheus_login(provider):
+    """Return (user, password) of the bundled Prometheus' web.yml login, or None before it exists."""
+    return _store_login(provider, obs.PROMETHEUS_APP, obs.PROMETHEUS_USER, obs.PROMETHEUS_SECRET)
+
+
+def _loki_login(provider):
+    """Return (user, password) of the bundled Loki's gateway login, or None before it exists."""
+    return _store_login(provider, obs.LOKI_APP, obs.LOKI_USER, obs.LOKI_SECRET)
 
 
 def _link(ctx, provider, kind, *, default, basic_auth=None):
@@ -64,8 +74,8 @@ def unlink_metrics_store(ctx, provider):
 
 
 def link_log_store(ctx, provider):
-    """Provision a Loki datasource (never the default)."""
-    return _link(ctx, provider, "loki", default=False)
+    """Provision a Loki datasource (never the default), with its gateway's login."""
+    return _link(ctx, provider, "loki", default=False, basic_auth=_loki_login(provider))
 
 
 def unlink_log_store(ctx, provider):
