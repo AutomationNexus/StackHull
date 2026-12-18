@@ -3,7 +3,8 @@
 Each bucket holds at most one minute's allowance (``Limits.quota_*_per_min``) and refills continuously at that rate,
 so an agent may burst up to a minute's worth and then push at the rate. A push the bucket cannot cover takes
 nothing and raises ``OverQuota`` with the seconds until it could (the ingest answers 429 with ``Retry-After``).
-The state lives in this process only: a restart starts every agent with a full bucket.
+A push the hub then could not take (busy, or its store failed) is given back with ``give``, so a retry is not
+charged twice. The state lives in this process only: a restart starts every agent with a full bucket.
 """
 
 from __future__ import annotations
@@ -46,3 +47,13 @@ class Buckets:
                 wait = math.ceil((min(amount, per_minute) - tokens) / rate) if amount <= per_minute else MAX_RETRY_S
                 raise OverQuota(what, max(1, min(MAX_RETRY_S, wait)))
             self._state[(agent, what)] = (tokens - amount, now)
+
+    def give(self, agent: str, what: str, amount: int, per_minute: int) -> None:
+        """Give back ``amount`` taken by ``take`` (the push it paid for was not taken); never above a full bucket."""
+        if per_minute <= 0 or amount <= 0:
+            return
+        rate = per_minute / 60.0
+        now = self._clock()
+        with self._lock:
+            tokens, at = self._state.get((agent, what), (float(per_minute), now))
+            self._state[(agent, what)] = (min(float(per_minute), tokens + (now - at) * rate + amount), now)

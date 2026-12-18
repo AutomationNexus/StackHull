@@ -16,7 +16,7 @@ from _api_helpers import BRIDGE
 from _render_helpers import settings as make_settings
 from _wire_helpers import ld, pair, push_request, sample, stream, time_series, varint, write_request
 from starlette.requests import ClientDisconnect
-from test_observe_ingest import AGENT, LOGS, METRICS, Untouched, _is_401, _rw_body, make_hub
+from test_observe_ingest import AGENT, LOGS, METRICS, Untouched, _is_401, _loki_body, _rw_body, make_hub
 
 from stackhull.api.errors import ApiError
 from stackhull.api.routers import observe_ingest
@@ -380,6 +380,68 @@ def test_an_agent_over_its_quota_gets_429_with_retry_after(hub, monkeypatch, lim
     other = hub.push(path, token=tokens.mint(hub.rt.db, "pve-b").token)
     assert other.status_code in (204, 429)  # its own bucket: never held by pve-a's
     assert len(hub.sent["metrics" if path == METRICS else "logs"]) <= 2
+
+
+def test_a_bucket_gives_back_a_refund_but_never_above_full():
+    from stackhull.observe import quota
+
+    now = [0.0]
+    b = quota.Buckets(clock=lambda: now[0])
+    b.take("a", "lines", 60, 60)
+    b.give("a", "lines", 60, 60)
+    b.take("a", "lines", 60, 60)  # the refund made room for the whole minute again
+    b.give("a", "lines", 600, 60)  # never more than a full bucket
+    with pytest.raises(quota.OverQuota):
+        b.take("a", "lines", 61, 60)
+
+
+def _fails_once(exc):
+    calls = []
+
+    def forward(_rt, _payload):
+        calls.append(1)
+        if len(calls) == 1:
+            raise exc
+
+    return forward
+
+
+@pytest.mark.parametrize(("path", "measure", "status", "exc"), [
+    (METRICS, "samples", 502, sinks.SinkFailed("the store did not answer")),
+    (METRICS, "samples", 503, sinks.SinkMissing("no store address")),
+    (LOGS, "lines", 429, sinks.SinkBusy("the store answered 429")),
+])  # fmt: skip
+def test_a_push_the_hub_did_not_take_gives_its_quota_back(hub, monkeypatch, path, measure, status, exc):
+    """The quota fits exactly one push: the retry after a hub-side refusal must still fit it."""
+    body = _rw_body() if path == METRICS else None
+    size = len(body) if body is not None else len(_loki_body())
+    limits = {"quota_bytes_per_min": size, f"quota_{measure}_per_min": 2 if measure == "samples" else 1}
+    monkeypatch.setattr(observe_ingest, "DEFAULT_LIMITS", Limits(**limits))
+    monkeypatch.setattr(sinks, "forward_metrics" if path == METRICS else "forward_logs", _fails_once(exc))
+    assert hub.push(path, body=body).status_code == status
+    assert hub.push(path, body=body).status_code == 204
+    assert hub.push(path, body=body).status_code == 429  # an accepted push is charged
+
+
+def test_a_push_refused_for_a_busy_hub_gives_its_bytes_back(hub, monkeypatch):
+    body = _rw_body()
+    monkeypatch.setattr(observe_ingest, "DEFAULT_LIMITS", Limits(quota_bytes_per_min=len(body)))
+    slots = observe_ingest._slots
+    taken = [slots.acquire(blocking=False) for _ in range(observe_ingest.CONCURRENCY)]
+    try:
+        assert hub.push(body=body).status_code == 429
+    finally:
+        for _ in taken:
+            slots.release()
+    assert hub.push(body=body).status_code == 204
+
+
+def test_a_push_the_store_refused_keeps_its_charge(hub, monkeypatch):
+    body = _rw_body()
+    monkeypatch.setattr(observe_ingest, "DEFAULT_LIMITS", Limits(quota_bytes_per_min=len(body)))
+    monkeypatch.setattr(sinks, "forward_metrics", _fails_once(sinks.SinkRefused("the store answered 400")))
+    assert hub.push(body=body).status_code == 400
+    assert hub.push(body=body).status_code == 429  # its data was the problem: no free retry
 
 
 def test_the_decode_loops_stop_at_their_wall_clock_budget():

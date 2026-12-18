@@ -23,7 +23,9 @@ caller is known:
 6. The body is read in chunks and refused with 413 as soon as it passes the cap, and with 408 when it has not
    all arrived within ``BODY_DEADLINE_S``; a client that hangs up mid-body gets a bare 400 and no log line.
    429 (``Retry-After`` the seconds until it fits) when the body is over the agent's per-minute byte quota
-   (``observe.quota``); after the decode in step 8, the same when its samples or lines are over theirs.
+   (``observe.quota``); after the decode in step 8, the same when its samples or lines are over theirs. A push
+   then refused because the hub is busy or its store failed or is missing (429 busy, 502, 503) gives back what
+   it was charged, so the agent's retry is not charged twice.
 7. 429 (``Retry-After: 5``) when ``CONCURRENCY`` pushes are already being decoded and forwarded: the global slot
    is taken only now, with the whole (at most 4 MiB, authenticated) body in hand, so a slow sender holds no slot.
    One agent holds at most ``SLOT_SHARE`` of them at once (its metrics and logs pushes together), so the others
@@ -222,54 +224,79 @@ async def _read_body(request: Request) -> bytes:
     return bytes(buf)
 
 
-def _metrics(rt: Any, agent: _Agent, body: bytes) -> int:
+_Charges = list[tuple[str, int, int]]  # (what, amount, per minute) taken from one push's agent
+
+
+def _charge(charges: _Charges, agent_id: str, what: str, amount: int, per_minute: int) -> None:
+    """Take ``amount`` of the agent's ``what`` quota (``OverQuota`` takes nothing) and note it for ``_refund``."""
+    _quota.take(agent_id, what, amount, per_minute)
+    charges.append((what, amount, per_minute))
+
+
+def _refund(agent_id: str, charges: _Charges) -> None:
+    """Give back every charge of a push the hub did not take (busy, or its store failed): its retry pays once."""
+    while charges:
+        what, amount, per_minute = charges.pop()
+        _quota.give(agent_id, what, amount, per_minute)
+
+
+def _metrics(rt: Any, agent: _Agent, body: bytes, charges: _Charges) -> int:
     deadline = wire.decode_deadline(DEFAULT_LIMITS)  # one budget for the snappy and the protobuf stage
     raw = wire.snappy_decode(body, max_output=DEFAULT_LIMITS.max_decompressed_bytes,
                             max_ops=DEFAULT_LIMITS.max_snappy_ops, deadline=deadline)
     rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site, deadline=deadline)
-    _quota.take(agent.id, "samples", samples, DEFAULT_LIMITS.quota_samples_per_min)
+    _charge(charges, agent.id, "samples", samples, DEFAULT_LIMITS.quota_samples_per_min)
     sinks.forward_metrics(rt, wire.snappy_encode(rewritten))
     return samples
 
 
-def _logs(rt: Any, agent: _Agent, body: bytes, content_type: str | None) -> int:
+def _logs(rt: Any, agent: _Agent, body: bytes, content_type: str | None, charges: _Charges) -> int:
     payload = wire.rewrite_loki_push(body, content_type, agent=agent.id, site=agent.site)
     lines = sum(len(s.get("values") or ()) for s in payload.get("streams") or ())
-    _quota.take(agent.id, "lines", lines, DEFAULT_LIMITS.quota_lines_per_min)
+    _charge(charges, agent.id, "lines", lines, DEFAULT_LIMITS.quota_lines_per_min)
     sinks.forward_logs(rt, payload)
     return lines
 
 
-def _process(rt: Any, agent: _Agent, what: str, body: bytes, work: Callable[[], int]) -> None:
-    """Decode, rewrite, forward and record (steps 8-9, in a worker thread); map every failure to its answer."""
+def _process(rt: Any, agent: _Agent, what: str, body: bytes, work: Callable[[], int], charges: _Charges) -> None:
+    """Decode, rewrite, forward and record (steps 8-9, in a worker thread); map every failure to its answer.
+
+    A refusal the agent retries because of the hub, not its data (out of decode time, the store busy, failed or
+    missing), gives back the push's ``charges``; a malformed, oversized or over-quota push, or one the store
+    refused, keeps them.
+    """
     try:
         count = work()
-    except quota.OverQuota as exc:
-        _record_error(rt, agent.id, f"{what} push {exc}")
-        raise _over_quota(exc) from None
-    except TooSlow as exc:  # not 413: an agent drops a 413 batch for good, and this one is only a loaded hub
-        _record_error(rt, agent.id, f"{what} push decode ran out of time: {exc}")
-        raise ApiError(ErrorCode.UNAVAILABLE, "busy, retry later", headers={"Retry-After": RETRY_AFTER_S}) from None
-    except TooLarge as exc:
-        _record_error(rt, agent.id, f"{what} push over a cap: {exc}")
-        raise _too_large() from None
-    except WireError as exc:
-        _record_error(rt, agent.id, f"{what} push malformed: {exc}")
-        raise ApiError(ErrorCode.MALFORMED, "malformed request") from None
-    except sinks.SinkMissing as exc:
-        _record_error(rt, agent.id, str(exc))
-        raise ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now") from None
-    except sinks.SinkBusy as exc:
-        _record_error(rt, agent.id, str(exc))
-        raise ApiError(ErrorCode.RATE_LIMITED, "busy, retry later", headers={"Retry-After": RETRY_AFTER_S}) from None
-    except sinks.SinkRefused as exc:
-        _record_error(rt, agent.id, str(exc))
-        raise ApiError(ErrorCode.MALFORMED, "the store refused the data") from None
-    except sinks.SinkFailed as exc:
-        _record_error(rt, agent.id, str(exc))
-        warn_limited(log, f"ingest:sink:{what}", "observe %s push failed: %s", what, state.clean_error(str(exc)))
-        raise ApiError(ErrorCode.BAD_GATEWAY, "the store did not take the push") from None
+    except (quota.OverQuota, WireError, sinks.SinkMissing, sinks.SinkFailed) as exc:
+        if isinstance(exc, TooSlow | sinks.SinkMissing | sinks.SinkFailed) and not isinstance(exc, sinks.SinkRefused):
+            _refund(agent.id, charges)
+        raise _answer(rt, agent, what, exc) from None
     _receipt(rt, state.Push(agent.id, now_iso(), count, len(body)))
+
+
+def _answer(rt: Any, agent: _Agent, what: str, exc: Exception) -> ApiError:
+    """Record ``exc`` (a refusal from ``_process``'s work) as the agent's last error; return the answer to it."""
+    if isinstance(exc, quota.OverQuota):
+        _record_error(rt, agent.id, f"{what} push {exc}")
+        return _over_quota(exc)
+    if isinstance(exc, TooSlow):  # not 413: an agent drops a 413 batch for good, and this one is only a loaded hub
+        _record_error(rt, agent.id, f"{what} push decode ran out of time: {exc}")
+        return ApiError(ErrorCode.UNAVAILABLE, "busy, retry later", headers={"Retry-After": RETRY_AFTER_S})
+    if isinstance(exc, TooLarge):
+        _record_error(rt, agent.id, f"{what} push over a cap: {exc}")
+        return _too_large()
+    if isinstance(exc, WireError):
+        _record_error(rt, agent.id, f"{what} push malformed: {exc}")
+        return ApiError(ErrorCode.MALFORMED, "malformed request")
+    _record_error(rt, agent.id, str(exc))
+    if isinstance(exc, sinks.SinkMissing):
+        return ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now")
+    if isinstance(exc, sinks.SinkBusy):
+        return _busy_error()
+    if isinstance(exc, sinks.SinkRefused):
+        return ApiError(ErrorCode.MALFORMED, "the store refused the data")
+    warn_limited(log, f"ingest:sink:{what}", "observe %s push failed: %s", what, state.clean_error(str(exc)))
+    return ApiError(ErrorCode.BAD_GATEWAY, "the store did not take the push")
 
 
 def _take_slot(agent_id: str) -> bool:
@@ -291,7 +318,7 @@ def _give_slot(agent_id: str) -> None:
 
 
 async def _ingest(request: Request, app_id: str, what: str, check_headers: Callable[[Request], None],
-                  work: Callable[[Any, _Agent, bytes], int]) -> Response:  # fmt: skip
+                  work: Callable[[Any, _Agent, bytes, _Charges], int]) -> Response:  # fmt: skip
     rt = request.app.state.runtime
     if rt is None:
         raise ApiError(ErrorCode.UNAVAILABLE, "the service is starting")
@@ -313,15 +340,17 @@ async def _ingest(request: Request, app_id: str, what: str, check_headers: Calla
             raise ApiError(ErrorCode.REQUEST_TIMEOUT, "the request body did not arrive in time") from None
         except ClientDisconnect:  # the agent hung up: nobody reads an answer, and it is not an error here
             return Response(status_code=400)
+        charges: _Charges = []
         try:
-            _quota.take(agent.id, "bytes", len(body), DEFAULT_LIMITS.quota_bytes_per_min)
+            _charge(charges, agent.id, "bytes", len(body), DEFAULT_LIMITS.quota_bytes_per_min)
         except quota.OverQuota as exc:
             _record_error(rt, agent.id, f"{what} push {exc}")
             raise _over_quota(exc) from None
         if not _take_slot(agent.id):
+            _refund(agent.id, charges)  # refused before any work: its retry pays once
             raise _busy_error()
         try:
-            await to_thread.run_sync(_process, rt, agent, what, body, lambda: work(rt, agent, body))
+            await to_thread.run_sync(_process, rt, agent, what, body, lambda: work(rt, agent, body, charges), charges)
         finally:
             _give_slot(agent.id)
     finally:
@@ -361,4 +390,4 @@ async def ingest_logs(request: Request) -> Response:
     """Take a Loki push (snappy protobuf or JSON) from an agent; bearer token only."""
     content_type = request.headers.get("content-type")
     return await _ingest(request, sinks.LOKI, "logs", _check_logs_headers,
-                         lambda rt, agent, body: _logs(rt, agent, body, content_type))  # fmt: skip
+                         lambda rt, agent, body, charges: _logs(rt, agent, body, content_type, charges))  # fmt: skip
