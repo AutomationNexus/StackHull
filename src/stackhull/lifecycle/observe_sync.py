@@ -81,6 +81,7 @@ LOCK_WAIT_S = 5.0  # how long a section waits for its app lock; busy or out of o
 HOOK_BUDGET_S = 60.0  # the Prometheus section's hook clock: a restart and room for its grace period
 RESTART_MIN_S = 15.0  # less hook time than this left: no restart now (it would get a ~1 s grace); a retry does it
 STATE_FILE = ".observe-sync.json"  # in stacks/prometheus/, outside files/: never mounted, never rendered
+NOTIFY_STATE_FILE = ".notify-sync.json"  # in stacks/grafana/, outside files/: what the notification sync last did
 RETRY_S = 60.0  # a skipped section or a deferred restart asks for one more links sync about this much later
 RETRY_SCHEDULE = "observe.sync_retry"
 RETRY_TICK_S = 30
@@ -306,17 +307,83 @@ def notify_targets(rt: Any) -> tuple[Any, Any]:
     return found.get("ntfy"), found.get("smtp")
 
 
+def _notify_state_path(rt: Any) -> Any:
+    return rt.paths.stacks / GRAFANA_APP / NOTIFY_STATE_FILE
+
+
+def _notify_state(rt: Any) -> dict[str, Any]:
+    """Return what the notification sync recorded last (an empty dict when nothing or unreadable)."""
+    try:
+        data = json.loads(_notify_state_path(rt).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        log.warning("grafana notification state not read (%s)", type(exc).__name__)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_notify_state(rt: Any, state: dict[str, Any]) -> None:
+    """Write the state (0600, atomic), or remove the file when the state is empty."""
+    from stackhull.core.atomic import atomic_write
+
+    path = _notify_state_path(rt)
+    if not state:
+        if path.is_file() and not path.is_symlink():
+            path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, (json.dumps(state, sort_keys=True) + "\n").encode(), 0o600)
+
+
+def _grafana_started(ctx: Any) -> str | None:
+    """Return the ``StartedAt`` of Grafana's running container, or ``None`` when none runs."""
+    for name in ctx.docker.containers():
+        state = (ctx.docker.inspect(name) or {}).get("State") or {}
+        if state.get("Running"):
+            return str(state.get("StartedAt") or "")
+    return None
+
+
+def _sync_reset(rt: Any, ctx: Any, state: dict[str, Any]) -> bool:
+    """With no channel left: reset the tree once, then drop the file after Grafana has applied it.
+
+    A reset left in place would wipe an operator's own tree on every start. The marker is durable: the ``StartedAt``
+    Grafana had when the reset was written (``None`` when it was stopped). A running Grafana with another
+    ``StartedAt`` has started since, read the file, reset the tree and deleted our contact points, so the file goes
+    (no restart: Grafana does nothing when a provisioning file disappears).
+    """
+    text = obs.notify_policy(None, None)
+    current = ctx.files.read("stack", obs.NOTIFY_FILE)
+    if current is None:
+        state.pop("reset", None)
+        return False
+    reset = state.get("reset")
+    started = _grafana_started(ctx)
+    if current == text.encode() and isinstance(reset, dict) and started is not None and started != reset.get("started"):
+        ctx.files.remove("stack", obs.NOTIFY_FILE)
+        state.pop("reset", None)
+        return False
+    wrote = ctx.files.write("stack", obs.NOTIFY_FILE, text, secret=True)
+    if wrote or not isinstance(reset, dict):
+        state["reset"] = {"started": started}
+    return wrote
+
+
 def sync_notify(rt: Any, ctx: Any) -> bool:
     """Write Grafana's SMTP password file, ``grafana.ini`` and the policy file, in that order; say what changed.
 
     The password file comes first and goes last, so the ini never names a file that is missing. With no channel
-    the policy file is written only when one was before (it then resets the tree and deletes our contact points).
+    the policy file is written only when one was before: it resets the tree and deletes our contact points once,
+    and goes when Grafana has applied it (``_sync_reset``).
     """
     try:
         ntfy, smtp = notify_targets(rt)
     except Exception as exc:  # noqa: BLE001 - a broken channel table must not stop the rule sync
         log.warning("grafana notifications not synced: %s", type(exc).__name__)
         return False
+    state = _notify_state(rt)
+    before = dict(state)
     changed = False
     # the install ships the ini (and GF_PATHS_CONFIG with it): a render from before it gets neither ini nor password
     ini = ctx.files.read("stack", obs.GRAFANA_INI) is not None
@@ -327,8 +394,13 @@ def sync_notify(rt: Any, ctx: Any) -> bool:
         changed = ctx.files.write("stack", obs.GRAFANA_INI, obs.grafana_ini(smtp)) or changed
     if password is None:
         changed = ctx.files.remove("stack", obs.SMTP_PASSWORD_FILE) or changed
-    if ntfy is not None or smtp is not None or ctx.files.read("stack", obs.NOTIFY_FILE) is not None:
+    if ntfy is not None or smtp is not None:
         changed = ctx.files.write("stack", obs.NOTIFY_FILE, obs.notify_policy(ntfy, smtp), secret=True) or changed
+        state.pop("reset", None)
+    else:
+        changed = _sync_reset(rt, ctx, state) or changed
+    if state != before:
+        _save_notify_state(rt, state)
     return changed
 
 
@@ -546,7 +618,7 @@ def _run_prometheus(jctx: Any) -> bool:
 
 
 def _run_grafana(jctx: Any) -> bool:
-    """Sync the alert rules when Grafana is installed; nothing else (its stack, and the file, go with the app)."""
+    """Sync the notification settings and the alert rules when Grafana is installed (its stack and files go with it)."""
     from stackhull.lifecycle.hookctx import build_context  # hookctx imports the link tree
 
     rt = jctx.runtime

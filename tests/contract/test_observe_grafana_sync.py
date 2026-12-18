@@ -147,8 +147,43 @@ def test_removing_every_channel_resets_the_tree_and_drops_the_password(env):
     assert env.stack("grafana", obs.GRAFANA_INI).read_text(encoding="utf-8") == obs.grafana_ini(None)
     assert env.grafana_restarts() == 1
     env.rt.docker.calls.clear()
-    sync(env.ctx())  # nothing changed: no restart
-    assert env.grafana_restarts() == 0
+    sync(env.ctx())  # Grafana restarted on the reset and applied it: the file goes, so an own tree stays
+    assert not env.stack("grafana", obs.NOTIFY_FILE).exists() and env.grafana_restarts() == 0
+    assert not (env.rt.paths.stacks / "grafana" / ".notify-sync.json").exists()
+    sync(env.ctx())  # nothing left to do
+    assert not env.stack("grafana", obs.NOTIFY_FILE).exists() and env.grafana_restarts() == 0
+
+
+def test_a_reset_written_while_grafana_is_stopped_stays_until_it_has_started(env):
+    from stackhull.notify import channels
+
+    _ship_ini(env)
+    _channel(env, "ntfy")
+    sync(env.ctx())
+    channels.delete(env.rt.db, env.rt.secrets, "phone")
+    env.rt.docker.stop_container("hull-grafana")
+    for _ in range(2):  # stopped: the reset waits for the next start, however many syncs run
+        sync(env.ctx())
+        data = yaml.safe_load(env.stack("grafana", obs.NOTIFY_FILE).read_text(encoding="utf-8"))
+        assert data["resetPolicies"] == [obs.ORG_ID]
+    env.rt.docker.start_container("hull-grafana")
+    sync(env.ctx())
+    assert not env.stack("grafana", obs.NOTIFY_FILE).exists()
+
+
+def test_a_channel_back_after_a_reset_writes_the_tree_again(env):
+    from stackhull.notify import channels
+
+    _ship_ini(env)
+    _channel(env, "ntfy")
+    sync(env.ctx())
+    channels.delete(env.rt.db, env.rt.secrets, "phone")
+    sync(env.ctx())
+    _channel(env, "ntfy")
+    sync(env.ctx())
+    data = yaml.safe_load(env.stack("grafana", obs.NOTIFY_FILE).read_text(encoding="utf-8"))
+    assert data["policies"][0]["receiver"] == obs.NTFY_CONTACT
+    assert not (env.rt.paths.stacks / "grafana" / ".notify-sync.json").exists()
 
 
 def test_a_render_without_the_shipped_ini_gets_no_password_file(env):
