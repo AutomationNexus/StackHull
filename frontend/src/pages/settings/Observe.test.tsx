@@ -1,13 +1,15 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
+import { clearMintCutOff, markMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
+import { FLEET_POLL_MS } from '../../lib/observe'
 import { res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Observe } from './Observe'
 
 beforeEach(() => { document.cookie = 'hull_csrf=tok' })
-afterEach(() => { vi.unstubAllGlobals(); configureClient({ onUnauthorized: () => {}, requestReauth: async () => false }) })
+afterEach(() => { for (const id of mintsCutOff()) clearMintCutOff(id); vi.unstubAllGlobals(); configureClient({ onUnauthorized: () => {}, requestReauth: async () => false }) })
 
 type T = Record<string, unknown>
 const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
@@ -16,7 +18,8 @@ const agent = (over: T = {}): T => ({
   id: 'pve-a', name: 'Proxmox A', kind: 'node', site: 'home', ingest_url: null, expected: true, scrape: [], probes: [], ...over,
 })
 const row = (a: T, over: T = {}): T => ({
-  agent: a, live_count: 1, first_push_at: ago(600), last_push_at: ago(20), last_error: null, ...over,
+  agent: a, live_count: 1, first_push_at: ago(600), last_push_at: ago(20), last_error: null,
+  status: 'ok', healthy: true, facts: null, ...over,
 })
 // The agent list has its own routes, so the server reports it as own-route, not as read-only.
 const OWN_AGENTS = 'Use Observe → Agents (or `hull observe agent`); removing an agent revokes its tokens.'
@@ -62,10 +65,10 @@ test('a hub with no agents says so and offers the add form', async () => {
 test('each agent shows its kind, site, live tokens and last push, and silence is never healthy', async () => {
   open([
     row(agent()),
-    row(agent({ id: 'never', name: 'Never', kind: 'site' }), { last_push_at: null, first_push_at: null }),
-    row(agent({ id: 'quiet', name: 'Quiet' }), { last_push_at: ago(7200), live_count: 2 }),
-    row(agent({ id: 'bare', name: 'Bare' }), { last_push_at: null, live_count: 0 }),
-    row(agent({ id: 'off', name: 'Off', expected: false }), { last_push_at: null }),
+    row(agent({ id: 'never', name: 'Never', kind: 'site' }), { last_push_at: null, first_push_at: null, status: 'waiting', healthy: false }),
+    row(agent({ id: 'quiet', name: 'Quiet' }), { last_push_at: ago(7200), live_count: 2, status: 'stale', healthy: false }),
+    row(agent({ id: 'bare', name: 'Bare' }), { last_push_at: null, live_count: 0, status: 'no-token', healthy: false }),
+    row(agent({ id: 'off', name: 'Off', expected: false }), { last_push_at: ago(5), status: 'disabled', healthy: false }),
   ])
   const list = await screen.findByRole('list', { name: 'Observe agents' })
   const items = within(list).getAllByRole('listitem')
@@ -83,7 +86,13 @@ test('each agent shows its kind, site, live tokens and last push, and silence is
   expect(within(items[2]).getByText('2 live tokens')).toBeInTheDocument()
   expect(within(items[3]).getByText('no live token')).toBeInTheDocument()
   expect(within(items[3]).getByText('0 live tokens')).toBeInTheDocument()
-  expect(within(items[4]).getByText('not expected')).toBeInTheDocument()
+  expect(within(items[4]).getByText('disabled')).toBeInTheDocument() // a recent push does not make it pushing
+  expect(within(items[4]).queryByText('pushing')).not.toBeInTheDocument()
+  expect(within(items[0]).getByText('healthy')).toBeInTheDocument()
+  for (const i of [1, 2, 3, 4]) {
+    expect(within(items[i]).getByText('no health to report while it is not pushing')).toBeInTheDocument()
+    expect(within(items[i]).queryByText('not healthy')).not.toBeInTheDocument()
+  }
   expect(screen.getAllByText('pushing')).toHaveLength(1)
 })
 
@@ -146,6 +155,35 @@ test('removing an agent asks first, then deletes it', async () => {
   await userEvent.click(within(confirm).getByRole('button', { name: 'Confirm remove' }))
   await waitFor(() => expect(sent(f, 'DELETE /api/observe/agents/pve-a')).toBeDefined())
   expect(await screen.findByText('Removed Proxmox A.')).toBeInTheDocument()
+})
+
+test('Mint another is held back, and says why, until the push receiver ships', async () => {
+  markMintCutOff('pve-a')
+  open([row(agent())], { 'GET /api/observe/push': pushOf('hub', { receiver_ready: false }) })
+  const again = await screen.findByRole('button', { name: 'Mint another token for Proxmox A' })
+  expect(again).toBeDisabled()
+  expect(again).toHaveAccessibleDescription(/push tokens become available when the push receiver ships/i)
+})
+
+test('the page notice region is mounted before it speaks, and only its text changes', async () => {
+  open([row(agent())], { 'DELETE /api/observe/agents/pve-a': res({ id: 'pve-a', removed: true, revoked_count: 1 }) })
+  await screen.findByText('Proxmox A')
+  const notice = screen.getAllByRole('status')[0]
+  expect(notice).toBeEmptyDOMElement()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Proxmox A' }))
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  expect(await screen.findByText('Removed Proxmox A.')).toBe(notice)
+})
+
+test('removing an agent drops the record of its cut-off mint', async () => {
+  markMintCutOff('pve-a')
+  open([row(agent())], { 'DELETE /api/observe/agents/pve-a': res({ id: 'pve-a', removed: true, revoked_count: 1 }) })
+  expect(await screen.findByText(/while it was being minted, or before you had copied it/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Proxmox A' }))
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  expect(await screen.findByText('Removed Proxmox A.')).toBeInTheDocument()
+  expect(mintsCutOff()).toEqual([])
+  expect(screen.queryByText(/while it was being minted, or before you had copied it/)).not.toBeInTheDocument()
 })
 
 test('the token list shows ids and dates only, and revoking asks for a second click', async () => {
@@ -269,6 +307,131 @@ test('a spoke is not told to store a token before the receiver ships', async () 
   expect(screen.queryByText(/observe-push-token/)).not.toBeInTheDocument()
 })
 
+test('Disable keeps an agent listed but not expected, and Enable expects it again', async () => {
+  const f = open([row(agent()), row(agent({ id: 'off', name: 'Off', expected: false }), { status: 'disabled', healthy: false })], {
+    'PATCH /api/observe/agents/pve-a': res({}), 'PATCH /api/observe/agents/off': res({}),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Disable Proxmox A' }))
+  await waitFor(() => expect(body(f, 'PATCH /api/observe/agents/pve-a')).toEqual({ expected: false }))
+  await userEvent.click(screen.getByRole('button', { name: 'Enable Off' }))
+  await waitFor(() => expect(body(f, 'PATCH /api/observe/agents/off')).toEqual({ expected: true }))
+})
+
+test('Config shows the install commands and each file with a copy button, and holds no token', async () => {
+  const writeText = vi.fn(async () => undefined)
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+  open([row(agent())], {
+    'GET /api/observe/agents/pve-a/config': res({
+      agent_id: 'pve-a', kind: 'node', ingest_url: 'https://hub.example.com',
+      config: 'prometheus.remote_write "hub" {}',
+      files: [
+        { name: 'config.alloy', mode: '0644', content: 'authorization = sys.env("HULL_INGEST_TOKEN")' },
+        { name: 'hull.env', mode: '0600', content: 'HULL_INGEST_TOKEN=' },
+      ],
+    }),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Config of Proxmox A' }))
+  expect(await screen.findByText('hull observe agent token mint pve-a')).toBeInTheDocument()
+  expect(screen.getByText('hull observe agent bundle pve-a --out ./pve-a-agent')).toBeInTheDocument()
+  expect(screen.getByText('https://hub.example.com')).toBeInTheDocument()
+  expect(screen.getByLabelText('config.alloy contents')).toHaveTextContent('sys.env("HULL_INGEST_TOKEN")')
+  expect(screen.getByText('File mode 0644')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Copy config.alloy' }))
+  expect(writeText).toHaveBeenCalledWith('authorization = sys.env("HULL_INGEST_TOKEN")')
+  await userEvent.click(screen.getByRole('button', { name: 'Copy command: hull observe agent token mint pve-a' }))
+  expect(writeText).toHaveBeenLastCalledWith('hull observe agent token mint pve-a')
+  await userEvent.click(screen.getByRole('tab', { name: 'hull.env' }))
+  expect(screen.getByLabelText('hull.env contents')).toHaveTextContent('HULL_INGEST_TOKEN=')
+  expect(screen.getByText('File mode 0600')).toBeInTheDocument()
+})
+
+test('the open config is read again after the agent changes, so it never shows the old settings', async () => {
+  const f = open([row(agent())], {
+    'GET /api/observe/agents/pve-a/config': res({
+      agent_id: 'pve-a', kind: 'node', ingest_url: 'https://hub.example.com', config: '',
+      files: [{ name: 'config.alloy', mode: '0644', content: 'a' }],
+    }),
+    'PATCH /api/observe/agents/pve-a': res(agent({ expected: false })),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Config of Proxmox A' }))
+  await screen.findByLabelText('config.alloy contents')
+  expect(sentCount(f, 'GET /api/observe/agents/pve-a/config')).toBe(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Disable Proxmox A' }))
+  await waitFor(() => expect(sentCount(f, 'GET /api/observe/agents/pve-a/config')).toBe(2))
+  expect(await screen.findByLabelText('config.alloy contents')).toBeInTheDocument()
+})
+
+test('a config the hub cannot render says why, in the server\u2019s words', async () => {
+  open([row(agent())], { 'GET /api/observe/agents/pve-a/config': res({ code: 'conflict', message: 'this hub has no URL an agent can push to' }, 409) })
+  await userEvent.click(await screen.findByRole('button', { name: 'Config of Proxmox A' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('this hub has no URL an agent can push to')
+})
+
+test('a host that is not a hub offers no Config for a leftover agent', async () => {
+  open([row(agent())], {}, 'off')
+  expect(await screen.findByRole('button', { name: 'Remove Proxmox A' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Config of Proxmox A' })).not.toBeInTheDocument()
+})
+
+test('leaving the page mid-mint is remembered by agent id only, and the next visit offers to mint again', async () => {
+  let release: (v: ReturnType<typeof res>) => void = () => {}
+  const held = new Promise<ReturnType<typeof res>>((r) => { release = r })
+  const answer = res({ id: 9, agent_id: 'pve-a', created_at: '2026-12-17T10:00:00Z', value: SECRET }, 201)
+  const read = vi.spyOn(answer, 'json') // the client reads the body only once the request has been answered
+  const f = open([row(agent())], { [MINT]: (() => held) as never })
+  const first = await screen.findByRole('button', { name: 'Mint token for Proxmox A' })
+  await userEvent.click(first)
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Mint token' }))
+  await waitFor(() => expect(sentCount(f, MINT)).toBe(1))
+  expect(mintsCutOff()).toEqual([])
+  cleanup() // the route changes away: the dialog unmounts with the request in flight
+  expect(mintsCutOff()).toEqual(['pve-a'])
+  release(answer)
+  await waitFor(() => expect(read).toHaveBeenCalled())
+  await act(async () => { await read.mock.results[0].value; await new Promise((r) => setTimeout(r, 0)) })
+  expect(mintsCutOff()).toEqual(['pve-a']) // the late answer changes nothing: the cut-off is still on record
+  expect(document.body).not.toHaveTextContent(SECRET)
+
+  open([row(agent())]) // coming back
+  expect(await screen.findByText(/while it was being minted, or before you had copied it/)).toBeInTheDocument()
+  expect(document.body).not.toHaveTextContent(SECRET)
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss the notice for Proxmox A' }))
+  expect(screen.queryByText(/while it was being minted, or before you had copied it/)).not.toBeInTheDocument()
+  expect(mintsCutOff()).toEqual([])
+})
+
+test('the agent list is read again every 30 s, so a status does not go stale on screen', async () => {
+  const spy = vi.spyOn(window, 'setInterval')
+  let calls = 0
+  const f = open([], {
+    [AGENTS]: (() => (++calls === 1 ? res([row(agent())]) : res([row(agent(), { status: 'stale', healthy: false })]))) as never,
+  })
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
+  await waitFor(() => expect(spy.mock.calls.some((c) => c[1] === FLEET_POLL_MS)).toBe(true))
+  act(() => { for (const c of spy.mock.calls.filter((x) => x[1] === FLEET_POLL_MS)) (c[0] as () => void)() })
+  await waitFor(() => expect(sentCount(f, AGENTS)).toBe(2))
+  expect(await screen.findByText('silent')).toBeInTheDocument()
+  expect(screen.queryByText('pushing')).not.toBeInTheDocument()
+})
+
+test('closing the dialog yourself is not a cut-off, and a token still unseen asks before the tab closes', async () => {
+  open([row(agent())], {
+    [MINT]: res({ id: 3, agent_id: 'pve-a', created_at: '2026-12-17T10:00:00Z', value: SECRET }, 201, { 'Cache-Control': 'no-store' }),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Mint token for Proxmox A' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Mint token' }))
+  await within(dialog).findByLabelText('New push token')
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true) // the only copy is on screen
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+  expect(mintsCutOff()).toEqual([])
+  const after = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(after)
+  expect(after.defaultPrevented).toBe(false)
+})
+
 test('a hub URL that the browser would repair but the server refuses is stopped before anything is sent', async () => {
   const f = open([], { 'PUT /api/settings/federation': res({}) }, 'spoke', { hub_url: 'https://hub.example.com' })
   const url = await screen.findByLabelText('Hub URL')
@@ -293,6 +456,23 @@ test('when the agent list cannot be refreshed, the last list stays but its statu
   expect(await screen.findByText('status unknown')).toBeInTheDocument()
   expect(screen.queryByText('pushing')).not.toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent(/boom.*last one received/)
+})
+
+test('a disabled agent keeps its neutral look when the list cannot be refreshed, and the others read unknown', async () => {
+  let calls = 0
+  const off = row(agent({ id: 'off', name: 'Off', expected: false }), { status: 'disabled', healthy: false, live_count: 1 })
+  open([], {
+    [AGENTS]: (() => (++calls === 1 ? res([row(agent()), off]) : res({ code: 'internal', message: 'boom' }, 500))) as never,
+    'DELETE /api/observe/agents/off': res({ id: 'off', removed: true, revoked_count: 1 }),
+  })
+  expect(await screen.findByText('pushing')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Off' })) // the list is read again after it, and fails
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  expect(await screen.findByText('status unknown')).toBeInTheDocument()
+  const items = within(screen.getByRole('list', { name: 'Observe agents' })).getAllByRole('listitem')
+  expect(within(items[0]).getByText('status unknown')).toBeInTheDocument()
+  expect(within(items[1]).getByText('disabled')).toBeInTheDocument()
+  expect(within(items[1]).queryByText('status unknown')).not.toBeInTheDocument()
 })
 
 test('a host that is not a hub cannot add agents, and says how', async () => {

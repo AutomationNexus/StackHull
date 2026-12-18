@@ -3,17 +3,21 @@ import { Link } from 'react-router'
 import { api, fieldMessage, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
+import { useReloadEvery } from '../../hooks/useReloadEvery'
+import { HealthBadge } from '../../components/observe/HealthBadge'
+import { AgentConfigPanel } from '../../components/observe/AgentConfigPanel'
 import { MintTokenDialog } from '../../components/observe/MintTokenDialog'
+import { clearMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
 import { Alert } from '../../components/ui/Alert'
-import { Badge, type Tone } from '../../components/ui/Badge'
+import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Field, Input, Select, Toggle } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import {
-  DEFAULT_SILENT_S, EMPTY_DRAFT, KIND_LABEL, agentOf, baseUrlError, draftErrors, draftOf, patchOf, receipt,
-  type AgentRow, type Draft, type Kind, type Receipt,
+  DEFAULT_SILENT_S, EMPTY_DRAFT, FLEET_POLL_MS, KIND_LABEL, STATUS_CHIP, agentOf, baseUrlError, draftErrors, draftOf, healthChip, patchOf,
+  shownStatus, type AgentRow, type Draft, type Kind,
 } from '../../lib/observe'
 import { ago, when } from '../dashboard/format'
 
@@ -44,19 +48,12 @@ const RETENTION_DEFAULT: Record<'hub' | 'other', { metrics: number; logs: number
 }
 const RETENTION_MAX = 3650
 
-const CHIP: Record<Receipt, { tone: Tone | undefined; text: string }> = {
-  ok: { tone: 'ok', text: 'pushing' },
-  never: { tone: 'warn', text: 'never pushed' },
-  'no-token': { tone: 'warn', text: 'no live token' },
-  silent: { tone: 'fail', text: 'silent' },
-  error: { tone: 'fail', text: 'push rejected' },
-  unknown: { tone: 'warn', text: 'status unknown' },
-}
 /** Said wherever push tokens are held back, so every mention of one reads the same. */
 const NO_RECEIVER = 'Agents can be registered now; push tokens become available when the push receiver ships.'
 const NO_RECEIVER_TIP = 'Push tokens become available when the push receiver ships.'
 
 const NOTICE_ID = 'observe-receiver-notice'
+const REFRESH_ON_FOCUS = { focusRefresh: true } as const
 const agentPath = (id: string) => `/api/observe/agents/${encodeURIComponent(id)}`
 
 /**
@@ -68,13 +65,16 @@ export function Observe() {
   const settings = useApi<Group>('/api/settings/observe')
   const federation = useApi<Federation>('/api/settings/federation')
   const push = useApi<Push>('/api/observe/push')
-  const agents = useApi<AgentRow[]>('/api/observe/agents')
+  // Status and health are the hub's measurement of the last minutes, so the list is read again, as Fleet's is.
+  const agents = useApi<AgentRow[]>('/api/observe/agents', REFRESH_ON_FOCUS)
   const [editing, setEditing] = useState<string | null>(null)
   // The agent is copied in when the dialog opens: the dialog (and a token it may be showing) must not vanish with a row.
   const [minting, setMinting] = useState<{ id: string; name: string } | null>(null)
   const [formKey, setFormKey] = useState(0)
   const [version, setVersion] = useState(0)
   const [flash, setFlash] = useState<string | null>(null)
+  // Agents whose token mint was cut off by leaving this page: the token may never have been shown. Read once on arrival.
+  const [cutOff, setCutOff] = useState<string[]>(() => mintsCutOff())
 
   const rows = agents.data ?? NO_ROWS
   const role = push.data?.role ?? federation.data?.values.role ?? 'off'
@@ -86,12 +86,16 @@ export function Observe() {
   const nameOf = (id: string) => rows.find((r) => r.agent.id === id)?.agent.name ?? id
   const editingRow = editing ? rows.find((r) => r.agent.id === editing) : undefined
 
+  useReloadEvery(agents.reload, agents.fetching, FLEET_POLL_MS)
+
   const refresh = () => { agents.reload(); push.reload(); setVersion((v) => v + 1) }
   const openForm = (id: string | null) => { setEditing(id); setFormKey((k) => k + 1); setFlash(null) }
   const saved = (message: string) => { refresh(); setEditing(null); setFormKey((k) => k + 1); setFlash(message) }
+  const dismissCutOff = (id: string) => { clearMintCutOff(id); setCutOff((c) => c.filter((x) => x !== id)) }
   const remove = async (id: string) => {
     const label = nameOf(id)
     await api(agentPath(id), { method: 'DELETE' })
+    dismissCutOff(id) // its tokens are revoked with it: a notice about one it never shows would only linger
     if (editing === id) openForm(null)
     refresh()
     setFlash(`Removed ${label}.`)
@@ -119,7 +123,21 @@ export function Observe() {
               {agents.error && (
                 <p role="alert">{`${agents.error} The list below is the last one received; its status is shown as unknown.`}</p>
               )}
-              {flash && <p role="status">{flash}</p>}
+              <p role="status">{flash}</p>
+              {rows.filter((r) => cutOff.includes(r.agent.id)).map((r) => (
+                <div key={r.agent.id} className="observe-cutoff">
+                  <Alert tone="warn">
+                    {`The push token for ${r.agent.name} may have been lost: you left this page while it was being minted, or before you had copied it. If you did not copy it, revoke the newest token under Tokens and mint another.`}
+                  </Alert>
+                  <div className="actions row">
+                    <Button size="sm" disabled={!receiverReady} aria-label={`Mint another token for ${r.agent.name}`}
+                      aria-describedby={receiverReady ? undefined : NOTICE_ID}
+                      onClick={() => setMinting({ id: r.agent.id, name: r.agent.name })}>Mint another</Button>
+                    <Button size="sm" variant="ghost" aria-label={`Dismiss the notice for ${r.agent.name}`}
+                      onClick={() => dismissCutOff(r.agent.id)}>Dismiss</Button>
+                  </div>
+                </div>
+              ))}
               {rows.length === 0 ? (
                 <EmptyState title="No agents yet">
                   {receiverReady
@@ -129,7 +147,7 @@ export function Observe() {
               ) : (
                 <ul className="nu-list" aria-label="Observe agents">
                   {rows.map((r) => (
-                    <AgentItem key={r.agent.id} row={r} silentS={silentS} known={known} receiverReady={receiverReady}
+                    <AgentItem key={r.agent.id} row={r} known={known} receiverReady={receiverReady} isHub={isHub}
                       version={version} onEdit={() => openForm(r.agent.id)}
                       onMint={() => setMinting({ id: r.agent.id, name: r.agent.name })}
                       onRemove={() => remove(r.agent.id)} onChanged={refresh} />
@@ -155,7 +173,8 @@ export function Observe() {
         </>
       ) : !settings.error && <Panel title="Agents" loading>{null}</Panel>}
       {minting && receiverReady && (
-        <MintTokenDialog agent={minting} onClose={() => setMinting(null)} onMinted={refresh} />
+        <MintTokenDialog agent={minting} onClose={() => setMinting(null)}
+          onMinted={() => { dismissCutOff(minting.id); refresh() }} />
       )}
     </div>
   )
@@ -249,12 +268,12 @@ function RolePanel({ federation, push, receiverReady, onSaved }: {
 }
 
 /** One agent: what it is, what its last push says, and its Edit, Mint token, Tokens and Remove. */
-function AgentItem({ row, silentS, known, receiverReady, version, onEdit, onMint, onRemove, onChanged }: {
+function AgentItem({ row, known, receiverReady, isHub, version, onEdit, onMint, onRemove, onChanged }: {
   row: AgentRow
-  silentS: number
   /** False when the list could not be refreshed: the status is then unknown, never the last one. */
   known: boolean
   receiverReady: boolean
+  isHub: boolean
   version: number
   onEdit: () => void
   onMint: () => void
@@ -264,13 +283,15 @@ function AgentItem({ row, silentS, known, receiverReady, version, onEdit, onMint
   const a = row.agent
   const [confirming, setConfirming] = useState(false)
   const [tokens, setTokens] = useState(false)
+  const [config, setConfig] = useState(false)
   const removal = useAction()
-  const state = known ? receipt(row, silentS) : 'unknown'
+  const toggle = useAction()
   const expected = a.expected ?? true
-  // An agent that is not expected is shown but never alerted on, so its silence is not a failure tone.
-  const chip = CHIP[state]
-  const tone = !expected && (state === 'silent' || state === 'never' || state === 'no-token' || state === 'unknown')
-    ? undefined : chip.tone
+  // The server settles the status and health (a disabled or token-less agent never reads as pushing or healthy,
+  // whatever its last push); this page only names them, and says unknown when the list could not be refreshed.
+  const chip = STATUS_CHIP[shownStatus(row, known)]
+  const health = healthChip(row, known)
+  const configId = `observe-config-${a.id}`
   const tokensId = `observe-tokens-${a.id}`
 
   return (
@@ -278,8 +299,8 @@ function AgentItem({ row, silentS, known, receiverReady, version, onEdit, onMint
       <div className="nu-head">
         <strong className="nu-name">{a.name}</strong>
         <Badge>{KIND_LABEL[a.kind]}</Badge>
-        <Badge tone={tone} dot>{chip.text}</Badge>
-        {!expected && <Badge>not expected</Badge>}
+        <Badge tone={chip.tone} dot>{chip.text}</Badge>
+        <HealthBadge chip={health} />
         <Badge tone={row.live_count > 0 ? 'ok' : 'warn'}>
           {`${row.live_count} live ${row.live_count === 1 ? 'token' : 'tokens'}`}
         </Badge>
@@ -301,9 +322,21 @@ function AgentItem({ row, silentS, known, receiverReady, version, onEdit, onMint
           onClick={onMint}>Mint token</Button>
         <Button size="sm" variant="ghost" aria-label={`Tokens of ${a.name}`} aria-expanded={tokens}
           aria-controls={tokensId} onClick={() => setTokens((t) => !t)}>Tokens</Button>
+        {isHub && (
+          <Button size="sm" variant="ghost" aria-label={`Config of ${a.name}`} aria-expanded={config}
+            aria-controls={configId} onClick={() => setConfig((c) => !c)}>Config</Button>
+        )}
+        <Button size="sm" variant="ghost" busy={toggle.pending} aria-label={`${expected ? 'Disable' : 'Enable'} ${a.name}`}
+          title={expected ? 'Keep it listed but stop alerting on it' : 'Alert on it again'}
+          onClick={() => void toggle.run(async () => {
+            await api(agentPath(a.id), { method: 'PATCH', body: { expected: !expected } })
+            onChanged()
+          })}>{expected ? 'Disable' : 'Enable'}</Button>
         <Button size="sm" variant="danger" aria-label={`Remove ${a.name}`}
           onClick={() => setConfirming(true)}>Remove</Button>
       </div>
+      {toggle.error && <p role="alert">{toggle.error}</p>}
+      {config && isHub && <AgentConfigPanel key={version} id={configId} agent={a} />}
       {tokens && <TokenList key={version} id={tokensId} agent={a} receiverReady={receiverReady} onChanged={onChanged} />}
       {confirming && (
         <div className="nu-confirm" role="alertdialog" aria-label={`Remove ${a.name}?`}>
@@ -437,8 +470,8 @@ function AgentForm({ rows, initial, receiverReady, onSaved, onCancel }: {
             onChange={(e) => set({ expected: e.target.checked })} />
         </div>
         <p className="observe-note">
-          An agent that is not expected stays listed but is never alerted on, which suits a host that is down on
-          purpose. {initial ? 'Its scrapes and probes are left as they are.'
+          An agent that is not expected is disabled: it stays listed but is never alerted on, which suits a host that
+          is down on purpose. {initial ? 'Its scrapes and probes are left as they are.'
             : `A new agent has no token${receiverReady ? ' until you mint one' : ' yet'}.`}
         </p>
         <div className="save-bar">
