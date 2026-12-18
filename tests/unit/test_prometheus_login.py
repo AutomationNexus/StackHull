@@ -377,3 +377,17 @@ def test_an_unreadable_compose_file_is_unknown_on_a_hub_and_elsewhere(cli, monke
     ctx = SimpleNamespace(db=rt.db, paths=rt.paths, settings=rt.settings, store=rt.store, secrets=rt.secrets)
     assert checks._web_config_rendered(ctx) is None  # no compose file: nothing to judge
     assert checks.check_ingest(ctx) is None  # not a hub: no warning
+
+
+def test_an_app_mode_route_never_carries_the_login():
+    """``mode="app"`` sits behind the app's own login, not StackHull's sign-in: the header is never added."""
+    from stackhull.render.traefik import _app_file
+
+    m = BUNDLED.get("prometheus")
+    m = m.model_copy(update={"auth": m.auth.model_copy(update={"allowed": ("sso", "app")})})
+    login = prometheus_login.header("pw-never-sent")
+    app_mode = _app_file(SimpleNamespace(manifest=m, auth_mode="app", extra_hosts=()), "example.com", login)
+    text = str(app_mode)
+    assert "Authorization" not in text and "-login" not in text and "pw-never-sent" not in text
+    sso = str(_app_file(SimpleNamespace(manifest=m, auth_mode="sso", extra_hosts=()), "example.com", login))
+    assert "Authorization" in sso and "app-prometheus-login@file" in sso  # the same call adds it behind the sign-in
