@@ -124,3 +124,61 @@ def test_token_mint_names_the_revoke_command_when_the_revoke_fails_too(cli, caps
     assert run_with(cli, fake, "observe", "agent", "token", "mint", "pve-a") == 1
     err = capsys.readouterr().err
     assert "still live" in err and "`hull observe agent token revoke pve-a 7`" in err and TOKEN not in err
+
+
+PUSH_TOKEN = "/api/observe/push/token"
+
+
+def _piped(monkeypatch, text):
+    import io
+
+    from stackhull.cli import commands
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(text))
+    monkeypatch.setattr(commands._common, "interactive", lambda: False)
+
+
+def test_push_token_set_reads_one_stdin_line_and_never_prints_it(cli, capsys, monkeypatch):
+    _piped(monkeypatch, f"{TOKEN}\r\nnext line\n")
+    fake = Fake({("PUT", PUSH_TOKEN): [jdoc({"token_present": True, "removed": False, "job_id": 7})]})
+    assert run_with(cli, fake, "federation", "push-token", "set") == 0
+    assert _bodies(fake, "PUT") == [(PUSH_TOKEN, {"token": TOKEN})]
+    out, err = capsys.readouterr()
+    assert "push token stored; queued a links sync (job 7)" in out
+    assert TOKEN not in out + err
+
+
+def test_push_token_set_asks_twice_with_echo_off_on_a_terminal(cli, capsys, monkeypatch):
+    import getpass
+
+    from stackhull.cli import commands
+
+    answers = iter([TOKEN, TOKEN + "x"])
+    monkeypatch.setattr(commands._common, "interactive", lambda: True)
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": next(answers))
+    fake = Fake({})
+    assert run_with(cli, fake, "federation", "push-token", "set") == 2  # the two answers differ
+    assert fake.calls == [] and "do not match" in capsys.readouterr().err
+
+
+def test_push_token_set_refuses_an_argument_and_an_empty_line(cli, capsys, monkeypatch):
+    _piped(monkeypatch, f"{TOKEN}\n")
+    fake = Fake({})
+    assert run_with(cli, fake, "federation", "push-token", "set", TOKEN) == 2
+    out, err = capsys.readouterr()
+    assert fake.calls == [] and "never taken from an argument" in err and TOKEN not in out + err
+    _piped(monkeypatch, "\n")
+    assert run_with(cli, fake, "federation", "push-token", "set") == 2
+    assert fake.calls == [] and "empty" in capsys.readouterr().err
+
+
+def test_push_token_clear_needs_yes_off_a_terminal(cli, capsys, monkeypatch):
+    _piped(monkeypatch, "")
+    fake = Fake({("DELETE", PUSH_TOKEN): [jdoc({"token_present": False, "removed": True, "job_id": 8}),
+                                          jdoc({"token_present": False, "removed": False, "job_id": None})]})  # fmt: skip
+    assert run_with(cli, fake, "federation", "push-token", "clear") == 2
+    assert fake.calls == [] and "--yes" in capsys.readouterr().err
+    assert run_with(cli, fake, "federation", "push-token", "clear", "--yes") == 0
+    assert "push token removed; queued a links sync (job 8)" in capsys.readouterr().out
+    assert run_with(cli, fake, "federation", "push-token", "clear", "--yes") == 0
+    assert "no push token was stored" in capsys.readouterr().out
