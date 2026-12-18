@@ -106,6 +106,16 @@ def test_a_stopped_sampler_omits_every_app_family(api):
         assert fam not in body
 
 
+def test_up_covers_installed_apps_only_and_help_names_the_limit_fallback(api):
+    _install(api, "sonarr")
+    _row(api, "sonarr", age=10)
+    _row(api, "leftover", age=10)  # a fresh row of an app that is not installed (any more)
+    body = _body(api)
+    assert 'hull_app_up{app="sonarr"} 1' in body and 'hull_app_up{app="leftover"}' not in body
+    assert 'hull_app_memory_bytes{app="leftover"} 100' in body
+    assert "without a limit counts the host's memory" in body
+
+
 def test_a_null_cpu_omits_only_that_sample(api):
     _row(api, "sonarr", age=10, cpu=None)
     body = _body(api)
@@ -118,7 +128,7 @@ def test_label_values_are_escaped(api):
     _row(api, 'we"ird\\app\nx', age=10)
     body = _body(api)
     assert_valid(body)
-    assert 'hull_app_up{app="we\\"ird\\\\app\\nx"} 1' in body
+    assert 'hull_app_memory_bytes{app="we\\"ird\\\\app\\nx"} 100' in body
     assert metrics_router.escape_label('a"b\\c\nd') == 'a\\"b\\\\c\\nd'
 
 

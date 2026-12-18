@@ -114,8 +114,8 @@ def _app_families(rt: Any) -> list[list[str]]:
 
     Rows come from the 60 s ``system.stats_sample`` schedule; a stale or missing row omits the app's series
     rather than repeating an old figure, and a row dated more than ``APP_FUTURE_S`` ahead (the clock stepped back)
-    is ignored rather than staying fresh until the clock catches up. ``hull_app_up`` is 1 for an app with a fresh row; an installed app
-    without one reads 0 only while the sampler itself is fresh (some app has a fresh row), so a sampler that
+    is ignored rather than staying fresh until the clock catches up. ``hull_app_up`` covers installed apps only: 1 with a fresh row, 0
+    without one, the 0 only while the sampler itself is fresh (some app has a fresh row), so a sampler that
     stopped omits the family instead of calling every app down. A family with no sample is left out.
     """
     now = _now()
@@ -128,12 +128,11 @@ def _app_families(rt: Any) -> list[list[str]]:
     cpu: list[Sample] = [({"app": a}, float(r[1])) for a, r in fresh.items() if r[1] is not None]
     up: list[Sample] = []
     if fresh:
-        up = sorted([({"app": a}, 1) for a in fresh] + [({"app": a}, 0) for a in _installed_ids(rt.db) if a not in fresh],
-                    key=lambda s: s[0]["app"])  # fmt: skip
+        up = [({"app": a}, 1 if a in fresh else 0) for a in _installed_ids(rt.db)]  # sorted by id
     specs = [
         ("app_cpu_percent", "CPU use of the app's containers, percent of one core summed.", cpu, "gauge"),
         ("app_memory_bytes", "Memory used by the app's containers.", [({"app": a}, r[2]) for a, r in fresh.items()], "gauge"),
-        ("app_memory_limit_bytes", "Memory limit of the app's containers summed; the host's memory when unlimited.",
+        ("app_memory_limit_bytes", "Memory limit of the app's containers summed; a container without a limit counts the host's memory.",
          [({"app": a}, r[3]) for a, r in fresh.items()], "gauge"),
         ("app_net_rx_bytes", "Network bytes received by the app's running containers since each started, summed. "
          "A gauge, not a counter: a container that restarts or stops lowers it.",
@@ -141,7 +140,7 @@ def _app_families(rt: Any) -> list[list[str]]:
         ("app_net_tx_bytes", "Network bytes sent by the app's running containers since each started, summed. "
          "A gauge, not a counter: a container that restarts or stops lowers it.",
          [({"app": a}, r[5]) for a, r in fresh.items()], "gauge"),
-        ("app_up", "1 when the app has running containers in the last stats round, else 0.", up, "gauge"),
+        ("app_up", "Installed apps only: 1 when the app had running containers in the last stats round, else 0.", up, "gauge"),
     ]  # fmt: skip
     return [_family(naming.metric(name), text, samples, kind) for name, text, samples, kind in specs if samples]
 
