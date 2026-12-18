@@ -59,7 +59,7 @@ from stackhull.core.scheduler import Interval
 from stackhull.core.runtime import bridge_endpoint
 from stackhull.core.secrets import SecretNotFound
 from stackhull.core.settings import ObserveAgent
-from stackhull.observe import agent_config, retention
+from stackhull.observe import agent_config, loki_login, prometheus_login, retention
 from stackhull.lifecycle import records
 
 log = logging.getLogger(__name__)
@@ -220,7 +220,10 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
     """
     restart = _restart_pending(rt)
     changed = False
-    kept_text = _retention_text(rt, retention.PROMETHEUS_APP)
+    # the template's prometheus.yml reads web.cred: a Prometheus rendered before its login keeps its file until the
+    # login redeploy renders both (``prometheus_login.ensure_on_upgrade``)
+    login = prometheus_login.rendered_with_login(rt.paths) is True
+    kept_text = _retention_text(rt, retention.PROMETHEUS_APP) if login else None
     on_disk = ctx.files.read("stack", retention.PROMETHEUS_FILE)
     if kept_text is not None and on_disk is not None and on_disk != kept_text.encode():
         _save_restart(rt, True)  # before the write: a sync cut off after it still restarts
@@ -303,8 +306,17 @@ def _retention_text(rt: Any, app_id: str) -> str | None:
 
 
 def sync_loki(rt: Any, ctx: Any) -> bool:
-    """Write ``loki.yml`` with this host's log retention; restart Loki only when the file's bytes changed."""
+    """Write ``loki.yml`` with this host's log retention; restart Loki only when the file's bytes changed.
+
+    Nothing is written while the rendered compose file has no login gateway (a host upgraded from 1.x before its
+    login redeploy ran, or one whose redeploy was skipped): the template's loopback listener needs the gateway.
+    """
     if ctx.files.read("stack", retention.LOKI_FILE) is None:  # the install renders it; never created here
+        return False
+    if loki_login.rendered_with_login(rt.paths) is not True:
+        # a Loki rendered before its gateway listens on :3100 itself; the template's loopback file would leave it
+        # unreachable until the login redeploy (``loki_login.ensure_on_upgrade``) renders the gateway beside it
+        log.info("loki retention left for after the login redeploy: its compose file has no gateway yet")
         return False
     text = _retention_text(rt, LOKI_APP)
     if text is None:

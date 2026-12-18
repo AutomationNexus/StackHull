@@ -20,7 +20,7 @@ from stackhull.core.settings import FederationSettings, ObserveSettings, SiteSet
 from stackhull.lifecycle import observe_sync
 from stackhull.links.reconcile import sync
 from stackhull.observe import agent_config as ac
-from stackhull.observe import retention
+from stackhull.observe import loki_login, prometheus_login, retention
 
 HUB = "https://hub.example.com"
 TOKEN = "hull_TEST_push_token_value"
@@ -47,12 +47,22 @@ def env(state_dir, tmp_path, monkeypatch, caplog):
                             (retention.LOKI_APP, retention.LOKI_FILE, retention.loki_config(14))):  # fmt: skip
         e.stack(app, name).parent.mkdir(parents=True, exist_ok=True)
         e.stack(app, name).write_bytes(text.encode())
+    _render_compose(e, with_login=True)
     observe_sync._reset_retry()
     sync(e.ctx())  # links loki -> alloy (and the metrics links); the baseline every test starts from
     e.baseline_restarts = e.docker_restarts()
     e.rt.docker.calls.clear()
     yield e
     observe_sync._reset_retry()
+
+
+def _render_compose(e, *, with_login):
+    """Write the two stores' compose files as a render with (or before) their logins left them."""
+    for app, flag in ((retention.PROMETHEUS_APP, prometheus_login.WEB_CONFIG_FLAG + "/etc/prometheus/web.yml"),
+                      (retention.LOKI_APP, loki_login.GATEWAY_FLAG)):  # fmt: skip
+        compose = e.rt.paths.stacks / app / "compose.yml"
+        compose.parent.mkdir(parents=True, exist_ok=True)
+        compose.write_text(f"services:\n  main:\n    command: [{flag if with_login else '--x'}]\n", encoding="utf-8")
 
 
 def spoke(env, *, token=True, hub_url=HUB, site="b", push_logs=True):
@@ -260,3 +270,23 @@ def test_a_config_the_install_did_not_render_is_never_created(env):
     env.settings(observe=ObserveSettings(retention_logs_days=7))
     sync(env.ctx())
     assert not env.stack("loki", retention.LOKI_FILE).exists() and env.count("loki") == 0
+
+
+def test_an_upgraded_store_without_its_login_keeps_its_old_config_until_the_login_redeploy(env):
+    # a 1.x render: Loki listens on :3100 itself and no gateway runs beside it; Prometheus has no web.cred yet
+    old_loki = retention.loki_config(14).replace("  http_listen_address: 127.0.0.1\n", "").replace("3101", "3100")
+    old_prom = "global:\n  scrape_interval: 30s\n"
+    env.stack("loki", retention.LOKI_FILE).write_text(old_loki, encoding="utf-8")
+    env.stack("prometheus", retention.PROMETHEUS_FILE).write_text(old_prom, encoding="utf-8")
+    _render_compose(env, with_login=False)
+    env.settings(observe=ObserveSettings(retention_metrics_days=30, retention_logs_days=7))
+    sync(env.ctx())
+    assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == old_loki
+    assert env.stack("prometheus", retention.PROMETHEUS_FILE).read_text(encoding="utf-8") == old_prom
+    assert env.count("loki") == 0 and env.count("prometheus") == 0
+    _render_compose(env, with_login=True)  # the login redeploy rendered the gateway and web.cred
+    sync(env.ctx())
+    assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(7)
+    assert env.stack("prometheus", retention.PROMETHEUS_FILE).read_text(encoding="utf-8") == \
+        retention.prometheus_config(30)
+    assert env.count("loki") == 1 and env.count("prometheus") == 1
