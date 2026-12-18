@@ -188,6 +188,51 @@ def test_a_bounded_number_of_pushes_per_agent_and_route(hub):
     assert hub.push().status_code == 204 and observe_ingest._busy == {}
 
 
+def test_two_metrics_pushes_of_one_agent_still_leave_a_slot_for_another(hub, monkeypatch):
+    """pve-a's two metrics pushes hold their slots; its logs push is refused at its share; pve-b's goes through."""
+    import threading
+
+    assert observe_ingest.PER_AGENT["metrics"] <= observe_ingest.SLOT_SHARE < observe_ingest.CONCURRENCY
+    inside, release, calls = threading.Semaphore(0), threading.Event(), []
+
+    def forward(_rt, body):
+        calls.append(body)
+        if len(calls) <= 2:  # pve-a's two pushes stay in the store call until released
+            inside.release()
+            assert release.wait(10)
+
+    monkeypatch.setattr(sinks, "forward_metrics", forward)
+    results: list[int] = []
+    pushers = [threading.Thread(target=lambda: results.append(hub.push().status_code)) for _ in range(2)]
+    for t in pushers:
+        t.start()
+    try:
+        assert inside.acquire(timeout=10) and inside.acquire(timeout=10)
+        assert observe_ingest._held == {"pve-a": 2}
+        logs = hub.push(LOGS)  # a global slot is free, but pve-a holds its whole share
+        assert logs.status_code == 429 and logs.headers["retry-after"] == observe_ingest.RETRY_AFTER_S
+        registry.add(hub.rt.store, {**AGENT, "id": "pve-b"}, actor="operator")
+        other = hub.push(token=tokens.mint(hub.rt.db, "pve-b").token)
+        assert other.status_code == 204
+    finally:
+        release.set()
+        for t in pushers:
+            t.join(10)
+    assert results == [204, 204] and observe_ingest._held == {} and observe_ingest._busy == {}
+
+
+def test_an_agent_never_holds_more_than_its_share_of_the_global_slots():
+    taken = [observe_ingest._take_slot("solo") for _ in range(observe_ingest.CONCURRENCY)]
+    try:
+        assert taken == [True] * observe_ingest.SLOT_SHARE + [False] * (observe_ingest.CONCURRENCY - observe_ingest.SLOT_SHARE)
+        assert observe_ingest._take_slot("other")
+        observe_ingest._give_slot("other")
+    finally:
+        for _ in range(observe_ingest.SLOT_SHARE):
+            observe_ingest._give_slot("solo")
+    assert "solo" not in observe_ingest._held
+
+
 def test_the_global_slot_is_taken_only_after_the_body_is_in(hub):
     slots = observe_ingest._slots
     taken = [slots.acquire(blocking=False) for _ in range(observe_ingest.CONCURRENCY)]

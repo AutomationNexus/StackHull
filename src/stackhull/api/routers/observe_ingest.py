@@ -26,6 +26,8 @@ caller is known:
    (``observe.quota``); after the decode in step 8, the same when its samples or lines are over theirs.
 7. 429 (``Retry-After: 5``) when ``CONCURRENCY`` pushes are already being decoded and forwarded: the global slot
    is taken only now, with the whole (at most 4 MiB, authenticated) body in hand, so a slow sender holds no slot.
+   One agent holds at most ``SLOT_SHARE`` of them at once (its metrics and logs pushes together), so the others
+   always find ``CONCURRENCY - SLOT_SHARE`` left.
 8. Decoded and rewritten in a worker thread: 400 malformed, 413 over a cap, 503 (``Retry-After: 5``) when the
    decode ran past its wall-clock budget (a loaded hub: the agent keeps the batch and retries). The rewritten push goes to the store
    over the bridge: 503 when it has no address, 502 when it fails, 400 when it refuses the data (so the agent
@@ -63,7 +65,8 @@ from stackhull.observe.limits import DEFAULT_LIMITS, TooLarge, TooSlow, WireErro
 log = logging.getLogger(__name__)
 router = APIRouter()  # the full paths live on the routes; see app.ROUTERS
 
-CONCURRENCY = 2
+CONCURRENCY = 4
+SLOT_SHARE = 2  # global slots one agent may hold at once: CONCURRENCY - SLOT_SHARE always stay for the others
 RETRY_AFTER_S = "5"
 RW_VERSION = "0.1.0"
 RW_PROTO = "prometheus.WriteRequest"  # the only proto= a remote-write 1.0 content type may name
@@ -72,9 +75,10 @@ BODY_DEADLINE_S = 60.0  # the whole body must arrive within this
 FLUSH_EVERY_S = 30.0  # receipts are written at most this often
 ERROR_EVERY_S = 30.0  # an agent's last_error is written at most this often
 _slots = threading.BoundedSemaphore(CONCURRENCY)
-_lock = threading.Lock()  # guards the four below
+_lock = threading.Lock()  # guards the five below
 PER_AGENT = {"metrics": 2, "logs": 1}  # pushes in progress at once per agent and route
 _busy: dict[tuple[str, str], int] = {}  # (agent, route) -> pushes in progress
+_held: dict[str, int] = {}  # agent -> global slots it holds (at most SLOT_SHARE)
 _receipts: dict[str, state.Push] = {}  # accepted pushes not yet written, the latest per agent
 _flushed_at = 0.0  # monotonic time of the last receipt write (0: the first accepted push writes at once)
 _error_at: dict[str, float] = {}  # monotonic time of each agent's last written last_error
@@ -268,6 +272,24 @@ def _process(rt: Any, agent: _Agent, what: str, body: bytes, work: Callable[[], 
     _receipt(rt, state.Push(agent.id, now_iso(), count, len(body)))
 
 
+def _take_slot(agent_id: str) -> bool:
+    """Take a global slot for ``agent_id`` unless it already holds ``SLOT_SHARE`` of them or none is free."""
+    with _lock:
+        if _held.get(agent_id, 0) >= SLOT_SHARE or not _slots.acquire(blocking=False):
+            return False
+        _held[agent_id] = _held.get(agent_id, 0) + 1
+    return True
+
+
+def _give_slot(agent_id: str) -> None:
+    with _lock:
+        if (left := _held.get(agent_id, 0) - 1) > 0:
+            _held[agent_id] = left
+        else:
+            _held.pop(agent_id, None)
+        _slots.release()
+
+
 async def _ingest(request: Request, app_id: str, what: str, check_headers: Callable[[Request], None],
                   work: Callable[[Any, _Agent, bytes], int]) -> Response:  # fmt: skip
     rt = request.app.state.runtime
@@ -296,12 +318,12 @@ async def _ingest(request: Request, app_id: str, what: str, check_headers: Calla
         except quota.OverQuota as exc:
             _record_error(rt, agent.id, f"{what} push {exc}")
             raise _over_quota(exc) from None
-        if not _slots.acquire(blocking=False):
+        if not _take_slot(agent.id):
             raise _busy_error()
         try:
             await to_thread.run_sync(_process, rt, agent, what, body, lambda: work(rt, agent, body))
         finally:
-            _slots.release()
+            _give_slot(agent.id)
     finally:
         with _lock:
             if (left := _busy.get(key, 0) - 1) > 0:
