@@ -8,9 +8,13 @@ datasource, so an unlink replaces the file with one that holds only ``deleteData
 is a no-op once the datasource is gone, survives every restart and is replaced by the next link of the same provider.
 
 The ``alert-sink`` link writes ``alerting/<tag>-<provider>.yml``: a webhook contact point that carries the provider's
-credential, so the file is written with the secret flag. The notification policy tree is not a hook's: the observe sync
-provisions it from the notification settings with contact points of its own, so no policy names a link's contact
-point and an unlink can always delete it. An unlink writes ``deleteContactPoints`` for the same uid.
+credential, so the file is written with the secret flag. An unlink writes ``deleteContactPoints`` for the same uid.
+
+The notification policy tree is not a hook's: the observe sync provisions it from the notification settings and from
+this link (it copies the sink's URL and credential into a contact point of its own), and the sync runs in the same
+links sync as the link. So while the link exists the tree is StackHull's and never names the link's contact point.
+Grafana refuses to delete a contact point a policy still uses; that can only happen when a tree from before the
+provisioned one (Grafana's own, edited by hand in 1.10) names it and no links sync has run since the upgrade.
 """
 
 from __future__ import annotations
