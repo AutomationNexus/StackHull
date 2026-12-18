@@ -72,7 +72,7 @@ export function AgentConfigPanel({ id, agent }: { id: string; agent: { id: strin
               <div role="tabpanel" aria-labelledby={`${prefix}-tab-${current.name}`}>
                 <div className="actions row">
                   <span className="nu-meta">{`File mode ${current.mode}`}</span>
-                  <CopyButton text={current.content} label={`Copy ${current.name}`} />
+                  <CopyButton key={current.name} text={current.content} label={`Copy ${current.name}`} />
                 </div>
                 <pre className="observe-file" role="region" tabIndex={0} aria-label={current.name}>{current.content}</pre>
               </div>

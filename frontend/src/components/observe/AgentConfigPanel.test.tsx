@@ -49,6 +49,15 @@ test('config.alloy opens first, and every file has its mode, a tab and a labelle
   expect(screen.getByRole('tabpanel')).toHaveAccessibleName('hull.env')
 })
 
+test('Copied. is said of the file just copied, and not carried to the next tab', async () => {
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => undefined) } })
+  open({ [KEY]: config(FILES) })
+  await userEvent.click(await screen.findByRole('button', { name: 'Copy config.alloy' }))
+  expect(await screen.findByText('Copied.')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('tab', { name: 'hull.env' }))
+  expect(screen.queryByText('Copied.')).not.toBeInTheDocument()
+})
+
 test('without a config.alloy the first file opens', async () => {
   open({ [KEY]: config([FILES[0]]) })
   expect(await screen.findByRole('region', { name: 'hull.env' })).toBeInTheDocument()
