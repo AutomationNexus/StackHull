@@ -60,6 +60,24 @@ test('a clipboard that refuses says to copy by hand, and the token stays selecta
   expect(screen.getByLabelText('New push token')).toHaveValue(SECRET)
 })
 
+test('the progress and copy notices are live regions that are there before they speak', async () => {
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => undefined) } })
+  const wait = held(minted)
+  open({ [MINT]: wait.route as never })
+  const progress = screen.getByRole('status')
+  expect(progress).toBeEmptyDOMElement()
+  await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))
+  expect(screen.getByRole('status')).toBe(progress)
+  expect(progress).toHaveTextContent('Minting the token')
+  await wait.answer()
+  const copy = await screen.findByRole('button', { name: 'Copy' })
+  const regions = screen.getAllByRole('status')
+  await userEvent.click(copy)
+  const copied = await screen.findByText('Copied.')
+  expect(copied).toHaveAttribute('role', 'status')
+  expect(regions).toContain(copied) // it was already there, empty, when the copy happened
+})
+
 test('Done forgets the token: it is gone from the page and a new dialog starts empty', async () => {
   const { onClose, view } = open()
   await userEvent.click(screen.getByRole('button', { name: 'Mint token' }))

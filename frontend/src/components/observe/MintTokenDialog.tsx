@@ -110,7 +110,7 @@ export function MintTokenDialog({ agent, onClose, onMinted }: {
           </p>
           {refused && <Alert tone="warn">{refused}</Alert>}
           {error && <p role="alert">{error}</p>}
-          {pending && <p role="status">Minting the token. Keep this window open until it is shown.</p>}
+          <p role="status">{pending ? 'Minting the token. Keep this window open until it is shown.' : ''}</p>
           <div className="actions">
             <Button variant="ghost" disabled={pending} onClick={close}>Cancel</Button>
             <Button variant="primary" busy={pending} onClick={() => void mint()}>Mint token</Button>
@@ -126,8 +126,9 @@ export function MintTokenDialog({ agent, onClose, onMinted }: {
             spellCheck={false} autoComplete="off" onFocus={(e) => e.currentTarget.select()} />
           <div className="actions row">
             <Button onClick={() => void copyValue()}>Copy</Button>
-            {copy === 'copied' && <span role="status">Copied.</span>}
-            {copy === 'failed' && <span role="status">Could not copy; select the token and copy it by hand.</span>}
+            <span role="status">
+              {copy === 'copied' ? 'Copied.' : copy === 'failed' ? 'Could not copy; select the token and copy it by hand.' : ''}
+            </span>
           </div>
           <div className="actions">
             <Button variant="primary" onClick={close}>Done</Button>

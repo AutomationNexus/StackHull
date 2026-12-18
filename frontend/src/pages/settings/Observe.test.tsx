@@ -157,6 +157,24 @@ test('removing an agent asks first, then deletes it', async () => {
   expect(await screen.findByText('Removed Proxmox A.')).toBeInTheDocument()
 })
 
+test('Mint another is held back, and says why, until the push receiver ships', async () => {
+  markMintCutOff('pve-a')
+  open([row(agent())], { 'GET /api/observe/push': pushOf('hub', { receiver_ready: false }) })
+  const again = await screen.findByRole('button', { name: 'Mint another token for Proxmox A' })
+  expect(again).toBeDisabled()
+  expect(again).toHaveAccessibleDescription(/push tokens become available when the push receiver ships/i)
+})
+
+test('the page notice region is mounted before it speaks, and only its text changes', async () => {
+  open([row(agent())], { 'DELETE /api/observe/agents/pve-a': res({ id: 'pve-a', removed: true, revoked_count: 1 }) })
+  await screen.findByText('Proxmox A')
+  const notice = screen.getAllByRole('status')[0]
+  expect(notice).toBeEmptyDOMElement()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Proxmox A' }))
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  expect(await screen.findByText('Removed Proxmox A.')).toBe(notice)
+})
+
 test('removing an agent drops the record of its cut-off mint', async () => {
   markMintCutOff('pve-a')
   open([row(agent())], { 'DELETE /api/observe/agents/pve-a': res({ id: 'pve-a', removed: true, revoked_count: 1 }) })
@@ -316,14 +334,14 @@ test('Config shows the install commands and each file with a copy button, and ho
   expect(await screen.findByText('hull observe agent token mint pve-a')).toBeInTheDocument()
   expect(screen.getByText('hull observe agent bundle pve-a --out ./pve-a-agent')).toBeInTheDocument()
   expect(screen.getByText('https://hub.example.com')).toBeInTheDocument()
-  expect(screen.getByRole('region', { name: 'config.alloy' })).toHaveTextContent('sys.env("HULL_INGEST_TOKEN")')
+  expect(screen.getByLabelText('config.alloy contents')).toHaveTextContent('sys.env("HULL_INGEST_TOKEN")')
   expect(screen.getByText('File mode 0644')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Copy config.alloy' }))
   expect(writeText).toHaveBeenCalledWith('authorization = sys.env("HULL_INGEST_TOKEN")')
   await userEvent.click(screen.getByRole('button', { name: 'Copy command: hull observe agent token mint pve-a' }))
   expect(writeText).toHaveBeenLastCalledWith('hull observe agent token mint pve-a')
   await userEvent.click(screen.getByRole('tab', { name: 'hull.env' }))
-  expect(screen.getByRole('region', { name: 'hull.env' })).toHaveTextContent('HULL_INGEST_TOKEN=')
+  expect(screen.getByLabelText('hull.env contents')).toHaveTextContent('HULL_INGEST_TOKEN=')
   expect(screen.getByText('File mode 0600')).toBeInTheDocument()
 })
 
@@ -336,11 +354,11 @@ test('the open config is read again after the agent changes, so it never shows t
     'PATCH /api/observe/agents/pve-a': res(agent({ expected: false })),
   })
   await userEvent.click(await screen.findByRole('button', { name: 'Config of Proxmox A' }))
-  await screen.findByRole('region', { name: 'config.alloy' })
+  await screen.findByLabelText('config.alloy contents')
   expect(sentCount(f, 'GET /api/observe/agents/pve-a/config')).toBe(1)
   await userEvent.click(screen.getByRole('button', { name: 'Disable Proxmox A' }))
   await waitFor(() => expect(sentCount(f, 'GET /api/observe/agents/pve-a/config')).toBe(2))
-  expect(await screen.findByRole('region', { name: 'config.alloy' })).toBeInTheDocument()
+  expect(await screen.findByLabelText('config.alloy contents')).toBeInTheDocument()
 })
 
 test('a config the hub cannot render says why, in the server\u2019s words', async () => {

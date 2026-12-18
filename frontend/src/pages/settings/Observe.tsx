@@ -123,7 +123,7 @@ export function Observe() {
               {agents.error && (
                 <p role="alert">{`${agents.error} The list below is the last one received; its status is shown as unknown.`}</p>
               )}
-              {flash && <p role="status">{flash}</p>}
+              <p role="status">{flash}</p>
               {rows.filter((r) => cutOff.includes(r.agent.id)).map((r) => (
                 <div key={r.agent.id} className="observe-cutoff">
                   <Alert tone="warn">
@@ -131,6 +131,7 @@ export function Observe() {
                   </Alert>
                   <div className="actions row">
                     <Button size="sm" disabled={!receiverReady} aria-label={`Mint another token for ${r.agent.name}`}
+                      aria-describedby={receiverReady ? undefined : NOTICE_ID}
                       onClick={() => setMinting({ id: r.agent.id, name: r.agent.name })}>Mint another</Button>
                     <Button size="sm" variant="ghost" aria-label={`Dismiss the notice for ${r.agent.name}`}
                       onClick={() => dismissCutOff(r.agent.id)}>Dismiss</Button>

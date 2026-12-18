@@ -38,13 +38,13 @@ test('it lists the install commands by agent id, without a token or an address',
   expect(list.textContent).not.toMatch(/hull_push_|https?:/)
 })
 
-test('config.alloy opens first, and every file has its mode, a tab and a labelled region', async () => {
+test('config.alloy opens first, and every file has its mode, a tab and a labelled, focusable body', async () => {
   open({ [KEY]: config(FILES) })
-  expect(await screen.findByRole('region', { name: 'config.alloy' })).toHaveTextContent('sys.env("HULL_INGEST_TOKEN")')
+  expect(await screen.findByLabelText('config.alloy contents')).toHaveTextContent('sys.env("HULL_INGEST_TOKEN")')
   expect(screen.getByText('File mode 0644')).toBeInTheDocument()
   expect(screen.getByRole('tab', { name: 'config.alloy' })).toHaveAttribute('aria-selected', 'true')
   await userEvent.click(screen.getByRole('tab', { name: 'hull.env' }))
-  expect(screen.getByRole('region', { name: 'hull.env' })).toHaveTextContent('HULL_INGEST_TOKEN=')
+  expect(screen.getByLabelText('hull.env contents')).toHaveTextContent('HULL_INGEST_TOKEN=')
   expect(screen.getByText('File mode 0600')).toBeInTheDocument()
   expect(screen.getByRole('tabpanel')).toHaveAccessibleName('hull.env')
 })
@@ -58,9 +58,29 @@ test('Copied. is said of the file just copied, and not carried to the next tab',
   expect(screen.queryByText('Copied.')).not.toBeInTheDocument()
 })
 
+test('the live regions are mounted before they speak, and only their text changes', async () => {
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => undefined) } })
+  open({ [KEY]: config(FILES) })
+  await screen.findByLabelText('config.alloy contents')
+  const regions = screen.getAllByRole('status')
+  expect(regions.length).toBeGreaterThan(0)
+  for (const r of regions) expect(r).toBeEmptyDOMElement()
+  await userEvent.click(screen.getByRole('button', { name: 'Copy config.alloy' }))
+  await screen.findByText('Copied.')
+  expect(screen.getAllByRole('status')).toEqual(regions) // the same elements, not new ones
+  expect(regions.filter((r) => r.textContent === 'Copied.')).toHaveLength(1)
+})
+
+test('the file body is focusable and named by its file', async () => {
+  open({ [KEY]: config(FILES) })
+  const body = await screen.findByLabelText('config.alloy contents')
+  expect(body).toHaveAttribute('tabindex', '0')
+  expect(body).not.toHaveAttribute('role')
+})
+
 test('without a config.alloy the first file opens', async () => {
   open({ [KEY]: config([FILES[0]]) })
-  expect(await screen.findByRole('region', { name: 'hull.env' })).toBeInTheDocument()
+  expect(await screen.findByLabelText('hull.env contents')).toBeInTheDocument()
 })
 
 test('Copy puts the file or the command on the clipboard and says so', async () => {

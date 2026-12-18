@@ -20,8 +20,10 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   return (
     <>
       <Button size="sm" aria-label={label} onClick={() => void copy()}>Copy</Button>
-      {state === 'copied' && <span role="status">Copied.</span>}
-      {state === 'failed' && <span role="status">Could not copy; select the text and copy it by hand.</span>}
+      {/* mounted before it speaks: a live region that appears with its text is often not announced */}
+      <span role="status">
+        {state === 'copied' ? 'Copied.' : state === 'failed' ? 'Could not copy; select the text and copy it by hand.' : ''}
+      </span>
     </>
   )
 }
@@ -46,7 +48,7 @@ export function AgentConfigPanel({ id, agent }: { id: string; agent: { id: strin
 
   return (
     <div id={id} className="observe-config">
-      {config.loading && <p className="nu-meta muted" role="status">{`Reading the config of ${agent.name}…`}</p>}
+      <p className="nu-meta muted" role="status">{config.loading ? `Reading the config of ${agent.name}…` : ''}</p>
       {config.error && <p role="alert">{config.error}</p>}
       {config.data && (
         <>
@@ -74,7 +76,7 @@ export function AgentConfigPanel({ id, agent }: { id: string; agent: { id: strin
                   <span className="nu-meta">{`File mode ${current.mode}`}</span>
                   <CopyButton key={current.name} text={current.content} label={`Copy ${current.name}`} />
                 </div>
-                <pre className="observe-file" role="region" tabIndex={0} aria-label={current.name}>{current.content}</pre>
+                <pre className="observe-file" tabIndex={0} aria-label={`${current.name} contents`}>{current.content}</pre>
               </div>
             </>
           )}
