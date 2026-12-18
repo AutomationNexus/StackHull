@@ -199,15 +199,22 @@ def test_a_relinked_log_store_keeps_the_hub_section(env):
     text = env.config()
     store = {"data": text.encode()}
 
+    creds = {}
+
     def write(root, rel, data, **kw):
+        if rel != obs.ALLOY_FILE:  # the Loki login's credential file
+            creds[rel] = data
+            return False
         changed, store["data"] = data.encode() != store["data"], data.encode()
         return changed
 
-    ctx = SimpleNamespace(files=SimpleNamespace(read=lambda root, rel: store["data"], write=write))
+    ctx = SimpleNamespace(files=SimpleNamespace(read=lambda root, rel: store["data"], write=write,
+                                                remove=lambda root, rel: creds.pop(rel, None) is not None))  # fmt: skip
     url = obs.alloy_parse(text)[0]
     host, port = url.removeprefix("http://").split("/", 1)[0].split(":")
     provider = SimpleNamespace(provides=SimpleNamespace(auth=None, port=int(port), path="/"), port=int(port),
-                               alias=host, name="Loki", id="loki")  # fmt: skip
+                               alias=host, name="Loki", id="loki",
+                               secret=lambda name: env.rt.secrets.get(f"loki.{name}"))  # fmt: skip
     hooks.link_log_store(ctx, provider)
     assert store["data"].decode() == text  # the same provider again: the same bytes, hub section kept
     provider.alias = "loki-two"

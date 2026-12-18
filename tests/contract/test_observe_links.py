@@ -49,7 +49,7 @@ def test_the_whole_observe_stack_wires_itself(state_dir, tmp_path, monkeypatch):
     assert sorted((r.consumer, r.capability, r.provider, r.status) for r in report.results) == [
         (*row, "ok") for row in expected]
     assert sorted(p.name for p in env.stack("prometheus", "scrape").iterdir()) == [
-        "alloy.yml", "loki.yml", "traefik.yml"]
+        "alloy.yml", "loki.cred", "loki.yml", "traefik.yml"]  # Loki's /metrics asks for its gateway login
     (loki_ds,) = yaml.safe_load(env.stack("grafana", "datasources/hull-loki.yml").read_text(encoding="utf-8"))["datasources"]
     assert (loki_ds["type"], loki_ds["uid"], loki_ds["url"], loki_ds["isDefault"]) == (
         "loki", "hull-loki", "http://loki:3100", False)  # the real Loki: a working datasource, never the default
@@ -82,7 +82,7 @@ def test_the_whole_observe_stack_with_ntfy_wires_itself(state_dir, tmp_path, mon
     assert sorted((r.consumer, r.capability, r.provider, r.status) for r in report.results) == [
         (*row, "ok") for row in expected]
     assert sorted(p.name for p in env.stack("prometheus", "scrape").iterdir()) == [
-        "alloy.yml", "loki.yml", "ntfy.yml", "traefik.yml"]
+        "alloy.yml", "loki.cred", "loki.yml", "ntfy.yml", "traefik.yml"]
     assert "ntfy:9091" in env.stack("prometheus", "scrape/ntfy.yml").read_text(encoding="utf-8")  # the metrics listener
     point = yaml.safe_load(env.stack("grafana", "alerting/hull-ntfy.yml").read_text(encoding="utf-8"))
     (receiver,) = point["contactPoints"][0]["receivers"]
