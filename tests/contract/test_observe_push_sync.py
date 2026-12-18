@@ -16,6 +16,7 @@ import pytest
 from _observe_helpers import observe_env
 
 import stackhull.links.observe as obs
+from stackhull.core import locks
 from stackhull.core.settings import FederationSettings, ObserveSettings, SiteSettings
 from stackhull.lifecycle import observe_sync, records, stackfiles
 from stackhull.links.reconcile import sync
@@ -368,3 +369,40 @@ def test_prometheus_scrapes_a_loki_rendered_before_its_login_without_asking_to_s
     sync(env.ctx())
     assert env.stack("prometheus", obs.scrape_file("loki")).is_file()
     assert not env.stack("prometheus", obs.cred_file("loki")).exists()
+
+
+def test_a_loki_password_rotation_job_gives_alloy_the_new_value_before_loki_starts(env, monkeypatch):
+    """Through the real job lock list and ``ctx.locked``; the render, stop and compose up are stubbed."""
+    from stackhull.core.jobs import _KINDS, JobContext, JobRunner
+    from stackhull.lifecycle import rotate
+
+    cred = env.cred(loki_login.CRED_FILE)
+    assert cred.is_file()  # Alloy is linked to Loki with its login
+    old = cred.read_bytes()
+    seen: dict[str, object] = {}
+    params = {"app": "loki", "secret": "web_password"}
+    spec = _KINDS["secret.rotate"]
+    names = spec.locks(params, env.rt)
+    assert "app:alloy" in names and "app:loki" in names
+
+    def apply(ctx, m, name, new, plan, **kw):  # the compose up: Loki starts here
+        seen["cred_at_up"] = cred.read_bytes().decode()
+        seen["new"] = new
+        seen["locked"] = locks.held()
+        return SimpleNamespace(pending={"loki.web_password": (new, "password")}), None
+
+    monkeypatch.setattr(rotate, "_apply", apply)
+    monkeypatch.setattr(rotate, "stop_app", lambda *a, **k: None)
+    monkeypatch.setattr(rotate, "refuse_pending_join", lambda *a, **k: None)
+    monkeypatch.setattr(rotate.stack_net, "ensure_app", lambda *a, **k: None)
+    monkeypatch.setattr(rotate.alloc, "allocate_app", lambda *a, **k: None)
+    monkeypatch.setattr(rotate.stackfiles, "harvest", lambda *a, **k: None)
+    monkeypatch.setattr("stackhull.links.reconcile.on_secret_rotated", lambda *a, **k: None)
+    monkeypatch.setattr(loki_login, "after_rotation", lambda *a, **k: None)
+    monkeypatch.setattr(prometheus_login, "after_rotation", lambda *a, **k: None)
+    ctx = JobContext(JobRunner(env.rt), 1)
+    with ctx.locked(*names):
+        rotate.rotate_secret(ctx, "loki", "web_password")
+    assert seen["new"] and seen["cred_at_up"] == seen["new"] != old.decode()
+    assert {"app:loki", "app:alloy"} <= set(seen["locked"])
+    assert cred.read_bytes().decode() == seen["new"]
