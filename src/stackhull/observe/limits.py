@@ -41,9 +41,17 @@ class Limits:
     # compressed size (beyond RATIO_FLOOR bytes); a snappy block may hold at most this many literals and copies;
     # one request may make the protobuf reader yield at most ``max_fields`` fields in all (known or not); and one
     # remote-write series may hold at most this many samples and histograms together.
+    # Sizing: Alloy's remote write sends at most 2,000 samples per push (max_samples_per_send). A series of L
+    # labels costs 1 + 3L fields plus 3 per sample (the sample and its value and timestamp), so 2,000 one-sample
+    # series of up to 30 labels take about 2,000 x 94 = 188k fields: under ``max_fields``. Such a push is a few
+    # hundred KiB to about 1 MiB uncompressed. A snappy copy yields at most 64 bytes, so the decompressed cap
+    # (16 MiB) needs at least 262,144 operations of even an ideal encoder: ``max_snappy_ops`` sits just above it,
+    # and a 16 MiB push of ordinary data (shorter copies and literals) is refused (413) rather than parsed slowly.
+    # ``max_decode_s`` is a wall-clock backstop for the decode loops (checked every ``DEADLINE_EVERY`` steps).
     max_decompression_ratio: int = 32
-    max_snappy_ops: int = 1_000_000
-    max_fields: int = 1_000_000
+    max_snappy_ops: int = 300_000
+    max_fields: int = 200_000
+    max_decode_s: float = 3.0
     max_samples_per_series: int = 50_000
     # Sample and histogram timestamps (remote write: milliseconds since the epoch, the hub's clock). One more than
     # ``max_future_s`` ahead refuses the whole request (400): a skewed agent clock must be fixed, not stored. One
@@ -61,6 +69,7 @@ class Limits:
     quota_lines_per_min: int = 300_000
 
 
+DEADLINE_EVERY = 4096  # the decode loops read the clock once per this many fields or snappy operations
 RATIO_FLOOR = 64 * 1024  # a block this small may decompress to this many bytes whatever its own size
 
 

@@ -29,7 +29,7 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
-from stackhull.observe.limits import DEFAULT_LIMITS, RATIO_FLOOR, Limits, TooLarge, WireError
+from stackhull.observe.limits import DEADLINE_EVERY, DEFAULT_LIMITS, RATIO_FLOOR, Limits, TooLarge, WireError
 
 __all__ = [
     "LOKI_JSON",
@@ -104,6 +104,7 @@ def snappy_decode(
     max_output: int = DEFAULT_LIMITS.max_decompressed_bytes,
     max_ratio: int = DEFAULT_LIMITS.max_decompression_ratio,
     max_ops: int = DEFAULT_LIMITS.max_snappy_ops,
+    max_s: float = DEFAULT_LIMITS.max_decode_s,
 ) -> bytes:
     """Decode one snappy block, refusing a declared length over ``max_output`` before producing any output.
 
@@ -116,7 +117,7 @@ def snappy_decode(
         A truncated or over-long length, a literal or copy that runs past the input or the declared length, a copy
         offset of 0 or beyond what was produced so far, trailing bytes, or output shorter than declared.
     """
-    return _guard(_snappy_decode, bytes(data), max_output, max_ratio, max_ops)
+    return _guard(_snappy_decode, bytes(data), max_output, max_ratio, max_ops, max_s)
 
 
 def _snappy_decode(
@@ -124,7 +125,9 @@ def _snappy_decode(
     max_output: int,
     max_ratio: int = DEFAULT_LIMITS.max_decompression_ratio,
     max_ops: int = DEFAULT_LIMITS.max_snappy_ops,
+    max_s: float = DEFAULT_LIMITS.max_decode_s,
 ) -> bytes:
+    deadline = time.monotonic() + max_s
     n = len(src)
     declared = 0
     pos = 0
@@ -152,6 +155,8 @@ def _snappy_decode(
         ops += 1
         if ops > max_ops:
             raise TooLarge("snappy: too many literals and copies")
+        if ops % DEADLINE_EVERY == 0 and time.monotonic() > deadline:
+            raise TooLarge("snappy: the decode took too long")
         tag = src[pos]
         pos += 1
         kind = tag & 3
@@ -263,10 +268,11 @@ def read_varint(buf: bytes, pos: int, end: int) -> tuple[int, int]:
 class Budget:
     """How many more protobuf fields one request may make ``iter_fields`` yield (``Limits.max_fields``)."""
 
-    __slots__ = ("left",)
+    __slots__ = ("deadline", "left")
 
-    def __init__(self, fields: int) -> None:
+    def __init__(self, fields: int, max_s: float | None = None) -> None:
         self.left = fields
+        self.deadline = None if max_s is None else time.monotonic() + max_s  # a wall-clock backstop as well
 
 
 def iter_fields(buf: bytes, start: int = 0, end: int | None = None, budget: Budget | None = None) -> Iterator[Field]:
@@ -286,6 +292,8 @@ def iter_fields(buf: bytes, start: int = 0, end: int | None = None, budget: Budg
             budget.left -= 1
             if budget.left < 0:
                 raise TooLarge("protobuf: too many fields")
+            if budget.deadline is not None and budget.left % DEADLINE_EVERY == 0 and time.monotonic() > budget.deadline:
+                raise TooLarge("protobuf: the decode took too long")
         field_start = pos
         key, pos = read_varint(buf, pos, end)
         number, wire_type = key >> 3, key & 7
@@ -465,7 +473,7 @@ def _timestamp(buf: bytes, field: Field, budget: Budget) -> int:
 def _rewrite_write_request(buf: bytes, stamp: tuple[tuple[str, str], ...], limits: Limits) -> tuple[bytes, int]:
     if len(buf) > limits.max_decompressed_bytes:
         raise TooLarge("write request is over the decompressed cap")
-    budget = Budget(limits.max_fields)
+    budget = Budget(limits.max_fields, limits.max_decode_s)
     now = _now_ms()
     window = (now - limits.max_sample_age_s * 1000, now + limits.max_future_s * 1000)
     out = bytearray()
@@ -534,7 +542,7 @@ def rewrite_remote_write(
     if len(data) > limits.max_compressed_bytes:
         raise TooLarge("request body is over the compressed cap")
     raw = _guard(_snappy_decode, data, limits.max_decompressed_bytes, limits.max_decompression_ratio,
-                 limits.max_snappy_ops)  # fmt: skip
+                 limits.max_snappy_ops, limits.max_decode_s)  # fmt: skip
     return snappy_encode(_guard(_rewrite_write_request, raw, stamp, limits)[0])
 
 
@@ -585,8 +593,9 @@ def rewrite_loki_push(
 
 
 def _loki_from_protobuf(data: bytes, stamp: tuple[tuple[str, str], ...], limits: Limits) -> dict[str, Any]:
-    raw = _snappy_decode(data, limits.max_decompressed_bytes, limits.max_decompression_ratio, limits.max_snappy_ops)
-    budget = Budget(limits.max_fields)
+    raw = _snappy_decode(data, limits.max_decompressed_bytes, limits.max_decompression_ratio, limits.max_snappy_ops,
+                         limits.max_decode_s)  # fmt: skip
+    budget = Budget(limits.max_fields, limits.max_decode_s)
     streams: list[dict[str, Any]] = []
     lines = 0
     for field in iter_fields(raw, budget=budget):

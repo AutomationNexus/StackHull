@@ -218,7 +218,8 @@ async def _read_body(request: Request) -> bytes:
 
 
 def _metrics(rt: Any, agent: _Agent, body: bytes) -> int:
-    raw = wire.snappy_decode(body, max_output=DEFAULT_LIMITS.max_decompressed_bytes)
+    raw = wire.snappy_decode(body, max_output=DEFAULT_LIMITS.max_decompressed_bytes,
+                            max_ops=DEFAULT_LIMITS.max_snappy_ops, max_s=DEFAULT_LIMITS.max_decode_s)
     rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site)
     _quota.take(agent.id, "samples", samples, DEFAULT_LIMITS.quota_samples_per_min)
     sinks.forward_metrics(rt, wire.snappy_encode(rewritten))

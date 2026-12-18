@@ -335,3 +335,24 @@ def test_an_agent_over_its_quota_gets_429_with_retry_after(hub, monkeypatch, lim
     other = hub.push(path, token=tokens.mint(hub.rt.db, "pve-b").token)
     assert other.status_code in (204, 429)  # its own bucket: never held by pve-a's
     assert len(hub.sent["metrics" if path == METRICS else "logs"]) <= 2
+
+
+def test_the_decode_loops_stop_at_their_wall_clock_budget():
+    late = Limits(max_decode_s=-1.0)  # already past: the first clock check trips
+    raw = b"\x28\x00" * (2 * 4096)
+    with pytest.raises(TooLarge, match="took too long"):
+        wire.rewrite_write_request(raw, **HUB, limits=late)
+    assert wire.rewrite_write_request(b"\x28\x00" * 3000, **HUB, limits=late) == b""  # the clock is read only now and then
+    block = varint(1 + 4 * 5000) + b"\x00a" + b"\x01\x01" * 5000
+    with pytest.raises(TooLarge, match="took too long"):
+        wire.snappy_decode(block, max_s=-1.0)
+    assert wire.snappy_decode(block) == b"a" * (1 + 4 * 5000)
+
+
+def test_a_full_alloy_sized_push_fits_the_caps():
+    """2,000 series of 30 labels and one sample each (Alloy's default batch) decode within the field budget."""
+    labels = [("__name__", "node_cpu_seconds_total")] + [(f"label_{i:02d}", f"value-{i:04d}") for i in range(29)]
+    raw = write_request([time_series(labels, sample(float(n), 1000)) for n in range(2000)])
+    out, kept = wire.rewrite_write_request_counted(raw, **HUB)
+    assert kept == 2000
+    assert wire.snappy_decode(wire.snappy_encode(raw)) == raw
