@@ -152,7 +152,7 @@ def _series(out):
 
 
 def test_write_request_stamps_sorts_and_keeps_samples_byte_for_byte():
-    rest = sample(1.5, 1000) + sample(2.5, 2000) + ld(3, b"\x0a\x00exemplar") + ld(4, b"\x08\x01hist")
+    rest = sample(1.5, 1000) + sample(2.5, 2000) + ld(3, b"\x0a\x00exemplar") + ld(4, b"\x08\x01" + vf(15, 3000))
     ts = time_series([("job", "x"), ("site", "evil"), ("__name__", "up"), ("agent", "evil")], rest)
     meta = ld(1, b"\x08\x01") + ld(3, "help")
     raw = write_request([ts, time_series([("__name__", "b")])], ld(3, meta) + vf(9, 7))
@@ -453,3 +453,27 @@ def test_large_valid_payloads_stay_linear():
     assert wire.snappy_decode(big_rle) == b"a" * MIB
     series = [time_series([("__name__", f"m{i % 50}"), ("job", "j"), ("i", str(i))], sample(1.0, i)) for i in range(5000)]
     assert len(_series(wire.rewrite_write_request(write_request(series), **HUB))) == 5000
+
+
+def test_sample_timestamps_are_bounded_by_the_hub_clock(monkeypatch):
+    """Alloy sends milliseconds: recent ones pass, one over 10 minutes ahead is refused, an hour-old one dropped."""
+    import time
+
+    now = time.time_ns() // 1_000_000
+    monkeypatch.setattr(wire, "_now_ms", lambda: now)
+    hist = lambda ts: ld(4, b"\x08\x01" + vf(15, ts))  # noqa: E731
+    fresh = sample(1.0, now - 30_000) + sample(2.0, now + 5_000) + hist(now - 60_000)
+    out, kept = wire.rewrite_write_request_counted(write_request([time_series([("__name__", "up")], fresh)]), **HUB)
+    assert kept == 3 and _series(out)[0][1] == fresh
+    for ahead in (sample(1.0, now + 601_000), hist(now + 3_600_000)):
+        with pytest.raises(WireError, match="ahead of the hub's clock"):
+            wire.rewrite_write_request(write_request([time_series([("__name__", "up")], ahead)]), **HUB)
+    old = sample(1.0, now - 3_601_000)
+    mixed = time_series([("__name__", "up")], old + sample(2.0, now))
+    gone = time_series([("__name__", "gone")], old + hist(now - 7_200_000))
+    out, kept = wire.rewrite_write_request_counted(write_request([mixed, gone]), **HUB)
+    assert kept == 1 and [(labels[0][1], rest) for labels, rest in _series(out)] == [("up", sample(2.0, now))]
+    negative = sample(1.0, (1 << 64) - 1)  # int64 -1: a negative int64 is far in the past, never a huge future value
+    assert wire.rewrite_write_request(write_request([time_series([("__name__", "x")], negative)]), **HUB) == b""
+    custom = Limits(max_sample_age_s=7_200)
+    assert wire.rewrite_write_request_counted(write_request([gone]), **HUB, limits=custom)[1] == 2  # a wider window keeps both

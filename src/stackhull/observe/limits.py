@@ -45,6 +45,13 @@ class Limits:
     max_snappy_ops: int = 1_000_000
     max_fields: int = 1_000_000
     max_samples_per_series: int = 50_000
+    # Sample and histogram timestamps (remote write: milliseconds since the epoch, the hub's clock). One more than
+    # ``max_future_s`` ahead refuses the whole request (400): a skewed agent clock must be fixed, not stored. One
+    # older than ``max_sample_age_s`` is dropped (and a series left with none is dropped whole): Prometheus' head
+    # takes samples down to about an hour behind its newest one (half its 2 h block, out-of-order window 0), so an
+    # older sample would only make it refuse the whole push, and the agent drop every newer sample with it.
+    max_future_s: int = 600
+    max_sample_age_s: int = 3_600
 
 
 RATIO_FLOOR = 64 * 1024  # a block this small may decompress to this many bytes whatever its own size

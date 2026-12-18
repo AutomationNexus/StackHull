@@ -202,3 +202,14 @@ def _live_join_locks(request, monkeypatch):
             return real(rt, app_id)
 
     monkeypatch.setattr(stack_net, "reapply_app", reapply_app)
+
+
+WIRE_NOW_MS = 1_000_000  # the hub clock the observe codec sees in tests: the wire helpers' small timestamps are recent
+
+
+@pytest.fixture(autouse=True)
+def _wire_clock(monkeypatch):
+    """Pin the remote-write codec's clock, so samples stamped a few seconds after the epoch are neither old nor ahead."""
+    from stackhull.observe import wire
+
+    monkeypatch.setattr(wire, "_now_ms", lambda: WIRE_NOW_MS)

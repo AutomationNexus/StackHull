@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
@@ -442,10 +443,31 @@ def rewrite_write_request_counted(
     return _guard(_rewrite_write_request, bytes(raw), stamp, limits)
 
 
+def _now_ms() -> int:
+    """Return the hub's clock in remote-write units (milliseconds since the epoch)."""
+    return time.time_ns() // 1_000_000
+
+
+_SAMPLE_TS = {2: 2, 4: 15}  # TimeSeries field (sample, histogram) -> its timestamp field (int64 ms)
+
+
+def _timestamp(buf: bytes, field: Field, budget: Budget) -> int:
+    """Return the int64 timestamp of a sample or histogram (the last one wins, as in protobuf; 0 when absent)."""
+    _expect(field, WIRE_LEN, "sample" if field.number == 2 else "histogram")
+    ts = 0
+    for inner in iter_fields(buf, field.value_start, field.end, budget):
+        if inner.number == _SAMPLE_TS[field.number]:
+            _expect(inner, WIRE_VARINT, "timestamp")
+            ts = inner.value - (1 << 64) if inner.value >= 1 << 63 else inner.value
+    return ts
+
+
 def _rewrite_write_request(buf: bytes, stamp: tuple[tuple[str, str], ...], limits: Limits) -> tuple[bytes, int]:
     if len(buf) > limits.max_decompressed_bytes:
         raise TooLarge("write request is over the decompressed cap")
     budget = Budget(limits.max_fields)
+    now = _now_ms()
+    window = (now - limits.max_sample_age_s * 1000, now + limits.max_future_s * 1000)
     out = bytearray()
     series = samples = 0
     for field in iter_fields(buf, budget=budget):
@@ -455,17 +477,20 @@ def _rewrite_write_request(buf: bytes, stamp: tuple[tuple[str, str], ...], limit
         series += 1
         if series > limits.max_series:
             raise TooLarge("too many series")
-        body, kept = _rewrite_series(buf, field.value_start, field.end, stamp, limits, budget)
+        body, kept = _rewrite_series(buf, field.value_start, field.end, stamp, limits, budget, window)
+        if body is None:  # every sample of it was too old
+            continue
         out += _len_field(1, body)
         samples += kept
     return bytes(out), samples
 
 
 def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, str], ...], limits: Limits,
-                    budget: Budget) -> tuple[bytes, int]:  # fmt: skip
+                    budget: Budget, window: tuple[int, int]) -> tuple[bytes | None, int]:  # fmt: skip
+    """Rewrite one series; ``(None, 0)`` when it had samples and every one was older than ``window`` allows."""
     labels: dict[str, str] = {}
     rest = bytearray()
-    samples = 0
+    samples = kept = 0
     for field in iter_fields(buf, start, end, budget):
         if field.number == 1:
             _expect(field, WIRE_LEN, "label")
@@ -476,6 +501,12 @@ def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, st
             samples += 1
             if samples > limits.max_samples_per_series:
                 raise TooLarge("too many samples in one series")
+            ts = _timestamp(buf, field, budget)
+            if ts > window[1]:
+                raise WireError(f"a sample timestamp is more than {limits.max_future_s} s ahead of the hub's clock")
+            if ts < window[0]:
+                continue  # too old for Prometheus' head: dropped here rather than failing the whole push
+            kept += 1
         # samples (2), exemplars (3), histograms (4) and anything else: byte for byte
         rest += buf[field.start : field.end]
     final = _stamped(labels, stamp, limits)
@@ -484,8 +515,10 @@ def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, st
     out = bytearray()
     for name, value in final.items():
         out += _len_field(1, _len_field(1, name.encode("utf-8")) + _len_field(2, value.encode("utf-8")))
+    if samples and not kept:
+        return None, 0
     out += rest
-    return bytes(out), samples
+    return bytes(out), kept
 
 
 def rewrite_remote_write(
