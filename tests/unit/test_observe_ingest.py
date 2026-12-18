@@ -310,6 +310,41 @@ def test_identity_comes_from_the_token_record_only(hub):
     assert state.get(hub.rt.db, "pve-a") is None
 
 
+RECEIPTS = ("hull_observe_agent_last_push_timestamp_seconds", "hull_observe_agent_expected")
+
+
+def _names(snappy_body):
+    return [v for k, v in _labels(snappy_body) if k == "__name__"]
+
+
+def _receipt_body():
+    series = [time_series([("__name__", n), ("observe_agent", "pve-b"), ("observe_site", "home")], sample(1.0, 1000))
+              for n in RECEIPTS]  # fmt: skip
+    series.append(time_series([("__name__", "hull_build_info"), ("version", "2.0.0")], sample(1.0, 1000)))
+    return wire.snappy_encode(write_request(series))
+
+
+def test_a_pushed_series_of_the_hubs_own_receipt_families_is_dropped(hub):
+    assert hub.push(body=_receipt_body()).status_code == 204
+    assert _names(hub.sent["metrics"][0]) == ["hull_build_info"]  # a site's daemon families stay allowed
+    assert state.get(hub.rt.db, "pve-a").last_samples == 1  # the dropped series are not counted
+    # a site agent of another site is not the hub's own agent either
+    hub.rt.store.update("site", {"id": "hub-site"}, actor="operator")
+    registry.add(hub.rt.store, {"id": "spoke", "name": "Spoke", "kind": "site", "site": "spoke"}, actor="operator")
+    other = tokens.mint(hub.rt.db, "spoke")
+    assert hub.push(token=other.token, body=_receipt_body()).status_code == 204
+    assert _names(hub.sent["metrics"][1]) == ["hull_build_info"]
+
+
+def test_the_hubs_own_site_agent_keeps_its_receipt_series(hub):
+    hub.rt.store.update("site", {"id": "hub-site"}, actor="operator")
+    registry.add(hub.rt.store, {"id": "hub-site", "name": "Hub", "kind": "site", "site": "hub-site"},
+                 actor="operator")  # fmt: skip
+    own = tokens.mint(hub.rt.db, "hub-site")
+    assert hub.push(token=own.token, body=_receipt_body()).status_code == 204
+    assert _names(hub.sent["metrics"][0]) == [*RECEIPTS, "hull_build_info"]
+
+
 # ------------------------------------------------------------------------------------------------- hosts
 
 

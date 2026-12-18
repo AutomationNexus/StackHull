@@ -161,6 +161,22 @@ def test_write_request_stamps_sorts_and_keeps_samples_byte_for_byte():
     assert series[1] == ([("__name__", "b"), ("agent", "hub-a"), ("site", "s1")], b"")
 
 
+def test_write_request_drops_a_series_by_name_prefix_and_checks_it_first():
+    keep = time_series([("__name__", "hull_build_info")], sample(1.0, 5))
+    gone = time_series([("__name__", "hull_observe_agent_expected"), ("observe_agent", "x")], sample(1.0, 5))
+    raw = write_request([gone, keep])
+    out, samples = wire.rewrite_write_request_counted(raw, **HUB, drop_prefixes=("hull_observe_",))
+    assert [dict(labels)["__name__"] for labels, _ in _series(out)] == ["hull_build_info"] and samples == 1
+    assert len(_series(wire.rewrite_write_request(raw, **HUB))) == 2  # nothing dropped by default
+    snappy = wire.rewrite_remote_write(wire.snappy_encode(raw), **HUB, drop_prefixes=("hull_observe_",))
+    assert len(_series(wire.snappy_decode(snappy))) == 1
+    with pytest.raises(WireError):  # a dropped series is still checked: no __name__ is still malformed
+        wire.rewrite_write_request(write_request([time_series([("job", "x")])]), **HUB, drop_prefixes=("hull_",))
+    for bad in (("",), ("a b",), (None,)):
+        with pytest.raises(ValueError):
+            wire.rewrite_write_request(raw, **HUB, drop_prefixes=bad)
+
+
 def test_rewrite_remote_write_round_trip():
     raw = write_request([time_series([("__name__", "up")], sample(1.0, 5))])
     out = wire.rewrite_remote_write(wire.snappy_encode(raw), **HUB)

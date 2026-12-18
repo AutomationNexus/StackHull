@@ -288,7 +288,8 @@ def rules_text(rt: Any, linked: bool) -> str | None:
     intervals = [s.interval_s if s.interval_s is not None else agent_config.DEFAULT_INTERVAL_S
                  for a in agents for s in a.scrape if s.enabled and s.alerts]  # fmt: skip
     down_for = obs.target_down_for(intervals or [agent_config.DEFAULT_INTERVAL_S])
-    return obs.observe_rules(down_for, 0, agent_silent_s=rt.settings.observe.agent_silent_s)
+    return obs.observe_rules(down_for, 0, agent_silent_s=rt.settings.observe.agent_silent_s,
+                             hub=rt.settings.site.id or None)
 
 
 def notify_targets(rt: Any, skipped: dict[str, str] | None = None, missing: set[str] | None = None) -> tuple[Any, Any]:

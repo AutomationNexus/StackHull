@@ -545,20 +545,33 @@ _DEAD_MAN = ("not-scraped", "Observe targets not scraped", "critical",
 RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES), _AGENT_SILENT[0], _DEAD_MAN[0]))
 
 
-def agent_silent_expr(silent_s: int) -> str:
+def _hub_series(name: str, hub: str | None) -> str:
+    """Return ``name`` read from the hub's own daemon only: its direct scrape, or its own agent's push of it.
+
+    The direct scrape (``SCRAPE_JOB``) has no ``agent`` label; the hub's own site agent pushes them stamped
+    ``agent``/``site`` = its site id. No other source counts, whatever series reach the store.
+    """
+    direct = f'{name}{{job="{naming.SCRAPE_JOB}",agent=""}}'
+    return f'{direct} or {name}{{agent="{hub}",site="{hub}"}}' if hub else direct
+
+
+def agent_silent_expr(silent_s: int, hub: str | None = None) -> str:
     """Return the agent-silent PromQL: an expected agent whose last push (0: never) is older than ``silent_s``.
 
     The threshold is ``silent_s + AGENT_SILENT_SLACK_S``, so a 60 s setting never flaps on the flush and scrape lag.
 
     The hub's receipt series carry ``observe_agent`` and ``observe_site`` (``agent``/``site`` are the hub's own
     stamp), so they are grouped by those and joined on ``hull_observe_agent_expected == 1``; ``label_join`` then
-    copies them to ``agent`` and ``site``, the labels the notification policy groups by (no ``$`` needed).
+    copies them to ``agent`` and ``site``, the labels the notification policy groups by (no ``$`` needed). Both
+    series are read from the hub's own daemon only (``hub`` is this hub's site id, None when it has none).
     """
     if not isinstance(silent_s, int) or isinstance(silent_s, bool) or not 60 <= silent_s <= 86400:
         raise ValueError(f"not an agent-silent threshold: {silent_s!r}")
+    if hub is not None and (not isinstance(hub, str) or re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?", hub) is None):
+        raise ValueError("not a site id")
     by = "by (observe_agent, observe_site)"
-    silent = (f"(time() - max {by} ({_PUSHED})) > {silent_s + AGENT_SILENT_SLACK_S} "
-              f"and on (observe_agent, observe_site) (max {by} ({_EXPECTED}) == 1)")  # fmt: skip
+    silent = (f"(time() - max {by} ({_hub_series(_PUSHED, hub)})) > {silent_s + AGENT_SILENT_SLACK_S} "
+              f"and on (observe_agent, observe_site) (max {by} ({_hub_series(_EXPECTED, hub)}) == 1)")  # fmt: skip
     return f'label_join(label_join({silent}, "agent", "", "observe_agent"), "site", "", "observe_site")'
 
 
@@ -601,14 +614,15 @@ def _rule(slug: str, title: str, expr: str, wait: str, severity: str, summary: s
             "isPaused": False}  # fmt: skip
 
 
-def observe_rules(down_for: str, expected: int, *, agent_silent_s: int = AGENT_SILENT_DEFAULT_S) -> str:
+def observe_rules(down_for: str, expected: int, *, agent_silent_s: int = AGENT_SILENT_DEFAULT_S,
+                  hub: str | None = None) -> str:
     """Return ``alerting/observe-rules.yml``: the observe rule group in the ``StackHull alerts`` folder.
 
     ``down_for`` is ``target_down_for(...)``; ``expected`` is how many observe targets with alerts on are scraped.
     The dead-man rule fires when fewer ``up`` series than that exist, or none at all (no data is Alerting there):
     with ``expected`` 0 it is left out and deleted by uid, so an older copy with a higher count cannot fire. No
     rule names a receiver: the provisioned notification policy (``notify_policy``) routes on ``severity``.
-    ``agent_silent_s`` is ``observe.agent_silent_s``.
+    ``agent_silent_s`` is ``observe.agent_silent_s``; ``hub`` is this hub's site id (``agent_silent_expr``).
     """
     if re.fullmatch(r"\d{1,5}[ms]", down_for) is None:
         raise ValueError(f"not a duration: {down_for!r}")
@@ -617,7 +631,7 @@ def observe_rules(down_for: str, expected: int, *, agent_silent_s: int = AGENT_S
     rules = [_rule(slug, title, expr, wait or down_for, severity, summary)
              for slug, title, expr, wait, severity, summary in _RULES]  # fmt: skip
     slug, title, severity, summary = _AGENT_SILENT
-    rules.append(_rule(slug, title, agent_silent_expr(agent_silent_s), "1m", severity, summary))
+    rules.append(_rule(slug, title, agent_silent_expr(agent_silent_s, hub), "1m", severity, summary))
     data: dict[str, Any] = {"apiVersion": 1}
     slug, title, severity, summary = _DEAD_MAN
     if expected:

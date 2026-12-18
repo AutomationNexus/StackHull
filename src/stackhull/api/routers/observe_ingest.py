@@ -5,8 +5,9 @@ Notes
 These two routes are public (``deps.PUBLIC_ROUTES``): no session, no SSO, no CSRF, and no cookie is ever read. The
 only credential is an agent's bearer token (``observe.auth``), and the agent's identity (its id and site) comes
 from the token's record alone; a client's own ``agent``/``site`` labels are dropped and the hub's stamped
-(``observe.wire``). Each request is checked in a fixed order, and nothing about the body is looked at before the
-caller is known:
+(``observe.wire``). A metric series of a family only the hub's own daemon exports (``HUB_ONLY_PREFIXES``) is
+dropped from every push but the hub's own site agent's. Each request is checked in a fixed order, and nothing about
+the body is looked at before the caller is known:
 
 1. 401 (``WWW-Authenticate: Bearer``) at once, on the event loop, when the ``Authorization`` header is missing or
    not a well-formed bearer token: no thread and no database work for it.
@@ -59,6 +60,7 @@ from starlette.requests import ClientDisconnect
 
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.hosts import INGEST_LOGS_PATH, INGEST_METRICS_PATH
+from stackhull.core import naming
 from stackhull.core.db import now_iso
 from stackhull.core.logsetup import warn_limited
 from stackhull.core.redaction import redact
@@ -78,6 +80,9 @@ BODY_DEADLINE_S = 60.0  # the whole body must arrive within this
 FLUSH_EVERY_S = 30.0  # receipts are written at most this often (and by the schedule at least this often)
 FLUSH_KIND = "observe.receipts_flush"
 ERROR_EVERY_S = 30.0  # an agent's last_error is written at most this often
+# metric families only the hub's own daemon exports (its agent receipts, which the agent-silent rule reads): a series
+# of these from any other agent is dropped, so no push can fake or hide another agent's health
+HUB_ONLY_PREFIXES = (naming.metric("observe_"),)
 _slots = threading.BoundedSemaphore(CONCURRENCY)
 _lock = threading.Lock()  # guards the five below
 PER_AGENT = {"metrics": 2, "logs": 1}  # pushes in progress at once per agent and route
@@ -92,10 +97,16 @@ _UNAUTHORIZED = {"WWW-Authenticate": "Bearer"}
 
 
 class _Agent:
-    __slots__ = ("id", "site")
+    __slots__ = ("hub_own", "id", "site")
 
-    def __init__(self, agent_id: str, site: str) -> None:
-        self.id, self.site = agent_id, site
+    def __init__(self, agent_id: str, site: str, hub_own: bool = False) -> None:
+        self.id, self.site, self.hub_own = agent_id, site, hub_own
+
+
+def _hub_own(rt: Any, agent: Any) -> bool:
+    """Say whether ``agent`` is this hub's own site agent (its bundled Alloy pushing the hub daemon's series)."""
+    site = getattr(rt.settings.site, "id", None) or ""
+    return bool(site) and agent.kind == "site" and agent.id == site and agent.site == site
 
 
 def _client(request: Request) -> str:
@@ -195,7 +206,7 @@ def _authenticate(rt: Any, request: Request, app_id: str) -> _Agent:
     if app_id in sinks.missing(rt):
         _record_error(rt, agent.id, f"this hub has no {app_id}")
         raise ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now")
-    return _Agent(agent.id, agent.site)
+    return _Agent(agent.id, agent.site, _hub_own(rt, agent))
 
 
 def _media(value: str | None) -> tuple[str, dict[str, str]]:
@@ -276,7 +287,9 @@ def _metrics(rt: Any, agent: _Agent, body: bytes, charges: _Charges) -> int:
     deadline = wire.decode_deadline(DEFAULT_LIMITS)  # one budget for the snappy and the protobuf stage
     raw = wire.snappy_decode(body, max_output=DEFAULT_LIMITS.max_decompressed_bytes,
                             max_ops=DEFAULT_LIMITS.max_snappy_ops, deadline=deadline)
-    rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site, deadline=deadline)
+    drop = () if agent.hub_own else HUB_ONLY_PREFIXES  # only the hub's own agent carries the hub's receipt series
+    rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site, deadline=deadline,
+                                                            drop_prefixes=drop)  # fmt: skip
     _charge(charges, agent.id, "samples", samples, DEFAULT_LIMITS.quota_samples_per_min)
     sinks.forward_metrics(rt, wire.snappy_encode(rewritten))
     return samples
