@@ -203,3 +203,11 @@ def test_no_token_value_or_hash_in_the_list(hub, monkeypatch):
         for v in dict(row).values():
             if isinstance(v, str) and len(v) >= 32:
                 assert v not in text
+
+
+def test_last_push_only_moves_forward(hub):
+    _push(hub, "hub", 10)
+    _push(hub, "hub", 100)  # an older receipt written late
+    assert state.get(hub.rt.db, "hub").last_push_at == _iso(10)
+    _push(hub, "hub", 1)
+    assert state.get(hub.rt.db, "hub").last_push_at == _iso(1)
