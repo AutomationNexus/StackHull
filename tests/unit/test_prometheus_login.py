@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import base64
 from types import SimpleNamespace
 
@@ -240,7 +242,7 @@ def test_the_upgrade_queues_one_redeploy_for_a_prometheus_without_its_login(cli)
     fake = SimpleNamespace(db=rt.db, paths=rt.paths,
                            runner=SimpleNamespace(submit=lambda kind, p, **kw: queued.append((kind, p))))  # fmt: skip
     prometheus_login.ensure_on_upgrade(fake)
-    assert queued == [("app.redeploy", {"app": "prometheus"})]
+    assert queued == [("app.redeploy", {"app": "prometheus", "origin": prometheus_login.ORIGIN})]
     (stack / "compose.yml").write_text("command: [--web.config.file=/etc/prometheus/web.yml]\n", encoding="utf-8")
     prometheus_login.ensure_on_upgrade(fake)
     assert len(queued) == 1  # rendered with its login: nothing more
@@ -259,11 +261,30 @@ def _without_login(rt, desired="running"):
     return fake, queued
 
 
-def _job(rt, status, finished_at):
+def _job(rt, status, finished_at, params=None):
+    params = json.dumps({"app": "prometheus", "origin": prometheus_login.ORIGIN} if params is None else params)
     rt.db.connection().execute(
-        "INSERT INTO jobs (kind, app_id, status, created_at, finished_at, actor, log_path) "
-        "VALUES ('app.redeploy', 'prometheus', ?, ?, ?, 'system', 'jobs/x.log')", (status, finished_at, finished_at))
+        "INSERT INTO jobs (kind, app_id, status, created_at, finished_at, actor, log_path, params_json) "
+        "VALUES ('app.redeploy', 'prometheus', ?, ?, ?, 'system', 'jobs/x.log', ?)",
+        (status, finished_at, finished_at, params))  # fmt: skip
     rt.db.connection().commit()
+
+
+@pytest.mark.parametrize("params", [{"app": "prometheus"}, {"app": "prometheus", "origin": "operator"}])
+def test_a_failed_redeploy_the_hook_did_not_queue_does_not_hold_it_back(cli, params):
+    rt = cli.build()
+    fake, queued = _without_login(rt)
+    _job(rt, "failed", now_iso(), params)
+    prometheus_login.ensure_on_upgrade(fake)
+    assert queued == ["app.redeploy"]
+
+
+def test_a_pending_redeploy_from_anyone_holds_the_hook_back(cli):
+    rt = cli.build()
+    fake, queued = _without_login(rt)
+    _job(rt, "queued", now_iso(), {"app": "prometheus"})
+    prometheus_login.ensure_on_upgrade(fake)
+    assert queued == []
 
 
 def test_the_upgrade_never_starts_a_prometheus_the_operator_stopped(cli):

@@ -25,6 +25,7 @@ USER = "stackhull"
 SECRET = "web_password"  # its secret in the store (the bcrypt hash ``web_password_hash`` is derived from it)
 WEB_CONFIG_FLAG = "--web.config.file="  # Prometheus' login (web.yml), in its app.yml command
 REDEPLOY = "app.redeploy"
+ORIGIN = "prometheus-login"  # the ``origin`` the startup hook puts in the payload of each redeploy it queues
 RETRY_AFTER = timedelta(days=7)  # a failed redeploy is not asked for again sooner; the doctor warns meanwhile
 
 
@@ -70,7 +71,9 @@ def _skip_reason(db: Any) -> str | None:
 
     A redeploy brings the app up and records ``running`` as its intent, so it would start a Prometheus the operator
     stopped: that one keeps its old render, and the doctor's ingest check warns until someone redeploys it. A
-    redeploy of it that is queued or running, or failed within ``RETRY_AFTER``, is not asked for again at each start.
+    redeploy of it that is queued or running (whoever asked: it adds the login too), or one this hook queued that
+    failed within ``RETRY_AFTER``, is not asked for again at each start. An operator's redeploy that failed for its
+    own reason does not hold the hook back: only a payload carrying ``ORIGIN`` counts.
     """
     conn = db.connection()
     row = conn.execute("SELECT desired_state FROM apps WHERE id = ?", (APP,)).fetchone()
@@ -79,7 +82,8 @@ def _skip_reason(db: Any) -> str | None:
     cutoff = (datetime.now(UTC) - RETRY_AFTER).isoformat(timespec="seconds").replace("+00:00", "Z")
     busy = conn.execute(
         "SELECT 1 FROM jobs WHERE kind = ? AND app_id = ? AND (status IN ('queued', 'running') "
-        "OR (status = 'failed' AND finished_at >= ?)) LIMIT 1", (REDEPLOY, APP, cutoff),
+        "OR (status = 'failed' AND finished_at >= ? AND json_valid(params_json) "
+        "AND json_extract(params_json, '$.origin') = ?)) LIMIT 1", (REDEPLOY, APP, cutoff, ORIGIN),
     ).fetchone()  # fmt: skip
     return "pending or recently failed" if busy else None
 
@@ -103,7 +107,7 @@ def ensure_on_upgrade(rt: Any) -> None:
         if reason := _skip_reason(rt.db):
             log.info("prometheus was rendered without its login; no redeploy queued (%s)", reason)
             return
-        rt.runner.submit("app.redeploy", {"app": APP}, app_id=APP, actor="system")
+        rt.runner.submit(REDEPLOY, {"app": APP, "origin": ORIGIN}, app_id=APP, actor="system")
         log.info("prometheus was rendered without its login; a redeploy is queued to add it")
     except JobConflict:  # a job of the app is queued or running already; the next start checks again
         log.debug("prometheus login: a job of the app is already queued")
