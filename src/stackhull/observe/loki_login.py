@@ -102,7 +102,7 @@ def rotation_locks(runtime: Any, app_id: str, name: str) -> list[str]:
     """Return the lock a rotation of Loki's login takes besides its own: Alloy's, when Alloy is installed.
 
     ``before_up`` rewrites Alloy's copy of the password from inside the ``secret.rotate`` job, which already holds
-    ``network`` and ``app:loki``; ``app:alloy`` sorts after ``app:loki``, so it cannot be taken nested there
+    ``network`` and ``app:loki``; ``app:alloy`` sorts before ``app:loki``, so it cannot be taken nested there
     (``core.locks`` refuses an out-of-order request). The job declares it instead, and takes all three in order.
     """
     if (app_id, name) != (APP, SECRET):
