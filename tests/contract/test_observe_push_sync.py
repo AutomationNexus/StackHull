@@ -1,0 +1,195 @@
+"""The observe sync through the real link engine: the bundled Alloy's hub push and the Prometheus and Loki retention.
+
+A site with a hub URL and a stored push token gets the site agent section appended to ``config.alloy`` and its two
+credential files (0640); the token is in no other file and no log line. Retention is the install template with only
+the retention line changed, so at the defaults nothing is rewritten or restarted.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import stat
+from types import SimpleNamespace
+
+import pytest
+from _observe_helpers import observe_env
+
+import stackhull.links.observe as obs
+from stackhull.core.settings import FederationSettings, ObserveSettings, SiteSettings
+from stackhull.lifecycle import observe_sync
+from stackhull.links.reconcile import sync
+from stackhull.observe import agent_config as ac
+from stackhull.observe import retention
+
+HUB = "https://hub.example.com"
+TOKEN = "hull_TEST_push_token_value"
+LOKI_URL = "/loki/api/v1/push"
+
+
+@pytest.fixture
+def env(state_dir, tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    e = observe_env(state_dir, tmp_path, monkeypatch, "prometheus", "loki", "alloy")
+
+    def settings(**update):
+        e.rt.settings = e.rt.settings.model_copy(update=update)
+
+    e.settings = settings
+    e.config = lambda: e.stack("alloy", obs.ALLOY_FILE).read_text(encoding="utf-8")
+    e.cred = lambda name: e.stack("alloy", name)
+    e.count = lambda app: e.docker_restarts().count(f"hull-{app}")
+    if not hasattr(e.rt, "bootstrap"):  # the test runtime has no bootstrap: the daemon's bridge port
+        e.rt.bootstrap = SimpleNamespace(port=8443)
+    settings(network=e.rt.settings.network.model_copy(update={"v4_subnet": "172.30.0.0/24", "v4_gateway": None}))
+    observe_sync._reset_retry()
+    sync(e.ctx())  # links loki -> alloy (and the metrics links); the baseline every test starts from
+    e.rt.docker.calls.clear()
+    yield e
+    observe_sync._reset_retry()
+
+
+def spoke(env, *, token=True, hub_url=HUB, site="b", push_logs=True):
+    env.settings(federation=FederationSettings(role="spoke", hub_url=hub_url, push_logs=push_logs),
+                 site=SiteSettings(id=site))  # fmt: skip
+    if token:
+        env.rt.secrets.set(observe_sync.PUSH_SECRET, TOKEN, kind="token")
+
+
+def no_token_anywhere(env, caplog):
+    """The token is in its credential file and nowhere else under the state dir, nor in any log line."""
+    assert TOKEN not in caplog.text
+    holders = []
+    for path in env.rt.paths.stacks.rglob("*"):
+        if path.is_file() and TOKEN.encode() in path.read_bytes():
+            holders.append(path)
+    assert holders == [env.cred(ac.PUSH_CRED)]
+
+
+def test_without_a_hub_the_config_is_todays_and_no_credential_is_written(env):
+    before = env.config()
+    assert obs.alloy_parse(before) is not None and obs.ALLOY_PUSH_MARKER not in before
+    spoke(env, token=False)  # a hub URL but no token
+    sync(env.ctx())
+    spoke(env, hub_url=None)  # a token but no hub URL
+    sync(env.ctx())
+    assert env.config() == before and not env.cred(ac.PUSH_CRED).exists() and env.count("alloy") == 0
+    spoke(env)  # both, but no bridge (before setup): nothing to scrape or push through
+    env.settings(network=env.rt.settings.network.model_copy(update={"v4_subnet": None}))
+    sync(env.ctx())
+    assert env.config() == before and not env.cred(ac.PUSH_CRED).exists() and env.count("alloy") == 0
+
+
+def test_a_spoke_with_a_hub_and_a_token_pushes_and_the_token_stays_in_its_file(env, caplog):
+    url = obs.alloy_parse(env.config())[0]
+    spoke(env)
+    sync(env.ctx())
+    text = env.config()
+    assert obs.alloy_parse(text)[0] == url and obs.ALLOY_PUSH_MARKER in text
+    assert f'url = "{HUB}/api/observe/ingest/metrics"' in text and f'url = "{HUB}/api/observe/ingest/logs"' in text
+    assert "loki.write.hub.receiver]" in text and url.endswith(LOKI_URL)
+    assert env.cred(ac.PUSH_CRED).read_text(encoding="utf-8") == TOKEN
+    assert env.cred(ac.DAEMON_CRED).read_text(encoding="utf-8") == env.rt.secrets.get("metrics_scrape_token").reveal()
+    if os.name != "nt":
+        assert stat.S_IMODE(env.cred(ac.PUSH_CRED).stat().st_mode) == 0o640
+    assert env.count("alloy") == 1
+    no_token_anywhere(env, caplog)
+    env.rt.docker.calls.clear()
+    sync(env.ctx())  # nothing changed: no rewrite, no restart
+    assert env.config() == text and env.count("alloy") == 0
+    no_token_anywhere(env, caplog)
+
+
+def test_a_rotated_token_rewrites_only_its_file_and_never_restarts(env):
+    spoke(env)
+    sync(env.ctx())
+    text = env.config()
+    env.rt.docker.calls.clear()
+    env.rt.secrets.set(observe_sync.PUSH_SECRET, TOKEN + "2", kind="token")
+    sync(env.ctx())
+    assert env.cred(ac.PUSH_CRED).read_text(encoding="utf-8") == TOKEN + "2"
+    assert env.config() == text and env.count("alloy") == 0  # local.file re-reads it on its own
+
+
+def test_dropping_the_token_restores_todays_bytes_and_removes_both_files(env):
+    before = env.config()
+    spoke(env)
+    sync(env.ctx())
+    env.rt.secrets.delete(observe_sync.PUSH_SECRET)
+    env.rt.docker.calls.clear()
+    sync(env.ctx())
+    assert env.config() == before and env.count("alloy") == 1
+    assert not env.cred(ac.PUSH_CRED).exists() and not env.cred(ac.DAEMON_CRED).exists()
+
+
+def test_push_logs_off_keeps_the_container_logs_local(env):
+    spoke(env, push_logs=False)
+    sync(env.ctx())
+    text = env.config()
+    assert 'loki.write "hub"' not in text and "loki.write.hub.receiver" not in text
+    assert 'prometheus.remote_write "hub"' in text
+
+
+def test_the_hub_pushes_its_metrics_to_itself_over_the_bridge(env):
+    env.settings(federation=FederationSettings(role="hub"), site=SiteSettings(id="hub"))
+    env.rt.secrets.set(observe_sync.PUSH_SECRET, TOKEN, kind="token")
+    sync(env.ctx())
+    text = env.config()
+    bridge = text.split('"__address__" = "', 1)[1].split('"', 1)[0]
+    assert f'url = "http://{bridge}/api/observe/ingest/metrics"' in text
+    assert 'loki.write "hub"' not in text and "https://" not in text.partition(obs.ALLOY_PUSH_MARKER)[2]
+
+
+def test_a_relinked_log_store_keeps_the_hub_section(env):
+    from stackhull.apps.alloy import hooks
+
+    spoke(env)
+    sync(env.ctx())
+    text = env.config()
+    store = {"data": text.encode()}
+
+    def write(root, rel, data, **kw):
+        changed, store["data"] = data.encode() != store["data"], data.encode()
+        return changed
+
+    ctx = SimpleNamespace(files=SimpleNamespace(read=lambda root, rel: store["data"], write=write))
+    url = obs.alloy_parse(text)[0]
+    host, port = url.removeprefix("http://").split("/", 1)[0].split(":")
+    provider = SimpleNamespace(provides=SimpleNamespace(auth=None, port=int(port), path="/"), port=int(port),
+                               alias=host, name="Loki", id="loki")  # fmt: skip
+    hooks.link_log_store(ctx, provider)
+    assert store["data"].decode() == text  # the same provider again: the same bytes, hub section kept
+    provider.alias = "loki-two"
+    hooks.link_log_store(ctx, provider)
+    assert obs.alloy_parse(store["data"]) == (f"http://loki-two:{port}{LOKI_URL}", obs.alloy_parse(text)[1])
+
+
+def test_retention_at_the_defaults_writes_nothing_and_restarts_nothing(env):
+    prom = env.stack("prometheus", retention.PROMETHEUS_FILE).read_bytes()
+    loki = env.stack("loki", retention.LOKI_FILE).read_bytes()
+    assert prom.decode() == retention.prometheus_config(15) and loki.decode() == retention.loki_config(14)
+    sync(env.ctx())
+    assert env.stack("prometheus", retention.PROMETHEUS_FILE).read_bytes() == prom
+    assert env.stack("loki", retention.LOKI_FILE).read_bytes() == loki
+    assert env.count("prometheus") == 0 and env.count("loki") == 0
+
+
+def test_a_retention_change_restarts_each_store_exactly_once(env):
+    env.settings(observe=ObserveSettings(retention_metrics_days=30, retention_logs_days=7))
+    sync(env.ctx())
+    assert env.stack("prometheus", retention.PROMETHEUS_FILE).read_text(encoding="utf-8") == \
+        retention.prometheus_config(30)
+    assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(7)
+    assert env.count("prometheus") == 1 and env.count("loki") == 1
+    env.rt.docker.calls.clear()
+    sync(env.ctx())  # unchanged bytes: no restart
+    assert env.count("prometheus") == 0 and env.count("loki") == 0
+
+
+def test_a_hub_defaults_to_90_and_30_days(env):
+    env.settings(federation=FederationSettings(role="hub"))
+    sync(env.ctx())
+    assert env.stack("prometheus", retention.PROMETHEUS_FILE).read_text(encoding="utf-8") == \
+        retention.prometheus_config(90)
+    assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(30)
+    assert env.count("prometheus") == 1 and env.count("loki") == 1
