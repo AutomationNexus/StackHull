@@ -316,6 +316,8 @@ def test_an_observe_dashboard_filters_every_query_by_target_and_host(observe_das
     assert host["definition"].startswith(f'label_values(up{{{obs.TARGET_KIND_LABEL}="{kind}", ')
     for var in (target, host):
         assert var["multi"] and var["includeAll"] and var["allValue"] == ".+"
+    for var in (site, agent):  # "All" keeps a series without the label (a 1.10 scrape, a hub's own series)
+        assert var["multi"] and var["includeAll"] and var["allValue"] == ".*"
     expressions = _prometheus_expressions(observe_dash)
     assert expressions
     for expr in expressions:
@@ -376,7 +378,7 @@ def test_a_push_dashboard_filters_every_query_by_site_and_agent(push_dash):
     names = [v["name"] for v in push_dash["templating"]["list"]]
     assert names[:3] == ["ds_prom", "site", "agent"]
     for v in push_dash["templating"]["list"][1:]:
-        assert v["multi"] and v["includeAll"] and v["allValue"] == ".+"
+        assert v["multi"] and v["includeAll"] and v["allValue"] == (".*" if v["name"] in ("site", "agent") else ".+")
     expressions = _prometheus_expressions(push_dash)
     assert expressions
     for expr in expressions:
