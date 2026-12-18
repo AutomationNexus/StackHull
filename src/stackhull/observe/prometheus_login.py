@@ -42,8 +42,17 @@ def header(value: str) -> str:
 
 
 def edge_logins(store: Any) -> dict[str, str]:
-    """Return the ``Authorization`` values the edge adds per app id: Prometheus' once its login exists."""
-    value = password(store)
+    """Return the ``Authorization`` values the edge adds per app id: Prometheus' once its login exists.
+
+    A store that cannot be read gives none (logged by error type only): the edge still renders every route, and
+    Prometheus' UI then asks the signed-in browser for the login until the next edge render reads it.
+    """
+    try:
+        value = password(store)
+    except Exception as exc:
+        log.warning("prometheus login: not added at the edge, the secret store could not be read (%s)",
+                    type(exc).__name__)  # fmt: skip
+        return {}
     return {} if value is None else {APP: header(value)}
 
 

@@ -333,3 +333,17 @@ def test_the_edge_sends_the_login_behind_the_sign_in_only():
     with pytest.raises(EdgeRenderError) as err:
         render_edge(settings, [AppEdge(m, "domain", "sso")], ("172.30.0.1", 8800), logins={"prometheus": secret})
     assert "s3cret" not in str(err.value) and "prometheus" in str(err.value)
+
+
+def test_an_unreadable_store_renders_the_edge_without_the_login(caplog):
+    from stackhull.render.traefik import _app_file
+
+    class Broken:
+        def get(self, _name):
+            raise OSError("disk gone: s3cret-in-message")
+
+    assert prometheus_login.edge_logins(Broken()) == {}
+    assert "could not be read (OSError)" in caplog.text and "s3cret" not in caplog.text
+    edge = SimpleNamespace(manifest=BUNDLED.get("prometheus"), auth_mode="sso", extra_hosts=())
+    rendered = _app_file(edge, "example.com", prometheus_login.edge_logins(Broken()).get("prometheus"))
+    assert "Authorization" not in str(rendered) and "app-prometheus-login" not in str(rendered)
