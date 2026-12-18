@@ -1,5 +1,9 @@
 """Remove one app: ``compose down`` for ``hull-<id>`` only; config, data, secrets and network stay.
 
+An installed app whose definition is gone (a bundled app a release retired, such as the 1.x ``pve-exporter``) is
+still removable: its rendered compose file takes it down, and since it can never be installed again its owned
+secrets go too, and so does any retired link network nothing uses any more.
+
 An app that reads the Docker API (``docker_api: read``) also loses its socket-proxy volume, the one named volume
 StackHull makes: ``compose down`` keeps it and it holds a unix socket, never data.
 """
@@ -11,7 +15,9 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from stackhull.apps import dockerapi
+from stackhull.apps import dockerapi, linknet
+from stackhull.apps.manifest import AppManifest
+from stackhull.apps.registry import RegistryError
 from stackhull.apps.generations import clear_generation
 from stackhull.core import activity, naming, runtime_state
 from stackhull.core.jobs import JobContext, register_kind
@@ -22,19 +28,32 @@ from stackhull.links import reconcile
 from stackhull.lifecycle.redeploy import LifecycleError, _compose, remove_stale_gluetun
 
 
+def definition(rt: Any, app_id: str) -> AppManifest | None:
+    """Return ``app_id``'s definition, or ``None`` when the registry no longer has one (a retired app)."""
+    try:
+        return rt.registry.get(app_id)
+    except RegistryError:
+        return None
+
+
 def _blockers(rt: Any, app_id: str) -> list[str]:
+    if definition(rt, app_id) is None:  # no definition: no app can require it
+        return []
     return removal_blockers(rt.registry, app_id, records.installed_apps(rt.db))
 
 
 def remove_preview(rt: Any, app_id: str) -> list[str]:
     """Return what ``remove`` would do and what it keeps, one line each (shown before confirming)."""
-    m = rt.registry.get(app_id)
+    m = definition(rt, app_id)
     names = sorted(c.name for c in rt.docker.list_containers({PROJECT_LABEL: naming.project(app_id)}))
     lines = [f"containers removed: {', '.join(names) or 'none'}"]
     lines.append(f"stack removed: {rt.paths.stacks / app_id}")
     if blockers := _blockers(rt, app_id):
         lines.append(f"blocked: {app_id} is required by: {', '.join(blockers)}")
-    lines.append(f"config kept: {rt.settings.paths.config_root}/{m.name}")
+    if m is None:
+        lines.append(f"{app_id} has no definition in this release: its secrets are deleted, its config dir is kept")
+    else:
+        lines.append(f"config kept: {rt.settings.paths.config_root}/{m.name}")
     return lines
 
 
@@ -56,7 +75,8 @@ def _drop_proxy_volume(ctx: JobContext, app_id: str) -> None:
 def remove_app(ctx: JobContext, app_id: str) -> None:
     """Take ``hull-<app_id>`` down and forget the install; a second call is a no-op."""
     rt = ctx.runtime
-    if rt.registry.get(app_id).group == "builtin":  # the API refuses first; this is the backstop
+    manifest = definition(rt, app_id)
+    if manifest is not None and manifest.group == "builtin":  # the API refuses first; this is the backstop
         raise LifecycleError(f"{app_id} is built in and cannot be removed")
     app = records.get_app(rt.db, app_id)
     stack = rt.paths.stacks / app_id
@@ -78,7 +98,7 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
     ctx.step("down")
     if compose_file.is_file():
         _compose(ctx, "down", rt.docker.compose_down, app_id)
-    if dockerapi.enabled(rt.registry.get(app_id)):  # every docker_api app, not Alloy alone
+    if manifest is not None and dockerapi.enabled(manifest):  # every docker_api app, not Alloy alone
         _drop_proxy_volume(ctx, app_id)
     remove_stale_gluetun(ctx, app_id)  # an old own tunnel is in no render, so the down left it
     records.set_desired_state(rt.db, app_id, "stopped")  # nothing may start it again
@@ -86,7 +106,8 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
     ctx.log(f"released {alloc.release_app(rt.db, app_id)} port and address rows")  # only after down
     if change := shared_vpn.reconcile(ctx, app_id, leaving=True):  # its ports and alias leave the shared tunnel
         shared_vpn.cascade(ctx, change)
-    shared_vpn.drop_sidecar_network(ctx, app_id)  # hull-vpn held it during the compose down above
+    if manifest is not None:  # a retired app's definition is gone, and with it any sidecar it declared
+        shared_vpn.drop_sidecar_network(ctx, app_id)  # hull-vpn held it during the compose down above
     # a stack network (hull-observe included) is a stack's, never dropped with an app
     ctx.step("remove stack")
     shutil.rmtree(stack, ignore_errors=True)
@@ -97,7 +118,32 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
         # a change that never finished describes a row the reinstall will not have
         ctx.log(f"cleared an unfinished exposure change record of {app_id}")
     clear_generation(rt.db, app_id)  # a reinstall is a fresh install and picks its generation again
+    if manifest is None:
+        _forget_retired(ctx, app_id)
+        ctx.log(f"removed {app_id}, which this release no longer ships; config and data are kept")
+        return
     ctx.log(f"removed {app_id}; config, data and secrets are kept")
+
+
+def _forget_retired(ctx: JobContext, app_id: str) -> None:
+    """After a retired app went: delete its owned secrets and drop the retired link networks nothing uses any more.
+
+    It can never be installed again, so nothing would ever read its secrets (the pve-exporter's held a Proxmox API
+    token). A retired network still in use (a Prometheus not redeployed since 1.x) is kept and logged; the doctor's
+    network check names it until it goes.
+    """
+    rt = ctx.runtime
+    owned = [m.name for m in rt.secrets.list() if m.owner_app == app_id]
+    gone = sum(bool(rt.secrets.delete(name)) for name in owned)
+    ctx.log(f"deleted {gone} secret(s) of {app_id}")
+    for short in linknet.RETIRED:
+        name = naming.link_network(short)
+        try:
+            rt.docker.network_remove(name)
+        except Exception as exc:  # in use or refused: the doctor keeps reporting it
+            ctx.log(f"kept {name}: {type(exc).__name__}")
+        else:
+            ctx.log(f"removed {name} if it existed: nothing in this release uses it")
 
 
 def app_config_root(rt: Any, app_id: str) -> Path:

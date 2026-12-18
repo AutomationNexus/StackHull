@@ -32,7 +32,7 @@ from stackhull.lifecycle.install import (
 )
 from stackhull.lifecycle.order import install_plan, removal_blockers
 from stackhull.lifecycle.redeploy import LifecycleError
-from stackhull.lifecycle.remove import remove_preview
+from stackhull.lifecycle.remove import definition, remove_preview
 from stackhull.net.ports import APP_LABEL
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
@@ -500,13 +500,24 @@ def _refuse_builtin(manifest: Any) -> None:
 
 
 def _blockers(rt: Any, app_id: str) -> list[str]:
+    if definition(rt, app_id) is None:  # a retired app: nothing can require it
+        return []
     return removal_blockers(rt.registry, app_id, records.installed_apps(rt.db))
+
+
+def _removable(rt: Any, app_id: str) -> None:
+    """404 for an unknown app, 409-style refusal for a built-in one; an installed retired app may go."""
+    if definition(rt, app_id) is None:
+        rec = records.get_app(rt.db, app_id)
+        if rec is not None and rec.installed:
+            return  # a retired app (no definition in this release) is removed from its rendered compose file
+    _refuse_builtin(_manifest(rt, app_id))
 
 
 @router.post("/apps/{app_id}/remove/preview", response_model=RemovePreview)
 def remove_preview_route(app_id: str, rt: Runtime) -> dict[str, Any]:
     """Show what a remove would do and keep."""
-    _refuse_builtin(_manifest(rt, app_id))
+    _removable(rt, app_id)
     return {"app": app_id, "lines": remove_preview(rt, app_id), "required_by": _blockers(rt, app_id),
             **preview.remove_sections(rt, app_id)}  # fmt: skip
 
@@ -515,7 +526,7 @@ def remove_preview_route(app_id: str, rt: Runtime) -> dict[str, Any]:
 def remove(app_id: str, rt: Runtime, response: Response) -> dict[str, int]:
     """Queue a remove job unless an installed app requires this one."""
     _not_migrating(rt)
-    _refuse_builtin(_manifest(rt, app_id))
+    _removable(rt, app_id)
     if blockers := _blockers(rt, app_id):
         raise ApiError(ErrorCode.HAS_DEPENDENTS, f"{app_id} is required by: {', '.join(blockers)}",
                        {"required_by": blockers})  # fmt: skip
