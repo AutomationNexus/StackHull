@@ -14,8 +14,6 @@ never reaches a config scalar unchecked this way.
   file ``scrape/<provider>.cred`` by its path in the Prometheus container (``password_file``, ``credentials_file`` or
   ``http_headers`` ``files``) and the hook writes that file with the secret flag. A header Prometheus reserves would
   make the whole config fail to load, so the mapping refuses those before a file is written.
-* A hub's Prometheus also scrapes each enabled federated site: one ``scrape/federation-<site id>.yml`` per site
-  (label ``site``) naming its ``scrape/federation-<site id>.cred``, written by the federation sync, not a hook.
 * Grafana provisions ``datasources/*.yml`` at start. A removed file does NOT delete the datasource it created, so an
   unlink writes a file with only ``deleteDatasources``; it is a no-op once the datasource is gone, so it can stay.
 * Grafana provisions ``alerting/*.yml`` at start too: ``contactPoints`` (a webhook receiver; the credential sits in
@@ -31,7 +29,6 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import urlsplit
 
 import yaml
 
@@ -49,7 +46,6 @@ CONTACT_TOPIC = naming.NTFY_GRAFANA  # the ntfy topic Grafana's alerts go to; th
 CONTACT_QUERY = "template=grafana"  # ntfy's built-in template for Grafana's webhook JSON
 _CREDENTIAL = re.compile(r"[!-~]{1,512}")  # what a header value can hold: visible ASCII, no space, no CR or LF
 _CONTACT_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,58}[A-Za-z0-9])?")
-_SITE_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")  # the settings' own federation site slug
 
 PROM_DIR = "/etc/prometheus"  # where the Prometheus container mounts ``stacks/prometheus/files`` (its app.yml)
 SCRAPE_USER = naming.SCRAPE_USER  # basic_auth wants a user name: the apps that take a key as the password (Kuma) ignore it
@@ -309,252 +305,9 @@ def scrape(provider: str, target: str, path: str, *, auth: tuple[str, str | None
     return _dump({"scrape_configs": [job]})
 
 
-def _federation_id(site_id: Any) -> str:
-    """Return the site id when it is the settings' slug; a crafted one never shapes a path or YAML."""
-    if not isinstance(site_id, str) or _SITE_ID.fullmatch(site_id) is None:
-        raise ValueError(f"not a federation site id: {site_id!r}")
-    return site_id
-
-
-def federation_scrape_file(site_id: str) -> str:
-    """Return the stack-relative path of a federated site's scrape file."""
-    return f"scrape/federation-{_federation_id(site_id)}.yml"
-
-
-def federation_cred_file(site_id: str) -> str:
-    """Return the stack-relative path of a federated site's credential file."""
-    return f"scrape/federation-{_federation_id(site_id)}.cred"
-
-
-def federation_scrape(site_id: str, url: str, path: str, interval: int | None) -> str:
-    """Return a hub's scrape file for one site: job ``federation-<site id>``, label ``site``, credential file.
-
-    ``url`` is the site's own http(s) base URL (a host, an optional port, nothing else): the job scrapes
-    ``host:port`` with the URL's scheme, so an https target is never scraped over plain HTTP. The file names
-    the credential by its path in the Prometheus container and never holds the value. ``interval`` (seconds)
-    is the settings' ``scrape_interval_s``; ``None`` keeps the global 30 s. The site id is the same slug
-    settings validates, so it cannot shape a path or a YAML scalar.
-    """
-    site_id = _federation_id(site_id)
-    if not isinstance(url, str) or not url or any(ch.isspace() for ch in url):
-        raise ValueError("not a federation target")
-    try:
-        parts = urlsplit(url)
-        port = parts.port  # accessing it validates the port (ValueError on a bad or out-of-range one)
-    except ValueError:
-        raise ValueError("not a federation target") from None
-    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
-            or parts.password is not None or parts.path not in ("", "/") or parts.query or parts.fragment
-            or "?" in url or "#" in url):
-        raise ValueError("not a federation target")
-    host = parts.hostname
-    port = port or (443 if parts.scheme == "https" else 80)
-    target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
-    if not isinstance(path, str) or _BASE_PATH.fullmatch(path) is None:
-        raise ValueError(f"not a metrics path: {path!r}")
-    job: dict[str, Any] = {"job_name": f"federation-{site_id}", "metrics_path": path}
-    if parts.scheme == "https":
-        job["scheme"] = "https"
-    if interval is not None:
-        if not isinstance(interval, int) or isinstance(interval, bool) or interval <= 0:
-            raise ValueError(f"not a scrape interval: {interval!r}")
-        job["scrape_interval"] = f"{interval}s"
-    job["authorization"] = {"type": "Bearer",
-                            "credentials_file": f"{PROM_DIR}/{federation_cred_file(site_id)}"}  # fmt: skip
-    job["static_configs"] = [{"targets": [target], "labels": {"site": site_id}}]
-    return _dump({"scrape_configs": [job]})
-
-
-OBSERVE_PREFIX = "observe_"  # the job name and file stem of a target: an app id never holds an underscore
-TARGET_LABEL = f"{naming.TAG}_target"  # every observe target's series carry its id ...
-TARGET_KIND_LABEL = f"{naming.TAG}_target_kind"  # ... its kind (``node`` or ``pve``) ...
+TARGET_LABEL = f"{naming.TAG}_target"  # every agent scrape's and probe's series carry its id ...
+TARGET_KIND_LABEL = f"{naming.TAG}_target_kind"  # ... its kind (``node``, ``pve``, ``probe`` ...) ...
 ALERT_LABEL = f"{naming.TAG}_alert"  # ... and ``off`` here when the operator turned its alerts off
-PVE_EXPORTER = "pve-exporter:9221"  # the pve-exporter app on hull-pve: it, not Prometheus, holds the token
-PVE_PATH = "/pve"
-_OBSERVE_ADDRESS = re.compile(r"(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?):\d{1,5}")
-_OBSERVE_LABEL = re.compile(r"[A-Za-z0-9._-]{1,63}")
-_OBSERVE_USER = re.compile(r"[A-Za-z0-9._@-]{1,64}")
-_OBSERVE_KEYS = frozenset({
-    "job_name", "metrics_path", "scheme", "scrape_interval", "params", "tls_config", "basic_auth", "authorization",
-    "static_configs", "relabel_configs"})  # fmt: skip
-
-
-def _observe_id(target_id: Any) -> str:
-    """Return the target id when it is the settings' slug; a crafted one never shapes a path or YAML."""
-    if not isinstance(target_id, str) or _SITE_ID.fullmatch(target_id) is None:
-        raise ValueError(f"not an observe target id: {target_id!r}")
-    return target_id
-
-
-def observe_scrape_file(target_id: str) -> str:
-    """Return the stack-relative path of an observe target's scrape file: ``scrape/observe_<id>.yml``."""
-    return f"scrape/{OBSERVE_PREFIX}{_observe_id(target_id)}.yml"
-
-
-def observe_cred_file(target_id: str) -> str:
-    """Return the stack-relative path of an observe target's credential file (``*.cred`` is never loaded as config)."""
-    return f"scrape/{OBSERVE_PREFIX}{_observe_id(target_id)}.cred"
-
-
-def _observe_labels(target: Any) -> dict[str, str]:
-    """Return a target's static labels: ``host`` (the id unless set), ``role``, ``site``, its id, kind and alert opt-out."""
-    labels = {"host": target.host or target.id}
-    if target.role:
-        labels["role"] = target.role
-    if target.site:
-        labels["site"] = target.site
-    labels[TARGET_LABEL] = target.id
-    labels[TARGET_KIND_LABEL] = target.kind
-    if not target.alerts:
-        labels[ALERT_LABEL] = "off"
-    for value in labels.values():
-        if _OBSERVE_LABEL.fullmatch(value) is None:
-            raise ValueError("not a label value a scrape file can hold")
-    return labels
-
-
-def _observe_interval(interval: Any) -> str:
-    if not isinstance(interval, int) or isinstance(interval, bool) or not 15 <= interval <= 3600:
-        raise ValueError(f"not a scrape interval: {interval!r}")
-    return f"{interval}s"
-
-
-def observe_scrape(target: Any, interval: int) -> str:
-    """Return the scrape file of one observe target (an ``ObserveTarget``): one job ``observe_<id>``, no credential.
-
-    ``node``: Prometheus scrapes the address itself, with the target's scheme, path and TLS check; ``basic`` and
-    ``bearer`` auth name ``scrape/observe_<id>.cred`` by its path in the container (the password or the token).
-    ``pve``: Prometheus asks the pve-exporter app for ``/pve?module=<id>&target=<address>``; the exporter's
-    ``pve.yml`` module ``<id>`` holds the API token, so no Prometheus file ever does. ``interval`` (seconds) is the
-    group's ``scrape_interval_s``; the target's own ``interval_s`` wins. Every value is re-checked here, so a stored
-    row that skipped the settings validation still cannot shape the YAML.
-    """
-    target_id = _observe_id(target.id)
-    address = target.address
-    if not isinstance(address, str) or _OBSERVE_ADDRESS.fullmatch(address) is None:
-        raise ValueError("not an observe target address")
-    job: dict[str, Any] = {"job_name": f"{OBSERVE_PREFIX}{target_id}"}
-    every = _observe_interval(target.interval_s if target.interval_s is not None else interval)
-    static = [{"targets": [address], "labels": _observe_labels(target)}]
-    if target.kind == "node":
-        path = target.metrics_path
-        if not isinstance(path, str) or _BASE_PATH.fullmatch(path) is None:
-            raise ValueError(f"not a metrics path: {path!r}")
-        job["metrics_path"] = path
-        if target.scheme == "https":
-            job["scheme"] = "https"
-            if not target.tls_verify:
-                job["tls_config"] = {"insecure_skip_verify": True}
-        elif target.scheme != "http":
-            raise ValueError("not a scrape scheme")
-        job["scrape_interval"] = every
-        where = f"{PROM_DIR}/{observe_cred_file(target_id)}"
-        if target.auth == "basic":
-            if not isinstance(target.auth_user, str) or _OBSERVE_USER.fullmatch(target.auth_user) is None:
-                raise ValueError("not a basic-auth user")
-            job["basic_auth"] = {"username": target.auth_user, "password_file": where}
-        elif target.auth == "bearer":
-            job["authorization"] = {"type": "Bearer", "credentials_file": where}
-        elif target.auth != "none":
-            raise ValueError("not a scrape auth")
-        job["static_configs"] = static
-    elif target.kind == "pve":
-        job["metrics_path"] = PVE_PATH
-        job["scrape_interval"] = every
-        job["params"] = {"module": [target_id], "cluster": ["1"], "node": ["1"]}
-        job["static_configs"] = static
-        # the PVE host goes to the exporter as ``target`` and stays the ``instance``; the exporter is scraped
-        job["relabel_configs"] = [
-            {"source_labels": ["__address__"], "target_label": "__param_target"},
-            {"source_labels": ["__param_target"], "target_label": "instance"},
-            {"target_label": "__address__", "replacement": PVE_EXPORTER},
-        ]
-    else:
-        raise ValueError("not an observe target kind")
-    return _dump({"scrape_configs": [job]})
-
-
-def observe_scrape_ok(text: str, target_id: str) -> bool:
-    """Say whether ``text`` reads back as the one-job scrape file ``observe_scrape`` builds for ``target_id``.
-
-    The Python-side check the sync uses when ``promtool`` cannot judge (Prometheus is stopped, or the check
-    could not run): it re-reads the YAML and allows only the keys and shapes this module writes.
-    """
-    try:
-        data = yaml.safe_load(text)
-        jobs = data["scrape_configs"]
-        if set(data) != {"scrape_configs"} or not isinstance(jobs, list) or len(jobs) != 1:
-            return False
-        job = jobs[0]
-        if not isinstance(job, dict) or not set(job) <= _OBSERVE_KEYS:
-            return False
-        if job.get("job_name") != f"{OBSERVE_PREFIX}{_observe_id(target_id)}":
-            return False
-        if _BASE_PATH.fullmatch(str(job.get("metrics_path", ""))) is None:
-            return False
-        if re.fullmatch(r"\d{2,4}s", str(job.get("scrape_interval", ""))) is None:
-            return False
-        static = job["static_configs"]
-        if not isinstance(static, list) or len(static) != 1 or set(static[0]) != {"targets", "labels"}:
-            return False
-        targets, labels = static[0]["targets"], static[0]["labels"]
-        if not (isinstance(targets, list) and len(targets) == 1 and isinstance(targets[0], str)
-                and _OBSERVE_ADDRESS.fullmatch(targets[0])):
-            return False
-        return isinstance(labels, dict) and all(
-            isinstance(k, str) and isinstance(v, str) and _OBSERVE_LABEL.fullmatch(v) for k, v in labels.items())
-    except (yaml.YAMLError, KeyError, TypeError, IndexError, AttributeError, ValueError):
-        return False
-
-
-_PVE_USER = re.compile(r"[A-Za-z0-9._-]{1,64}@[A-Za-z][A-Za-z0-9._-]{0,31}")  # settings' own ``pve_user``
-_PVE_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9._-]{1,63}")  # settings' own ``pve_key_name``
-
-
-def pve_modules(targets: Any, tokens: dict[str, str]) -> str:
-    """Return the pve-exporter's ``pve.yml``: one module per pve target in ``tokens`` (target id -> token value).
-
-    The exporter (3.12.0, ``config_from_yaml``) reads the file once at start and takes its TOP-LEVEL keys as
-    module names (there is no ``modules:`` wrapper); a request's ``module`` parameter picks one. It refuses an
-    empty mapping ("No modules specified") and does not start, so a caller with no pve target must not write
-    this file for a running exporter. The file holds the API token values: it is written with the secret flag
-    (0640) and rewritten whole. A target without a token in ``tokens`` gets no module, so its scrape fails
-    rather than using another target's token.
-    """
-    modules: dict[str, Any] = {}
-    for target in targets:
-        if target.kind != "pve" or target.id not in tokens:
-            continue
-        if _PVE_USER.fullmatch(str(target.pve_user)) is None or _PVE_TOKEN.fullmatch(str(target.pve_key_name)) is None:
-            raise ValueError(f"not a PVE API token identity for {_observe_id(target.id)}")
-        modules[_observe_id(target.id)] = {
-            "user": target.pve_user, "token_name": target.pve_key_name,
-            "token_value": credential(tokens[target.id]), "verify_ssl": bool(target.verify_ssl)}  # fmt: skip
-    return _dump(modules)
-
-
-def pve_modules_ok(text: str, target_ids: Any) -> bool:
-    """Say whether ``text`` reads back as the ``pve.yml`` ``pve_modules`` builds for exactly ``target_ids``.
-
-    The exporter exits at its start on a file it cannot use, and the sync restarts it after a change, so a file is
-    written only when it passes: a non-empty mapping with one module per id, each holding the four keys the builder
-    writes and nothing else.
-    """
-    try:
-        data = yaml.safe_load(text)
-        if not isinstance(data, dict) or not data or set(data) != set(target_ids):
-            return False
-        for module in data.values():
-            if not isinstance(module, dict) or set(module) != {"user", "token_name", "token_value", "verify_ssl"}:
-                return False
-            if not (isinstance(module["user"], str) and _PVE_USER.fullmatch(module["user"])
-                    and isinstance(module["token_name"], str) and _PVE_TOKEN.fullmatch(module["token_name"])
-                    and isinstance(module["token_value"], str) and _CREDENTIAL.fullmatch(module["token_value"])
-                    and isinstance(module["verify_ssl"], bool)):
-                return False
-        return True
-    except (yaml.YAMLError, TypeError, ValueError):
-        return False
 
 
 def datasource_file(provider: str) -> str:

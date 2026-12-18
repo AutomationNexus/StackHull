@@ -29,7 +29,6 @@ from stackhull.lifecycle import (
     switch_state,
 )
 from stackhull.lifecycle import startup as startup_reconcile
-from stackhull.lifecycle import federation_logs  # noqa: F401  # registers federation.logs (no schedule in 2.0): a queued 1.x row still runs
 from stackhull.observe import prometheus_login
 from stackhull.observe import upgrade as observe_upgrade
 from stackhull.backups import run as backups_run

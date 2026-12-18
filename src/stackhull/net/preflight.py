@@ -428,6 +428,16 @@ print(json.dumps(out))
 """
 
 
+def _hub_pushes_itself(ctx: CheckContext) -> bool:
+    """Say whether the hub's Alloy pushes the daemon's metrics (``observe_sync.hub_pushes_itself``); never raises."""
+    from stackhull.lifecycle import observe_sync  # it imports the link tree
+
+    try:
+        return ctx.db is not None and ctx.paths is not None and observe_sync.hub_pushes_itself(ctx)
+    except Exception:  # an unreadable file is the same as no push
+        return False
+
+
 def check_metrics_scrape(ctx: CheckContext) -> CheckResult | None:
     """``metrics.scrape``: Prometheus's scrape of the daemon is written, current and reachable (warn only).
 
@@ -441,6 +451,8 @@ def check_metrics_scrape(ctx: CheckContext) -> CheckResult | None:
     from stackhull.links import daemon_scrape as ds
     from stackhull.links import observe as obs
 
+    if ctx.settings.federation.role == "hub" and _hub_pushes_itself(ctx):
+        return CheckResult(cid, "ok", "the daemon's metrics reach Prometheus through this hub's own Alloy push")
     base = ctx.paths.stacks / "prometheus" / "files"
     hint = "a links sync (hull links sync) rewrites the scrape files"
     try:
