@@ -3,7 +3,11 @@
 Notes
 -----
 These files belong to no link, so no hook writes them. This module writes them through a hook context of the app
-that reads them, so every file is listed in ``.hook-files`` (a re-render keeps it, drift never reports it).
+that reads them. The alert rules and Alloy's push files are listed in ``.hook-files`` (a re-render keeps them, drift
+never reports them). ``prometheus.yml`` and ``loki.yml`` are not: their templates render the same retention from the
+``observe`` template context, so they are written as render output (``rendered=True``, which also drops an entry an
+earlier 2.0 build listed) and their drift baseline row is refreshed after a write. A rollback to a build without that
+context then renders its own template over them instead of keeping this build's files.
 
 The sync runs as sections, each under its own app lock, one after the other and never nested, so the
 ``core/locks.py`` order is never at stake (a section that finds its lock held by the caller runs under it):
@@ -15,8 +19,8 @@ unless a links sync is already queued), so a skipped section is repaired within 
 
 Retention: neither Prometheus nor Loki takes it from the environment and an app's ``command`` is not templated, so
 the Prometheus section writes ``prometheus.yml`` and the ``app:loki`` section writes ``loki.yml`` themselves
-(``observe.retention``: the install template with only the retention line changed, so at the defaults the bytes are
-the template's and nothing is rewritten or restarted). A file the install did not render is never created here. A
+(``observe.retention``: the install template rendered with this host's retention, the bytes a re-render writes, so a
+file the last render wrote is not rewritten or restarted). A file the install did not render is never created here. A
 changed ``prometheus.yml`` restarts Prometheus (marked pending in ``stacks/prometheus/.observe-sync.json`` before
 the write, so a sync cut off after it still restarts); with less than ``RESTART_MIN_S`` left on the hook clock the
 restart is left pending and a links sync is requested. Loki restarts only when its bytes changed.
@@ -67,7 +71,7 @@ from stackhull.core.runtime import bridge_endpoint
 from stackhull.core.secrets import SecretNotFound
 from stackhull.core.settings import ObserveAgent
 from stackhull.observe import agent_config, loki_login, prometheus_login, retention
-from stackhull.lifecycle import records
+from stackhull.lifecycle import records, stackfiles
 
 log = logging.getLogger(__name__)
 
@@ -233,10 +237,13 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
     login = prometheus_login.rendered_with_login(rt.paths) is True
     kept_text = _retention_text(rt, retention.PROMETHEUS_APP) if login else None
     on_disk = ctx.files.read("stack", retention.PROMETHEUS_FILE)
-    if kept_text is not None and on_disk is not None and on_disk != kept_text.encode():
-        _save_restart(rt, True)  # before the write: a sync cut off after it still restarts
-        ctx.files.write("stack", retention.PROMETHEUS_FILE, kept_text)
-        restart = changed = True
+    if kept_text is not None and on_disk is not None:
+        if on_disk != kept_text.encode():
+            _save_restart(rt, True)  # before the write: a sync cut off after it still restarts
+        # unchanged bytes write nothing, but still drop an entry an earlier build left in .hook-files
+        if ctx.files.write("stack", retention.PROMETHEUS_FILE, kept_text, rendered=True):
+            stackfiles.refresh(rt, APP, retention.PROMETHEUS_FILE)
+            restart = changed = True
     for name in _legacy_files(rt):  # a 1.x target's or federated site's scrape file: nothing reads it in 2.0
         if ctx.files.remove("stack", name):
             if not restart:
@@ -567,8 +574,9 @@ def sync_loki(rt: Any, ctx: Any) -> bool:
     text = _retention_text(rt, LOKI_APP)
     if text is None:
         return False
-    changed = ctx.files.write("stack", retention.LOKI_FILE, text)
+    changed = ctx.files.write("stack", retention.LOKI_FILE, text, rendered=True)  # see the module notes
     if changed:
+        stackfiles.refresh(rt, LOKI_APP, retention.LOKI_FILE)
         obs.restart_if_running(ctx)
     return changed
 

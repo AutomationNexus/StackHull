@@ -129,6 +129,16 @@ def app_trusted_cidrs(settings: Any, own: Iterable[str] = ()) -> tuple[str, ...]
     return tuple(opened) or TRUSTED_FALLBACK
 
 
+def observe_context(metrics_days: int, logs_days: int) -> dict[str, int]:
+    """Return the ``observe`` template context: the retention ``prometheus.yml`` and ``loki.yml`` render with.
+
+    ``observe.retention`` renders those two files through here too, so the install render and the observe sync
+    write the same bytes for the same settings (neither file is ever hook-owned).
+    """
+    return {"retention_metrics_days": metrics_days, "retention_logs_days": logs_days,
+            "retention_logs_hours": logs_days * 24}  # fmt: skip
+
+
 def template_context(
     manifest: AppManifest, settings: Any, options: Mapping[str, Any], route_domain: str | None = None,
     *, trusted_subnets: Iterable[str] = (),
@@ -170,6 +180,7 @@ def template_context(
             "trusted_cidrs": ",".join(trusted),
         },
         "edge": {"domain": settings.edge.domain or "", "https_port": settings.edge.https_port},
+        "observe": observe_context(*settings.observe.retention(settings.federation.role)),
         "options": dict(options),
         "tag": naming.TAG,
     }

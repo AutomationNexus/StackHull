@@ -11,7 +11,7 @@ from _render_helpers import ctx
 from stackhull.apps.registry import Registry
 from stackhull.apps.stacks import STACKS
 from stackhull.render.compose import render_app
-from stackhull.render.files import load_templates, render_files
+from stackhull.render.files import load_templates, observe_context, render_files
 
 
 @pytest.fixture(scope="module")
@@ -23,7 +23,7 @@ def manifest():
 def config():
     templates = load_templates("loki")
     assert sorted(templates) == ["gateway.yml", "loki.yml"]  # the gateway's file reads the login's hash
-    text = render_files({"loki.yml": templates["loki.yml"]}, {"app": {"id": "loki"}},
+    text = render_files({"loki.yml": templates["loki.yml"]}, {"app": {"id": "loki"}, "observe": observe_context(15, 14)},
                         lambda n: pytest.fail("no secret"))["loki.yml"]  # fmt: skip
     return yaml.safe_load(text)
 

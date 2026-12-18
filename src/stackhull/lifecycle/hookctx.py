@@ -595,8 +595,13 @@ class Files:
         return self.read(root, rel) is not None
 
     def write(self, root: str, rel: str, data: bytes | str, *, secret: bool = False, executable: bool = False,
-              reread: bool = False, mode: int | None = None) -> bool:  # fmt: skip
+              reread: bool = False, mode: int | None = None, rendered: bool = False) -> bool:  # fmt: skip
         """Write atomically; return False (and touch nothing) when the bytes are unchanged.
+
+        ``rendered=True`` (stack root only): the app's own template renders this file with the same bytes for the
+        same settings (``observe_sync``'s retention files), so it is never listed in ``.hook-files``, and an entry an
+        earlier build left there is dropped (even when the bytes are unchanged). A re-render then writes it as it
+        writes any template, and a build that renders it differently (a rollback) is not kept from doing so.
 
         ``reread=True``: the app reads the file afresh on every use, so a change needs no consumer restart.
         ``mode``: a config file's mode instead of the default 0664, from a short list that keeps the owner's write and
@@ -609,6 +614,8 @@ class Files:
             c.violate("files: the source root is read-only")
         if executable and (root != "stack" or secret):
             c.violate("executable files are allowed only on the stack root, and never secret")
+        if rendered and (root != "stack" or secret or executable):
+            c.violate("files: rendered is for a plain stack file only")
         if mode is not None and (root != "config" or mode not in _WRITE_MODES):
             c.violate("files: mode is for a config file only, and must keep the owner's write and hide the file "
                       "from other users (0600, 0640, 0660, 0700, 0750 or 0770)")  # fmt: skip
@@ -617,7 +624,7 @@ class Files:
         if self._read(base, parts) == data and (
             mode is None or self._has_mode(base, parts, mode)  # a mode an older write left wider is reset
         ):
-            self._keep(root, parts)
+            self._own(root, parts, rendered)
             return False
         cfg = root == "config"
         mode = mode or (0o750 if executable else 0o640 if secret or not cfg else 0o664)
@@ -633,7 +640,7 @@ class Files:
                     os.chown(base, *owner)
         self._guard(lambda: self._put(base, parts, data, mode, dmode, owner if os.geteuid() == 0 else None)
                     if _LINUX else self._put_plain(base, parts, data))
-        self._keep(root, parts)
+        self._own(root, parts, rendered)
         self.changed += 1
         self.quiet += bool(reread)
         return True
@@ -647,6 +654,13 @@ class Files:
             return stat.S_IMODE(os.stat(_no_links(base, parts)).st_mode) == mode
         except OSError:
             return False
+
+    def _own(self, root: str, parts: list[str], rendered: bool) -> None:
+        """Record who owns a written stack file: the render (``rendered``) or the hook (``.hook-files``)."""
+        if rendered:
+            self._unkeep(root, parts)
+        else:
+            self._keep(root, parts)
 
     def _keep(self, root: str, parts: list[str]) -> None:
         """List a hook-written stack file in ``stacks/<id>/.hook-files`` so ``write_stack`` keeps it."""

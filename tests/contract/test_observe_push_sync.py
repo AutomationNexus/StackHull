@@ -274,6 +274,41 @@ def test_a_hub_defaults_to_90_and_30_days(env):
     assert env.count("prometheus") == 1 and env.count("loki") == 1
 
 
+def _hook_listed(env, app: str) -> set[str]:
+    path = env.hook_files(app)
+    return set(path.read_text(encoding="utf-8").splitlines()) - {""} if path.exists() else set()
+
+
+def test_the_retention_files_are_render_output_never_hook_owned(env):
+    env.settings(observe=ObserveSettings(retention_metrics_days=30, retention_logs_days=7))
+    sync(env.ctx())
+    assert retention.PROMETHEUS_FILE not in _hook_listed(env, "prometheus")
+    assert retention.LOKI_FILE not in _hook_listed(env, "loki")
+
+
+def test_an_entry_an_earlier_build_listed_is_dropped_once_and_nothing_restarts(env):
+    # an earlier 2.0 build listed both files as hook-owned: a rollback would have kept them over its own template
+    for app, name in ((retention.PROMETHEUS_APP, retention.PROMETHEUS_FILE), (retention.LOKI_APP, retention.LOKI_FILE)):
+        listed = _hook_listed(env, app) | {name, "other.yml"}
+        env.hook_files(app).write_text("\n".join(sorted(listed)) + "\n", encoding="utf-8")
+    sync(env.ctx())  # the defaults: the bytes on disk are already the render's
+    assert retention.PROMETHEUS_FILE not in _hook_listed(env, "prometheus") and \
+        "other.yml" in _hook_listed(env, "prometheus")
+    assert retention.LOKI_FILE not in _hook_listed(env, "loki") and "other.yml" in _hook_listed(env, "loki")
+    assert env.count("prometheus") == 0 and env.count("loki") == 0
+
+
+def test_a_rollback_render_replaces_the_synced_loki_config(env):
+    from stackhull.render.stack import _write_files
+
+    env.settings(observe=ObserveSettings(retention_logs_days=7))
+    sync(env.ctx())
+    assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(7)
+    older = b"server:\n  http_listen_port: 3100\n"  # what an earlier build's template renders (no gateway)
+    _write_files(env.stack("loki", retention.LOKI_FILE).parent, {retention.LOKI_FILE: older}, 0)
+    assert env.stack("loki", retention.LOKI_FILE).read_bytes() == older
+
+
 def test_a_config_the_install_did_not_render_is_never_created(env):
     env.stack("loki", retention.LOKI_FILE).unlink()
     env.settings(observe=ObserveSettings(retention_logs_days=7))

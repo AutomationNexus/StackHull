@@ -9,13 +9,14 @@ import yaml
 
 from stackhull.core.settings import FederationSettings, ObserveSettings, Settings
 from stackhull.observe import retention
-from stackhull.render.files import load_templates, render_files
+from stackhull.render.files import load_templates, observe_context, render_files
 
 
 def _installed(app_id: str, name: str) -> str:
     # only the config file: a sibling template may read a secret (Prometheus' web.yml), this one never does
     template = {name: load_templates(app_id)[name]}
-    rendered = render_files(template, {"app": {"id": app_id}}, lambda n: pytest.fail("no secret"))
+    context = {"app": {"id": app_id}, "observe": observe_context(15, 14)}  # the defaults
+    rendered = render_files(template, context, lambda n: pytest.fail("no secret"))
     return rendered[name].decode("utf-8")
 
 
@@ -56,9 +57,23 @@ def test_bad_days_are_refused(bad):
         retention.loki_config(bad)
 
 
-def test_a_template_without_the_anchor_is_an_error(monkeypatch):
-    monkeypatch.setattr(retention, "_template", lambda app, name: "global: {}\n")
+def test_a_missing_template_is_an_error(monkeypatch):
+    monkeypatch.setattr(retention, "load_templates", lambda app: {})
     with pytest.raises(retention.RetentionTemplateError):
         retention.prometheus_config(30)
     with pytest.raises(retention.RetentionTemplateError):
         retention.loki_config(30)
+
+
+@pytest.mark.parametrize("role", ["off", "hub", "spoke"])
+def test_the_install_render_and_the_sync_write_the_same_bytes(role):
+    # the files are render output, never hook-owned: a re-render must not undo what the sync wrote, nor the reverse
+    from stackhull.apps.registry import Registry
+    from stackhull.render.files import template_context
+
+    s = Settings(federation=FederationSettings(role=role), observe=ObserveSettings(retention_logs_days=9))
+    want = retention.configs(s)
+    for app_id, name in (("prometheus", "prometheus.yml"), ("loki", "loki.yml")):
+        ctx = template_context(Registry.load().get(app_id), s, {})
+        rendered = render_files({name: load_templates(app_id)[name]}, ctx, lambda n: pytest.fail("no secret"))
+        assert rendered[name].decode("utf-8") == want[app_id]

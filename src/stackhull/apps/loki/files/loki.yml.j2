@@ -1,4 +1,4 @@
-# Managed by Stackhull: edits are overwritten. Single binary, filesystem storage, 14 days of retention.
+# Managed by Stackhull: edits are overwritten. Single binary, filesystem storage, {{ observe.retention_logs_days }} days of retention.
 auth_enabled: false
 # Loopback only: the login gateway in this container's network namespace is the one listener on :3100.
 server:
@@ -27,7 +27,7 @@ schema_config:
         prefix: index_
         period: 24h
 limits_config:
-  retention_period: 336h
+  retention_period: {{ observe.retention_logs_hours }}h
   # no log-delete API: nothing StackHull runs erases logs, and the retention below does not use it
   deletion_mode: disabled
   discover_service_name: []

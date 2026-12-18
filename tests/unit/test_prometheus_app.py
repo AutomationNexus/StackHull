@@ -9,7 +9,7 @@ import yaml
 
 from stackhull.apps.registry import Registry
 from stackhull.apps.stacks import STACKS
-from stackhull.render.files import load_templates, render_files
+from stackhull.render.files import load_templates, observe_context, render_files
 
 
 @pytest.fixture(scope="module")
@@ -91,7 +91,7 @@ def _render_config() -> str:
     templates = load_templates("prometheus")
     assert sorted(templates) == ["prometheus.yml", "web.cred", "web.yml"]
     # prometheus.yml itself reads no secret: it names the password file, never the password
-    return render_files({"prometheus.yml": templates["prometheus.yml"]}, {"app": {"id": "prometheus"}},
+    return render_files({"prometheus.yml": templates["prometheus.yml"]}, {"app": {"id": "prometheus"}, "observe": observe_context(15, 14)},
                         lambda n: pytest.fail("no secret"))["prometheus.yml"]  # fmt: skip
 
 
