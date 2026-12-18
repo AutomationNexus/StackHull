@@ -11,7 +11,8 @@ tasks, and writes (atomically) one .prom file:
   hull_backup_expected_interval_seconds{vmid}               the longest gap between two runs of its jobs' schedules
 
 An alert fires when a guest's newest backup is older than its expected interval plus a margin, so a weekly job is
-not reported as late after a day. A schedule this script cannot read counts as weekly.
+not reported as late after a day. A schedule this script cannot read (a date part such as ``*-*-01 02:00``) sets no
+expected interval for its guests: a guarded guess would either page early or never.
 """
 
 import json
@@ -81,7 +82,7 @@ def _max_gap(values, cycle):
 
 
 def interval(schedule):
-    """Return the longest gap, in seconds, between two runs of a PVE calendar-event schedule (weekly if unreadable)."""
+    """Return the longest gap, in seconds, between two runs of a PVE calendar-event schedule; ``None`` if unreadable."""
     text = (schedule or "").strip().lower()
     if text in _KEYWORDS:
         return _KEYWORDS[text]
@@ -92,14 +93,14 @@ def interval(schedule):
             days = _days(tokens.pop(0))
         clock = tokens[-1] if tokens else "00:00"
         if "-" in clock or len(tokens) > 1:
-            return WEEK  # a date part: not read here
+            return None  # a date part (monthly on a day, a fixed date): not read here
         hour = clock.split(":", 1)[0] if ":" in clock else clock
         hours = _expand(hour, 24)
         if len(days) == 7:
             return _max_gap(hours, 24) * 3600
         return _max_gap(days, 7) * DAY
     except (ValueError, IndexError):
-        return WEEK
+        return None
 
 
 def _ids(text):
@@ -126,7 +127,8 @@ def main():
             storages.add(job["storage"])
         for vmid in members:
             covered[vmid] = 1
-            gap[vmid] = min(gap.get(vmid, every), every)
+            if every is not None:  # an unreadable schedule says nothing about how late a backup is
+                gap[vmid] = min(gap.get(vmid, every), every)
     try:
         for item in pvesh("/cluster/backup-info/not-backed-up") or []:
             if int(item["vmid"]) in guests:
