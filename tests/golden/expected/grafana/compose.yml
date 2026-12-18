@@ -27,7 +27,7 @@ services:
       io.stackhull.app: grafana
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:5b72e7e0a4d08219054556149a09231e2c923c2d4d21d0ffb34f7a661fa67085
+      io.stackhull.render-hash: sha256:b15ab5969ed196672c4bc0b036a4aea3fe8802c4a09549a1d595ca5507e5d69c
       io.stackhull.rev: '1'
       io.stackhull.service: grafana
       io.stackhull.tag: 13.3.2

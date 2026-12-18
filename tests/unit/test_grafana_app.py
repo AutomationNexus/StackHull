@@ -70,9 +70,15 @@ def test_it_consumes_one_metrics_store_one_log_store_and_one_alert_sink(manifest
     assert not manifest.provides
 
 
-def test_the_one_manual_step_is_picking_the_contact_point_because_cs_never_provisions_a_policy(manifest):
+def test_the_one_manual_step_is_adding_a_channel_because_the_policy_comes_from_the_notification_settings(manifest):
     (item,) = manifest.checklist
-    assert item.id == "alert-policy" and "default contact point" in item.title and "ntfy" in item.title
+    assert item.id == "alert-policy" and "notification settings" in item.title
+    assert "ntfy" in item.title and "email" in item.title
+
+
+def test_grafana_reads_the_shipped_ini_the_observe_sync_rewrites(manifest):
+    assert manifest.containers.main.env["GF_PATHS_CONFIG"] == "/etc/grafana/provisioning/grafana.ini"
+    assert load_templates("grafana")["grafana.ini"].endswith("[smtp]\nenabled = false\n")
 
 
 def test_data_is_app_data_and_the_provisioning_dir_is_the_read_only_stack_files(manifest):
@@ -82,8 +88,10 @@ def test_data_is_app_data_and_the_provisioning_dir_is_the_read_only_stack_files(
     assert manifest.snapshot.sqlite == ("data/grafana.db",)
 
 
-def test_the_provisioning_dirs_exist_from_the_start_and_it_ships_three_dashboards():
+def test_the_provisioning_dirs_exist_from_the_start_and_it_ships_seven_dashboards():
     # the datasources dir holds only a placeholder here: the link hooks write the ``hull-<provider>.yml`` files into it
     assert sorted(load_templates("grafana")) == [
-        f"dashboards/{naming.GRAFANA_PROVIDER_FILE}", f"{naming.GRAFANA_DIR}/hull-hosts.json",
-        f"{naming.GRAFANA_DIR}/hull-overview.json", f"{naming.GRAFANA_DIR}/hull-proxmox.json", "datasources/README.md"]
+        f"dashboards/{naming.GRAFANA_PROVIDER_FILE}",
+        *(f"{naming.GRAFANA_DIR}/{uid}.json" for uid in ("hull-containers", "hull-estate", "hull-hosts", "hull-overview",
+                                                          "hull-probes", "hull-proxmox", "hull-storage")),
+        "datasources/README.md", "grafana.ini"]

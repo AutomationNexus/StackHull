@@ -43,7 +43,7 @@
             "uid": "${ds_prom}"
           },
           "editorMode": "code",
-          "expr": "pve_up{id=~\"node/.+\", hull_target=~\"$hull_target\", host=~\"$host\"}",
+          "expr": "pve_up{id=~\"node/.+\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"}",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -125,7 +125,7 @@
             "uid": "${ds_prom}"
           },
           "editorMode": "code",
-          "expr": "100 * pve_cpu_usage_ratio{id=~\"node/.+\", hull_target=~\"$hull_target\", host=~\"$host\"}",
+          "expr": "100 * pve_cpu_usage_ratio{id=~\"node/.+\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"}",
           "instant": false,
           "range": true,
           "refId": "A"
@@ -177,7 +177,7 @@
             "uid": "${ds_prom}"
           },
           "editorMode": "code",
-          "expr": "100 * pve_memory_usage_bytes{id=~\"node/.+\", hull_target=~\"$hull_target\", host=~\"$host\"} / (pve_memory_size_bytes{id=~\"node/.+\", hull_target=~\"$hull_target\", host=~\"$host\"} > 0)",
+          "expr": "100 * pve_memory_usage_bytes{id=~\"node/.+\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"} / (pve_memory_size_bytes{id=~\"node/.+\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"} > 0)",
           "instant": false,
           "range": true,
           "refId": "A"
@@ -242,7 +242,7 @@
             "uid": "${ds_prom}"
           },
           "editorMode": "code",
-          "expr": "100 * pve_disk_usage_bytes{id=~\"storage/.+\", hull_target=~\"$hull_target\", host=~\"$host\"} / (pve_disk_size_bytes{id=~\"storage/.+\", hull_target=~\"$hull_target\", host=~\"$host\"} > 0)",
+          "expr": "100 * pve_disk_usage_bytes{id=~\"storage/.+\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"} / (pve_disk_size_bytes{id=~\"storage/.+\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"} > 0)",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -326,7 +326,7 @@
             "uid": "${ds_prom}"
           },
           "editorMode": "code",
-          "expr": "pve_guest_info{hull_target=~\"$hull_target\", host=~\"$host\"}",
+          "expr": "pve_guest_info{site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"}",
           "instant": true,
           "range": false,
           "refId": "A",
@@ -338,7 +338,7 @@
             "uid": "${ds_prom}"
           },
           "editorMode": "code",
-          "expr": "pve_up{id=~\"(qemu|lxc)/.+\", hull_target=~\"$hull_target\", host=~\"$host\"}",
+          "expr": "pve_up{id=~\"(qemu|lxc)/.+\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"}",
           "instant": true,
           "range": false,
           "refId": "B",
@@ -350,7 +350,7 @@
             "uid": "${ds_prom}"
           },
           "editorMode": "code",
-          "expr": "pve_onboot_status{hull_target=~\"$hull_target\", host=~\"$host\"}",
+          "expr": "pve_onboot_status{site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\", host=~\"$host\"}",
           "instant": true,
           "range": false,
           "refId": "C",
@@ -527,15 +527,15 @@
           "type": "prometheus",
           "uid": "${ds_prom}"
         },
-        "definition": "label_values(up{hull_target_kind=\"pve\"}, hull_target)",
+        "definition": "label_values(up, site)",
         "includeAll": true,
-        "label": "Target",
+        "label": "Site",
         "multi": true,
-        "name": "hull_target",
+        "name": "site",
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values(up{hull_target_kind=\"pve\"}, hull_target)",
+          "query": "label_values(up, site)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
@@ -557,7 +557,67 @@
           "type": "prometheus",
           "uid": "${ds_prom}"
         },
-        "definition": "label_values(up{hull_target_kind=\"pve\", hull_target=~\"$hull_target\"}, host)",
+        "definition": "label_values(up{site=~\"$site\"}, agent)",
+        "includeAll": true,
+        "label": "Agent",
+        "multi": true,
+        "name": "agent",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(up{site=~\"$site\"}, agent)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".+",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "definition": "label_values(up{hull_target_kind=\"pve\", site=~\"$site\", agent=~\"$agent\"}, hull_target)",
+        "includeAll": true,
+        "label": "Target",
+        "multi": true,
+        "name": "hull_target",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(up{hull_target_kind=\"pve\", site=~\"$site\", agent=~\"$agent\"}, hull_target)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".+",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_prom}"
+        },
+        "definition": "label_values(up{hull_target_kind=\"pve\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\"}, host)",
         "includeAll": true,
         "label": "Host",
         "multi": true,
@@ -565,7 +625,7 @@
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values(up{hull_target_kind=\"pve\", hull_target=~\"$hull_target\"}, host)",
+          "query": "label_values(up{hull_target_kind=\"pve\", site=~\"$site\", agent=~\"$agent\", hull_target=~\"$hull_target\"}, host)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
