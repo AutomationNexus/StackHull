@@ -248,3 +248,35 @@ def test_a_reset_with_undeployed_option_changes_is_409(app, monkeypatch):
     monkeypatch.setattr(options, "has_pending", lambda rt, m: True)
     r = app.client().put("/api/apps/withsec/secrets/pw", json={"value": "x", "action": "reset"})
     assert (r.status_code, r.json()["code"]) == (409, "conflict") and jobs(app.rt, "secret.rotate") == []
+
+
+@pytest.fixture
+def owned_pw(app, monkeypatch):
+    """``withsec.pw`` marked as a secret StackHull generates and keeps (``backfill``)."""
+    real = rotate.spec_of
+    monkeypatch.setattr(rotate, "spec_of",
+                        lambda m, n: real(m, n).model_copy(update={"backfill": True}) if n == "pw" else real(m, n))
+    return app
+
+
+@pytest.mark.parametrize("action", ["current", "reset"])
+def test_a_stackhull_owned_secret_cannot_be_set_by_hand(owned_pw, action):
+    r = owned_pw.client().put("/api/apps/withsec/secrets/pw", json={"value": "typed-by-hand", "action": action})
+    assert r.status_code == 409 and "generated and kept by StackHull" in r.text and "typed-by-hand" not in r.text
+    assert owned_pw.rt.secrets.get("withsec.pw").reveal() == SECRET
+    assert jobs(owned_pw.rt, "secret.rotate") == [] and activity(owned_pw.rt, "secret.set") == []
+
+
+def test_store_current_and_reharvest_refuse_an_owned_secret(owned_pw):
+    from types import SimpleNamespace
+
+    from stackhull.lifecycle.redeploy import LifecycleError
+
+    m = owned_pw.rt.registry.get("withsec")
+    with pytest.raises(LifecycleError, match="generated and kept by StackHull"):
+        rotate.store_current(owned_pw.rt, m, "pw", "typed-by-hand")
+    assert owned_pw.rt.secrets.get("withsec.pw").reveal() == SECRET and owned_pw.synced == []
+    with pytest.raises(LifecycleError, match="generated and kept by StackHull"):
+        rotate.reharvest(SimpleNamespace(runtime=owned_pw.rt), "withsec", "pw")
+    r = owned_pw.client().post("/api/apps/withsec/credentials/pw/reharvest")
+    assert r.status_code == 409 and jobs(owned_pw.rt, "secret.reharvest") == []
