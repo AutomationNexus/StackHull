@@ -12,6 +12,7 @@ import yaml
 from stackhull.apps.grafana import hooks as grafana_hooks
 from stackhull.apps.registry import Registry
 from stackhull.core import observe_checks as checks
+from stackhull.core.db import now_iso
 from stackhull.core.secrets import SecretNotFound
 from stackhull.lifecycle import records
 from stackhull.lifecycle.redeploy import _seed_new_secrets
@@ -193,6 +194,7 @@ def test_the_upgrade_queues_one_redeploy_for_a_prometheus_without_its_login(cli)
     stack = rt.paths.stacks / "prometheus"
     stack.mkdir(parents=True, exist_ok=True)
     (stack / "compose.yml").write_text("services: {}\n", encoding="utf-8")
+    records.set_desired_state(rt.db, "prometheus", "running")
     queued = []
     fake = SimpleNamespace(db=rt.db, paths=rt.paths,
                            runner=SimpleNamespace(submit=lambda kind, p, **kw: queued.append((kind, p))))  # fmt: skip
@@ -201,3 +203,92 @@ def test_the_upgrade_queues_one_redeploy_for_a_prometheus_without_its_login(cli)
     (stack / "compose.yml").write_text("command: [--web.config.file=/etc/prometheus/web.yml]\n", encoding="utf-8")
     prometheus_login.ensure_on_upgrade(fake)
     assert len(queued) == 1  # rendered with its login: nothing more
+
+
+def _without_login(rt, desired="running"):
+    records.upsert_app(rt.db, "prometheus", options={}, exposure="internal", auth_mode="sso")
+    records.mark_installed(rt.db, "prometheus", 1)
+    records.set_desired_state(rt.db, "prometheus", desired)
+    stack = rt.paths.stacks / "prometheus"
+    stack.mkdir(parents=True, exist_ok=True)
+    (stack / "compose.yml").write_text("services: {}\n", encoding="utf-8")
+    queued = []
+    fake = SimpleNamespace(db=rt.db, paths=rt.paths,
+                           runner=SimpleNamespace(submit=lambda kind, p, **kw: queued.append(kind)))  # fmt: skip
+    return fake, queued
+
+
+def _job(rt, status, finished_at):
+    rt.db.connection().execute(
+        "INSERT INTO jobs (kind, app_id, status, created_at, finished_at, actor, log_path) "
+        "VALUES ('app.redeploy', 'prometheus', ?, ?, ?, 'system', 'jobs/x.log')", (status, finished_at, finished_at))
+    rt.db.connection().commit()
+
+
+def test_the_upgrade_never_starts_a_prometheus_the_operator_stopped(cli):
+    """A redeploy brings the app up and records ``running``: a stopped one keeps its render; the doctor warns."""
+    rt = cli.build()
+    fake, queued = _without_login(rt, desired="stopped")
+    prometheus_login.ensure_on_upgrade(fake)
+    assert queued == []
+    row = rt.db.connection().execute("SELECT desired_state FROM apps WHERE id = 'prometheus'").fetchone()
+    assert row["desired_state"] == "stopped"
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "failed"])
+def test_the_upgrade_does_not_ask_again_while_a_redeploy_is_pending_or_failed_recently(cli, status):
+    rt = cli.build()
+    fake, queued = _without_login(rt)
+    _job(rt, status, now_iso())
+    prometheus_login.ensure_on_upgrade(fake)
+    assert queued == []
+
+
+def test_the_upgrade_asks_again_once_a_failure_is_old(cli):
+    rt = cli.build()
+    fake, queued = _without_login(rt)
+    _job(rt, "failed", "2020-01-01T00:00:00Z")
+    prometheus_login.ensure_on_upgrade(fake)
+    assert queued == ["app.redeploy"]
+
+
+def test_only_a_rotation_of_the_login_re_renders_the_edge(monkeypatch):
+    asked = []
+    monkeypatch.setattr(prometheus_login, "request_edge", lambda rt: asked.append(rt))
+    prometheus_login.after_rotation("rt", "prometheus", "web_password")
+    prometheus_login.after_rotation("rt", "prometheus", "other")
+    prometheus_login.after_rotation("rt", "grafana", "web_password")
+    assert asked == ["rt"]
+
+
+def test_the_edge_logins_follow_the_store(cli):
+    rt = cli.build()
+    assert prometheus_login.edge_logins(rt.secrets) == {}
+    password = rt.secrets.generate(SECRET, kind="password", owner_app="prometheus").reveal()
+    want = "Basic " + base64.b64encode(f"stackhull:{password}".encode()).decode()
+    assert prometheus_login.edge_logins(rt.secrets) == {"prometheus": want}
+
+
+def test_the_edge_sends_the_login_behind_the_sign_in_only():
+    from stackhull.render.traefik import AppEdge, EdgeRenderError, render_edge
+    from stackhull.core.settings import Settings
+
+    settings = Settings.model_validate({"network": {"v4_subnet": "172.30.0.0/24", "v4_gateway": "172.30.0.1",
+                                                    "v6_subnet": "2001:db8:30::/64", "v6_gateway": "2001:db8:30::1"},
+                                        "edge": {"domain": "example.com"}})  # fmt: skip
+    m = BUNDLED.get("prometheus")
+    login = "Basic c3RhY2todWxsOnMzY3JldA=="
+    doc = yaml.safe_load(render_edge(settings, [AppEdge(m, "domain", "sso")], ("172.30.0.1", 8800),
+                                     logins={"prometheus": login}).files["dynamic/prometheus.yml"])  # fmt: skip
+    routers = doc["http"]["routers"]
+    assert routers["app-prometheus"]["middlewares"][-1] == "app-prometheus-login@file"
+    assert doc["http"]["middlewares"]["app-prometheus-login"]["headers"]["customRequestHeaders"] == {"Authorization": login}
+    blocked = routers["app-prometheus-blocked"]  # the receiver stays unreachable, and wins over the login router
+    assert blocked["service"] == "noop@internal" and blocked["priority"] > routers["app-prometheus"]["priority"]
+    assert "app-prometheus-login@file" not in blocked["middlewares"]
+    without = render_edge(settings, [AppEdge(m, "domain", "sso")], ("172.30.0.1", 8800)).files["dynamic/prometheus.yml"]
+    assert b"Authorization" not in without and b"login" not in without  # no login yet: no header
+    secret = "s3cret\r\nX-Evil: 1"
+    with pytest.raises(EdgeRenderError) as err:
+        render_edge(settings, [AppEdge(m, "domain", "sso")], ("172.30.0.1", 8800), logins={"prometheus": secret})
+    assert "s3cret" not in str(err.value) and "prometheus" in str(err.value)

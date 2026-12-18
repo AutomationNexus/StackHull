@@ -391,6 +391,9 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
     from stackhull.links import reconcile
 
     reconcile.on_secret_rotated(rt, app_id, name)
+    from stackhull.observe import prometheus_login  # the edge sends Prometheus' login: it follows the new value
+
+    prometheus_login.after_rotation(rt, app_id, name)
 
 
 def reharvest(ctx: JobContext, app_id: str, name: str) -> None:

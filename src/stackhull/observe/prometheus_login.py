@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from stackhull.core.secrets import SecretNotFound
@@ -23,6 +24,8 @@ APP = "prometheus"
 USER = "stackhull"
 SECRET = "web_password"  # its secret in the store (the bcrypt hash ``web_password_hash`` is derived from it)
 WEB_CONFIG_FLAG = "--web.config.file="  # Prometheus' login (web.yml), in its app.yml command
+REDEPLOY = "app.redeploy"
+RETRY_AFTER = timedelta(days=7)  # a failed redeploy is not asked for again sooner; the doctor warns meanwhile
 
 
 def password(store: Any) -> str | None:
@@ -53,13 +56,33 @@ def rendered_with_login(paths: Any) -> bool | None:
     return WEB_CONFIG_FLAG in text
 
 
+def _skip_reason(db: Any) -> str | None:
+    """Why the startup redeploy must not be queued: the operator stopped Prometheus, or a redeploy is pending or failed.
+
+    A redeploy brings the app up and records ``running`` as its intent, so it would start a Prometheus the operator
+    stopped: that one keeps its old render, and the doctor's ingest check warns until someone redeploys it. A
+    redeploy of it that is queued or running, or failed within ``RETRY_AFTER``, is not asked for again at each start.
+    """
+    conn = db.connection()
+    row = conn.execute("SELECT desired_state FROM apps WHERE id = ?", (APP,)).fetchone()
+    if row is None or row["desired_state"] != "running":
+        return "stopped"
+    cutoff = (datetime.now(UTC) - RETRY_AFTER).isoformat(timespec="seconds").replace("+00:00", "Z")
+    busy = conn.execute(
+        "SELECT 1 FROM jobs WHERE kind = ? AND app_id = ? AND (status IN ('queued', 'running') "
+        "OR (status = 'failed' AND finished_at >= ?)) LIMIT 1", (REDEPLOY, APP, cutoff),
+    ).fetchone()  # fmt: skip
+    return "pending or recently failed" if busy else None
+
+
 def ensure_on_upgrade(rt: Any) -> None:
-    """Startup hook: an installed Prometheus rendered without its login gets one redeploy, which adds it.
+    """Startup hook: an installed, running Prometheus rendered without its login gets one redeploy, which adds it.
 
     A host upgraded from a build before the login keeps the old render until its next redeploy, and that render lets
     anything on Prometheus' networks read and write it. The redeploy generates the login (its secrets are marked
-    ``backfill``), renders web.yml, re-syncs the linked apps and re-renders the edge. It is asked for on every start
-    until the rendered file carries the flag, so a redeploy that failed is tried again. Never raises.
+    ``backfill``), renders web.yml, re-syncs the linked apps and re-renders the edge. Nothing is queued for a
+    Prometheus the operator stopped, nor while a redeploy of it is pending or failed recently (``_skip_reason``):
+    the doctor's ingest check names the gap instead. Never raises.
     """
     from stackhull.core.jobs import JobConflict
     from stackhull.lifecycle import records  # the lifecycle imports the observe package
@@ -68,6 +91,9 @@ def ensure_on_upgrade(rt: Any) -> None:
         rec = records.get_app(rt.db, APP)
         if rec is None or not rec.installed or rendered_with_login(rt.paths) is not False:
             return
+        if reason := _skip_reason(rt.db):
+            log.info("prometheus was rendered without its login; no redeploy queued (%s)", reason)
+            return
         rt.runner.submit("app.redeploy", {"app": APP}, app_id=APP, actor="system")
         log.info("prometheus was rendered without its login; a redeploy is queued to add it")
     except JobConflict:  # a job of the app is queued or running already; the next start checks again
@@ -75,6 +101,12 @@ def ensure_on_upgrade(rt: Any) -> None:
     except Exception as exc:
         log.warning("prometheus login: the redeploy that adds it was not queued (%s); the next start retries",
                     type(exc).__name__)  # fmt: skip
+
+
+def after_rotation(rt: Any, app_id: str, name: str) -> None:
+    """After ``secret.rotate`` stored a new value: re-render the edge when it was this login's password."""
+    if (app_id, name) == (APP, SECRET):
+        request_edge(rt)
 
 
 def request_edge(rt: Any) -> None:

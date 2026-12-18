@@ -1,0 +1,32 @@
+http:
+  middlewares:
+    app-prometheus-login:
+      headers:
+        customRequestHeaders:
+          Authorization: Basic <secret:prometheus.web_password>
+  routers:
+    app-prometheus:
+      entryPoints:
+      - websecure
+      middlewares:
+      - hull-hsts@file
+      - hull-sso@file
+      - app-prometheus-login@file
+      priority: 100
+      rule: Host(`prometheus.example.com`)
+      service: app-prometheus@file
+      tls: {}
+    app-prometheus-blocked:
+      entryPoints:
+      - websecure
+      middlewares:
+      - hull-hsts@file
+      priority: 300
+      rule: Host(`prometheus.example.com`) && (PathPrefix(`/api/v1/write`))
+      service: noop@internal
+      tls: {}
+  services:
+    app-prometheus:
+      loadBalancer:
+        servers:
+        - url: http://prometheus:9090

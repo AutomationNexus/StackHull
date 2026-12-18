@@ -66,6 +66,7 @@ _ACME_PREFIX = "/.well-known/acme-challenge/"
 # pushes only from the panel's observe ingest over hull-observe, never through the edge, even behind the sign-in.
 BLOCKED_PATHS: dict[str, tuple[str, ...]] = {"prometheus": ("/api/v1/write",)}
 _BLOCKED_PRIORITY = 300  # above the app router (100) and its bypass router (200)
+_HEADER_UNSAFE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class EdgeRenderError(ValueError):
@@ -98,9 +99,14 @@ class IPAllowList(_M):
 
 
 class Headers(_M):
-    """The response-header middleware: HSTS only, never ``includeSubdomains`` or ``preload``."""
+    """A headers middleware: HSTS (never ``includeSubdomains`` or ``preload``), or request headers the edge adds.
 
-    stsSeconds: int
+    ``customRequestHeaders`` carries a StackHull-owned login (``logins`` of ``render_edge``); a file that holds one
+    is written root-only like every dynamic file (``lifecycle.edge``), and no error here ever repeats its value.
+    """
+
+    stsSeconds: int | None = None
+    customRequestHeaders: dict[str, str] | None = None
 
 
 class Middleware(_M):
@@ -438,7 +444,8 @@ def _bypass_rule(app: AppEdge, hosts: str) -> str:
     return f"{host} && ({' || '.join(parts)})"
 
 
-def _app_file(app: AppEdge, domain: str) -> DynamicFile:
+def _app_file(app: AppEdge, domain: str, login: str | None = None) -> DynamicFile:
+    """One app's routers; ``login``: an ``Authorization`` value added to each request behind the sign-in."""
     m = app.manifest
     mode = m.effective_auth_mode(app.auth_mode)  # an older SSO variant resolves to the app's SSO mode
     if mode not in m.auth_allowed:
@@ -455,10 +462,19 @@ def _app_file(app: AppEdge, domain: str) -> DynamicFile:
     )
     name = f"app-{m.id}"
     guard = _STRIP_REF if mode == "app" else _SSO_REF
+    middlewares: dict[str, Middleware] = {}
+    chain = (_HSTS, guard)
+    # Only behind the StackHull sign-in: without it the header would hand the login to anyone. Never on the bypass
+    # router (its paths skip the sign-in) nor the blocked one (noop@internal, above both).
+    if login is not None and mode != "app":
+        if _HEADER_UNSAFE.search(login):
+            raise EdgeRenderError(f"{m.id}: its edge login cannot be sent in a header")  # never the value
+        middlewares[f"{name}-login"] = Middleware(headers=Headers(customRequestHeaders={"Authorization": login}))
+        chain = (_HSTS, guard, f"{name}-login@file")  # after the sign-in, which may set headers of its own
     routers = {
         name: Router(
             entryPoints=("websecure",), rule=hosts, priority=100, tls={},
-            middlewares=(_HSTS, guard), service=f"{name}@file",
+            middlewares=chain, service=f"{name}@file",
         )
     }
     if mode == "sso+bypass" and m.auth.bypass_paths:
@@ -477,6 +493,7 @@ def _app_file(app: AppEdge, domain: str) -> DynamicFile:
         http=Http(
             routers=routers,
             services={name: _service(f"{scheme}://{m.id}:{port}", f"{name}@file" if transport else None)},
+            middlewares=middlewares,
             serversTransports={transport: ServersTransport(insecureSkipVerify=True)} if transport else {},
         )
     )
@@ -639,15 +656,19 @@ def render_external(settings: Settings, routes: Sequence[ExternalEdge]) -> bytes
 
 
 def render_edge(
-    settings: Settings, apps: Sequence[AppEdge], manager: tuple[str, int], *, ping_sources: Sequence[str] = ()
+    settings: Settings, apps: Sequence[AppEdge], manager: tuple[str, int], *, ping_sources: Sequence[str] = (),
+    logins: Mapping[str, str] | None = None,
 ) -> EdgeRender:
     """Render ``static.yml`` and every dynamic file for ``apps``, or raise ``EdgeRenderError``.
 
     ``manager`` is the bridge gateway address and port of the manager. Without
     ``edge.domain`` only ``static.yml`` and ``_middlewares.yml`` are rendered, and every app
     whose exposure is ``domain`` is reported as pending. ``ping_sources`` are the CIDRs beyond loopback that may read
-    ``/ping`` and ``/metrics``: the core gateways and the ``hull-observe`` subnets.
+    ``/ping`` and ``/metrics``: the core gateways and the ``hull-observe`` subnets. ``logins`` maps an app id to the
+    ``Authorization`` value the edge adds to the requests it forwards to that app behind the sign-in (Prometheus'
+    StackHull-owned login, so a browser never sees its prompt).
     """
+    logins = logins or {}
     try:
         domain = _domain(settings) if settings.edge.domain else ""
         files: dict[str, DynamicFile] = {MIDDLEWARES_FILE: _middlewares(settings, manager, ping_sources)}
@@ -659,7 +680,7 @@ def render_edge(
                 files[DASHBOARD_FILE] = _dashboard(settings)
             for a in sorted(routed, key=lambda a: a.manifest.id):
                 if a.manifest.http_port or not (a.manifest.routes.tcp or a.manifest.raw_tcp):  # no HTTP file for a TCP-only app
-                    files[f"{a.manifest.id}.yml"] = _app_file(a, _app_domain(a, domain))
+                    files[f"{a.manifest.id}.yml"] = _app_file(a, _app_domain(a, domain), logins.get(a.manifest.id))
             render_tcp(settings, apps)  # validate now; the ``tcp`` edge provider writes _tcp.yml
         _validate_set(files)
         # round-trip through the models again so what is written is what was validated
