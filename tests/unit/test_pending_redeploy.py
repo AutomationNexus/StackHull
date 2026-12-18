@@ -527,3 +527,40 @@ def test_one_failing_member_keeps_the_whole_check_a_fail(lrt, tmp_path):  # noqa
 
 def test_the_pending_aware_check_is_the_registered_one():
     assert checks._REGISTRY["net.stack_networks"].fn is preflight.check_stack_networks
+
+
+# --- the observe retention is applied in place, never a pending redeploy --------------------------------------------
+
+
+def test_a_retention_or_role_change_leaves_the_stores_not_pending_and_a_render_still_writes_it(prt, monkeypatch):
+    """The observe sync rewrites ``prometheus.yml``/``loki.yml`` in place: the hash reads the retention at its defaults.
+
+    So the doctor, the credential guard and preflight never see the stores pending for it, while a re-render (a
+    redeploy, or a rollback's) still writes the retention the settings ask for from the template.
+    """
+    from stackhull.core.settings import FederationSettings, ObserveSettings
+    from stackhull.observe import retention
+
+    monkeypatch.setattr(redeploy, "move_sidecars", lambda *a, **kw: None)  # the fake daemon leaves Loki's gateway out
+    install_bundled(prt, "prometheus", "loki")
+    for app_id in ("prometheus", "loki"):
+        deploy(prt, app_id)
+    hashes = {a: records.active_deployment(prt.db, a).render_hash for a in ("prometheus", "loki")}
+    prt.settings = prt.settings.model_copy(
+        update={"observe": ObserveSettings(retention_metrics_days=40, retention_logs_days=9)})
+    for app_id in ("prometheus", "loki"):
+        assert not options.has_pending(prt, prt.registry.get(app_id)), app_id
+    assert drift.check_apps_pending_redeploy(check_ctx(prt)) is None
+    # a hub's 90/30-day defaults: Loki stays as it is; Prometheus is pending only for the hub's receiver flag
+    prt.settings = prt.settings.model_copy(
+        update={"observe": ObserveSettings(), "federation": FederationSettings(role="hub")})
+    assert not options.has_pending(prt, prt.registry.get("loki"))
+    assert drift.check_apps_pending_redeploy(check_ctx(prt)).data["reasons"] == {"prometheus": "definition"}
+    for app_id in ("prometheus", "loki"):  # a re-render (as a rollback's) writes the retention from the template
+        redeploy_app(StubCtx(prt), app_id)
+        assert not options.has_pending(prt, prt.registry.get(app_id)), app_id
+    assert records.active_deployment(prt.db, "loki").render_hash == hashes["loki"]
+    stacks = prt.paths.stacks
+    assert (stacks / "prometheus" / "files" / retention.PROMETHEUS_FILE).read_text(encoding="utf-8") == \
+        retention.prometheus_config(90)
+    assert (stacks / "loki" / "files" / retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(30)

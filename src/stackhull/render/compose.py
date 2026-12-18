@@ -31,6 +31,7 @@ from stackhull.render import port_filter as port_filter_mod
 from stackhull.render.files import (
     PortMap,
     RenderError,
+    hashed_files,
     render_env_value,
     render_files,
     template_context,
@@ -1007,7 +1008,8 @@ def render_app(
     } | vpn_vars
     placeholder = secret_function(manifest, lambda name: f"<secret:{name}>")
     rendered = render_files(templates, tctx, placeholder)
-    render_hash = _stamp(doc, env_vars, rendered, ctx.rev)
+    # the observe retention is applied in place by the observe sync: the hash reads it at its defaults
+    render_hash = _stamp(doc, env_vars, hashed_files(templates, tctx, placeholder, rendered), ctx.rev)
     return RenderResult(
         project=project,
         compose_yaml=_dump(doc),

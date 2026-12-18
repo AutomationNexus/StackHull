@@ -1,0 +1,102 @@
+name: hull-loki
+networks:
+  hull-observe:
+    external: true
+    name: hull-observe
+services:
+  loki:
+    command:
+    - -config.file=/etc/loki/loki.yml
+    container_name: hull-loki
+    environment:
+      TZ: Etc/UTC
+    image: docker.io/grafana/loki@sha256:7d2f5b1e9a0c4863d1e7f2a5b8c0d3e6f9a1b4c7d0e3f6a9b2c5d8e1f4a7b0c3
+    labels:
+      io.stackhull.app: loki
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:48fa73831999cdfe59291c44745875ce6c2fb47b8d985d83dd6187d55145fdf3
+      io.stackhull.rev: '1'
+      io.stackhull.service: loki
+      io.stackhull.tag: 3.7.11
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      hull-observe:
+        aliases:
+        - loki
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/cs/config/Loki/data
+      target: /loki
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/stacks/loki/files
+      target: /etc/loki
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
+  loki-gateway:
+    cap_drop:
+    - ALL
+    command:
+    - --entryPoints.loki.address=:3100
+    - --providers.file.filename=/etc/loki-gateway/gateway.yml
+    - --global.checkNewVersion=false
+    - --global.sendAnonymousUsage=false
+    - --log.level=WARN
+    container_name: hull-loki-gateway
+    depends_on:
+      loki:
+        condition: service_started
+    environment:
+      TZ: Etc/UTC
+    image: docker.io/library/traefik@sha256:3d0943dcc8914f8d1b19293928f60386eee9a46a838bb3ef2643d4f68fb423c8
+    labels:
+      io.stackhull.app: loki
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:48fa73831999cdfe59291c44745875ce6c2fb47b8d985d83dd6187d55145fdf3
+      io.stackhull.rev: '1'
+      io.stackhull.service: loki-gateway
+      io.stackhull.tag: v3.7.19
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    network_mode: service:loki
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/stacks/loki/files
+      target: /etc/loki-gateway
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind
