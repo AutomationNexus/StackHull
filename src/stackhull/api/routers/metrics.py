@@ -1,8 +1,9 @@
 """``metrics`` route: the daemon's own health and this site's fleet facts as Prometheus text 0.0.4.
 
-Hand-written exposition, gauges only. Every sample is a number. The one label taken from stored
-data is the site id, which settings validate down to a slug and ``escape_label`` escapes like any
-other; app ids, error text and secrets never enter the body.
+Hand-written exposition: gauges, plus two counters (an app's network bytes). Every sample is a number.
+Labels taken from stored data are the site id, app ids (``app``, from the stats history rows) and, on a
+hub, each observe agent's id, site and kind; settings and the registry validate them down to slugs and
+``escape_label`` escapes every label value anyway. Error text, tokens and secrets never enter the body.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -28,6 +30,7 @@ FD_DIR = "/proc/self/fd"
 log = logging.getLogger(__name__)
 
 Sample = tuple[dict[str, str], float]
+APP_FRESH_S = 90.0  # an app's stats row older than this is omitted: the 60 s sampler missed a round
 
 
 def escape_label(value: str) -> str:
@@ -44,8 +47,13 @@ def _number(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else f"{value:.3f}"
 
 
-def _family(name: str, text: str, samples: list[Sample]) -> list[str]:
-    lines = [f"# HELP {name} {text}", f"# TYPE {name} gauge"]
+def _now() -> float:
+    """Return the current epoch seconds (tests patch this; the stats history stores the same clock)."""
+    return time.time()
+
+
+def _family(name: str, text: str, samples: list[Sample], kind: str = "gauge") -> list[str]:
+    lines = [f"# HELP {name} {text}", f"# TYPE {name} {kind}"]
     for labels, value in samples:
         tag = ",".join(f'{k}="{escape_label(v)}"' for k, v in labels.items())
         lines.append(f"{name}{{{tag}}} {_number(value)}" if tag else f"{name} {_number(value)}")
@@ -99,6 +107,46 @@ def _unhealthy(rt: Any) -> int | None:
                 if i["kind"] in ("app.exited", "app.unhealthy") and i.get("app_id")})  # fmt: skip
 
 
+def _app_families(rt: Any) -> list[list[str]]:
+    """Per-app container figures from each app's newest ``stats_container`` row no older than ``APP_FRESH_S``.
+
+    Rows come from the 60 s ``system.stats_sample`` schedule; a stale or missing row omits the app's series
+    rather than repeating an old figure. ``hull_app_up`` is 1 for an app with a fresh row; an installed app
+    without one reads 0 only while the sampler itself is fresh (some app has a fresh row), so a sampler that
+    stopped omits the family instead of calling every app down. A family with no sample is left out.
+    """
+    cutoff = _now() - APP_FRESH_S
+    rows = rt.db.connection().execute(
+        "SELECT s.app, s.cpu_percent, s.mem_used, s.mem_limit, s.net_rx_bytes, s.net_tx_bytes FROM stats_container s"
+        " JOIN (SELECT app, MAX(at) AS at FROM stats_container WHERE at >= ? GROUP BY app) m"
+        " ON s.app = m.app AND s.at = m.at ORDER BY s.app", (cutoff,),
+    ).fetchall()  # fmt: skip
+    fresh = {str(r[0]): r for r in rows}
+    cpu: list[Sample] = [({"app": a}, float(r[1])) for a, r in fresh.items() if r[1] is not None]
+    up: list[Sample] = []
+    if fresh:
+        up = sorted([({"app": a}, 1) for a in fresh] + [({"app": a}, 0) for a in _installed_ids(rt.db) if a not in fresh],
+                    key=lambda s: s[0]["app"])  # fmt: skip
+    specs = [
+        ("app_cpu_percent", "CPU use of the app's containers, percent of one core summed.", cpu, "gauge"),
+        ("app_memory_bytes", "Memory used by the app's containers.", [({"app": a}, r[2]) for a, r in fresh.items()], "gauge"),
+        ("app_memory_limit_bytes", "Memory limit of the app's containers summed; the host's memory when unlimited.",
+         [({"app": a}, r[3]) for a, r in fresh.items()], "gauge"),
+        ("app_net_rx_bytes_total", "Network bytes received by the app's containers since they started.",
+         [({"app": a}, r[4]) for a, r in fresh.items()], "counter"),
+        ("app_net_tx_bytes_total", "Network bytes sent by the app's containers since they started.",
+         [({"app": a}, r[5]) for a, r in fresh.items()], "counter"),
+        ("app_up", "1 when the app has running containers in the last stats round, else 0.", up, "gauge"),
+    ]  # fmt: skip
+    return [_family(naming.metric(name), text, samples, kind) for name, text, samples, kind in specs if samples]
+
+
+def _installed_ids(db: Any) -> list[str]:
+    from stackhull.lifecycle.records import installed_apps
+
+    return [str(a) for a in installed_apps(db)]
+
+
 def render(request: Request, rt: Any) -> str:
     """Build the whole body: the daemon's families, then this site's fleet facts."""
     state = request.app.state
@@ -145,6 +193,7 @@ def render(request: Request, rt: Any) -> str:
         fams.append(_family(naming.metric("apps_unhealthy"),
                             "Installed apps not fully running: stopped, partial or failing a healthcheck.",
                             [({}, sick)]))  # fmt: skip
+    fams += _app_families(rt)
     return "\n".join(line for fam in fams for line in fam) + "\n"
 
 
