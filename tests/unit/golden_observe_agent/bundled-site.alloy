@@ -1,0 +1,209 @@
+// Managed by Stackhull: rewritten when the link syncs, reset when it is unlinked.
+
+discovery.docker "hull" {
+  host = "unix:///run/hull-dockerapi/docker.sock"
+}
+
+discovery.relabel "targets" {
+  targets = discovery.docker.hull.targets
+
+  // only Stackhull's own containers: ours, or the predecessor's labels until a redeploy replaces them
+  rule {
+    source_labels = ["__meta_docker_container_label_io_stackhull_managed",
+                     "__meta_docker_container_label_io_cognitivesystems_managed"]
+    regex         = ".*true.*"
+    action        = "keep"
+  }
+
+  // never Loki (its own lines would feed itself) and never a Docker API proxy
+  rule {
+    source_labels = ["__meta_docker_container_label_io_stackhull_app",
+                     "__meta_docker_container_label_io_cognitivesystems_app"]
+    regex         = "loki;.*|.*;loki"
+    action        = "drop"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_io_stackhull_service",
+                     "__meta_docker_container_label_io_cognitivesystems_service"]
+    regex         = ".+-dockerapi;.*|.*;.+-dockerapi"
+    action        = "drop"
+  }
+
+  rule {
+    regex  = "__meta_docker_container_(?:id|name|label_(?:io_stackhull|io_cognitivesystems)_(?:app|service))"
+    action = "labelkeep"
+  }
+}
+
+discovery.relabel "labels" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_io_stackhull_app",
+                     "__meta_docker_container_label_io_cognitivesystems_app"]
+    regex         = "([^;]+);.*"
+    target_label  = "app"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_io_stackhull_app",
+                     "__meta_docker_container_label_io_cognitivesystems_app"]
+    regex         = "[^;]*;([^;]+)"
+    target_label  = "app"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_io_stackhull_service",
+                     "__meta_docker_container_label_io_cognitivesystems_service"]
+    regex         = "([^;]+);.*"
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_io_stackhull_service",
+                     "__meta_docker_container_label_io_cognitivesystems_service"]
+    regex         = "[^;]*;([^;]+)"
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+
+  rule {
+    regex  = "container|app|service|stream"
+    action = "labelkeep"
+  }
+}
+
+loki.source.docker "hull" {
+  host          = "unix:///run/hull-dockerapi/docker.sock"
+  targets       = discovery.relabel.targets.output
+  relabel_rules = discovery.relabel.labels.rules
+  forward_to    = [loki.write.hull.receiver, loki.write.hub.receiver]
+}
+
+loki.write "hull" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// Pushed to the StackHull hub as well: rewritten by the observe sync. Edits are overwritten.
+// agent site-b (site) of site b
+
+local.file "metrics_scrape" {
+  filename  = "/etc/alloy/metrics-scrape.cred"
+  is_secret = true
+}
+
+local.file "observe_push" {
+  filename  = "/etc/alloy/observe-push.cred"
+  is_secret = true
+}
+
+prometheus.scrape "daemon" {
+  targets         = [{"__address__" = "172.30.0.1:8443", "host" = "site-b"}]
+  metrics_path    = "/api/metrics"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+
+  authorization {
+    type        = "Bearer"
+    credentials = local.file.metrics_scrape.content
+  }
+}
+
+prometheus.exporter.blackbox "probe_panel" {
+  config = "{ modules: { http_2xx: { prober: http, timeout: 10s }, tcp_connect: { prober: tcp, timeout: 10s }, icmp: { prober: icmp, timeout: 10s } } }"
+
+  target {
+    name    = "panel"
+    address = "https://panel.example.com/"
+    module  = "http_2xx"
+  }
+}
+
+discovery.relabel "probe_panel" {
+  targets = prometheus.exporter.blackbox.probe_panel.targets
+
+  rule {
+    target_label = "hull_target"
+    replacement  = "panel"
+  }
+
+  rule {
+    target_label = "hull_target_kind"
+    replacement  = "probe"
+  }
+}
+
+prometheus.scrape "probe_panel" {
+  targets         = discovery.relabel.probe_panel.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+prometheus.remote_write "hub" {
+  // informational only: the hub stamps agent and site from the token
+  external_labels = {
+    agent = "site-b",
+    site  = "b",
+  }
+
+  endpoint {
+    url = "https://hub.example.com/api/observe/ingest/metrics"
+
+    authorization {
+      type        = "Bearer"
+      credentials = local.file.observe_push.content
+    }
+
+    queue_config {
+      capacity             = 10000
+      max_shards           = 4
+      max_samples_per_send = 2000
+      batch_send_deadline  = "5s"
+      min_backoff          = "1s"
+      max_backoff          = "5m"
+      retry_on_http_429    = true
+    }
+  }
+
+  wal {
+    truncate_frequency = "2h"
+    min_keepalive_time = "5m"
+    max_keepalive_time = "8h"
+  }
+}
+
+loki.write "hub" {
+  external_labels = {
+    agent = "site-b",
+    site  = "b",
+  }
+
+  endpoint {
+    url = "https://hub.example.com/api/observe/ingest/logs"
+
+    authorization {
+      type        = "Bearer"
+      credentials = local.file.observe_push.content
+    }
+
+    batch_wait          = "5s"
+    batch_size          = "1MiB"
+    min_backoff_period  = "1s"
+    max_backoff_period  = "5m"
+    max_backoff_retries = 20
+    retry_on_http_429   = true
+  }
+}

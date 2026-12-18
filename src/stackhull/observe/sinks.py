@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from stackhull.observe import prometheus_login
+from stackhull.observe import loki_login, prometheus_login
 
 PROMETHEUS = "prometheus"
 LOKI = "loki"
@@ -164,10 +164,18 @@ def forward_metrics(rt: Any, snappy_body: bytes) -> None:
     _forward(rt, PROMETHEUS, METRICS_PATH, {**METRICS_HEADERS, **_metrics_login(rt)}, snappy_body)
 
 
+def _logs_login(rt: Any) -> dict[str, str]:
+    """Return the ``Authorization`` header of Loki's gateway login, or nothing before the login exists (as above)."""
+    password = loki_login.password(rt.secrets)
+    if password is None:  # a Loki rendered before its gateway existed asks for none
+        return {}
+    return {"Authorization": loki_login.header(password)}
+
+
 def forward_logs(rt: Any, payload: dict[str, Any]) -> None:
-    """Send a rewritten Loki JSON push payload to the hub's Loki."""
+    """Send a rewritten Loki JSON push payload to the hub's Loki, with its gateway's login."""
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    _forward(rt, LOKI, LOGS_PATH, LOGS_HEADERS, body)
+    _forward(rt, LOKI, LOGS_PATH, {**LOGS_HEADERS, **_logs_login(rt)}, body)
 
 
 __all__ = ["INGEST_APPS", "LOGS_PATH", "METRICS_PATH", "SinkBusy", "SinkFailed", "SinkMissing", "SinkRefused",

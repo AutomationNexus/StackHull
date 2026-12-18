@@ -974,9 +974,9 @@ def _seed_new_secrets(ctx: JobContext, m: AppManifest) -> None:
     for spec in missing:
         rt.secrets.generate(f"{app_id}.{spec.name}", kind=spec.kind, owner_app=app_id)
         ctx.log(f"generated secret {app_id}.{spec.name}")
-    from stackhull.observe import prometheus_login
+    from stackhull.observe import loki_login, prometheus_login
 
-    if app_id == prometheus_login.APP:  # the edge adds this login to each request it forwards to the UI
+    if app_id in (prometheus_login.APP, loki_login.APP):  # the edge adds the login to each request it forwards
         prometheus_login.request_edge(rt)
     from stackhull.links import reconcile  # the link layer imports the lifecycle
 

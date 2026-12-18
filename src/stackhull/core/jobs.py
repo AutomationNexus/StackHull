@@ -36,7 +36,7 @@ RETRIABLE = frozenset({
     "app.install", "app.remove", "app.redeploy", "app.restart", "app.start", "app.stop",
     "app.takeover_undo", "app.close_ports", "backup.run", "backup.restore", "backup.verify", "cert.issue",
     "edge.apply", "edge.reconcile", "edge.recover_move", "edge.set_app", "health.sweep", "links.sync",
-    "system.drift_check", "update.apply", "update.check", "vpn.redeploy", "federation.logs",
+    "system.drift_check", "update.apply", "update.check", "vpn.redeploy",
 })  # fmt: skip
 # A job kind that should never run longer than this is reported as overdue while it is still running (report only:
 # nothing cancels it). The limits are deliberately generous and count only the time the job worked: time spent
@@ -57,7 +57,6 @@ LOCK_HELD = "got lock "  # ... and the one it ends with once the lock is held
 # of ``RETRIABLE`` (a unit test enforces it); widening it is a one-line change.
 REQUEUE_KINDS = frozenset({
     "cert.issue", "edge.apply", "edge.reconcile", "links.sync", "system.drift_check", "update.check",
-    "federation.logs",
 })  # fmt: skip
 REQUEUE_MAX_AGE_S = 1800  # a queued row older than this is stale intent: interrupted, never replayed
 # new status -> the statuses it may be written from (the whole state machine)

@@ -428,6 +428,16 @@ print(json.dumps(out))
 """
 
 
+def _hub_pushes_itself(ctx: CheckContext) -> bool:
+    """Say whether the hub's Alloy pushes the daemon's metrics (``observe_sync.hub_pushes_itself``); never raises."""
+    from stackhull.lifecycle import observe_sync  # it imports the link tree
+
+    try:
+        return ctx.db is not None and ctx.paths is not None and observe_sync.hub_pushes_itself(ctx)
+    except Exception:  # an unreadable file is the same as no push
+        return False
+
+
 def check_metrics_scrape(ctx: CheckContext) -> CheckResult | None:
     """``metrics.scrape``: Prometheus's scrape of the daemon is written, current and reachable (warn only).
 
@@ -441,6 +451,8 @@ def check_metrics_scrape(ctx: CheckContext) -> CheckResult | None:
     from stackhull.links import daemon_scrape as ds
     from stackhull.links import observe as obs
 
+    if ctx.settings.federation.role == "hub" and _hub_pushes_itself(ctx):
+        return CheckResult(cid, "ok", "the daemon's metrics reach Prometheus through this hub's own Alloy push")
     base = ctx.paths.stacks / "prometheus" / "files"
     hint = "a links sync (hull links sync) rewrites the scrape files"
     try:
@@ -917,13 +929,13 @@ def _legacy_link_networks(ctx: CheckContext) -> CheckResult | None:
     warns: list[tuple[str, str]] = []
     carried: list[str] = []
     try:
-        for n in linknet.NAMES:
+        for n in (*linknet.NAMES, *linknet.RETIRED):
             name = linknet.docker_name(n)
             members = [m for m in linknet.members(ctx.registry, n) if m.id in installed]
             net = ctx.docker.network_inspect(name)
             if not members:
                 if net is not None and linknet.is_ours(net, n):
-                    warns.append((f"{name} is left over: no installed app uses it", f"docker network rm {name}"))
+                    warns.append(_left_over(n, name))
                 continue
             first = members[0].id
             if net is None:
@@ -965,9 +977,17 @@ def _legacy_link_networks(ctx: CheckContext) -> CheckResult | None:
     return CheckResult("net.stack_networks", "ok", "; ".join(carried))
 
 
+def _left_over(n: str, name: str) -> tuple[str, str]:
+    """Return the warn of a link network StackHull made that no installed app uses (a retired one says so)."""
+    if n in linknet.RETIRED:
+        return (f"{name} is left over from 1.x: nothing uses it in this release",
+                f"remove any 1.x app still on it (hull remove pve-exporter), then docker network rm {name}")
+    return (f"{name} is left over: no installed app uses it", f"docker network rm {name}")
+
+
 def _rowless_link_networks(ctx: CheckContext, names: Sequence[str], installed: set[str], pending: Any,
                            fails: list[tuple[str, str]], warns: list[tuple[str, str]], carried: list[str]) -> None:
-    """Check the link networks with no stack row (``hull-pve``) on a segmented host; append to the lists.
+    """Check the link networks with no stack row (a retired ``hull-pve``) on a segmented host; append to the lists.
 
     The same per-network checks as the 1.6.1 branch, without the home-network ones (a member's home is its stack
     network there): a network an installed member needs that is missing (a warn while every member is pending a
@@ -980,7 +1000,7 @@ def _rowless_link_networks(ctx: CheckContext, names: Sequence[str], installed: s
         net = ctx.docker.network_inspect(name)
         if not members:
             if net is not None and linknet.is_ours(net, n):
-                warns.append((f"{name} is left over: no installed app uses it", f"docker network rm {name}"))
+                warns.append(_left_over(n, name))
             continue
         first = members[0].id
         if net is None:
@@ -1233,7 +1253,8 @@ def check_stack_networks(ctx: CheckContext) -> CheckResult | None:
             if not same:
                 warns.append((f"{r['app_id']}: the stored static {r['family']} address is not the live one on {r['network']}",
                               f"Redeploy {r['app_id']} (hull redeploy {r['app_id']}) to apply the stored address"))  # fmt: skip
-        rowless = [n for n in linknet.NAMES if n not in {r["stack"] for r in srows}]  # hull-pve: no stack of its own
+        rowless = [n for n in (*linknet.NAMES, *linknet.RETIRED)
+                   if n not in {r["stack"] for r in srows}]  # a retired hull-pve: no stack of its own
         _rowless_link_networks(ctx, rowless, set(installed), lambda m: pending(m.id) if m.id in apps else False,
                                fails, warns, carried)  # fmt: skip
     except (DockerError, DockerUnavailable):

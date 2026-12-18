@@ -22,8 +22,9 @@ def manifest():
 @pytest.fixture(scope="module")
 def config():
     templates = load_templates("loki")
-    assert sorted(templates) == ["loki.yml"]
-    text = render_files(templates, {"app": {"id": "loki"}}, lambda n: pytest.fail("no secret"))["loki.yml"]
+    assert sorted(templates) == ["gateway.yml", "loki.yml"]  # the gateway's file reads the login's hash
+    text = render_files({"loki.yml": templates["loki.yml"]}, {"app": {"id": "loki"}},
+                        lambda n: pytest.fail("no secret"))["loki.yml"]  # fmt: skip
     return yaml.safe_load(text)
 
 
@@ -44,7 +45,9 @@ def test_the_tag_fits_its_update_series_and_the_notes_link_adds_the_v(manifest):
 
 def test_the_config_file_is_the_only_argument_and_nothing_can_change_it_over_http(manifest):
     assert manifest.containers.main.command == ("-config.file=/etc/loki/loki.yml",)
-    assert not manifest.settings and not manifest.containers.main.env and not manifest.secrets
+    assert not manifest.settings and not manifest.containers.main.env
+    # the only secrets are the gateway's login: the password StackHull's clients send and its bcrypt hash
+    assert [s.name for s in manifest.secrets] == ["web_password", "web_password_hash"]
 
 
 def test_the_store_is_app_data_that_a_snapshot_skips_and_the_config_is_the_stack_files(manifest):
@@ -67,11 +70,14 @@ def test_health_is_the_ready_endpoint(manifest):
     assert manifest.health.timeout == 120  # the ingester waits for the ring to settle after a start
 
 
-def test_it_provides_a_log_store_and_its_own_metrics_without_a_credential(manifest):
+def test_it_provides_a_log_store_and_its_own_metrics_behind_the_gateway_login(manifest):
     provides = {p.capability: p for p in manifest.provides}
     assert sorted(provides) == ["log-store", "metrics"]
+    # the log-store's clients (Grafana, Alloy) send the bundled Loki's login themselves: no provide auth
     assert (provides["log-store"].port, provides["log-store"].path, provides["log-store"].auth) == (3100, "/", None)
-    assert (provides["metrics"].port, provides["metrics"].path, provides["metrics"].auth) == (3100, "/metrics", None)
+    metrics = provides["metrics"]
+    assert (metrics.port, metrics.path) == (3100, "/metrics")
+    assert (metrics.auth.header, metrics.auth.scheme, metrics.auth.secret) == ("Authorization", "Basic", "web_password")
     assert not manifest.consumes
 
 
@@ -81,11 +87,17 @@ def test_it_asks_for_no_privilege_and_follows_the_update_policy(manifest):
 
 
 def test_the_compose_publishes_no_port_and_holds_no_docker_socket(manifest):
-    rendered = render_app(manifest, ctx(digests={"main": "sha256:" + "a" * 64}), load_templates("loki"))
+    rendered = render_app(manifest, ctx(digests={"main": "sha256:" + "a" * 64, "gateway": "sha256:" + "b" * 64}),
+                          load_templates("loki"))  # fmt: skip
     text = rendered.compose_yaml.decode("utf-8")
-    service = yaml.safe_load(text)["services"]["loki"]
+    services = yaml.safe_load(text)["services"]
+    service, gateway = services["loki"], services["loki-gateway"]
     assert "ports" not in service and "docker.sock" not in text and "privileged" not in service
     assert service["command"] == ["-config.file=/etc/loki/loki.yml"]
+    # the gateway shares Loki's namespace: no network, no port of its own; Loki does not wait for it
+    assert gateway["network_mode"] == "service:loki" and "networks" not in gateway and "ports" not in gateway
+    assert gateway["depends_on"] == {"loki": {"condition": "service_started"}} and "depends_on" not in service
+    assert gateway["cap_drop"] == ["ALL"]
 
 
 def test_retention_is_fourteen_days_and_the_compactor_enforces_it(config):
@@ -97,7 +109,7 @@ def test_retention_is_fourteen_days_and_the_compactor_enforces_it(config):
 
 
 def test_the_log_delete_api_is_off_and_retention_does_not_need_it(config):
-    """Loki has no login, so a container on the StackHull network must not be able to erase logs through it."""
+    """Nothing StackHull runs erases logs, so the delete API stays off even behind the gateway's login."""
     assert config["limits_config"]["deletion_mode"] == "disabled"
     compactor = config["compactor"]
     assert compactor["retention_enabled"] is True and config["limits_config"]["retention_period"] == "336h"
@@ -120,7 +132,11 @@ def test_a_delete_request_store_goes_with_retention_and_lives_under_the_data_mou
 
 
 def test_it_is_one_process_on_the_filesystem_under_the_data_mount(config):
-    assert config["auth_enabled"] is False and config["server"] == {"http_listen_port": 3100}
+    # loopback only (HTTP and gRPC, and the ring's own address): the gateway in its namespace is the one listener
+    assert config["auth_enabled"] is False and config["server"] == {
+        "http_listen_address": "127.0.0.1", "http_listen_port": 3101,
+        "grpc_listen_address": "127.0.0.1", "grpc_listen_port": 9095}  # fmt: skip
+    assert config["common"]["instance_addr"] == "127.0.0.1"
     common = config["common"]
     assert common["replication_factor"] == 1 and common["ring"]["kvstore"]["store"] == "inmemory"
     assert common["path_prefix"] == "/loki"

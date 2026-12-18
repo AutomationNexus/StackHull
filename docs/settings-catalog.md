@@ -427,12 +427,6 @@ Set by StackHull, not tunable:
 - `PORT` — the listen port its health probe and route expect
 - `URL` — the sidecar's internal app address and port
 
-## PveExporter (`pve-exporter`)
-
-Reviewed image: `3.12.0`.
-
-No tunable settings.
-
 ## Qbittorrent (`qbittorrent`)
 
 Reviewed image: `5.3.1-libtorrentv1`.

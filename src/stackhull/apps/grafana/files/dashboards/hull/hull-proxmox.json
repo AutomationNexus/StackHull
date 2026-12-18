@@ -2,7 +2,7 @@
   "annotations": {
     "list": []
   },
-  "description": "Proxmox VE hosts scraped as observe targets (kind pve, through the pve-exporter): nodes, storage and guests. Provisioned and read-only: copy it to change it.",
+  "description": "Proxmox VE hosts whose metrics an observe agent pushes (its pve-exporter scrape): nodes, storage and guests. Provisioned and read-only: copy it to change it.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -35,7 +35,7 @@
       "id": 1,
       "title": "Node up",
       "type": "stat",
-      "description": "Whether each Proxmox node answers its cluster (pve_up). Empty until a pve observe target is scraped through the pve-exporter.",
+      "description": "Whether each Proxmox node answers its cluster (pve_up). Empty until an observe agent pushes a pve-exporter scrape.",
       "targets": [
         {
           "datasource": {

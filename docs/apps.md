@@ -13,7 +13,7 @@
 | Remote access | betterdesk, chrome, cortendesk, firefox, rustdesk |
 | Security | vaultwarden |
 | Management | code-server, heimdall, homepage, portainer |
-| Observe | alloy, grafana, loki, ntfy, prometheus, pve-exporter, uptime-kuma |
+| Observe | alloy, grafana, loki, ntfy, prometheus, uptime-kuma |
 
 An **app stack** is a set of apps that StackHull links to each other. Every bundled app belongs to exactly one stack, fixed
 by StackHull (the manifest `group`); you cannot move an app between stacks, and nothing about a stack is
@@ -302,21 +302,8 @@ required: a site keeps serving and running with the hub off, and the hub never w
   - **Optional, with ntfy installed:** in Kuma, Settings, Notifications, add ntfy with ntfy's address and the topic
     `hull-kuma`. Use an access token made in ntfy's web app (Account, Access tokens) as `admin`, not StackHull's publish token:
     `hull-bot` can write only to the topics StackHull owns, and its token stays StackHull's own.
-- **PVE exporter** ([Apache-2.0](https://github.com/prometheus-pve/prometheus-pve-exporter)) runs
-  `docker.io/prompve/prometheus-pve-exporter` (pinned, semver `3.x`) on port 9221. It is an optional member of the
-  stack: the Observe install does not take it, so you install it on its own, and it matters only when you add a
-  Proxmox VE host as an Observe target (Settings, Observe). It is `internal` only: it is on `hull-observe` and
-  nowhere else, publishes no port and has no web page of its own, so only Prometheus reaches it. The exporter reads
-  its file `pve.yml` only when it starts. StackHull writes that file whole from your Proxmox VE targets (one module
-  per target, holding the API token's user, name and secret) and restarts the exporter when the file changes; the
-  file is mode 0640, owned by StackHull, and is not shown in the config drift check. With no Proxmox VE target the
-  file holds one placeholder module, because the exporter refuses to start with none. The exporter's own `/` page
-  answers 200 and is the health check. A Proxmox VE target's scrape file in Prometheus points at this exporter
-  (`pve-exporter:9221`) with the host as the `target`; it is written only when the exporter is installed and the
-  target's token is saved. After a token or target change one scrape can fail with "Module not found" until the
-  restart finishes.
 - **The Observe network.** Loki, Prometheus and Alloy are on a private network, `hull-observe`, with Grafana,
-  ntfy, Uptime Kuma, the PVE exporter and Traefik; the other apps cannot reach them there. They join the StackHull network only when
+  ntfy, Uptime Kuma and Traefik; the other apps cannot reach them there. They join the StackHull network only when
   exposed on a domain (the default). Two manifest fields on the main container say so:
   `link_networks: [observe]` (the only name there is) and `on_default_network: false` (off the StackHull network while
   the exposure is `internal`). Only a short list of bundled apps may use them; a custom app cannot. A sidecar may join

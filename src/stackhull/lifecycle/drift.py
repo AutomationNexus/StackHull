@@ -268,7 +268,7 @@ def check_apps_definition_missing(ctx: CheckContext) -> CheckResult | None:
         return None
     return CheckResult(DEFINITION_MISSING_CHECK, "fail",
                        f"installed app(s) with no definition: {', '.join(missing)}",
-                       "reinstall the app's pack (hull pack add <path>); until its definition is back the app cannot be removed",
+                       "remove it (hull remove <id>), or reinstall the app's pack (hull pack add <path>) to manage it again",
                        {"apps": missing})  # fmt: skip
 
 

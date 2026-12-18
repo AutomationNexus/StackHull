@@ -41,7 +41,10 @@ health: {{ http: {{ container: main, port: {port}, path: / }}, timeout: 3 }}
 """
 APPS = {
     "sonarr": ("arr", 8989, ""), "plex": ("media", 32400, ""),
-    "loki": ("observe", 3100, "    link_networks: [observe]\n    on_default_network: false\n"),
+    # the bundled Loki's templates are rendered for this id: its gateway file reads the login's hash
+    "loki": ("observe", 3100, "    link_networks: [observe]\n    on_default_network: false\nsecrets:\n"
+             "  - { name: web_password, kind: password, harvest: preseed, backfill: true }\n"
+             "  - { name: web_password_hash, kind: derived, from: web_password, algo: bcrypt, backfill: true }\n"),
     "traefik": ("builtin", 80, ""),
 }  # fmt: skip
 

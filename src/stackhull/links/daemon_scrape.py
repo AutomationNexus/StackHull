@@ -9,7 +9,9 @@ outside ``secrets/`` is ``scrape/hull-daemon.cred`` (0640). The scrape file name
 The bearer is valid only for ``GET /api/metrics`` (``api/deps.py``).
 
 Whatever stops the sync (an unreadable secret, no bridge endpoint, a token a header cannot hold) removes both files, so
-a stale credential is never left. Prometheus has no reload endpoint: it restarts only when a file changed.
+a stale credential is never left. A hub whose bundled Alloy pushes its own daemon's metrics through the ingest
+(``observe_sync.hub_pushes_itself``) has both files removed too: the series then arrive once, with the ``agent`` and
+``site`` labels, instead of twice. Prometheus has no reload endpoint: it restarts only when a file changed.
 """
 
 from __future__ import annotations
@@ -44,8 +46,10 @@ def _drop(ctx: Any) -> bool:
 
 def sync_daemon_scrape(rt: Any, ctx: Any) -> bool:
     """Write the daemon's scrape file and credential through Prometheus's hook context; return whether a file changed."""
+    from stackhull.lifecycle import observe_sync  # lazy: it imports the link tree
+
     endpoint = bridge_endpoint(rt)
-    if endpoint is None:
+    if endpoint is None or observe_sync.hub_pushes_itself(rt):
         return _drop(ctx)
     try:
         try:

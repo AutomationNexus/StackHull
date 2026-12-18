@@ -9,9 +9,9 @@ first start of 2.0 this hook turns what it can into agents:
   ``node_exporter`` scrape; one with no site, or no agent for it, is listed as unmigrated;
 * each federation site becomes a ``site`` agent with no token: it shows as waiting until the operator mints one.
 
-It writes one activity row with counts only, and once that commits queues a links sync: the 1.x observe and
-federation sync sections, finding no targets or sites left, remove their own scrape files and the pve-exporter's
-token modules and restart Prometheus under its app lock. From then on the hub no longer scrapes the 1.x targets or
+It writes one activity row with counts only, and once that commits queues a links sync: the observe sync removes the 1.x
+target and federation scrape files and restarts Prometheus once under its app lock (an installed 1.x pve-exporter has
+no definition in 2.0, and the ``observe.legacy`` doctor check advises removing it). From then on the hub no longer scrapes the 1.x targets or
 federates the 1.x sites; the agents that replace them report only once a build with the push receiver is installed
 (``core.observe_checks.RECEIVER_READY``), and until then the ``observe.legacy`` doctor check warns about the gap. The 1.x credentials (``federation-token``,
 ``federation-<site>``, ``observe-target-<id>``) are kept: a self-rollback restores only the database, and 1.x

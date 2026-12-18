@@ -242,6 +242,8 @@ token mint <id>` there). Tokens are never taken as an argument or printed after 
 | `hull observe agent list [--json]` | List the agents with their kind, site, live token count and last push |
 | `hull observe agent show <id> [--json]` | Show one agent, its tokens (ids only) and its receipt state |
 | `hull observe agent rm <id>` | Remove an agent and revoke its live tokens |
+| `hull observe agent config <id>` | Print the agent's Grafana Alloy config; credentials appear only as `sys.env(...)` references |
+| `hull observe agent bundle <id> --out DIR [--force]` | Write the config, a 0600 env template, a systemd drop-in, the Proxmox backup-status script and timer, and a README to an empty or new directory |
 | `hull observe agent token mint <id>` | Mint a push token and print it once on stdout (nothing else), so it can be piped |
 | `hull observe agent token list <id> [--json]` | List an agent's tokens: id, created and revoked times; never the token |
 | `hull observe agent token revoke <id> <token_id>` | Revoke one token at once |

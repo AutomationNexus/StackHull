@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from stackhull.core import observe_checks as checks
@@ -98,7 +99,36 @@ def test_push_on_a_spoke_needs_hub_url_and_token(cli, monkeypatch):
     r = checks.check_push(_ctx(rt))
     assert r.status == "warn" and "push token" in r.summary
     rt.secrets.set(checks.PUSH_SECRET, "hullpush_synthetic-0123456789", kind="api_key", source="operator")
+    r = checks.check_push(_ctx(rt))  # the observe sync skips the push without a site id: say so
+    assert r.status == "warn" and "site id" in r.summary and "--site-id" in r.hint and r.data["site_id"] is False
+    rt.store.update("site", {"id": "b"}, actor="operator")
     assert checks.check_push(_ctx(rt)).status == "ok"
+
+
+def test_push_on_a_hub_warns_only_for_a_push_token_without_a_site_id(cli):
+    rt = cli.build()
+    _role(rt, "hub")
+    assert checks.check_push(_ctx(rt)) is None  # no push token: the hub does not push to itself
+    rt.secrets.set(checks.PUSH_SECRET, "hullpush_synthetic-0123456789", kind="api_key", source="operator")
+    r = checks.check_push(_ctx(rt))
+    assert r.status == "warn" and "site id" in r.summary and "hullpush_" not in r.summary + r.hint
+    rt.store.update("site", {"id": "hub"}, actor="operator")
+    assert checks.check_push(_ctx(rt)) is None
+
+
+def test_a_leftover_pve_exporter_is_a_missing_definition_and_no_doctor_check_crashes(cli):
+    from stackhull.core.checks import run_checks
+
+    rt = cli.build()
+    _install(rt, "pve-exporter")
+    import stackhull.apps
+
+    assert not (Path(stackhull.apps.__file__).parent / "pve-exporter").exists()  # the bundle ships no definition
+    assert "pve-exporter" not in {m.id for m in rt.registry.all()}
+    results = run_checks(rt.check_context, phase="doctor")
+    assert not [r.id for r in results if r.summary.startswith("check crashed")]
+    (legacy,) = [r for r in results if r.id == checks.LEGACY_CHECK]
+    assert "hull remove pve-exporter" in legacy.hint and legacy.data["pve_exporter"] is True
 
 
 def test_legacy_reports_the_pve_exporter_and_unmigrated_entries(cli, monkeypatch):

@@ -16,10 +16,11 @@ from typing import Any
 from stackhull.core import naming
 from stackhull.docker.controller import label_value, managed_labels
 
-# the closed vocabulary; a new name is a design change. ``pve`` (``hull-pve``) carries only Prometheus and the
-# pve-exporter: the exporter holds the Proxmox API tokens and takes its scrape target from the request, so no
-# other container may reach it
-NAMES: tuple[str, ...] = ("observe", "pve")
+# the closed vocabulary; a new name is a design change
+NAMES: tuple[str, ...] = ("observe",)
+# link networks a 1.x release made that no app declares any more: never created, never joined, only reported as
+# left over by the doctor (``hull-pve`` carried Prometheus and the removed pve-exporter app)
+RETIRED: tuple[str, ...] = ("pve",)
 CORE = ""  # the core network in ``container_networks`` output (its real name is ``settings.network.name``)
 MANAGED_LABEL = "io.stackhull.managed"
 NETWORK_LABEL = "io.stackhull.network"
@@ -58,6 +59,8 @@ def on_cs(m: Any, key: str, exposure: str) -> bool:
     A ``domain`` or ``lan`` exposure keeps it there, so Traefik's ``http://<id>:<port>`` backend still resolves.
     """
     spec = m.all_containers[key]
+    if getattr(spec, "netns", None):  # in main's namespace: on main's networks, never on one of its own
+        return False
     return bool(spec.on_default_network) or exposure != "internal"
 
 
@@ -67,7 +70,7 @@ def container_networks(m: Any, key: str, exposure: str) -> set[str]:
     A ``network_mode`` container joins none (the manifest never lets it declare a link network).
     """
     spec = m.all_containers[key]
-    if spec.network_mode:
+    if spec.network_mode or getattr(spec, "netns", None):  # a ``netns: main`` sidecar has main's, never its own
         return set()
     out = set(spec.link_networks)
     if on_cs(m, key, exposure):

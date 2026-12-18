@@ -1,0 +1,9 @@
+usage: hull observe agent bundle [-h] --out DIR [--force] id
+
+positional arguments:
+  id
+
+options:
+  -h, --help  show this help message and exit
+  --out DIR   the directory to write; it must be empty or new
+  --force     overwrite the bundle files in a non-empty directory

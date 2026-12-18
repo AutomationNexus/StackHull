@@ -1,0 +1,310 @@
+// Managed by StackHull: rendered by `hull observe agent config`. Edits are overwritten.
+// agent pve-a (node) of site home
+
+prometheus.exporter.unix "host" {
+  enable_collectors = ["zfs", "textfile"]
+
+  textfile {
+    directory = "/var/lib/stackhull-agent/textfile"
+  }
+}
+
+discovery.relabel "host" {
+  targets = prometheus.exporter.unix.host.targets
+
+  rule {
+    target_label = "host"
+    replacement  = "pve-a"
+  }
+
+  rule {
+    target_label = "hull_target"
+    replacement  = "pve-a"
+  }
+
+  rule {
+    target_label = "hull_target_kind"
+    replacement  = "node"
+  }
+}
+
+prometheus.scrape "host" {
+  targets         = discovery.relabel.host.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "journal" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {job = "journal", host = "pve-a"}
+  forward_to    = [loki.write.hub.receiver]
+}
+
+prometheus.scrape "scrape_vm_web" {
+  targets         = [{
+    "__address__" = "10.0.0.5:9100",
+    "host" = "vm-web",
+    "role" = "web",
+    "hull_target" = "vm-web",
+    "hull_target_kind" = "node",
+  }]
+  metrics_path    = "/metrics"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+prometheus.scrape "scrape_pve" {
+  targets         = [{
+    "__address__" = "localhost:9221",
+    "host" = "pve",
+    "role" = "hypervisor",
+    "hull_target" = "pve",
+    "hull_target_kind" = "pve",
+  }]
+  metrics_path    = "/pve"
+  scrape_interval = "60s"
+  params          = {"module" = ["default"], "cluster" = ["1"], "node" = ["1"], "target" = ["localhost"]}
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+prometheus.scrape "scrape_ha" {
+  targets         = [{
+    "__address__" = "10.0.0.7:8123",
+    "host" = "ha",
+    "hull_target" = "ha",
+    "hull_target_kind" = "ha",
+    "hull_alert" = "off",
+  }]
+  metrics_path    = "/api/prometheus"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+
+  authorization {
+    type        = "Bearer"
+    credentials = sys.env("HULL_SCRAPE_HA_TOKEN")
+  }
+}
+
+prometheus.exporter.snmp "scrape_chr" {
+  config_merge_strategy = "merge"
+  config                = string.format("auths:\n  hull_chr:\n    version: 2\n    community: '%s'\n", string.replace(sys.env("HULL_SCRAPE_CHR_COMMUNITY"), "'", "''"))
+
+  target "chr" {
+    address = "10.0.0.1:161"
+    module  = "if_mib"
+    auth    = "hull_chr"
+  }
+}
+
+discovery.relabel "scrape_chr" {
+  targets = prometheus.exporter.snmp.scrape_chr.targets
+
+  rule {
+    target_label = "host"
+    replacement  = "chr"
+  }
+
+  rule {
+    target_label = "hull_target"
+    replacement  = "chr"
+  }
+
+  rule {
+    target_label = "hull_target_kind"
+    replacement  = "snmp"
+  }
+}
+
+prometheus.scrape "scrape_chr" {
+  targets         = discovery.relabel.scrape_chr.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+prometheus.scrape "scrape_gen" {
+  targets         = [{
+    "__address__" = "[2001:db8::2]:9999",
+    "host" = "gen",
+    "hull_target" = "gen",
+    "hull_target_kind" = "generic",
+  }]
+  metrics_path    = "/metrics"
+  scrape_interval = "30s"
+  scheme          = "https"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+
+  tls_config {
+    insecure_skip_verify = true
+  }
+
+  basic_auth {
+    username = "scraper"
+    password = sys.env("HULL_SCRAPE_GEN_PASSWORD")
+  }
+}
+
+prometheus.exporter.blackbox "probe_web" {
+  config = "{ modules: { http_2xx: { prober: http, timeout: 10s }, tcp_connect: { prober: tcp, timeout: 10s }, icmp: { prober: icmp, timeout: 10s } } }"
+
+  target {
+    name    = "web"
+    address = "https://example.com/a?b=\"c\\d"
+    module  = "http_2xx"
+  }
+}
+
+discovery.relabel "probe_web" {
+  targets = prometheus.exporter.blackbox.probe_web.targets
+
+  rule {
+    target_label = "hull_target"
+    replacement  = "web"
+  }
+
+  rule {
+    target_label = "hull_target_kind"
+    replacement  = "probe"
+  }
+}
+
+prometheus.scrape "probe_web" {
+  targets         = discovery.relabel.probe_web.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+prometheus.exporter.blackbox "probe_gw" {
+  config = "{ modules: { http_2xx: { prober: http, timeout: 10s }, tcp_connect: { prober: tcp, timeout: 10s }, icmp: { prober: icmp, timeout: 10s } } }"
+
+  target {
+    name    = "gw"
+    address = "10.0.0.1"
+    module  = "icmp"
+  }
+}
+
+discovery.relabel "probe_gw" {
+  targets = prometheus.exporter.blackbox.probe_gw.targets
+
+  rule {
+    target_label = "hull_target"
+    replacement  = "gw"
+  }
+
+  rule {
+    target_label = "hull_target_kind"
+    replacement  = "probe"
+  }
+}
+
+prometheus.scrape "probe_gw" {
+  targets         = discovery.relabel.probe_gw.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+prometheus.exporter.blackbox "probe_smtp" {
+  config = "{ modules: { http_2xx: { prober: http, timeout: 10s }, tcp_connect: { prober: tcp, timeout: 10s }, icmp: { prober: icmp, timeout: 10s } } }"
+
+  target {
+    name    = "smtp"
+    address = "mail.example.com:25"
+    module  = "tcp_connect"
+  }
+}
+
+discovery.relabel "probe_smtp" {
+  targets = prometheus.exporter.blackbox.probe_smtp.targets
+
+  rule {
+    target_label = "hull_target"
+    replacement  = "smtp"
+  }
+
+  rule {
+    target_label = "hull_target_kind"
+    replacement  = "probe"
+  }
+
+  rule {
+    target_label = "hull_alert"
+    replacement  = "off"
+  }
+}
+
+prometheus.scrape "probe_smtp" {
+  targets         = discovery.relabel.probe_smtp.output
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.hub.receiver]
+}
+
+prometheus.remote_write "hub" {
+  // informational only: the hub stamps agent and site from the token
+  external_labels = {
+    agent = "pve-a",
+    site  = "home",
+  }
+
+  endpoint {
+    url = "https://hub.example.com/api/observe/ingest/metrics"
+
+    authorization {
+      type        = "Bearer"
+      credentials = sys.env("HULL_INGEST_TOKEN")
+    }
+
+    queue_config {
+      capacity             = 10000
+      max_shards           = 4
+      max_samples_per_send = 2000
+      batch_send_deadline  = "5s"
+      min_backoff          = "1s"
+      max_backoff          = "5m"
+      retry_on_http_429    = true
+    }
+  }
+
+  wal {
+    truncate_frequency = "2h"
+    min_keepalive_time = "5m"
+    max_keepalive_time = "8h"
+  }
+}
+
+loki.write "hub" {
+  external_labels = {
+    agent = "pve-a",
+    site  = "home",
+  }
+
+  endpoint {
+    url = "https://hub.example.com/api/observe/ingest/logs"
+
+    authorization {
+      type        = "Bearer"
+      credentials = sys.env("HULL_INGEST_TOKEN")
+    }
+
+    batch_wait          = "5s"
+    batch_size          = "1MiB"
+    min_backoff_period  = "1s"
+    max_backoff_period  = "5m"
+    max_backoff_retries = 20
+    retry_on_http_429   = true
+  }
+}

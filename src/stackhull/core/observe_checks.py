@@ -3,7 +3,7 @@
 Notes
 -----
 ``observe.agents`` speaks on a hub, and elsewhere only to say that registered agents need the hub role;
-``observe.ingest`` speaks on a hub only, ``observe.push`` on a spoke only. ``observe.legacy`` speaks wherever the 1.x upgrade left something for the operator. No token
+``observe.ingest`` speaks on a hub only, ``observe.push`` on a spoke (and on a hub that pushes to itself). ``observe.legacy`` speaks wherever the 1.x upgrade left something for the operator. No token
 value or hash is ever read here: only whether an agent holds a live token and whether the spoke's secret exists.
 """
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from stackhull.observe import loki_login
 from stackhull.observe.prometheus_login import rendered_with_login
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 
@@ -114,6 +115,12 @@ def _web_config_rendered(ctx: CheckContext) -> bool | None:
     return None if paths is None else rendered_with_login(paths)  # unreadable: None, as on a host that is no hub
 
 
+def _loki_without_login(ctx: CheckContext) -> bool:
+    """Whether an installed Loki was rendered without its login gateway (a build before it); False: nothing to judge."""
+    paths = getattr(ctx, "paths", None)
+    return paths is not None and "loki" in _installed(ctx) and loki_login.rendered_with_login(paths) is False
+
+
 def _receiver_rendered(ctx: CheckContext) -> bool | None:
     """Whether the hub's rendered Prometheus compose file carries the remote-write receiver flag.
 
@@ -145,6 +152,10 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
             return CheckResult(INGEST_CHECK, "warn", "Prometheus on this host was rendered without its login",
                                "redeploy it (`hull redeploy prometheus`) so only StackHull can read or write it",
                                {"login": False})  # fmt: skip
+        if _loki_without_login(ctx):
+            return CheckResult(INGEST_CHECK, "warn", "Loki on this host was rendered without its login",
+                               "redeploy it (`hull redeploy loki`) so only StackHull can read or write it",
+                               {"login": False})  # fmt: skip
         return None
     absent = [app for app in INGEST_APPS if app not in _installed(ctx)]
     if absent:
@@ -162,20 +173,34 @@ def check_ingest(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(INGEST_CHECK, "warn", "Prometheus on this hub was rendered without its login",
                            "redeploy it (`hull redeploy prometheus`) so only StackHull can write to it",
                            {"absent": [], "receiver": True, "login": False})  # fmt: skip
+    if _loki_without_login(ctx):
+        return CheckResult(INGEST_CHECK, "warn", "Loki on this hub was rendered without its login",
+                           "redeploy it (`hull redeploy loki`) so only StackHull can write to it",
+                           {"absent": [], "receiver": True, "login": False})  # fmt: skip
     return CheckResult(INGEST_CHECK, "ok", "this hub stores pushed metrics and logs",
                        data={"absent": [], "receiver": True})  # fmt: skip
 
 
 def check_push(ctx: CheckContext) -> CheckResult | None:
-    """On a spoke: warn when the hub URL or the push token is missing.
+    """On a spoke: warn when the hub URL, the push token or the site id is missing.
 
-    Until this build can store and use a push token (``RECEIVER_READY``), nothing is a warning: a missing hub URL
-    is only reported (info) and a missing token is not mentioned, since no hub can mint one yet.
+    On a hub, speak only when it holds a push token (it pushes to itself) and has no site id. The observe sync skips
+    the push without a site id (no ``site`` label to stamp), so this check is where that shows. Until this build can
+    store and use a push token (``RECEIVER_READY``), nothing is a warning: a missing hub URL is only reported (info)
+    and a missing token is not mentioned, since no hub can mint one yet.
     """
-    if _role(ctx) != "spoke":
+    role = _role(ctx)
+    token = bool(ctx.secrets is not None and ctx.secrets.exists(PUSH_SECRET))
+    site = getattr(getattr(ctx.settings, "site", None), "id", None)
+    no_site = ("the push is skipped: this site has no site id", "set it with `hull setup --site-id <slug>`")
+    if role == "hub":
+        if token and not site and RECEIVER_READY:
+            return CheckResult(PUSH_CHECK, "warn", f"this hub holds a push token, but {no_site[0]}", no_site[1],
+                               {"token": True, "site_id": False})  # fmt: skip
+        return None
+    if role != "spoke":
         return None
     hub_url = getattr(ctx.settings.federation, "hub_url", None)
-    token = bool(ctx.secrets is not None and ctx.secrets.exists(PUSH_SECRET))
     missing = ([] if hub_url else ["hub_url"]) + ([] if token or not RECEIVER_READY else ["push token"])
     data = {"hub_url": bool(hub_url), "token": token}
     if not missing and not token:
@@ -188,6 +213,9 @@ def check_push(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(PUSH_CHECK, "warn", f"this spoke cannot push to its hub: no {' and no '.join(missing)}",
                            "set federation.hub_url and store the token the hub minted for this site "
                            f"(secret {PUSH_SECRET})", data)  # fmt: skip
+    if not site:
+        return CheckResult(PUSH_CHECK, "warn", f"this spoke has a hub URL and a push token, but {no_site[0]}",
+                           no_site[1], {**data, "site_id": False})  # fmt: skip
     return CheckResult(PUSH_CHECK, "ok", "this spoke has a hub URL and a push token", data=data)
 
 

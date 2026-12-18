@@ -1,8 +1,13 @@
 # Managed by Stackhull: edits are overwritten. Single binary, filesystem storage, 14 days of retention.
 auth_enabled: false
+# Loopback only: the login gateway in this container's network namespace is the one listener on :3100.
 server:
-  http_listen_port: 3100
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3101
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9095
 common:
+  instance_addr: 127.0.0.1
   path_prefix: /loki
   replication_factor: 1
   ring:
@@ -23,8 +28,7 @@ schema_config:
         period: 24h
 limits_config:
   retention_period: 336h
-  # no log-delete API: Loki has no login, so any container on the StackHull network could erase logs with it; the retention
-  # below does not use it (WP-261b)
+  # no log-delete API: nothing StackHull runs erases logs, and the retention below does not use it
   deletion_mode: disabled
   discover_service_name: []
   # explicit ingestion limits (the observe ingest caps each agent first; these bound the store as a whole)

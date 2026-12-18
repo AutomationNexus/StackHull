@@ -2847,6 +2847,26 @@ export interface paths {
         patch: operations["change_agent_api_observe_agents__agent_id__patch"];
         trace?: never;
     };
+    "/api/observe/agents/{agent_id}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Config Text
+         * @description Render one agent's Alloy config and install bundle (hub only); every credential is an env reference.
+         */
+        get: operations["agent_config_text_api_observe_agents__agent_id__config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/observe/agents/{agent_id}/tokens": {
         parameters: {
             query?: never;
@@ -4609,6 +4629,34 @@ export interface components {
             family: string;
             /** Network */
             network: string;
+        };
+        /**
+         * AgentConfig
+         * @description An agent's rendered Alloy config and its install bundle; credentials appear as references only.
+         */
+        AgentConfig: {
+            /** Agent Id */
+            agent_id: string;
+            /** Config */
+            config: string;
+            /** Files */
+            files: components["schemas"]["AgentConfigFile"][];
+            /** Ingest Url */
+            ingest_url: string;
+            /** Kind */
+            kind: string;
+        };
+        /**
+         * AgentConfigFile
+         * @description One file of an agent's install bundle: a relative name, its octal mode and its text (never a secret).
+         */
+        AgentConfigFile: {
+            /** Content */
+            content: string;
+            /** Mode */
+            mode: string;
+            /** Name */
+            name: string;
         };
         /**
          * AgentDeleted
@@ -15762,6 +15810,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_config_text_api_observe_agents__agent_id__config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentConfig"];
                 };
             };
             /** @description Validation Error */

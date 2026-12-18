@@ -104,6 +104,12 @@ def link_metrics(ctx, provider):
     try:
         value = ctx.secrets.get(auth.secret, app=provider.id).reveal()
     except KeyError:  # SecretNotFound: the operator has not saved it yet
+        if (provider.id, auth.secret) == (obs.LOKI_APP, obs.LOKI_SECRET):
+            # the bundled Loki's generated login, not one to save: a Loki rendered before it has no gateway and asks
+            # for no login, so it is scraped as it is until its login redeploy (which re-syncs this link) creates one
+            ctx.files.write("stack", rel, obs.scrape(provider.id, target, path, interval=every))
+            ctx.files.remove("stack", obs.cred_file(provider.id))
+            return ref
         _drop(ctx, provider)
         raise ChecklistPending(
             auth.secret.replace("_", "-"),

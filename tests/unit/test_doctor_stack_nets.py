@@ -8,7 +8,7 @@ import pytest
 from test_net_preflight import FakeHost, _state, make  # noqa: F401 - _state is an autouse fixture
 from test_stack_net_lifecycle import APP, CORE, link, put, segment, srt  # noqa: F401 - the fixture is used by name
 
-from stackhull.apps import vpn
+from stackhull.apps import linknet, vpn
 from stackhull.core import checks
 from stackhull.docker.controller import DockerUnavailable
 from stackhull.lifecycle import options, records, stack_net
@@ -102,6 +102,18 @@ def test_a_missing_network_of_a_pending_app_is_a_warn_before_the_migration_is_do
     monkeypatch.setattr(options, "has_pending", lambda rt, m: True)
     res = stack_doctor(srt)
     assert res.status == "warn" and "not redeployed since the update" in res.summary
+
+
+@pytest.mark.parametrize("phase", ["done", None])
+def test_a_retired_hull_pve_is_a_left_over_warn_naming_the_1x_app(srt, phase):  # noqa: F811
+    if phase:
+        migrated(srt, phase)
+    deployed(srt, "sonarr", "arr") if phase else put(srt, "sonarr", [CORE])
+    srt.docker.add_network("hull-pve", subnets=["172.30.9.0/24"], labels=linknet.labels("pve"))
+    res = stack_doctor(srt)
+    assert res.status == "warn", res.summary
+    assert "hull-pve is left over from 1.x" in res.summary
+    assert "hull remove pve-exporter" in res.hint and "docker network rm hull-pve" in res.hint
 
 
 def test_an_unmanaged_same_name_network_fails(srt):  # noqa: F811

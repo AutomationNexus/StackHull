@@ -146,6 +146,67 @@
         "title": "AddressRow",
         "type": "object"
       },
+      "AgentConfig": {
+        "description": "An agent's rendered Alloy config and its install bundle; credentials appear as references only.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "config": {
+            "title": "Config",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/AgentConfigFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "ingest_url": {
+            "title": "Ingest Url",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "kind",
+          "ingest_url",
+          "config",
+          "files"
+        ],
+        "title": "AgentConfig",
+        "type": "object"
+      },
+      "AgentConfigFile": {
+        "description": "One file of an agent's install bundle: a relative name, its octal mode and its text (never a secret).",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mode",
+          "content"
+        ],
+        "title": "AgentConfigFile",
+        "type": "object"
+      },
       "AgentDeleted": {
         "description": "The answer to removing an agent: its live tokens are revoked with it.",
         "properties": {
@@ -22821,6 +22882,46 @@
           }
         },
         "summary": "Change Agent"
+      }
+    },
+    "/api/observe/agents/{agent_id}/config": {
+      "get": {
+        "description": "Render one agent's Alloy config and install bundle (hub only); every credential is an env reference.",
+        "operationId": "agent_config_text_api_observe_agents__agent_id__config_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Config Text"
       }
     },
     "/api/observe/agents/{agent_id}/tokens": {

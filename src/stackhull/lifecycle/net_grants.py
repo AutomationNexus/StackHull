@@ -180,8 +180,8 @@ def _guards(rt: Any, tool: str, app_id: str, minutes: int) -> tuple[Any, str]:
 def _kept_off(m: Any) -> list[str]:
     """Return the link networks of an app kept off the shared networks (``on_default_network: false``), else ``[]``.
 
-    Such an app (the pve-exporter, which holds Proxmox tokens and queries any host a caller names; Loki; Alloy;
-    Prometheus) is reachable only by the members of its link networks; a grant would join it to a stack network.
+    Such an app (Loki, Alloy, Prometheus) is reachable only by the members of its link networks; a grant would
+    join it to a stack network.
     """
     from stackhull.apps import linknet
 
