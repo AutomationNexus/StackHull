@@ -124,6 +124,7 @@ def test_the_smtp_builder_refuses_what_the_ini_cannot_hold(over):
     ("https://ntfy.example.com", "a/b", None), ("https://ntfy.example.com", "", None),
     ("https://ntfy.example.com?x=1", "t", None), ("ftp://ntfy.example.com", "t", None),
     ("https://ntfy.example.com", "t", "bad token"),
+    ("https://ntfy.example.com", "t", "tk_$HOME"),
 ])
 def test_the_ntfy_builder_refuses_a_bad_server_topic_or_token(args):
     with pytest.raises(ValueError):

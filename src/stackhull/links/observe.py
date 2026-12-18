@@ -702,7 +702,9 @@ class Ntfy:
             raise ValueError("not an ntfy server URL the webhook can hold")
         if not isinstance(topic, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic) is None:
             raise ValueError("not an ntfy topic")
-        if token is not None and (_CREDENTIAL.fullmatch(token) is None or not server.startswith("https://")):
+        # no ``$``: Grafana may read one in a provisioning file as an environment variable
+        if token is not None and (_CREDENTIAL.fullmatch(token) is None or "$" in token
+                                  or not server.startswith("https://")):  # fmt: skip
             raise ValueError("an ntfy token needs https and a header-safe value")
         self.url, self.token = f"{server}/{topic}?{CONTACT_QUERY}", token
 
