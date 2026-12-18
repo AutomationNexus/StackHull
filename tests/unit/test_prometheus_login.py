@@ -368,3 +368,12 @@ def test_an_unreadable_store_renders_the_edge_without_the_login(caplog):
     edge = SimpleNamespace(manifest=BUNDLED.get("prometheus"), auth_mode="sso", extra_hosts=())
     rendered = _app_file(edge, "example.com", prometheus_login.edge_logins(Broken()).get("prometheus"))
     assert "Authorization" not in str(rendered) and "app-prometheus-login" not in str(rendered)
+
+
+def test_an_unreadable_compose_file_is_unknown_on_a_hub_and_elsewhere(cli, monkeypatch):
+    rt = cli.build()
+    records.upsert_app(rt.db, "prometheus", options={}, exposure="internal", auth_mode="sso")
+    records.mark_installed(rt.db, "prometheus", 1)
+    ctx = SimpleNamespace(db=rt.db, paths=rt.paths, settings=rt.settings, store=rt.store, secrets=rt.secrets)
+    assert checks._web_config_rendered(ctx) is None  # no compose file: nothing to judge
+    assert checks.check_ingest(ctx) is None  # not a hub: no warning

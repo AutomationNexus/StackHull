@@ -467,7 +467,7 @@ def _app_file(app: AppEdge, domain: str, login: str | None = None) -> DynamicFil
     # Only behind the StackHull sign-in: without it the header would hand the login to anyone. Never on the bypass
     # router (its paths skip the sign-in) nor the blocked one (noop@internal, above both).
     if login is not None and mode != "app":
-        if _HEADER_UNSAFE.search(login):
+        if _HEADER_UNSAFE.search(login):  # cheap: header() makes base64, but render_edge takes any mapping
             raise EdgeRenderError(f"{m.id}: its edge login cannot be sent in a header")  # never the value
         middlewares[f"{name}-login"] = Middleware(headers=Headers(customRequestHeaders={"Authorization": login}))
         chain = (_HSTS, guard, f"{name}-login@file")  # after the sign-in, which may set headers of its own
@@ -685,8 +685,8 @@ def render_edge(
         _validate_set(files)
         # round-trip through the models again so what is written is what was validated
         rendered = {f"dynamic/{n}": _file_bytes(f) for n, f in files.items()}
-    except ValidationError as exc:
-        raise EdgeRenderError(str(exc)) from exc
+    except ValidationError as exc:  # never the input: a header value may hold a login
+        raise EdgeRenderError(str(exc.errors(include_input=False, include_url=False))) from None
     rendered[STATIC_FILE] = render_static(settings, tcp_in_use(settings, routed) if domain else None)
     pending = () if domain else tuple(sorted(a.manifest.id for a in routed))
     return EdgeRender(files=dict(sorted(rendered.items())), pending=pending)

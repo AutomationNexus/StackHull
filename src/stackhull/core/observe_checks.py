@@ -104,27 +104,14 @@ def check_agents(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(AGENTS_CHECK, "ok", f"every expected observe agent is pushing ({len(agents)})", data=data)
 
 
-def _prometheus_compose(ctx: CheckContext) -> str | None:
-    """Return the rendered Prometheus compose file, "" when it cannot be read, None without a state tree."""
-    paths = getattr(ctx, "paths", None)
-    if paths is None:
-        return None
-    try:
-        return (paths.stacks / "prometheus" / "compose.yml").read_text(encoding="utf-8")
-    except OSError:
-        return ""
-
-
 def _web_config_rendered(ctx: CheckContext) -> bool | None:
     """Whether the rendered Prometheus starts with its login (``--web.config.file``); None: nothing to judge.
 
     A Prometheus rendered by a build before the login existed has none, and anything on its network can write to
     the receiver; its next redeploy generates the login and renders it.
     """
-    text = _prometheus_compose(ctx)
-    if text is None:
-        return None
-    return WEB_CONFIG_FLAG in text
+    paths = getattr(ctx, "paths", None)
+    return None if paths is None else rendered_with_login(paths)  # unreadable: None, as on a host that is no hub
 
 
 def _receiver_rendered(ctx: CheckContext) -> bool | None:
