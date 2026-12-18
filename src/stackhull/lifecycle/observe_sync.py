@@ -404,6 +404,27 @@ def sync_notify(rt: Any, ctx: Any) -> bool:
     return changed
 
 
+NOTIFY_KINDS = ("ntfy", "smtp")  # the channel kinds Grafana's notification files are built from
+
+
+def request_notify_sync(rt: Any, *kinds: str | None, actor: str = "operator") -> None:
+    """Queue a links sync after an ntfy or SMTP channel changed, so Grafana's notification files follow; never raises.
+
+    Nothing is queued without Grafana, or when none of ``kinds`` (the channel's old and new kind) is one Grafana uses.
+    The sync then finds the channel as it is, and queues nothing more once it is current.
+    """
+    if not any(k in NOTIFY_KINDS for k in kinds):
+        return
+    try:
+        if GRAFANA_APP not in records.installed_apps(rt.db):
+            return
+        from stackhull.links import reconcile  # links imports lifecycle
+
+        reconcile.request_sync(rt, actor=actor)
+    except Exception as exc:  # noqa: BLE001 - the channel write already succeeded; the nightly sync catches up
+        log.warning("grafana notification sync not queued: %s", type(exc).__name__)
+
+
 def sync_grafana(rt: Any, ctx: Any) -> bool:
     """Write the notification settings and the observe rules; restart Grafana only when some file's bytes changed."""
     changed = sync_notify(rt, ctx)
