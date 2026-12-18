@@ -157,16 +157,16 @@ def register_schedule(scheduler: Any) -> None:
 # ------------------------------------------------------------------ the Prometheus section
 
 
-def _state_path(rt: Any) -> Any:
-    return rt.paths.stacks / APP / STATE_FILE
+def _state_path(rt: Any, app: str = APP) -> Any:
+    return rt.paths.stacks / app / STATE_FILE
 
 
-def _restart_pending(rt: Any) -> bool:
+def _restart_pending(rt: Any, app: str = APP) -> bool:
     """Say whether an earlier sync changed ``prometheus.yml`` and could not restart Prometheus yet.
 
     A missing file is ``False``; an unreadable one (or a 1.x file with its other keys) is read for ``restart`` only.
     """
-    path = _state_path(rt)
+    path = _state_path(rt, app)
     try:
         if path.is_symlink():
             raise ValueError("a symlink")
@@ -174,15 +174,15 @@ def _restart_pending(rt: Any) -> bool:
     except FileNotFoundError:
         return False
     except (OSError, ValueError, AttributeError) as exc:
-        log.warning("observe sync state not read (%s): Prometheus restarts once", type(exc).__name__)
+        log.warning("observe sync state not read (%s): %s restarts once", type(exc).__name__, app)
         return True
 
 
-def _save_restart(rt: Any, restart: bool) -> None:
+def _save_restart(rt: Any, restart: bool, app: str = APP) -> None:
     """Record a pending restart (0600, atomic), or remove the state file when there is none."""
     from stackhull.core.atomic import atomic_write
 
-    path = _state_path(rt)
+    path = _state_path(rt, app)
     if not restart:
         if path.is_file() and not path.is_symlink():
             path.unlink()
@@ -576,11 +576,15 @@ def sync_loki(rt: Any, ctx: Any) -> bool:
     text = _retention_text(rt, LOKI_APP)
     if text is None:
         return False
+    pending = _restart_pending(rt, LOKI_APP)
+    if ctx.files.read("stack", retention.LOKI_FILE) != text.encode():
+        _save_restart(rt, True, LOKI_APP)  # before the write: a sync cut off after it still restarts
     changed, dropped = ctx.files._write_rendered(retention.LOKI_FILE, text)  # see the module notes
     if changed or dropped:
         stackfiles.refresh(rt, LOKI_APP, retention.LOKI_FILE)
-    if changed:
-        obs.restart_if_running(ctx)
+    if changed or pending:
+        obs.restart_if_running(ctx)  # a restart that fails stays pending for the next sync
+        _save_restart(rt, False, LOKI_APP)
     return changed
 
 

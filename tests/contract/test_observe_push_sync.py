@@ -265,6 +265,25 @@ def test_a_retention_change_restarts_each_store_exactly_once(env):
     assert env.count("prometheus") == 0 and env.count("loki") == 0
 
 
+def test_a_loki_restart_that_failed_after_the_write_happens_on_the_next_sync(env, monkeypatch):
+    env.settings(observe=ObserveSettings(retention_logs_days=7))
+    real = obs.restart_if_running
+
+    def boom(ctx):
+        raise RuntimeError("docker down")
+
+    monkeypatch.setattr(obs, "restart_if_running", boom)
+    with pytest.raises(RuntimeError):
+        observe_sync._run_loki(env.ctx())
+    assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(7)
+    assert env.count("loki") == 0
+    monkeypatch.setattr(obs, "restart_if_running", real)
+    observe_sync._run_loki(env.ctx())  # the bytes are already right; the pending marker restarts it
+    assert env.count("loki") == 1
+    observe_sync._run_loki(env.ctx())
+    assert env.count("loki") == 1
+
+
 def test_a_hub_defaults_to_90_and_30_days(env):
     env.settings(federation=FederationSettings(role="hub"))
     sync(env.ctx())
