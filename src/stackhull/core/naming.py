@@ -131,9 +131,6 @@ def metric(name: str) -> str:
 METRIC_APP_LABEL = metric("app")
 SCRAPE_JOB = f"{PREFIX}daemon"
 SCRAPE_USER = TAG
-# the one login of Prometheus' own listener (its web.yml): every client StackHull runs sends it, nobody types it
-PROMETHEUS_USER = "stackhull"
-PROMETHEUS_SECRET = "web_password"  # its secret in the store (the bcrypt hash is ``web_password_hash``)
 
 
 def edge(name: str) -> str:

@@ -36,7 +36,9 @@ def test_the_tag_fits_its_update_series_and_the_notes_link_keeps_the_v(manifest)
 def test_nothing_can_change_it_over_http_and_retention_is_fixed(manifest):
     cmd = manifest.containers.main.command
     # the remote-write receiver is added at render time on a hub only (render.compose.HUB_COMMAND)
-    assert cmd == ("--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus")
+    # --web.config.file: every request needs the StackHull-owned login (web.yml holds only its hash)
+    assert cmd == ("--config.file=/etc/prometheus/prometheus.yml", "--web.config.file=/etc/prometheus/web.yml",
+                   "--storage.tsdb.path=/prometheus")  # fmt: skip
     assert not [c for c in cmd if "lifecycle" in c or "admin" in c]
     assert not manifest.settings  # retention is fixed in the rendered config, not an operator setting
 
@@ -63,7 +65,8 @@ def test_it_is_never_an_open_lan_port_and_always_behind_sso(manifest):
 
 def test_health_is_the_ready_endpoint(manifest):
     probe = manifest.health.probe()
-    assert (probe.port, probe.path, probe.expect) == (9090, "/-/ready", (200,))
+    # the probe sends no login: 401 says the listener is up with its login on, and a 200 (no login) fails it
+    assert (probe.port, probe.path, probe.expect) == (9090, "/-/ready", (401,))
 
 
 def test_it_provides_a_metrics_store_and_consumes_metrics_from_any_number_of_apps(manifest):
@@ -73,14 +76,22 @@ def test_it_provides_a_metrics_store_and_consumes_metrics_from_any_number_of_app
     assert (cons.capability, cons.need, cons.cardinality) == ("metrics", "optional", "many")
 
 
-def test_it_holds_no_secret_and_no_env(manifest):
-    assert not manifest.secrets and not manifest.containers.main.env and manifest.auto_update.default
+def test_it_holds_only_its_login_and_no_env(manifest):
+    by_name = {s.name: s for s in manifest.secrets}
+    assert sorted(by_name) == ["web_password", "web_password_hash"]
+    password, digest = by_name["web_password"], by_name["web_password_hash"]
+    assert (password.kind, password.harvest, password.env, password.backfill) == ("password", "preseed", None, True)
+    assert (digest.kind, digest.from_, digest.algo, digest.env, digest.backfill) == (
+        "derived", "web_password", "bcrypt", None, True)
+    assert not manifest.containers.main.env and manifest.auto_update.default  # no secret ever reaches an env
 
 
 def _render_config() -> str:
     templates = load_templates("prometheus")
-    assert sorted(templates) == ["prometheus.yml"]
-    return render_files(templates, {"app": {"id": "prometheus"}}, lambda n: pytest.fail("no secret"))["prometheus.yml"]
+    assert sorted(templates) == ["prometheus.yml", "web.cred", "web.yml"]
+    # prometheus.yml itself reads no secret: it names the password file, never the password
+    return render_files({"prometheus.yml": templates["prometheus.yml"]}, {"app": {"id": "prometheus"}},
+                        lambda n: pytest.fail("no secret"))["prometheus.yml"]  # fmt: skip
 
 
 def test_the_rendered_config_scrapes_itself_and_reads_the_scrape_directory():
@@ -89,3 +100,5 @@ def test_the_rendered_config_scrapes_itself_and_reads_the_scrape_directory():
     assert doc["scrape_config_files"] == ["/etc/prometheus/scrape/*.yml"]
     (job,) = doc["scrape_configs"]
     assert job["job_name"] == "prometheus" and job["static_configs"][0]["targets"] == ["localhost:9090"]
+    # its own listener asks for the login: the self-scrape reads the password from web.cred, never inline
+    assert job["basic_auth"] == {"username": "stackhull", "password_file": "/etc/prometheus/web.cred"}

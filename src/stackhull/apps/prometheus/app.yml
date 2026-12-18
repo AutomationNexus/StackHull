@@ -46,8 +46,9 @@ secrets:
   # Homepage's widget, the hub's push ingest and Prometheus' own self-scrape (web.cred, the secret file mode).
   # Generated at install, or at the first redeploy of an install that predates it; rotating it re-renders
   # web.yml and re-syncs the linked apps.
-  - { name: web_password, kind: password, harvest: preseed, label: Prometheus login (used by StackHull) }
-  - { name: web_password_hash, kind: derived, from: web_password, algo: bcrypt }
+  # backfill: an install that predates the login gets it at its next redeploy (the upgrade queues one)
+  - { name: web_password, kind: password, harvest: preseed, backfill: true, label: Prometheus login (used by StackHull) }
+  - { name: web_password_hash, kind: derived, from: web_password, algo: bcrypt, backfill: true }
 provides:
   - { capability: metrics-store, port: 9090, path: / }
 consumes:

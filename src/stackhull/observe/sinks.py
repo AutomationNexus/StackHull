@@ -14,7 +14,6 @@ or a token, so the ingest route can store them as an agent's ``last_error`` as t
 
 from __future__ import annotations
 
-import base64
 import http.client
 import json
 import threading
@@ -22,7 +21,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from stackhull.core import naming
+from stackhull.observe import prometheus_login
 
 PROMETHEUS = "prometheus"
 LOKI = "loki"
@@ -154,12 +153,10 @@ def _metrics_login(rt: Any) -> dict[str, str]:
     Read from the store on every push, so a rotation is followed at once; the value is never logged and never
     reaches an error (``_forward`` reports a status number or an exception class only).
     """
-    try:
-        password = rt.secrets.get(f"{PROMETHEUS}.{naming.PROMETHEUS_SECRET}").reveal()
-    except KeyError:  # SecretNotFound: a Prometheus rendered before the login existed asks for none
+    password = prometheus_login.password(rt.secrets)
+    if password is None:  # a Prometheus rendered before the login existed asks for none
         return {}
-    token = base64.b64encode(f"{naming.PROMETHEUS_USER}:{password}".encode()).decode("ascii")
-    return {"Authorization": f"Basic {token}"}
+    return {"Authorization": prometheus_login.header(password)}
 
 
 def forward_metrics(rt: Any, snappy_body: bytes) -> None:

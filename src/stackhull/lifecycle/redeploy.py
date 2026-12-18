@@ -952,20 +952,28 @@ def _up_with_links(ctx: JobContext, m: AppManifest, app_id: str, plan: Any) -> N
 
 
 def _seed_new_secrets(ctx: JobContext, app_id: str) -> None:
-    """Generate a ``preseed`` secret an installed app's manifest gained since its install (an upgrade added it).
+    """Generate a ``backfill`` secret an installed app's manifest gained since its install (an upgrade added it).
 
     The render reads every declared secret, so without it the redeploy would fail on a value no one can supply
-    (StackHull owns it). A new value is then pushed to the app's consumers by a forced link sync, as a rotation is.
-    Only a missing value is made: a stored one is never replaced here.
+    (StackHull owns it). Only secrets the manifest marks ``backfill`` are made: any other missing secret stays
+    missing, as before, since a value the app already holds elsewhere must not be replaced by a fresh one. A
+    ``derived`` one is computed by the render from its source. A new value is then pushed to the app's consumers by
+    a forced link sync, as a rotation is, and the edge is re-rendered for a login it sends. Only a missing value is
+    made: a stored one is never replaced here.
     """
     rt = ctx.runtime
-    if not any(s.harvest == "preseed" and not rt.secrets.exists(f"{app_id}.{s.name}")
-               for s in rt.registry.get(app_id).secrets):  # fmt: skip
+    missing = [s for s in rt.registry.get(app_id).secrets
+               if s.backfill and s.harvest == "preseed" and not rt.secrets.exists(f"{app_id}.{s.name}")]  # fmt: skip
+    if not missing:
         return
-    from stackhull.lifecycle.install import _seed_secrets  # install imports this module
-
     ctx.step(f"secrets ({app_id})")
-    _seed_secrets(ctx, app_id)
+    for spec in missing:
+        rt.secrets.generate(f"{app_id}.{spec.name}", kind=spec.kind, owner_app=app_id)
+        ctx.log(f"generated secret {app_id}.{spec.name}")
+    from stackhull.observe import prometheus_login
+
+    if app_id == prometheus_login.APP:  # the edge adds this login to each request it forwards to the UI
+        prometheus_login.request_edge(rt)
     from stackhull.links import reconcile  # the link layer imports the lifecycle
 
     try:

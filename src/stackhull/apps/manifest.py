@@ -936,6 +936,10 @@ class SecretSpec(_Model):
     from_: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = Field(default=None, alias="from")
     algo: Literal["bcrypt", "argon2id"] | None = None  # derived only: the hash of ``from``
     label: Annotated[str, Field(min_length=1, max_length=60)] | None = None  # the panel's name for it
+    # Safe to add to an install that predates it: a redeploy generates it when it is missing (lifecycle.redeploy).
+    # Only for a value StackHull owns end to end and the app's own data never depends on: a ``preseed`` secret no
+    # one types (not ``one_shot``), or a ``derived`` one whose ``from`` is itself back-filled.
+    backfill: bool = False
 
     @field_validator("label")
     @classmethod
@@ -966,6 +970,12 @@ class SecretSpec(_Model):
         for name in v.values():
             _env_key(name)
         return v
+
+    @model_validator(mode="after")
+    def _backfill(self) -> SecretSpec:
+        if self.backfill and not (self.kind == "derived" or (self.harvest == "preseed" and not self.one_shot)):
+            raise ValueError("backfill needs a preseed secret that is not one_shot, or a derived one")
+        return self
 
     @model_validator(mode="after")
     def _format(self) -> SecretSpec:

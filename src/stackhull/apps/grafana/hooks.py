@@ -18,6 +18,8 @@ from __future__ import annotations
 import stackhull.core.naming as naming
 from stackhull.lifecycle.hooks import LinkFailed, ManagedRef
 import stackhull.links.observe as obs
+from stackhull.core.secrets import SecretNotFound
+from stackhull.observe import prometheus_login
 
 
 def _prometheus_login(provider):
@@ -25,11 +27,11 @@ def _prometheus_login(provider):
 
     A Prometheus rendered before the login existed asks for none, so a datasource without it still works.
     """
-    if provider.id != "prometheus":
+    if provider.id != prometheus_login.APP:
         return None
     try:
-        return naming.PROMETHEUS_USER, provider.secret(naming.PROMETHEUS_SECRET).reveal()
-    except KeyError:  # SecretNotFound
+        return prometheus_login.USER, provider.secret(prometheus_login.SECRET).reveal()
+    except SecretNotFound:  # what ProviderView.secret raises for a secret not stored
         return None
 
 

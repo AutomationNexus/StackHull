@@ -11,18 +11,17 @@ import yaml
 
 from stackhull.apps.grafana import hooks as grafana_hooks
 from stackhull.apps.registry import Registry
-from stackhull.core import naming
 from stackhull.core import observe_checks as checks
 from stackhull.lifecycle import records
 from stackhull.lifecycle.redeploy import _seed_new_secrets
 from stackhull.links import homepage
 from stackhull.links import observe as obs
-from stackhull.observe import retention, sinks
+from stackhull.observe import prometheus_login, retention, sinks
 from stackhull.render.compose import secret_function
 from stackhull.render.files import load_templates, render_files
 from stackhull.render.stack import ensure_derived
 
-SECRET = f"prometheus.{naming.PROMETHEUS_SECRET}"
+SECRET = f"prometheus.{prometheus_login.SECRET}"
 BUNDLED = Registry.load()
 
 
@@ -39,12 +38,12 @@ def test_the_web_config_holds_a_hash_of_the_stored_password_and_never_the_passwo
     files = _render(rt)
     web = files["web.yml"].decode()
     assert password not in web
-    digest = yaml.safe_load(web)["basic_auth_users"][naming.PROMETHEUS_USER]
+    digest = yaml.safe_load(web)["basic_auth_users"][prometheus_login.USER]
     assert bcrypt.checkpw(password.encode(), digest.encode())
     # the self-scrape names its password file by path; the file holds the password alone
     assert files["web.cred"].decode() == password
     job = yaml.safe_load(files["prometheus.yml"].decode())["scrape_configs"][0]
-    assert job["basic_auth"] == {"username": naming.PROMETHEUS_USER, "password_file": "/etc/prometheus/web.cred"}
+    assert job["basic_auth"] == {"username": prometheus_login.USER, "password_file": "/etc/prometheus/web.cred"}
     assert password not in files["prometheus.yml"].decode()
 
 
@@ -78,7 +77,7 @@ def test_the_ingest_sink_sends_the_login_and_no_error_carries_it(papi, monkeypat
     assert "Authorization" not in sent[0]  # a Prometheus rendered before the login asks for none
     password = rt.secrets.generate(SECRET, kind="password", owner_app="prometheus").reveal()
     sinks.forward_metrics(rt, b"x")
-    want = base64.b64encode(f"{naming.PROMETHEUS_USER}:{password}".encode()).decode()
+    want = base64.b64encode(f"{prometheus_login.USER}:{password}".encode()).decode()
     assert sent[1]["Authorization"] == f"Basic {want}"
     sent = _capture(monkeypatch, status=401)
     with pytest.raises(sinks.SinkFailed) as info:
@@ -89,7 +88,7 @@ def test_the_ingest_sink_sends_the_login_and_no_error_carries_it(papi, monkeypat
 
 def _provider(secret=None, pid="prometheus"):
     def reveal(name):
-        if secret is None or name != naming.PROMETHEUS_SECRET:
+        if secret is None or name != prometheus_login.SECRET:
             raise KeyError(name)
         return SimpleNamespace(reveal=lambda: secret)
 
@@ -100,10 +99,10 @@ def test_the_grafana_datasource_logs_in_with_secure_json_data():
     assert grafana_hooks._prometheus_login(_provider()) is None
     assert grafana_hooks._prometheus_login(_provider("pw", pid="other")) is None
     login = grafana_hooks._prometheus_login(_provider("s3cret-Value"))
-    assert login == (naming.PROMETHEUS_USER, "s3cret-Value")
+    assert login == (prometheus_login.USER, "s3cret-Value")
     entry = yaml.safe_load(obs.datasource("prometheus", "Prometheus", "prometheus", "http://prometheus:9090",
                                           default=True, basic_auth=login))["datasources"][0]  # fmt: skip
-    assert entry["basicAuth"] is True and entry["basicAuthUser"] == naming.PROMETHEUS_USER
+    assert entry["basicAuth"] is True and entry["basicAuthUser"] == prometheus_login.USER
     assert entry["secureJsonData"] == {"basicAuthPassword": "s3cret-Value"}
     with pytest.raises(ValueError) as info:
         obs.datasource("p", "P", "prometheus", "http://p:9090", default=True, basic_auth=("u", "has space"))
@@ -114,7 +113,7 @@ def test_the_homepage_widget_sends_the_login():
     ctx = SimpleNamespace(progress=lambda _m: None)
     w = homepage.widget(ctx, _provider("pw-1"))
     assert w == {"type": "prometheus", "url": "http://prometheus:9090", "password": "pw-1",
-                 "username": naming.PROMETHEUS_USER}  # fmt: skip
+                 "username": prometheus_login.USER}  # fmt: skip
 
 
 def test_a_redeploy_of_an_install_that_predates_the_login_generates_it(cli):
@@ -128,6 +127,31 @@ def test_a_redeploy_of_an_install_that_predates_the_login_generates_it(cli):
     assert password and all(password not in line for line in logs)
     _seed_new_secrets(ctx, "prometheus")  # a stored value is never replaced
     assert rt.secrets.get(SECRET).reveal() == password
+
+
+def test_a_redeploy_back_fills_only_secrets_the_manifest_marks_backfill(cli):
+    """A missing preseed secret without ``backfill`` stays missing: only a marked one is generated."""
+    rt = cli.build()
+    app = next(m for m in BUNDLED.all() if m.id != "prometheus"
+               and any(s.harvest == "preseed" and not s.backfill for s in m.secrets))  # fmt: skip
+    runtime = SimpleNamespace(registry=BUNDLED, secrets=rt.secrets, db=rt.db)
+    ctx = SimpleNamespace(runtime=runtime, step=lambda _s: None, log=lambda _l: None)
+    _seed_new_secrets(ctx, app.id)
+    assert not [s.name for s in app.secrets if rt.secrets.exists(f"{app.id}.{s.name}")]
+
+
+@pytest.mark.parametrize("spec", [
+    {"name": "x", "kind": "password", "harvest": "readback", "backfill": True},
+    {"name": "x", "kind": "password", "harvest": "none", "backfill": True},
+    {"name": "x", "kind": "password", "harvest": "preseed", "one_shot": True, "backfill": True},
+])
+def test_the_manifest_refuses_backfill_on_a_secret_stackhull_does_not_own(spec):
+    from pydantic import ValidationError
+
+    from stackhull.apps.manifest import SecretSpec
+
+    with pytest.raises(ValidationError, match="backfill"):
+        SecretSpec.model_validate(spec)
 
 
 def test_doctor_warns_when_the_hub_prometheus_was_rendered_without_its_login(cli):

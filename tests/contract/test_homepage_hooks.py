@@ -157,7 +157,17 @@ def test_a_prometheus_link_puts_its_widget_on_a_plain_internal_tile(pilot):
     assert run(env, "link_metrics_store", provider="prometheus", capability="metrics-store").ok
     entry = tile(env, "Observe", "Prometheus")
     assert "href" not in entry  # internal: no address
-    assert entry["widget"] == {"type": "prometheus", "url": "http://prometheus:9090"}
+    password = env.rt.secrets.get("prometheus.web_password").reveal()
+    assert entry["widget"] == {"type": "prometheus", "url": "http://prometheus:9090",
+                               "username": "stackhull", "password": password}  # fmt: skip
+
+
+def test_a_prometheus_without_its_login_yet_keeps_its_widget_without_one(pilot):
+    env = pilot("homepage", "prometheus")
+    internal(env, "prometheus")
+    env.rt.secrets.delete("prometheus.web_password")  # rendered before the login existed: it asks for none
+    assert run(env, "link_metrics_store", provider="prometheus", capability="metrics-store").ok
+    assert tile(env, "Observe", "Prometheus")["widget"] == {"type": "prometheus", "url": "http://prometheus:9090"}
 
 
 def test_an_unmanaged_services_file_is_a_conflict_and_is_never_overwritten(pilot):
