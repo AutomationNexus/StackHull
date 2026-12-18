@@ -1,0 +1,4 @@
+usage: hull federation push-token set [-h]
+
+options:
+  -h, --help  show this help message and exit

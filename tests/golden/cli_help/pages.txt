@@ -137,6 +137,9 @@ hull.notify.channels.test.txt
 hull.federation.txt
 hull.federation.status.txt
 hull.federation.role.txt
+hull.federation.push-token.txt
+hull.federation.push-token.set.txt
+hull.federation.push-token.clear.txt
 hull.observe.txt
 hull.observe.agent.txt
 hull.observe.agent.add.txt
