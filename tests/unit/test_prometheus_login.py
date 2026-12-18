@@ -12,6 +12,7 @@ import yaml
 from stackhull.apps.grafana import hooks as grafana_hooks
 from stackhull.apps.registry import Registry
 from stackhull.core import observe_checks as checks
+from stackhull.core.secrets import SecretNotFound
 from stackhull.lifecycle import records
 from stackhull.lifecycle.redeploy import _seed_new_secrets
 from stackhull.links import homepage
@@ -89,7 +90,7 @@ def test_the_ingest_sink_sends_the_login_and_no_error_carries_it(papi, monkeypat
 def _provider(secret=None, pid="prometheus"):
     def reveal(name):
         if secret is None or name != prometheus_login.SECRET:
-            raise KeyError(name)
+            raise SecretNotFound(name)  # what ProviderView.secret raises
         return SimpleNamespace(reveal=lambda: secret)
 
     return SimpleNamespace(id=pid, name="Prometheus", port=9090, url="http://prometheus:9090", secret=reveal)
@@ -169,3 +170,34 @@ def test_doctor_warns_when_the_hub_prometheus_was_rendered_without_its_login(cli
     (stack / "compose.yml").write_text(
         f"command: [{checks.RECEIVER_FLAG}, {checks.WEB_CONFIG_FLAG}/etc/prometheus/web.yml]\n", encoding="utf-8")
     assert checks.check_ingest(ctx).status == "ok"
+
+
+def test_doctor_warns_on_a_non_hub_host_whose_prometheus_was_rendered_without_its_login(cli):
+    rt = cli.build()
+    records.upsert_app(rt.db, "prometheus", options={}, exposure="internal", auth_mode="sso")
+    records.mark_installed(rt.db, "prometheus", 1)
+    ctx = SimpleNamespace(db=rt.db, paths=rt.paths, settings=rt.settings, store=rt.store)
+    stack = rt.paths.stacks / "prometheus"
+    stack.mkdir(parents=True, exist_ok=True)
+    (stack / "compose.yml").write_text("command: [--config.file=/etc/prometheus/prometheus.yml]\n", encoding="utf-8")
+    result = checks.check_ingest(ctx)
+    assert result is not None and result.status == "warn" and result.data == {"login": False}
+    (stack / "compose.yml").write_text("command: [--web.config.file=/etc/prometheus/web.yml]\n", encoding="utf-8")
+    assert checks.check_ingest(ctx) is None
+
+
+def test_the_upgrade_queues_one_redeploy_for_a_prometheus_without_its_login(cli):
+    rt = cli.build()
+    records.upsert_app(rt.db, "prometheus", options={}, exposure="internal", auth_mode="sso")
+    records.mark_installed(rt.db, "prometheus", 1)
+    stack = rt.paths.stacks / "prometheus"
+    stack.mkdir(parents=True, exist_ok=True)
+    (stack / "compose.yml").write_text("services: {}\n", encoding="utf-8")
+    queued = []
+    fake = SimpleNamespace(db=rt.db, paths=rt.paths,
+                           runner=SimpleNamespace(submit=lambda kind, p, **kw: queued.append((kind, p))))  # fmt: skip
+    prometheus_login.ensure_on_upgrade(fake)
+    assert queued == [("app.redeploy", {"app": "prometheus"})]
+    (stack / "compose.yml").write_text("command: [--web.config.file=/etc/prometheus/web.yml]\n", encoding="utf-8")
+    prometheus_login.ensure_on_upgrade(fake)
+    assert len(queued) == 1  # rendered with its login: nothing more

@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from stackhull.observe.prometheus_login import rendered_with_login
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 
 AGENTS_CHECK = "observe.agents"
@@ -144,8 +145,19 @@ def _receiver_rendered(ctx: CheckContext) -> bool | None:
 
 
 def check_ingest(ctx: CheckContext) -> CheckResult | None:
-    """On a hub: warn when Prometheus or Loki is missing, or the push receiver is not available yet."""
-    if _role(ctx) != "hub" or ctx.db is None:
+    """On a hub: warn when Prometheus or Loki is missing, or the push receiver is not available yet.
+
+    On any host: warn when an installed Prometheus was rendered without its login (an upgrade queues the redeploy
+    that adds it; this says so until it ran).
+    """
+    if ctx.db is None:
+        return None
+    if _role(ctx) != "hub":
+        paths = getattr(ctx, "paths", None)
+        if paths is not None and "prometheus" in _installed(ctx) and rendered_with_login(paths) is False:
+            return CheckResult(INGEST_CHECK, "warn", "Prometheus on this host was rendered without its login",
+                               "redeploy it (`hull redeploy prometheus`) so only StackHull can read or write it",
+                               {"login": False})  # fmt: skip
         return None
     absent = [app for app in INGEST_APPS if app not in _installed(ctx)]
     if absent:
