@@ -2,13 +2,17 @@
 
 A push token is printed exactly once, by ``hull observe agent token mint``, and that command writes nothing else
 to stdout, so ``hull observe agent token mint web-1 > token`` captures the token alone. Nothing here prints a
-stored token: the list shows ids and dates only.
+stored token: the list shows ids and dates only. ``config`` and ``bundle`` render an agent's Alloy config and its
+install files; they hold credential references (``sys.env(...)``) only, never a value.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import sys
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -142,6 +146,44 @@ def _token_revoke(client: LocalClient, a: Any) -> int:
     return 0
 
 
+_BUNDLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?")
+
+
+def _config(client: LocalClient, a: Any) -> int:
+    out = client.get(_agent_path(a.id, "config"))
+    sys.stdout.write(out["config"])
+    return 0
+
+
+def _write_file(root: Path, name: str, mode: int, content: str) -> None:
+    """Write one bundle file with ``mode`` from creation on; an existing file (or link) is replaced, never followed."""
+    if _BUNDLE_NAME.fullmatch(name) is None or ".." in name:
+        raise _Usage("the hub answered a bundle file name this command refuses")
+    path = root / name
+    path.parent.mkdir(mode=0o755, exist_ok=True)
+    if path.is_symlink() or path.exists():
+        path.unlink()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), mode)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(content)
+    os.chmod(path, mode)  # the umask may have narrowed it
+
+
+def _bundle(client: LocalClient, a: Any) -> int:
+    root = Path(a.out)
+    if root.exists() and not root.is_dir():
+        raise _Usage(f"{root} exists and is not a directory")
+    if root.is_dir() and any(root.iterdir()) and not a.force:
+        raise _Usage(f"{root} is not empty; pass --force to overwrite the bundle files in it")
+    out = client.get(_agent_path(a.id, "config"))
+    root.mkdir(mode=0o755, parents=True, exist_ok=True)
+    for f in out["files"]:
+        _write_file(root, str(f["name"]), int(str(f["mode"]), 8) & 0o777, str(f["content"]))
+    say(f"wrote {len(out['files'])} files for agent {out['agent_id']} to {root}; read README.md there next")
+    say(f"fill in {root / 'hull.env'} on the agent host only (mode 0600); it never holds a value here")
+    return 0
+
+
 def _sync(client: LocalClient, a: Any) -> int:
     out = client.post(SYNC)
     if out.get("queued"):
@@ -151,7 +193,7 @@ def _sync(client: LocalClient, a: Any) -> int:
     return 0
 
 
-AGENT_VERBS = {"add": _add, "list": _list, "show": _show, "rm": _remove}
+AGENT_VERBS = {"add": _add, "list": _list, "show": _show, "rm": _remove, "config": _config, "bundle": _bundle}
 TOKEN_VERBS = {"mint": _token_mint, "list": _token_list, "revoke": _token_revoke}
 
 
@@ -189,6 +231,12 @@ def register(sub: argparse._SubParsersAction) -> None:
     show.add_argument("--json", action="store_true")
     rm = aa.add_parser("rm", help="remove an agent and revoke its tokens")
     rm.add_argument("id")
+    cfg = aa.add_parser("config", help="print an agent's Alloy config (credentials as env references only)")
+    cfg.add_argument("id")
+    bun = aa.add_parser("bundle", help="write an agent's Alloy config and install files to a directory")
+    bun.add_argument("id")
+    bun.add_argument("--out", required=True, metavar="DIR", help="the directory to write; it must be empty or new")
+    bun.add_argument("--force", action="store_true", help="overwrite the bundle files in a non-empty directory")
     tok = aa.add_parser("token", help="an agent's push tokens")
     ta = tok.add_subparsers(dest="token_action", required=True)
     mint = ta.add_parser("mint", help="mint a push token and print it once, alone on stdout (hub only)")

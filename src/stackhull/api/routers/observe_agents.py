@@ -29,7 +29,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.core import activity, observe_checks
 from stackhull.core.settings import ObserveAgent
-from stackhull.observe import registry, state, tokens
+from stackhull.observe import agent_config, registry, state, tokens
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -81,6 +81,24 @@ class TokenRevoked(BaseModel):
 
     id: int
     revoked: bool
+
+
+class AgentConfigFile(BaseModel):
+    """One file of an agent's install bundle: a relative name, its octal mode and its text (never a secret)."""
+
+    name: str
+    mode: str  # octal, such as ``0600``
+    content: str
+
+
+class AgentConfig(BaseModel):
+    """An agent's rendered Alloy config and its install bundle; credentials appear as references only."""
+
+    agent_id: str
+    kind: str
+    ingest_url: str
+    config: str
+    files: list[AgentConfigFile]
 
 
 class PushStatus(BaseModel):
@@ -138,6 +156,23 @@ def list_agents(rt: Runtime) -> list[AgentRow]:
 def show_agent(agent_id: str, rt: Runtime) -> AgentRow:
     """Show one agent."""
     return _row(rt, _agent(rt, agent_id))
+
+
+@router.get("/observe/agents/{agent_id}/config", response_model=AgentConfig)
+def agent_config_text(agent_id: str, rt: Runtime) -> AgentConfig:
+    """Render one agent's Alloy config and install bundle (hub only); every credential is an env reference."""
+    _hub(rt)
+    agent = _agent(rt, agent_id)
+    try:
+        base = agent_config.ingest_base(rt.settings, agent)
+        files = agent_config.bundle(agent, base)
+    except agent_config.NoIngestUrl as exc:
+        raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
+    except ValueError:  # a stored value the renderer refuses; the message never echoes it
+        raise ApiError(ErrorCode.CONFLICT, "this agent's settings cannot be rendered; check its scrapes and probes") from None
+    config = next(f.content for f in files if f.name == "config.alloy")
+    return AgentConfig(agent_id=agent.id, kind=agent.kind, ingest_url=base, config=config,
+                       files=[AgentConfigFile(name=f.name, mode=f"{f.mode:04o}", content=f.content) for f in files])  # fmt: skip
 
 
 @router.post("/observe/agents", response_model=AgentRow, status_code=201)
