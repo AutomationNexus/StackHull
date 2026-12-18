@@ -178,8 +178,8 @@ def _backup_script():
 @pytest.mark.parametrize(("schedule", "seconds"), [
     ("mon 04:00", 7 * 86400), ("02:00", 86400), ("sat,sun 02:30", 6 * 86400), ("mon..fri 21:00", 3 * 86400),
     ("*/6:00", 6 * 3600), ("0/12:00", 12 * 3600), ("daily", 86400), ("weekly", 7 * 86400), ("sun 01:00", 7 * 86400),
-    ("mon,wed,fri 03:00", 3 * 86400), ("tue 01:00 garbage", 7 * 86400), ("nonsense", 7 * 86400),
-    ("2026-*-01 00:00", 7 * 86400),
+    ("mon,wed,fri 03:00", 3 * 86400), ("tue 01:00 garbage", None), ("nonsense", None),
+    ("2026-*-01 00:00", None),  # unreadable: no expected interval, never a guessed week
 ])  # fmt: skip
 def test_backup_interval_follows_the_job_schedule(schedule, seconds):
     assert _backup_script().interval(schedule) == seconds
