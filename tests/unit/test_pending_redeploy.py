@@ -42,6 +42,10 @@ containers:
 health: {{ http: {{ container: main, port: {port}, path: / }}, timeout: 3 }}
 """
 BUNDLED = Path(apps_pkg.__file__).parent  # the real manifests the wheel ships
+LOKI_SECRETS = """secrets:
+  - { name: web_password, kind: password, harvest: preseed, backfill: true }
+  - { name: web_password_hash, kind: derived, from: web_password, algo: bcrypt, backfill: true }
+"""
 SIDECARS = """sidecars:
   exporter:
     image: example.com/{id}-exporter
@@ -56,7 +60,8 @@ def write(root, app_id, *, sidecar=False, group="manage", port=28080, env=""):
     d = root / app_id
     d.mkdir(parents=True, exist_ok=True)
     (d / "app.yml").write_text(
-        APP.format(id=app_id, group=group, port=port, sidecars=SIDECARS.format(id=app_id) if sidecar else "", env=env),
+        APP.format(id=app_id, group=group, port=port, sidecars=SIDECARS.format(id=app_id) if sidecar else "", env=env)
+        + (LOKI_SECRETS if app_id == "loki" else ""),  # the bundled Loki's gateway file reads the login's hash
         encoding="utf-8",
     )
 

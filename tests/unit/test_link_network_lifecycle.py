@@ -32,13 +32,21 @@ health: {{ http: {{ container: main, port: {port}, path: / }}, timeout: 3 }}
 """
 
 
+# the bundled Loki's templates are rendered for this id: its gateway file reads the login's hash
+LOKI_SECRETS = """secrets:
+  - { name: web_password, kind: password, harvest: preseed, backfill: true }
+  - { name: web_password_hash, kind: derived, from: web_password, algo: bcrypt, backfill: true }
+"""
+
+
 @pytest.fixture
 def lrt(life, tmp_path, monkeypatch):
     """A runtime with ``loki`` (observe only) and ``grafana`` (both networks), neither installed yet."""
     for app_id, port, on_cs in (("loki", 3100, "false"), ("grafana", 3000, "true")):
         d = tmp_path / "apps" / app_id
         d.mkdir(parents=True)
-        (d / "app.yml").write_text(LINKED.format(id=app_id, port=port, on_cs=on_cs), encoding="utf-8")
+        (d / "app.yml").write_text(LINKED.format(id=app_id, port=port, on_cs=on_cs)
+                                   + (LOKI_SECRETS if app_id == "loki" else ""), encoding="utf-8")  # fmt: skip
     monkeypatch.setattr(link_net, "_held", lambda: ("network",))  # the job holds it (redeploy/remove locks)
     monkeypatch.setattr(redeploy, "health_gate", lambda c, m, **kw: None)
     # the real ids carry the bundled observe links (grafana's link_metrics_store); no hook runs here
