@@ -117,11 +117,42 @@ def test_every_selector_reads_observe_targets_and_skips_the_ones_with_alerts_off
         assert all('hull_alert!="off"' in s and 'hull_target!=""' in s for s in selectors), uid
         # every metric name is followed by its selector: no bare metric reads a series with alerts off
         outside = re.sub(r"\{[^}]*\}", "{}", rule["data"][0]["model"]["expr"])
+        outside = re.sub(r"\b(?:by|without|on)\s*\([^)]*\)", "", outside)  # grouping clauses name labels only
         names = re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b(\{?)", outside)
-        bare = {n for n, brace in names if not brace} - {
-            "bool", "on", "id", "instance", "count", "min", "max", "without", "by", "job", "time", "site", "agent",
-            "vmid"}
+        bare = {n for n, brace in names if not brace} - BARE_WORDS
         assert not bare, (uid, bare)
+
+
+BARE_WORDS = {"bool", "count", "min", "max", "time"}  # operators and functions; any other bare word is a metric
+
+
+def _agent_silent(expr: str, pushed: dict, expected: dict, now: float) -> dict:
+    """Evaluate the agent-silent shape the way PromQL does, after checking the text is exactly that shape.
+
+    ``pushed`` and ``expected`` map ``(observe_agent, observe_site)`` to a sample. A comparison without ``bool``
+    filters; ``and on (...)`` keeps left samples whose label pair is on the right; ``label_join`` copies labels.
+    """
+    m = re.fullmatch(
+        r'label_join\(label_join\(\(time\(\) - max by \(observe_agent, observe_site\) '
+        r"\(hull_observe_agent_last_push_timestamp_seconds\)\) > (\d+) and on \(observe_agent, observe_site\) "
+        r"\(max by \(observe_agent, observe_site\) \(hull_observe_agent_expected\) == 1\), "
+        r'"agent", "", "observe_agent"\), "site", "", "observe_site"\)', expr)  # fmt: skip
+    assert m, expr
+    threshold = int(m.group(1))
+    left = {k: now - v for k, v in pushed.items() if now - v > threshold}
+    right = {k for k, v in expected.items() if v == 1}
+    return {k: {"agent": k[0], "site": k[1], "value": v} for k, v in left.items() if k in right}
+
+
+def test_agent_silent_fires_for_a_never_pushed_expected_agent_and_never_for_an_unexpected_one():
+    expr = _rules(obs.observe_rules("5m", 0))["hull-obs-agent-silent"]["data"][0]["model"]["expr"]
+    now = 1_900_000_000.0
+    pushed = {("never", "a"): 0.0, ("quiet", "a"): now - 271, ("fresh", "a"): now - 269, ("gone", "b"): 0.0}
+    expected = {("never", "a"): 1, ("quiet", "a"): 1, ("fresh", "a"): 1, ("gone", "b"): 0}
+    firing = _agent_silent(expr, pushed, expected, now)
+    assert sorted(firing) == [("never", "a"), ("quiet", "a")]  # 0 survives the join; expected == 0 suppresses it
+    assert firing[("never", "a")]["agent"] == "never" and firing[("never", "a")]["site"] == "a"
+    assert _agent_silent(expr, pushed, {}, now) == {}  # no expected series: nothing fires
 
 
 def test_the_rule_shape_is_query_reduce_threshold(text):
