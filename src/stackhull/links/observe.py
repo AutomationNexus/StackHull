@@ -477,6 +477,9 @@ RULE_RANGE_S = 600  # the query's relative time range: the last ten minutes, eva
 TARGET_DOWN_MIN_S = 300  # a target is down after five minutes at the least, three scrape intervals at the most
 SEVERITIES = ("critical", "warning")  # every rule carries one; the notification policy routes on it
 AGENT_SILENT_DEFAULT_S = 180  # ``observe.agent_silent_s``'s default
+# added to ``agent_silent_s``: a push lands in the receipt series up to ~30 s late (the receiver flushes them) and
+# the hub scrapes its own daemon every 60 s, so a timestamp the hub sees can be ~90 s old while the agent is fine
+AGENT_SILENT_SLACK_S = 90
 BACKUP_GRACE_S = 7200  # a backup is overdue two hours after its job's longest gap between runs
 _FS_TYPES = "ext2|ext3|ext4|xfs|btrfs|zfs|f2fs"
 _ON = f'{TARGET_LABEL}!="",{ALERT_LABEL}!="off"'  # every rule reads observe targets only, never one with alerts off
@@ -544,6 +547,8 @@ RULE_UIDS = tuple(f"{RULE_UID_PREFIX}{slug}" for slug in (*(r[0] for r in _RULES
 def agent_silent_expr(silent_s: int) -> str:
     """Return the agent-silent PromQL: an expected agent whose last push (0: never) is older than ``silent_s``.
 
+    The threshold is ``silent_s + AGENT_SILENT_SLACK_S``, so a 60 s setting never flaps on the flush and scrape lag.
+
     The hub's receipt series carry ``observe_agent`` and ``observe_site`` (``agent``/``site`` are the hub's own
     stamp), so they are grouped by those and joined on ``hull_observe_agent_expected == 1``; ``label_join`` then
     copies them to ``agent`` and ``site``, the labels the notification policy groups by (no ``$`` needed).
@@ -551,7 +556,7 @@ def agent_silent_expr(silent_s: int) -> str:
     if not isinstance(silent_s, int) or isinstance(silent_s, bool) or not 60 <= silent_s <= 86400:
         raise ValueError(f"not an agent-silent threshold: {silent_s!r}")
     by = "by (observe_agent, observe_site)"
-    silent = (f"(time() - max {by} ({_PUSHED})) > {silent_s} "
+    silent = (f"(time() - max {by} ({_PUSHED})) > {silent_s + AGENT_SILENT_SLACK_S} "
               f"and on (observe_agent, observe_site) (max {by} ({_EXPECTED}) == 1)")  # fmt: skip
     return f'label_join(label_join({silent}, "agent", "", "observe_agent"), "site", "", "observe_site")'
 

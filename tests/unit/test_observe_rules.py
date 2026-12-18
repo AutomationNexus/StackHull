@@ -48,7 +48,7 @@ EXPECTED = {
                                "OK"),
     "hull-obs-agent-silent": (
         'label_join(label_join((time() - max by (observe_agent, observe_site) '
-        "(hull_observe_agent_last_push_timestamp_seconds)) > 180 and on (observe_agent, observe_site) "
+        "(hull_observe_agent_last_push_timestamp_seconds)) > 270 and on (observe_agent, observe_site) "
         "(max by (observe_agent, observe_site) (hull_observe_agent_expected) == 1), "
         '"agent", "", "observe_agent"), "site", "", "observe_site")', "1m", "critical", "OK"),
 }  # fmt: skip
@@ -95,7 +95,9 @@ def test_every_rule_carries_a_severity_the_policy_routes_on(text):
 def test_agent_silent_joins_the_expected_agents_and_fires_for_one_that_never_pushed():
     expr = _rules(obs.observe_rules("5m", 0, agent_silent_s=600))["hull-obs-agent-silent"]["data"][0]["model"]["expr"]
     # 0 (never pushed) makes time() - 0 huge, so it passes the threshold; only expected agents survive the join
-    assert "> 600 and on (observe_agent, observe_site)" in expr and "hull_observe_agent_expected) == 1" in expr
+    # the setting plus the receipt flush and the daemon scrape lag, so a 60 s setting cannot flap
+    assert f"> {600 + obs.AGENT_SILENT_SLACK_S} and on (observe_agent, observe_site)" in expr
+    assert obs.AGENT_SILENT_SLACK_S == 90 and "hull_observe_agent_expected) == 1" in expr
     assert '"agent", "", "observe_agent"' in expr and '"site", "", "observe_site"' in expr
     for bad in (59, 86401, True, "180"):
         with pytest.raises(ValueError):
