@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
-import { clearMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
+import { clearMintCutOff, markMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
 import { FLEET_POLL_MS } from '../../lib/observe'
 import { res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
@@ -152,6 +152,17 @@ test('removing an agent asks first, then deletes it', async () => {
   await userEvent.click(within(confirm).getByRole('button', { name: 'Confirm remove' }))
   await waitFor(() => expect(sent(f, 'DELETE /api/observe/agents/pve-a')).toBeDefined())
   expect(await screen.findByText('Removed Proxmox A.')).toBeInTheDocument()
+})
+
+test('removing an agent drops the record of its cut-off mint', async () => {
+  markMintCutOff('pve-a')
+  open([row(agent())], { 'DELETE /api/observe/agents/pve-a': res({ id: 'pve-a', removed: true, revoked_count: 1 }) })
+  expect(await screen.findByText(/while it was being minted, or before you had copied it/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Proxmox A' }))
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  expect(await screen.findByText('Removed Proxmox A.')).toBeInTheDocument()
+  expect(mintsCutOff()).toEqual([])
+  expect(screen.queryByText(/while it was being minted, or before you had copied it/)).not.toBeInTheDocument()
 })
 
 test('the token list shows ids and dates only, and revoking asks for a second click', async () => {
@@ -361,10 +372,10 @@ test('leaving the page mid-mint is remembered by agent id only, and the next vis
   expect(document.body).not.toHaveTextContent(SECRET)
 
   open([row(agent())]) // coming back
-  expect(await screen.findByText(/was being minted when you left this page/)).toBeInTheDocument()
+  expect(await screen.findByText(/while it was being minted, or before you had copied it/)).toBeInTheDocument()
   expect(document.body).not.toHaveTextContent(SECRET)
   await userEvent.click(screen.getByRole('button', { name: 'Dismiss the notice for Proxmox A' }))
-  expect(screen.queryByText(/was being minted when you left this page/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/while it was being minted, or before you had copied it/)).not.toBeInTheDocument()
   expect(mintsCutOff()).toEqual([])
 })
 

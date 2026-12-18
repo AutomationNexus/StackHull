@@ -90,14 +90,15 @@ export function Observe() {
   const refresh = () => { agents.reload(); push.reload(); setVersion((v) => v + 1) }
   const openForm = (id: string | null) => { setEditing(id); setFormKey((k) => k + 1); setFlash(null) }
   const saved = (message: string) => { refresh(); setEditing(null); setFormKey((k) => k + 1); setFlash(message) }
+  const dismissCutOff = (id: string) => { clearMintCutOff(id); setCutOff((c) => c.filter((x) => x !== id)) }
   const remove = async (id: string) => {
     const label = nameOf(id)
     await api(agentPath(id), { method: 'DELETE' })
+    dismissCutOff(id) // its tokens are revoked with it: a notice about one it never shows would only linger
     if (editing === id) openForm(null)
     refresh()
     setFlash(`Removed ${label}.`)
   }
-  const dismissCutOff = (id: string) => { clearMintCutOff(id); setCutOff((c) => c.filter((x) => x !== id)) }
   const roleSaved = () => { federation.reload(); push.reload(); agents.reload(); setFlash(null) }
 
   return (
@@ -125,7 +126,7 @@ export function Observe() {
               {rows.filter((r) => cutOff.includes(r.agent.id)).map((r) => (
                 <div key={r.agent.id} className="observe-cutoff">
                   <Alert tone="warn">
-                    {`A token for ${r.agent.name} was being minted when you left this page, so it may never have been shown. If you did not copy it, it is lost: revoke the newest token under Tokens and mint another.`}
+                    {`The push token for ${r.agent.name} may have been lost: you left this page while it was being minted, or before you had copied it. If you did not copy it, revoke the newest token under Tokens and mint another.`}
                   </Alert>
                   <div className="actions row">
                     <Button size="sm" disabled={!receiverReady} aria-label={`Mint another token for ${r.agent.name}`}
