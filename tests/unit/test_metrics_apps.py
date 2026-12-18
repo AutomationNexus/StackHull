@@ -12,7 +12,7 @@ from stackhull.api.routers import metrics as metrics_router
 NOW = 1_800_000_000.0
 APP_FAMILIES = {
     "hull_app_cpu_percent": "gauge", "hull_app_memory_bytes": "gauge", "hull_app_memory_limit_bytes": "gauge",
-    "hull_app_net_rx_bytes_total": "counter", "hull_app_net_tx_bytes_total": "counter", "hull_app_up": "gauge",
+    "hull_app_net_rx_bytes": "gauge", "hull_app_net_tx_bytes": "gauge", "hull_app_up": "gauge",
 }  # fmt: skip
 SAMPLE = re.compile(r'^[a-zA-Z_:][a-zA-Z0-9_:]*(\{([a-zA-Z_][a-zA-Z0-9_]*="([^"\\\n]|\\["\\n])*",?)*\})? -?[0-9.e+]+$')
 
@@ -78,9 +78,10 @@ def test_fresh_rows_export_every_family_once_with_its_type(api):
     assert 'hull_app_cpu_percent{app="sonarr"} 12.500' in body
     assert 'hull_app_memory_bytes{app="sonarr"} 100' in body
     assert 'hull_app_memory_limit_bytes{app="sonarr"} 1000' in body
-    assert 'hull_app_net_rx_bytes_total{app="sonarr"} 5' in body
-    assert 'hull_app_net_tx_bytes_total{app="sonarr"} 7' in body
+    assert 'hull_app_net_rx_bytes{app="sonarr"} 5' in body
+    assert 'hull_app_net_tx_bytes{app="sonarr"} 7' in body
     assert 'hull_app_up{app="sonarr"} 1' in body
+    assert "_bytes_total" not in body and "# TYPE hull_app_net_rx_bytes gauge" in body
 
 
 def test_a_row_older_than_90_s_is_omitted(api):

@@ -1,6 +1,6 @@
 """``metrics`` route: the daemon's own health and this site's fleet facts as Prometheus text 0.0.4.
 
-Hand-written exposition: gauges, plus two counters (an app's network bytes). Every sample is a number.
+Hand-written exposition, gauges only. Every sample is a number.
 Labels taken from stored data are the site id, app ids (``app``, from the stats history rows) and, on a
 hub, each observe agent's id, site and kind (as ``observe_agent``/``observe_site``/``kind``: ``agent`` and ``site``
 are the labels the hub's ingest stamps on whatever it receives); settings and the registry validate them down to slugs and
@@ -133,10 +133,12 @@ def _app_families(rt: Any) -> list[list[str]]:
         ("app_memory_bytes", "Memory used by the app's containers.", [({"app": a}, r[2]) for a, r in fresh.items()], "gauge"),
         ("app_memory_limit_bytes", "Memory limit of the app's containers summed; the host's memory when unlimited.",
          [({"app": a}, r[3]) for a, r in fresh.items()], "gauge"),
-        ("app_net_rx_bytes_total", "Network bytes received by the app's containers since they started.",
-         [({"app": a}, r[4]) for a, r in fresh.items()], "counter"),
-        ("app_net_tx_bytes_total", "Network bytes sent by the app's containers since they started.",
-         [({"app": a}, r[5]) for a, r in fresh.items()], "counter"),
+        ("app_net_rx_bytes", "Network bytes received by the app's running containers since each started, summed. "
+         "A gauge, not a counter: a container that restarts or stops lowers it.",
+         [({"app": a}, r[4]) for a, r in fresh.items()], "gauge"),
+        ("app_net_tx_bytes", "Network bytes sent by the app's running containers since each started, summed. "
+         "A gauge, not a counter: a container that restarts or stops lowers it.",
+         [({"app": a}, r[5]) for a, r in fresh.items()], "gauge"),
         ("app_up", "1 when the app has running containers in the last stats round, else 0.", up, "gauge"),
     ]  # fmt: skip
     return [_family(naming.metric(name), text, samples, kind) for name, text, samples, kind in specs if samples]
