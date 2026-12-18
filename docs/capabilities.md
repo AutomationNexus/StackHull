@@ -47,7 +47,7 @@ A step that fails fails the job with a reason, and the app does not become healt
 
 ## 2. The apps
 
-Fifty-one app manifests ship inside the package — fifty installable apps plus Traefik,
+Fifty app manifests ship inside the package — forty-nine installable apps plus Traefik,
 which is the built-in edge and is never installed or removed by hand. A new app or a changed
 manifest arrives with a StackHull release; an operator-defined app is added through the
 `custom` overlay (`hull custom`).
@@ -67,7 +67,7 @@ is the built-in edge and sits outside every stack.
 | Remote access | betterdesk, chrome, cortendesk, firefox, rustdesk |
 | Security | vaultwarden |
 | Management | code-server, heimdall, homepage, portainer |
-| Observe | alloy, grafana, loki, ntfy, prometheus, pve-exporter, uptime-kuma |
+| Observe | alloy, grafana, loki, ntfy, prometheus, uptime-kuma |
 | (none: the built-in edge) | traefik |
 
 An app manifest (`app.yml`) declares its containers and sidecars, its typed settings (each
@@ -100,7 +100,7 @@ the real app.
 | `cf-solver` | A FlareSolverr-compatible endpoint URL | flaresolverr, byparr → jackett, prowlarr |
 | `webhook-sink` | A URL and path for "torrent finished" events, with its key | crossseed → qbittorrent |
 | `mail-server` | Stalwart IMAP/SMTP on the bridge | stalwart → snappymail |
-| `metrics` | A Prometheus metrics endpoint: URL and path, with a credential (a basic login, a bearer token or a header of its own) only if the provider has one | alloy, lidarr, loki, ntfy, prowlarr, pve-exporter, qbittorrent, radarr, sabnzbd, sonarr, traefik, uptime-kuma → prometheus |
+| `metrics` | A Prometheus metrics endpoint: URL and path, with a credential (a basic login, a bearer token or a header of its own) only if the provider has one | alloy, lidarr, loki, ntfy, prowlarr, qbittorrent, radarr, sabnzbd, sonarr, traefik, uptime-kuma → prometheus |
 | `metrics-store` | A Prometheus-compatible query API URL | prometheus → grafana, homepage |
 | `log-store` | A Loki push and query API URL and path (Loki, the Observe app stack's log store) | loki → alloy, grafana |
 | `alert-sink` | An HTTP endpoint that takes alert notifications (ntfy): URL and path, and the Bearer token if the provider has one | ntfy → grafana |

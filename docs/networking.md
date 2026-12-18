@@ -164,7 +164,7 @@ Every installable app belongs to exactly one stack, and its home network is that
 | Remote access | betterdesk, chrome, cortendesk, firefox, rustdesk | `hull-remote` |
 | Security | vaultwarden | `hull-security` |
 | Management | code-server, heimdall, homepage, portainer | `hull-manage` |
-| Observe | alloy, grafana, loki, ntfy, prometheus, pve-exporter, uptime-kuma | `hull-observe` |
+| Observe | alloy, grafana, loki, ntfy, prometheus, uptime-kuma | `hull-observe` |
 
 The Observe stack's `hull-observe` also carries the six download-pipeline exporters (see [The Observe network](#the-observe-network)). An app's stack is fixed by its definition; a StackHull update can move it, and the next redeploy puts it on the new network.
 
@@ -603,7 +603,7 @@ These apps can run behind the VPN (their manifest marks them `vpn`):
 
 | VPN-capable (`vpn` capability) | Not VPN-capable |
 |---|---|
-| `autobrr`, `bazarr`, `byparr`, `chrome`, `code-server`, `crossseed`, `firefox`, `flaresolverr`, `heimdall`, `jackett`, `jellyfin`, `lidarr`, `maintainerr`, `paperless`, `plex`, `portainer`, `profilarr`, `prowlarr`, `qbittorrent`, `radarr`, `seerr`, `snappymail`, `sonarr`, `stash`, `tautulli`, `threadfin`, `trawl`, `vaultwarden`, `whisparr`, `wizarr` | `adguard`, `alloy`, `audiobookshelf`, `better-ccflare`, `betterdesk`, `cleanuparr`, `cortendesk`, `grafana`, `homepage`, `immich`, `loki`, `ntfy`, `prometheus`, `pve-exporter`, `rustdesk`, `sabnzbd`, `sftpgo`, `stalwart`, `uptime-kuma`, `wg-easy` |
+| `autobrr`, `bazarr`, `byparr`, `chrome`, `code-server`, `crossseed`, `firefox`, `flaresolverr`, `heimdall`, `jackett`, `jellyfin`, `lidarr`, `maintainerr`, `paperless`, `plex`, `portainer`, `profilarr`, `prowlarr`, `qbittorrent`, `radarr`, `seerr`, `snappymail`, `sonarr`, `stash`, `tautulli`, `threadfin`, `trawl`, `vaultwarden`, `whisparr`, `wizarr` | `adguard`, `alloy`, `audiobookshelf`, `better-ccflare`, `betterdesk`, `cleanuparr`, `cortendesk`, `grafana`, `homepage`, `immich`, `loki`, `ntfy`, `prometheus`, `rustdesk`, `sabnzbd`, `sftpgo`, `stalwart`, `uptime-kuma`, `wg-easy` |
 
 The right column is refused when you try. Seven of them carry an explicit reason in the app (AdGuard is
 the LAN's DNS server, Stalwart needs a clean sending IP on port 25, WG-Easy is itself a VPN server, SFTPGo
