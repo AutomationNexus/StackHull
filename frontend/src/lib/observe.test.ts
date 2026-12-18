@@ -79,6 +79,20 @@ test('a base URL refuses what the server refuses: control characters, a non-ASCI
   expect(baseUrlError('HTTP://hub.example.com', 'A spoke')).toMatch(/never sent over plain http/)
 })
 
+test('a path the URL parser would fold away is still a path, as it is to the server', () => {
+  for (const bad of [
+    'https://hub.example.com/.', 'https://hub.example.com/./', 'https://hub.example.com/..', 'https://hub.example.com/../',
+    'https://hub.example.com/%2e', 'https://hub.example.com/%2E%2e', 'https://hub.example.com/a/..', 'https://hub.example.com//',
+    'https://hub.example.com:8443/.', 'https://[2001:db8::1]/.',
+  ]) {
+    expect(baseUrlError(bad, 'X'), bad).toMatch(/host only/)
+  }
+  // Nothing, or exactly one slash, may follow the host.
+  for (const good of ['https://hub.example.com', 'https://hub.example.com/', 'https://hub.example.com:8443/', 'https://[2001:db8::1]/']) {
+    expect(baseUrlError(good, 'X'), good).toBeUndefined()
+  }
+})
+
 test('an edit patch clears an emptied ingest URL and never touches scrapes or probes', () => {
   const p = patchOf(draft({ kind: 'site', site: 'home', ingestUrl: '', expected: false }))
   expect(p).toEqual({ name: 'Proxmox A', kind: 'site', site: 'home', expected: false, ingest_url: null })

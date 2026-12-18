@@ -62,9 +62,10 @@ export function baseUrlError(value: string, what: string): string | undefined {
   if (!URL_V6.test(url.hostname) && (url.hostname.length > URL_HOST_MAX || !URL_HOST.test(url.hostname))) {
     return 'Enter an https:// URL with a valid host name or IP address.'
   }
-  if (url.pathname !== '/' || url.search || url.hash || text.includes('?') || text.includes('#')) {
-    return 'Use the host only, with no path, query or fragment.'
-  }
+  // What follows the authority is read as typed: the URL parser folds `/.`, `/./`, `/..` and `/%2e` into `/`, but the
+  // server keeps the path as written and refuses it. Only nothing, or one slash, may follow the host.
+  const rest = text.slice('https://'.length + authority.length)
+  if (rest !== '' && rest !== '/') return 'Use the host only, with no path, query or fragment.'
   return undefined
 }
 
