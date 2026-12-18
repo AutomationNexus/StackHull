@@ -203,6 +203,27 @@ def _request_observe_sync(rt: Any) -> None:
         log.warning("observe change not synced now: %s", type(exc).__name__)
 
 
+PROMETHEUS = "prometheus"
+
+
+def _request_prometheus_redeploy(rt: Any) -> None:
+    """Queue a Prometheus redeploy: its remote-write receiver flag (a hub's only) is set when its compose renders.
+
+    Nothing when Prometheus is not installed (its install renders the flag). A job already queued or running for it
+    is left to finish; a failure here never fails the settings write (the next redeploy or update renders it).
+    """
+    from stackhull.core.jobs import JobConflict
+
+    try:
+        if PROMETHEUS not in records.installed_apps(rt.db):
+            return
+        rt.runner.submit("app.redeploy", {"app": PROMETHEUS}, app_id=PROMETHEUS, actor="operator")
+    except JobConflict:
+        log.warning("role change: Prometheus is busy; redeploy it once its job ends to apply the role")
+    except Exception as exc:  # the settings write already succeeded
+        log.warning("role change: Prometheus redeploy not queued: %s", type(exc).__name__)
+
+
 RESPONSES = {name: _response_model(name, m) for name, m in GROUPS.items()}
 PUT_RESPONSES = {name: _response_model(name, m, put=True) for name, m in GROUPS.items()}
 PATCHES = {name: _patch_model(m) for name, m in GROUPS.items()}
@@ -282,6 +303,8 @@ def _routes(group: str) -> None:
                 group == "federation" and any(getattr(rt.settings.federation, k) != getattr(current, k)
                                               for k in ("role", "hub_url"))):  # fmt: skip
             _request_observe_sync(rt)  # retention, the alert rules and the push follow the new settings
+        if group == "federation" and (now.get("role") == "hub") != (rt.store.get(group).role == "hub"):
+            _request_prometheus_redeploy(rt)  # to or from hub: the receiver flag follows the role
         return {**_group_out(rt, group), **extra}
 
     read.__doc__, write.__doc__ = f"Return the {group} group.", f"Patch the {group} group."

@@ -511,3 +511,34 @@ def test_a_federation_role_or_hub_change_queues_an_observe_sync_and_other_edits_
     r = c.put("/api/settings/federation", json={"role": "hub"})  # unchanged
     assert r.status_code == 200, r.text
     assert synced == ["operator"]
+
+
+def test_a_role_change_to_or_from_hub_redeploys_an_installed_prometheus(api, monkeypatch):
+    calls = []
+    monkeypatch.setattr(api.rt.runner, "submit", lambda kind, params, **kw: calls.append((kind, params, kw)) or 1)
+    c = api.client()
+    assert c.put("/api/settings/federation", json={"role": "hub"}).status_code == 200
+    assert calls == []  # Prometheus not installed: its install renders the flag
+    records.upsert_app(api.rt.db, "prometheus", options={}, exposure="lan", auth_mode="none")
+    records.mark_installed(api.rt.db, "prometheus", 1)
+    assert c.put("/api/settings/federation", json={"push_logs": False}).status_code == 200
+    assert calls == []  # still a hub
+    assert c.put("/api/settings/federation", json={"role": "spoke", "hub_url": "https://hub.example.com"}).status_code == 200
+    assert calls == [("app.redeploy", {"app": "prometheus"}, {"app_id": "prometheus", "actor": "operator"})]
+    assert c.put("/api/settings/federation", json={"hub_url": "https://other.example.com"}).status_code == 200
+    assert len(calls) == 1  # spoke to spoke: the flag does not change
+    assert c.put("/api/settings/federation", json={"role": "hub"}).status_code == 200
+    assert len(calls) == 2
+
+
+def test_a_busy_prometheus_never_fails_the_role_change(api, monkeypatch):
+    from stackhull.core.jobs import JobConflict
+
+    def busy(*_a, **_kw):
+        raise JobConflict("busy")
+
+    monkeypatch.setattr(api.rt.runner, "submit", busy)
+    records.upsert_app(api.rt.db, "prometheus", options={}, exposure="lan", auth_mode="none")
+    records.mark_installed(api.rt.db, "prometheus", 1)
+    assert api.client().put("/api/settings/federation", json={"role": "hub"}).status_code == 200
+    assert api.rt.store.get("federation").role == "hub"
