@@ -1,0 +1,3 @@
+# Managed by Stackhull: edits are overwritten. Every request to Prometheus needs this login.
+basic_auth_users:
+  stackhull: "<secret:web_password_hash>"

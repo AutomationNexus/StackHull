@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from stackhull.apps.grafana import hooks as grafana_hooks
+from stackhull.apps.registry import Registry
 from stackhull.core import naming
 from stackhull.core import observe_checks as checks
 from stackhull.lifecycle import records
@@ -22,10 +23,11 @@ from stackhull.render.files import load_templates, render_files
 from stackhull.render.stack import ensure_derived
 
 SECRET = f"prometheus.{naming.PROMETHEUS_SECRET}"
+BUNDLED = Registry.load()
 
 
 def _render(rt):
-    m = rt.registry.get("prometheus")
+    m = BUNDLED.get("prometheus")
     ensure_derived(m, rt.secrets)
     resolve = secret_function(m, lambda n: rt.secrets.get(f"prometheus.{n}").reveal())
     return render_files(load_templates("prometheus"), {"app": {"id": "prometheus"}}, resolve)
@@ -47,8 +49,10 @@ def test_the_web_config_holds_a_hash_of_the_stored_password_and_never_the_passwo
 
 
 def test_the_manifest_starts_prometheus_with_its_login_and_the_probe_expects_the_login_prompt(cli):
-    m = cli.build().registry.get("prometheus")
-    assert "--web.config.file=/etc/prometheus/web.yml" in m.containers["main"].command
+    m = BUNDLED.get("prometheus")
+    main = next(c for c in m.model_dump()["containers"] if c.get("name", "main") == "main") if isinstance(
+        m.model_dump()["containers"], list) else m.model_dump()["containers"]["main"]
+    assert "--web.config.file=/etc/prometheus/web.yml" in main["command"]
     assert tuple(m.health.http.expect) == (401,)
     specs = {s.name: s for s in m.secrets}
     assert specs["web_password"].harvest == "preseed" and specs["web_password_hash"].from_ == "web_password"
@@ -116,7 +120,8 @@ def test_the_homepage_widget_sends_the_login():
 def test_a_redeploy_of_an_install_that_predates_the_login_generates_it(cli):
     rt = cli.build()
     logs = []
-    ctx = SimpleNamespace(runtime=rt, step=lambda _s: None, log=logs.append)
+    runtime = SimpleNamespace(registry=BUNDLED, secrets=rt.secrets, db=rt.db)
+    ctx = SimpleNamespace(runtime=runtime, step=lambda _s: None, log=logs.append)
     assert not rt.secrets.exists(SECRET)
     _seed_new_secrets(ctx, "prometheus")
     password = rt.secrets.get(SECRET).reveal()

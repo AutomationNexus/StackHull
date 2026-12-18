@@ -10,6 +10,7 @@ services:
   prometheus:
     command:
     - --config.file=/etc/prometheus/prometheus.yml
+    - --web.config.file=/etc/prometheus/web.yml
     - --storage.tsdb.path=/prometheus
     - --web.enable-remote-write-receiver
     container_name: hull-prometheus
@@ -20,7 +21,7 @@ services:
       io.stackhull.app: prometheus
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:6ef8bfeee223d233fd84ab67ac5a81b7d311ec3e5a781e7a0da9cba8e08f1744
+      io.stackhull.render-hash: sha256:e57180269822ee61182b36255cfb426715cbe932b4cee8f3f04e93e659724832
       io.stackhull.rev: '1'
       io.stackhull.service: prometheus
       io.stackhull.tag: v3.16.0
