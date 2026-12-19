@@ -120,6 +120,10 @@ Only `auto` links count: a `manual` or `off` link never changes the exit code.
 | `hull routes remove <host>` | Remove an external route |
 | `hull edge status [--json]` | Where the edge (Traefik) stands, what is routed through it and what a repair would do; exits 1 when something is routed and the edge is not running |
 | `hull edge repair [--no-wait]` | Render the edge files again, then install, start or redeploy Traefik (an `edge.apply` job; needs `edge.domain`) |
+| `hull edge panel-proxy list [--json]` | The addresses whose forwarded headers the panel believes on its bridge listener (`edge.panel_proxies`): a reverse proxy on another machine, or the host address Docker rewrites a local proxy's traffic to |
+| `hull edge panel-proxy add <ipv4>` / `hull edge panel-proxy rm <ipv4>` | Add or remove one panel proxy (IPv4 only; nothing happens when it is already / not listed). `hull doctor` names the address to add when the panel refused one |
+| `hull edge panel-host list [--json]` | The extra fully qualified host names the panel answers on (`edge.panel_hosts`) |
+| `hull edge panel-host add <host>` / `hull edge panel-host rm <host>` | Add or remove one panel host name |
 | `hull routes import FILE [--update-existing] [--dry-run] [--yes]` | Add routes from a StackHull routes file or Traefik dynamic YAML: shows a preview, asks (unless `--yes`), then writes. Exit 0 done, 1 the file could not be read or a row failed, 2 nothing to import, an invalid routes file or declined |
 | `hull routes export [FILE]` | Write every route as a StackHull routes file, to stdout or to FILE (mode 0600) |
 

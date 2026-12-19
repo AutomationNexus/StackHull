@@ -83,6 +83,14 @@ hull.routes.remove.txt
 hull.edge.txt
 hull.edge.status.txt
 hull.edge.repair.txt
+hull.edge.panel-proxy.txt
+hull.edge.panel-proxy.list.txt
+hull.edge.panel-proxy.add.txt
+hull.edge.panel-proxy.rm.txt
+hull.edge.panel-host.txt
+hull.edge.panel-host.list.txt
+hull.edge.panel-host.add.txt
+hull.edge.panel-host.rm.txt
 hull.dns.txt
 hull.dns.status.txt
 hull.dns.plan.txt

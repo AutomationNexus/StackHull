@@ -1,0 +1,12 @@
+usage: hull edge panel-proxy [-h] {list,add,rm} ...
+
+the address a reverse proxy on another machine reaches the panel from (IPv4); its forwarded headers are believed
+
+positional arguments:
+  {list,add,rm}
+    list         show the configured panel proxy entries
+    add          add one panel proxy (nothing happens when it is already listed)
+    rm           remove one panel proxy (nothing happens when it is not listed)
+
+options:
+  -h, --help     show this help message and exit

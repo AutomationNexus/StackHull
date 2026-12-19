@@ -1,0 +1,12 @@
+usage: hull edge panel-host [-h] {list,add,rm} ...
+
+an extra fully qualified host name the panel answers on, forwarded by a reverse proxy
+
+positional arguments:
+  {list,add,rm}
+    list         show the configured panel host entries
+    add          add one panel host (nothing happens when it is already listed)
+    rm           remove one panel host (nothing happens when it is not listed)
+
+options:
+  -h, --help     show this help message and exit
