@@ -778,7 +778,7 @@ has one, or through any reverse proxy you run. Two `edge` settings, both empty b
   addresses are refused, and the bridge listener is IPv4-only. Only list an address you control; the panel
   does not prove the peer is the proxy you meant, and removing an entry revokes its trust at once.
 
-To trust such an address, run `hull edge panel-proxy add <address>` on this host (`hull edge panel-proxy list` shows the list, `hull edge panel-proxy rm <address>` removes one; `hull edge panel-host` does the same for `edge.panel_hosts`). When the panel answers a forwarded host name and the bridge listener refused a non-public address in the last hour, `hull doctor` warns (`edge.panel_proxy_refused`) with the address it saw and that exact command. Nothing is trusted on its own: add an address only when it is your reverse proxy, because its forwarded headers are believed.
+To trust such an address, run `hull edge panel-proxy add <address>` on this host (`hull edge panel-proxy list` shows the list, `hull edge panel-proxy rm <address>` removes one; `hull edge panel-host` does the same for `edge.panel_hosts`; both lists are also editable under Settings → Domain & certs in the panel). When the panel answers a forwarded host name and the bridge listener refused a non-public address in the last hour, `hull doctor` warns (`edge.panel_proxy_refused`) with the address it saw and that exact command. Nothing is trusted on its own: add an address only when it is your reverse proxy, because its forwarded headers are believed.
 
 The proxy runs on the site's own host and forwards to the bridge listener's core-gateway address
 (`http://<gateway>:<port>`), sending the public hostname as `Host` and `X-Forwarded-Proto: https`; it should
