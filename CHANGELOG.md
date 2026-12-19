@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-19
+
 ### Fixed
 
 - Observe ingest: a Loki push in protobuf now accepts `Content-Encoding: snappy`, which Grafana Alloy sends.
