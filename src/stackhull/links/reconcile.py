@@ -249,6 +249,13 @@ def _prune(ctx: Any, desired: list[tuple[str, str, str]]) -> None:
             continue
         if _transient(rt, row, installed):
             continue  # its triple may be missing only because an app or its hooks did not load: keep the row
+        if row["provider"] not in installed and retired_scrape(rt, row):
+            # a retired app's scrape link: the observe sync of this same run removes its files, so nothing is kept
+            with rt.db.transaction() as conn:
+                conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
+            ctx.log(f"{row['consumer']} ← {row['provider']} ({row['capability']}): {row['provider']} left the "
+                    "catalog and is not installed; row removed, its scrape file goes with the observe sync")  # fmt: skip
+            continue
         if not stored_refs(row):
             with rt.db.transaction() as conn:
                 conn.execute("DELETE FROM links WHERE id = ?", (row["id"],))
@@ -622,6 +629,31 @@ CATALOG_GONE = ("an app of this link left the catalog and its unlink hook cannot
                 "unlink, or set it to manual to keep them")  # fmt: skip
 
 
+RETIRED_SCRAPE = ("prometheus", "metrics")  # (consumer, capability) whose unlink needs only the provider's id
+
+
+def retired_scrape(rt: Any, row: sqlite3.Row) -> bool:
+    """Say whether ``row`` is Prometheus scraping a bundled app a release retired (the 1.x ``pve-exporter``).
+
+    Prometheus's ``unlink_metrics`` removes ``scrape/<provider>.yml`` and its credential file and nothing else, so
+    such a link is unlinked without the provider's definition (``observe_sync.drop_retired_scrape``). Any other link
+    of an app that left the catalog still needs its hook (``CATALOG_GONE``).
+    """
+    from stackhull.lifecycle.drift import RETIRED_BUNDLED_APPS  # drift imports the lifecycle
+
+    if (row["consumer"], row["capability"]) != RETIRED_SCRAPE or row["provider"] not in RETIRED_BUNDLED_APPS:
+        return False
+    try:
+        rt.registry.get(row["consumer"])
+    except RegistryError:
+        return False
+    try:
+        rt.registry.get(row["provider"])
+    except RegistryError:
+        return True
+    return False  # back in the catalog (a pack ships it): its own hook runs
+
+
 def _missing_unlink(consumer: str, capability: str) -> str:
     """Return the report for a consumer that ships ``link_<cap>`` but no usable ``unlink_<cap>``."""
     return (f"{consumer} ships no working {hook_name_for(capability, 'unlink')} hook: "
@@ -640,7 +672,13 @@ def unlink(ctx: Any, row: sqlite3.Row, *, lock: bool = True) -> str | None:
     try:
         _ = (ctx.runtime.registry.get(cons), ctx.runtime.registry.get(prov))
     except RegistryError:
-        return CATALOG_GONE  # its hook cannot run: the entries may still be there (off clears it once it is back)
+        if not retired_scrape(ctx.runtime, row):
+            return CATALOG_GONE  # its hook cannot run: the entries may still be there (off clears it once it is back)
+        from stackhull.lifecycle import observe_sync  # it imports the hook context
+
+        with ctx.locked(f"app:{cons}", f"app:{prov}") if lock else nullcontext():
+            observe_sync.drop_retired_scrape(ctx.runtime, prov)  # all Prometheus's unlink_metrics would remove
+        return None
     name = hook_name_for(cap, "unlink")
     if not _has_hook(ctx.runtime, cons, name):
         return _missing_unlink(cons, cap)
