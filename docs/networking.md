@@ -770,8 +770,11 @@ has one, or through any reverse proxy you run. Two `edge` settings, both empty b
 - `panel_proxies` — IPv4 addresses of the proxies whose requests reach the whole panel over the bridge
   listener as Traefik's do, and whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are believed: `https`
   origins pass the same-origin check and HSTS is added. List the peer address **as this panel sees it**: for a
-  proxy running on the panel's own host that connects to the bridge listener it is the host's core-gateway
-  address (e.g. `10.89.0.1`), not the edge host's address. Loopback, unspecified, multicast and reserved
+  proxy running on the panel's own host that connects to the bridge listener it is often the host's
+  core-gateway address (e.g. `10.89.0.1`), not the edge host's address. Docker's masquerade on host-local
+  traffic can instead make it the host's own LAN address (e.g. `192.168.1.20`), so list the address the panel
+  actually logs as the peer (`bridge request refused: <method> <path> from <address>` while it is not listed),
+  not the one you expect. Loopback, unspecified, multicast and reserved
   addresses are refused, and the bridge listener is IPv4-only. Only list an address you control; the panel
   does not prove the peer is the proxy you meant, and removing an entry revokes its trust at once.
 
