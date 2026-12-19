@@ -6,6 +6,11 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Observe ingest: a Loki push in protobuf now accepts `Content-Encoding: snappy`, which Grafana Alloy sends.
+  Before, the hub answered 415 and every agent's logs were dropped while its metrics arrived.
+
 ## [2.0.0] - 2026-12-19
 
 Observe is now push-based. Grafana Alloy agents on each Proxmox host and each StackHull site send metrics

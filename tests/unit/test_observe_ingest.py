@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from _api_helpers import BRIDGE
-from _wire_helpers import sample, time_series, write_request
+from _wire_helpers import entry, push_request, sample, stream, time_series, write_request
 from starlette.requests import Request
 
 from stackhull.api.bridge import bridge_path_allowed
@@ -170,12 +170,28 @@ def test_store_not_installed_is_503_after_auth(hub, monkeypatch):
     (METRICS, {"Content-Encoding": "gzip"}),
     (LOGS, {"Content-Type": "text/plain"}),
     (LOGS, {"Content-Encoding": "gzip"}),
-    (LOGS, {"Content-Encoding": "snappy"}),
+    (LOGS, {"Content-Encoding": "snappy"}),  # JSON is never snappy
+    (LOGS, {"Content-Type": "application/x-protobuf", "Content-Encoding": "gzip"}),
 ])  # fmt: skip
 def test_unsupported_type_encoding_or_version_is_415(hub, path, headers):
     body = Untouched()
     r = hub.push(path, body=body, headers=headers)
     assert r.status_code == 415 and r.json()["code"] == "unsupported_media" and body.pulled == 0
+
+
+@pytest.mark.parametrize("encoding", [None, "snappy", "identity"])
+def test_loki_protobuf_push_is_accepted_with_or_without_snappy_encoding(hub, encoding):
+    # Alloy's loki.write sends Content-Encoding: snappy with its snappy-compressed protobuf body
+    body = wire.snappy_encode(push_request([stream('{job="x", agent="evil"}', [entry(1, 0, "hello")])]))
+    headers = {"Content-Type": "application/x-protobuf"}
+    if encoding is not None:
+        headers["Content-Encoding"] = encoding
+    r = hub.push(LOGS, body=body, headers=headers)
+    assert r.status_code == 204
+    (payload,) = hub.sent["logs"]
+    (got,) = payload["streams"]
+    assert got["stream"]["agent"] == "pve-a" and got["stream"]["site"] == "home"
+    assert [v[1] for v in got["values"]] == ["hello"]
 
 
 def test_remote_write_1_proto_parameter_is_accepted(hub):
