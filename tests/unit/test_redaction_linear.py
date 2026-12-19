@@ -69,3 +69,12 @@ def test_a_long_client_path_is_redacted_in_linear_time(unit):
     redact(line)
     took = time.perf_counter() - t0
     assert took < 0.25, f"{unit!r}: {took:.2f}s"
+
+
+def test_a_long_push_token_shaped_run_is_redacted_in_linear_time():
+    text = ("hullpush_" + "A" * 50_000 + " ") * 4 + "hullpush_" * 20_000  # long bodies, then a run of bare prefixes
+    t0 = time.perf_counter()
+    out = redact(text)
+    took = time.perf_counter() - t0
+    assert "A" not in out and out.count("hullpush_" + MASK) == 5
+    assert took < 2.0, f"{took:.2f}s"  # milliseconds in practice; generous so a loaded machine cannot fail it

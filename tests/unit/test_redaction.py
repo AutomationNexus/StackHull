@@ -103,3 +103,36 @@ def test_install_log_redaction_is_idempotent():
         assert SECRET not in handler.format(record)
     finally:
         lg.handlers = old
+
+
+def test_an_observe_push_token_is_masked_by_its_shape_without_registration():
+    from stackhull.observe import tokens
+
+    assert redaction.PUSH_TOKEN_PREFIX == tokens.TOKEN_PREFIX  # the two must never drift apart
+    token = tokens.new_token()
+    masked = tokens.TOKEN_PREFIX + redaction.MASK
+    assert redact(f"agent pve1 pushed with {token} and got 401") == f"agent pve1 pushed with {masked} and got 401"
+    assert redact(f"HULL_INGEST_TOKEN={token}") == f"HULL_INGEST_TOKEN={redaction.MASK}"
+    assert redact(f'{{"credentials": "{token}"}}') == f'{{"credentials": "{masked}"}}'
+    assert redact(f"Authorization: Bearer {token}") == "Authorization: Bearer ****"
+    assert redact(f"curl -H 'X-Push: {token}' https://ingest.example.com") == (
+        f"curl -H 'X-Push: {masked}' https://ingest.example.com")  # fmt: skip
+    # a cut-off token is still masked; the bare prefix in prose is left alone
+    assert redact(f"token starts {token[:14]}...") == f"token starts {masked}..."
+    assert redact("push tokens start with hullpush_ and are shown once") == (
+        "push tokens start with hullpush_ and are shown once")  # fmt: skip
+    assert token[len(tokens.TOKEN_PREFIX):] not in redact("\n".join([token] * 3))
+
+
+def test_an_observe_push_token_never_reaches_a_formatted_log_or_traceback():
+    from stackhull.observe import tokens
+
+    token = tokens.new_token()
+    lg, stream = _logger("t.red.push", "%(message)s")
+    lg.warning("refused push from %s", token)
+    try:
+        raise RuntimeError(f"the hub answered 401 for {token}")
+    except RuntimeError:
+        lg.exception("boom")
+    out = stream.getvalue()
+    assert "Traceback" in out and token not in out and token[len(tokens.TOKEN_PREFIX):] not in out
