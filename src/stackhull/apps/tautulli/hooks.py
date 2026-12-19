@@ -123,9 +123,9 @@ def link_media_server(ctx, provider):
     def edit(text):
         raw = ini_get(text, "PMS", "pms_ip") or ""
         ip = _bare(raw).lower()  # an unlink of ours that Tautulli saved again reads ""
-        if ip not in FREE_IPS + (provider.alias.lower(),):
+        if ip not in FREE_IPS + (provider.alias.lower(),) and not ctx.link.takeover:
             raise SlotConflict(f"tautulli's Plex slot points at {raw}")
-        fresh = ip == ""
+        fresh = ip == ""  # a taken-over Plex slot was already set up, so first-run stays as Tautulli has it
         for k, v in (("pms_ip", provider.alias), ("pms_port", str(provider.port)), ("pms_ssl", "0"),
                      ("pms_is_remote", "0"), ("pms_url", provider.url), ("pms_token", token),
                      ("pms_identifier", ident)):  # fmt: skip

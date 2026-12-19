@@ -86,7 +86,7 @@ def link_cf_solver(ctx, provider):
 
     def mutate(d):
         cur = str(d.get("FlareSolverrUrl") or "")
-        if cur and cur != url and not _solver(cur):
+        if cur and cur != url and not _solver(cur) and not ctx.link.takeover:
             raise SlotConflict(f"jackett's FlareSolverrUrl is {cur}")
         d["FlareSolverrUrl"] = url
 

@@ -15,8 +15,8 @@ BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 APPS = ("maintainerr", "plex", "sonarr", "radarr")
 
 
-def run(env):
-    report = sync(LinkCtx(env.rt))
+def run(env, **kw):
+    report = sync(LinkCtx(env.rt), **kw)
     mine = [r for r in report.results if r.consumer == "maintainerr"]
     return mine, sum(r.writes for r in mine)
 
@@ -70,6 +70,24 @@ def test_a_foreign_arr_or_plex_host_is_a_slot_conflict_and_untouched(pilot):
     assert st["media-server"] == "conflict" and st["arr:tv"] == "conflict" and st["arr:movies"] == "ok"
     assert env.maintainerr.settings["plex_hostname"] == "other-plex.example.com"
     assert [s["serverName"] for s in env.maintainerr.servers["sonarr"].values()] == ["Mine"]
+
+
+def test_take_over_rewrites_the_plex_host_and_adds_our_arr_entry_beside_the_operators(pilot):
+    env = pilot(*APPS)
+    env.maintainerr.settings["plex_hostname"] = "172.17.0.5"
+    env.maintainerr.add("sonarr", "Mine", "http://elsewhere.example.com:8989")
+    env.maintainerr.add("sonarr", "Theirs", "http://other.example.com:8989")
+    mine, _ = run(env, takeover=True)
+    assert status(mine) == {"media-server": "ok", "arr:tv": "ok", "arr:movies": "ok"}
+    assert env.maintainerr.settings["plex_hostname"] == "plex" and env.maintainerr.settings["plex_port"] == 32400
+    assert_literal_secret(env.maintainerr.settings["plex_auth_token"])
+    servers = {s["serverName"]: s for s in env.maintainerr.servers["sonarr"].values()}
+    assert servers["Mine"]["url"] == "http://elsewhere.example.com:8989"
+    assert servers["Theirs"]["url"] == "http://other.example.com:8989"
+    s = servers["Sonarr (HULL)"]
+    assert (s["url"], s["apiKey"]) == ("http://sonarr:8989", env.key("sonarr", "api_key"))
+    again, writes = run(env)  # a normal sync afterwards keeps the taken-over links and writes nothing
+    assert status(again) == {"media-server": "ok", "arr:tv": "ok", "arr:movies": "ok"} and writes == 0
 
 
 def test_a_changed_key_is_one_put_of_our_entry(pilot):
@@ -195,6 +213,15 @@ def test_media_stats_leaves_an_operators_other_tautulli_alone(pilot):
     mine, writes = run(env)
     assert status(mine)["media-stats"] == "conflict" and writes == 0 and env.maintainerr.writes == 0
     assert env.maintainerr.settings["tautulli_url"] == "http://elsewhere.example.com:8181"
+
+
+def test_take_over_replaces_an_operators_other_tautulli(pilot):
+    env = stats_env(pilot)
+    env.maintainerr.settings.update(tautulli_url="http://elsewhere.example.com:8181", tautulli_api_key="theirs")
+    mine, _ = run(env, takeover=True)
+    s = env.maintainerr.settings
+    assert status(mine)["media-stats"] == "ok"
+    assert (s["tautulli_url"], s["tautulli_api_key"]) == ("http://tautulli:8181", env.key("tautulli", "api_key"))
 
 
 def test_unlink_media_stats_clears_only_our_tautulli(pilot):

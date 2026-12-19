@@ -13,6 +13,8 @@ All notable changes to StackHull are documented here. The format follows
 - Observe alerts: "Guest stopped that starts at boot" matched guests on `id` and `instance` only. With two Proxmox
   agents (each scrapes its exporter as `localhost:9221`), guests with the same VM id on both nodes made the rule fail
   with a duplicate-series error. It now matches on `site`, `agent` and `id`.
+- Links: Take over now replaces a conflicting slot in Maintainerr, Bazarr, Jackett and Tautulli instead of failing
+  with the same conflict.
 
 ## [2.0.0] - 2026-12-19
 

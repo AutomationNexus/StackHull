@@ -13,7 +13,7 @@ from goldens_util import golden
 from stackhull.apps.manifest import load_manifest
 from stackhull.lifecycle import hookctx
 from stackhull.lifecycle.hookctx import ProviderView
-from stackhull.lifecycle.hooks import run_hook
+from stackhull.lifecycle.hooks import LinkInfo, run_hook
 
 KEY = "jackett-disk-key"
 BASE = {"APIKey": KEY, "AdminPassword": "", "FlareSolverrUrl": "", "Port": 9117}
@@ -47,9 +47,10 @@ def salted(password, key=KEY):
     return hashlib.sha512((password + key).encode("utf-16-le")).hexdigest()
 
 
-def solver(env, name="link_cf_solver", alias="flaresolverr", port=8191):
+def solver(env, name="link_cf_solver", alias="flaresolverr", port=8191, takeover=False):
     """The synthetic ``cf-solver`` provider (the real ones ship separately): no secret, a fixed alias and port."""
-    ctx = hookctx.build_context(LinkCtx(env.rt), "jackett", mode="reconcile")
+    link = LinkInfo("cf-solver", "auto", takeover=takeover)
+    ctx = hookctx.build_context(LinkCtx(env.rt), "jackett", mode="reconcile", link=link)
     ctx.provider = ProviderView(alias, alias, alias, port, f"http://{alias}:{port}", None, None)
     fn = hookctx.loader_for(env.rt.registry).function("jackett", name)
     return run_hook(ctx, fn, ctx.provider, timeout=10)
@@ -128,6 +129,13 @@ def test_a_v1_solver_alias_counts_as_managed_and_a_foreign_url_is_a_conflict(pil
     stopped = stops(env)
     res = solver(env)
     assert not res.ok and "192.168.1.9" in res.message and load(env) == foreign and stops(env) == stopped
+
+
+def test_take_over_replaces_a_foreign_solver_url(pilot):
+    env = pilot("jackett")
+    put(env, {**BASE, "FlareSolverrUrl": "http://192.168.1.9:8191/"})
+    res = solver(env, takeover=True)
+    assert res.ok and load(env)["FlareSolverrUrl"] == "http://flaresolverr:8191/"
 
 
 def test_unlink_clears_only_a_solver_url(pilot):

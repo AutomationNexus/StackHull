@@ -82,7 +82,7 @@ def _link(ctx, provider, block):
         slot, general = d.setdefault(block, {}), d.setdefault("general", {})
         ip = str(slot.get("ip") or "")
         free = not general.get(f"use_{block}") and ip in EMPTY_IPS
-        if not (free or ip.lower() == provider.alias.lower()):  # v1 aliases differ in case only
+        if not (free or ip.lower() == provider.alias.lower() or ctx.link.takeover):  # v1 aliases differ in case only
             raise SlotConflict(f"bazarr's {block} slot points at {ip}")
         slot.update(ip=provider.alias, port=provider.port, apikey=key, base_url="", ssl=False)
         general[f"use_{block}"] = True
