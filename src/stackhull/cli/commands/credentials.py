@@ -16,6 +16,7 @@ import argparse
 import sys
 from typing import Any
 
+from stackhull.apps.manifest import ID_RE
 from stackhull.cli.client import ApiFailure, LocalClient
 from stackhull.cli.commands import _common
 from stackhull.cli.commands._common import _show_job, follow
@@ -188,6 +189,8 @@ def _verify(client: LocalClient, a: Any) -> int:
 
 def _forget(client: LocalClient, a: Any) -> int:
     """Delete a removed app's stored secrets after naming them; ``--yes`` or a terminal answer confirms (rule 2)."""
+    if not ID_RE.match(a.app):  # never builds a URL from a bad id
+        raise _Usage(f"{a.app!r} is not an app id")
     path = f"/api/apps/{a.app}/credentials/forget"
     names = client.get(path)["names"]  # the server refuses (409) while the app is installed or still needs them
     if not names:

@@ -6,6 +6,7 @@ Every answer is ``Cache-Control: no-store`` (the API middleware does it; the rev
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -26,7 +27,7 @@ from stackhull.core.secrets import SYSTEM_NAMESPACES
 from stackhull.lifecycle import credentials_verify, options, records, rotate, switch_state
 from stackhull.links import reconcile
 from stackhull.links.harvest import qbit_get, qbit_verify
-from stackhull.migrate import v1_probes
+from stackhull.migrate import v1_probes, v1_reader
 from stackhull.migrate.ledger import UNFINALIZED, Ledger, migration_root
 from stackhull.migrate.reports import get_report, latest_report
 from stackhull.render.compose import config_dir
@@ -376,6 +377,17 @@ def put_secret(app_id: str, name: str, body: SecretIn, rt: Runtime, response: Re
 FORGET_MAX = 200  # far more secrets than one app stores
 FORGET_KIND = "secret.forget"  # the activity action and the lock owner
 FORGET_BLOCKING_SWITCH = (*switch_state.ACTIVE, "rolled_back")  # a rollback or finalize still needs its secrets
+# Job kinds that may write or read any app's secrets under another app id (or none): an install of a plan, a switch
+# (queued before its switch row exists, ``app`` is the target and ``from`` the source), a switch rollback or
+# finalize (only a switch id), a v1 migration and a host rename. Any of them queued or running refuses a forget.
+FORGET_BLOCKING_KINDS = frozenset({
+    "app.install", "app.switch", "app.switch.rollback", "app.switch.finalize",
+    "migrate.apply", "migrate.rollback", "migrate.finalize", "migration.host_rename",
+})  # fmt: skip
+FORGET_PARAM_KEYS = ("app", "from", "to")  # a job's params naming an app under another job app id
+# The app ids StackHull 1.x (v1) stored secrets for: a migration copies them with no owner (``s03_secrets``), so an
+# app this release no longer ships keeps them under ``<id>.<name>`` with nothing else naming the app.
+V1_APP_IDS = frozenset({r.new_name.split(".", 1)[0] for r in v1_reader.SECRET_MAP} | v1_probes.KEY_APPS) - SYSTEM_NAMESPACES
 
 
 class ForgettableOut(BaseModel):
@@ -402,8 +414,11 @@ class ForgottenOut(BaseModel):
 
 
 def _known(rt: Any, app_id: str) -> bool:
-    """Return whether ``app_id`` is an app: a row in ``apps``, a definition in the registry, or a secret it owns."""
-    if records.get_app(rt.db, app_id) is not None:
+    """Return whether ``app_id`` is an app: a row in ``apps``, a definition in the registry, or a secret it owns.
+
+    Also an app whose secrets a v1 migration copied with no owner (``V1_APP_IDS``, never a system namespace).
+    """
+    if app_id in V1_APP_IDS or records.get_app(rt.db, app_id) is not None:
         return True
     try:
         rt.registry.get(app_id)
@@ -436,15 +451,36 @@ def _forget_refusal(rt: Any, app_id: str) -> str | None:
         return f"{app_id} is installed; remove it first ({naming.cmd('remove', app_id)})"
     if custom.row_of(rt.db, app_id) is not None:
         return f"{app_id} is a custom app whose definition still uses these secrets; delete the definition first"
-    if any(rt.runner.list(app_id=app_id, status=s, limit=1) for s in ("queued", "running")):
-        return f"a job of {app_id} is queued or running; try again when it finishes"
-    if any(rt.runner.list(kind="app.install", status=s, limit=1) for s in ("queued", "running")):
-        return "an app install is queued or running and may install this app too; try again when it finishes"
+    if why := _job_refusal(rt, app_id):
+        return why
     if any(app_id in (sw.from_app, sw.to_app) for sw in switch_state.list_(rt.db)
            if sw.state in FORGET_BLOCKING_SWITCH):  # fmt: skip
         return f"a switch involving {app_id} can still be rolled back or finalized; finish it first"
     if _migrating(rt, app_id) is not None:
         return f"an unfinished migration is cutting {app_id} over; finalize or roll it back first"
+    return None
+
+
+def _named(params_json: str | None, app_id: str) -> bool:
+    """Return whether a job's params name ``app_id`` under ``FORGET_PARAM_KEYS``; unreadable params count as yes."""
+    try:
+        params = json.loads(params_json or "{}")
+    except ValueError:
+        return True
+    return isinstance(params, dict) and any(params.get(k) == app_id for k in FORGET_PARAM_KEYS)
+
+
+def _job_refusal(rt: Any, app_id: str) -> str | None:
+    """Return why a queued or running job may still bring back or read the secrets of ``app_id``, or None."""
+    rows = rt.db.connection().execute(
+        "SELECT kind, app_id, params_json FROM jobs WHERE status IN ('queued','running') ORDER BY id")
+    for row in rows:
+        if row["app_id"] == app_id or _named(row["params_json"], app_id):
+            return f"a job of {app_id} is queued or running; try again when it finishes"
+        if row["kind"] == "app.install":
+            return "an app install is queued or running and may install this app too; try again when it finishes"
+        if row["kind"] in FORGET_BLOCKING_KINDS:
+            return f"a {row['kind']} job is queued or running and may still use these secrets; try again when it finishes"
     return None
 
 
