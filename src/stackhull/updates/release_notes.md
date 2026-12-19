@@ -4,6 +4,10 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.0.3
+
+- New: `hull credentials forget <app>` deletes the stored secrets of a removed app (`hull remove` keeps them). It lists the names first, never shows a value, and is refused while the app is installed or still in use; StackHull's own secrets are never touched.
+
 ## 2.0.2
 
 - Fixed: node agent install steps now enable Alloy at boot; before, an agent did not come back after its host rebooted. On a host already installed, run `systemctl enable alloy`.
