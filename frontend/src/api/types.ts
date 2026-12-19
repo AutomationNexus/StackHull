@@ -185,8 +185,9 @@ export interface paths {
          *
          *     Refused (409) while the app is installed or anything may still read them, and for StackHull's own secrets. The
          *     check and the deletes run under the app's job lock (``app:<id>``), the one every install, remove and update of
-         *     it holds, so no job can start using the secrets in between; 409 while a job holds it. Only a name that is a
-         *     stored secret of the app now is deleted, so a stale or edited list never removes another app's secret. One
+         *     it holds, and ``secrets:<id>``, which a request storing its secrets holds, so nothing starts using the secrets
+         *     in between; 409 while either is held. ``ignore_pending_migration`` skips only the pending 1.x dry-run check.
+         *     Only a name that is a stored secret of the app now is deleted, so a stale or edited list never removes another app's secret. One
          *     activity row per deleted name; never a value.
          */
         post: operations["forget_credentials_api_apps__app_id__credentials_forget_post"];
