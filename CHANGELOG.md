@@ -6,6 +6,11 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `hull edge panel-proxy list|add|rm` and `hull edge panel-host list|add|rm` edit the panel's trusted reverse-proxy addresses and extra host names without a raw settings call.
+- `hull doctor` warns when the bridge listener refused panel requests from a non-public address while the panel answers a forwarded host name, and names the `hull edge panel-proxy add` command to run.
+
 ### Fixed
 
 - `hull credentials forget <app>` can no longer delete the one-shot inputs (such as a Plex claim) of an install
