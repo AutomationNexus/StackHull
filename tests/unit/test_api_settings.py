@@ -497,3 +497,17 @@ def test_a_federation_change_needs_a_fresh_reauth(api, monkeypatch):
     r = b.request("PUT", "/api/settings/federation", json={"role": "spoke", "hub_url": "https://hub.example.com"})
     assert r.status_code == 200, r.text
     assert api.client().put("/api/settings/federation", json={"push_logs": False}).status_code == 200  # local token
+
+
+def test_a_federation_role_or_hub_change_queues_an_observe_sync_and_other_edits_do_not(api, monkeypatch):
+    from stackhull.links import reconcile
+
+    synced: list[str] = []
+    monkeypatch.setattr(reconcile, "request_sync", lambda rt, actor="operator": synced.append(actor) or 7)
+    c = api.client()
+    r = c.put("/api/settings/federation", json={"role": "hub"})
+    assert r.status_code == 200, r.text
+    assert synced == ["operator"]
+    r = c.put("/api/settings/federation", json={"role": "hub"})  # unchanged
+    assert r.status_code == 200, r.text
+    assert synced == ["operator"]

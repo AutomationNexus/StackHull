@@ -1006,3 +1006,30 @@ def test_an_owned_secret_refuses_an_operator_chosen_value(rt, hooks, synced, mon
     assert value(rt) == old and hooks == [] and synced == []
     with pytest.raises(LifecycleError, match="lost"):  # the held value was dropped, not kept for a retry
         rotate.rotate_secret(StubCtx(rt), "web", "pw", token)
+
+
+@pytest.fixture
+def alloy_given(monkeypatch):
+    """Play ``loki_login.before_up`` having written Alloy's copy of the value it was handed."""
+    from stackhull.observe import loki_login
+
+    given = []
+    monkeypatch.setattr(loki_login, "before_up", lambda ctx, app, name, v: given.append(v) or True)
+    return given
+
+
+def test_a_failed_rotation_that_gave_alloy_the_new_value_queues_the_links_sync(rt, hooks, synced, alloy_given,
+                                                                                monkeypatch):  # fmt: skip
+    monkeypatch.setattr(rotate, "health_gate", lambda ctx, m, **_: (_ for _ in ()).throw(LifecycleError("down")))
+    with pytest.raises(LifecycleError):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert len(alloy_given) == 2 and synced == [("web", "pw")]  # the new value, the old one, then the links sync
+
+
+def test_a_failed_rotation_with_no_old_value_that_gave_alloy_the_new_value_queues_the_links_sync(
+        rt, synced, alloy_given, monkeypatch):  # fmt: skip
+    rt.secrets.delete("web.pw")
+    monkeypatch.setattr(rotate, "run_phase", lambda *a, **k: HookResult(False, "failed", "boom"))
+    with pytest.raises(LifecycleError, match="boom"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert len(alloy_given) == 1 and synced == [("web", "pw")]

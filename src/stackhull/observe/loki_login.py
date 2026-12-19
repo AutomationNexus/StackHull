@@ -93,3 +93,60 @@ def after_rotation(rt: Any, app_id: str, name: str) -> None:
     """After ``secret.rotate`` stored a new value: re-render the edge when it was this login's password."""
     if (app_id, name) == (APP, SECRET):
         prometheus_login.request_edge(rt)
+
+
+ALLOY_APP = "alloy"
+
+
+def rotation_locks(runtime: Any, app_id: str, name: str) -> list[str]:
+    """Return the lock a rotation of Loki's login takes besides its own: Alloy's, when Alloy is installed.
+
+    ``before_up`` rewrites Alloy's copy of the password from inside the ``secret.rotate`` job, which already holds
+    ``network`` and ``app:loki``; ``app:alloy`` sorts before ``app:loki``, so it cannot be taken nested there
+    (``core.locks`` refuses an out-of-order request). The job declares it instead, and takes all three in order.
+    """
+    if (app_id, name) != (APP, SECRET):
+        return []
+    from stackhull.lifecycle import records
+
+    try:
+        installed = records.installed_apps(runtime.db)
+    except Exception:  # no store to read: the rotation runs without it and the links sync writes Alloy's copy
+        return []
+    return [f"app:{ALLOY_APP}"] if ALLOY_APP in installed else []
+
+
+def before_up(jctx: Any, app_id: str, name: str, value: str) -> bool:
+    """While a rotation (or its restore) has Loki stopped: give Alloy the password the gateway is about to ask for.
+
+    Alloy retries a push that cannot connect but drops one the gateway answers with 401. Writing its credential
+    file while Loki is down, before the gateway starts with the new hash, means its pushes wait for Loki instead of
+    being refused with the old password; the links sync after the store then finds the same bytes. Only an existing
+    ``loki-login.cred`` (Alloy linked to this Loki with its login) is rewritten, and only under ``app:alloy``, which
+    the rotation job declares (``rotation_locks``); without it, or on any error, the file is left to that links sync,
+    as before. Returns whether the file was written; never logs a value.
+    """
+    if (app_id, name) != (APP, SECRET):
+        return False
+    from stackhull.core import locks
+    from stackhull.lifecycle import records
+    from stackhull.lifecycle.hookctx import build_context  # hookctx imports the link tree
+
+    rt = jctx.runtime
+    try:
+        if ALLOY_APP not in records.installed_apps(rt.db):
+            return False
+        if f"app:{ALLOY_APP}" not in locks.held():  # installed after the job took its locks
+            log.info("loki login: alloy's copy left for the links sync (its lock is not held)")
+            return False
+        ctx = build_context(jctx, ALLOY_APP, mode="reconcile")
+        ctx.arm(30.0)
+        try:
+            if ctx.files.read("stack", CRED_FILE) is None:
+                return False
+            return bool(ctx.files.write("stack", CRED_FILE, value, secret=True))
+        finally:
+            ctx.revoke()
+    except Exception as exc:  # the links sync after the store writes it; the message never carries the value
+        log.warning("loki login: alloy's copy left for the links sync (%s)", type(exc).__name__)
+        return False

@@ -76,6 +76,33 @@ def harvest(rt: Any, app_id: str, deployment_id: int | None, *, ctx: Any = None)
         return None
 
 
+def refresh(rt: Any, app_id: str, rel: str) -> bool:
+    """Re-record one ``files/`` entry in the active deployment's baseline after StackHull rewrote it as rendered.
+
+    ``observe_sync`` writes a retention file between deploys with the bytes the next render would write; without
+    this the drift report would name StackHull's own write. Only that row changes (other drift stays reported). An
+    app without a baseline, or a file that is gone or not regular, records nothing. Never raises; returns whether
+    a row was recorded.
+    """
+    try:
+        active = records.active_deployment(rt.db, app_id)
+        if active is None:
+            return False
+        rows = records.deployment_files(rt.db, active.id)
+        if rows is None:
+            return False
+        stack = rt.paths.stacks / app_id
+        row = _file(stack, stack / "files" / rel)
+        if row is None:
+            return False
+        kept = [r for r in rows if r.path != row.path]
+        records.replace_deployment_files(rt.db, active.id, sorted([*kept, row], key=lambda r: r.path))
+        return True
+    except Exception as exc:  # the drift report then names the file until the next deploy: never a failure
+        log.warning("baseline of %s not refreshed: %s", app_id, type(exc).__name__)
+        return False
+
+
 def file_drift(rt: Any, app_id: str, dep: records.DeploymentRecord,
                *, skip: frozenset[str] = frozenset()) -> list[str] | None:  # fmt: skip
     """Return the tracked stack paths that differ from ``dep``'s baseline; ``None`` when it has none.

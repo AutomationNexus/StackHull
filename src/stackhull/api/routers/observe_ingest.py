@@ -32,8 +32,9 @@ caller is known:
    always find ``CONCURRENCY - SLOT_SHARE`` left.
 8. Decoded and rewritten in a worker thread: 400 malformed, 413 over a cap, 503 (``Retry-After: 5``) when the
    decode ran past its wall-clock budget (a loaded hub: the agent keeps the batch and retries). The rewritten push goes to the store
-   over the bridge: 503 when it has no address, 502 when it fails, 400 when it refuses the data (so the agent
-   drops that batch instead of retrying it forever), 429 when it is busy.
+   over the bridge: 503 when it has no address, 503 (``Retry-After: 5``) when it refuses this hub's own login (a
+   rotation's short window: the agent keeps the batch and retries), 502 when it fails, 400 when it refuses the data
+   (so the agent drops that batch instead of retrying it forever), 429 when it is busy.
 9. 204. The agent's receipt (time, samples or lines, bytes) is kept in memory and written at most every
    ``FLUSH_EVERY_S`` seconds, by the next accepted push; a failed write is logged (rate-limited) and never turns
    an already-forwarded push into an error.
@@ -324,6 +325,10 @@ def _answer(rt: Any, agent: _Agent, what: str, exc: Exception) -> ApiError:
         return ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now")
     if isinstance(exc, sinks.SinkBusy):
         return _busy_error()
+    if isinstance(exc, sinks.SinkLogin):  # the hub's own login is stale for a moment (a rotation): retry soon
+        warn_limited(log, f"ingest:login:{what}", "observe %s push: %s", what, state.clean_error(str(exc)))  # status only
+        return ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now, retry later",
+                        headers={"Retry-After": RETRY_AFTER_S})  # fmt: skip
     if isinstance(exc, sinks.SinkRefused):
         return ApiError(ErrorCode.MALFORMED, "the store refused the data")
     warn_limited(log, f"ingest:sink:{what}", "observe %s push failed: %s", what, state.clean_error(str(exc)))

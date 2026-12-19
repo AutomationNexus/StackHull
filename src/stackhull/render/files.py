@@ -129,6 +129,41 @@ def app_trusted_cidrs(settings: Any, own: Iterable[str] = ()) -> tuple[str, ...]
     return tuple(opened) or TRUSTED_FALLBACK
 
 
+def observe_context(metrics_days: int, logs_days: int) -> dict[str, int]:
+    """Return the ``observe`` template context: the retention ``prometheus.yml`` and ``loki.yml`` render with.
+
+    ``observe.retention`` renders those two files through here too, so the install render and the observe sync
+    write the same bytes for the same settings (neither file is ever hook-owned).
+    """
+    return {"retention_metrics_days": metrics_days, "retention_logs_days": logs_days,
+            "retention_logs_hours": logs_days * 24}  # fmt: skip
+
+
+def hashed_files(
+    templates: Mapping[str, str],
+    context: Mapping[str, Any],
+    secret_resolver: Callable[[str], str],
+    rendered: Mapping[str, bytes],
+) -> Mapping[str, bytes]:
+    """Return the rendered files as the render hash reads them: with the ``observe`` retention at its defaults.
+
+    The observe sync applies a retention or federation-role change to ``prometheus.yml`` and ``loki.yml`` in place
+    (and restarts the app), so the retention is not part of what a deploy is compared by: a host that changed it is
+    not left reading as pending a redeploy (the doctor, the credential rotation guard, preflight). The hash is the
+    one the templates gave before they read this context, so a deployment recorded by an earlier build keeps its
+    hash. Only a template that names ``observe`` is rendered again, and only when the context is not the defaults.
+    """
+    from stackhull.core.settings import RETENTION_DEFAULTS  # settings is heavy; the render path imports this lazily
+
+    defaults = observe_context(RETENTION_DEFAULTS["metrics"], RETENTION_DEFAULTS["logs"])
+    if context.get("observe", defaults) == defaults:
+        return rendered
+    reading = {rel: src for rel, src in templates.items() if "observe" in src}
+    if not reading:
+        return rendered
+    return {**rendered, **render_files(reading, {**context, "observe": defaults}, secret_resolver)}
+
+
 def template_context(
     manifest: AppManifest, settings: Any, options: Mapping[str, Any], route_domain: str | None = None,
     *, trusted_subnets: Iterable[str] = (),
@@ -170,6 +205,7 @@ def template_context(
             "trusted_cidrs": ",".join(trusted),
         },
         "edge": {"domain": settings.edge.domain or "", "https_port": settings.edge.https_port},
+        "observe": observe_context(*settings.observe.retention(settings.federation.role)),
         "options": dict(options),
         "tag": naming.TAG,
     }

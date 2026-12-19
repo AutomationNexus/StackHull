@@ -16,8 +16,9 @@ import pytest
 from _observe_helpers import observe_env
 
 import stackhull.links.observe as obs
+from stackhull.core import locks
 from stackhull.core.settings import FederationSettings, ObserveSettings, SiteSettings
-from stackhull.lifecycle import observe_sync
+from stackhull.lifecycle import observe_sync, records, stackfiles
 from stackhull.links.reconcile import sync
 from stackhull.observe import agent_config as ac
 from stackhull.observe import loki_login, prometheus_login, retention
@@ -265,6 +266,25 @@ def test_a_retention_change_restarts_each_store_exactly_once(env):
     assert env.count("prometheus") == 0 and env.count("loki") == 0
 
 
+def test_a_loki_restart_that_failed_after_the_write_happens_on_the_next_sync(env, monkeypatch):
+    env.settings(observe=ObserveSettings(retention_logs_days=7))
+    real = obs.restart_if_running
+
+    def boom(ctx):
+        raise RuntimeError("docker down")
+
+    monkeypatch.setattr(obs, "restart_if_running", boom)
+    with pytest.raises(RuntimeError):
+        observe_sync._run_loki(env.ctx())
+    assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(7)
+    assert env.count("loki") == 0
+    monkeypatch.setattr(obs, "restart_if_running", real)
+    observe_sync._run_loki(env.ctx())  # the bytes are already right; the pending marker restarts it
+    assert env.count("loki") == 1
+    observe_sync._run_loki(env.ctx())
+    assert env.count("loki") == 1
+
+
 def test_a_hub_defaults_to_90_and_30_days(env):
     env.settings(federation=FederationSettings(role="hub"))
     sync(env.ctx())
@@ -272,6 +292,49 @@ def test_a_hub_defaults_to_90_and_30_days(env):
         retention.prometheus_config(90)
     assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(30)
     assert env.count("prometheus") == 1 and env.count("loki") == 1
+
+
+def _hook_listed(env, app: str) -> set[str]:
+    path = env.hook_files(app)
+    return set(path.read_text(encoding="utf-8").splitlines()) - {""} if path.exists() else set()
+
+
+def test_the_retention_files_are_render_output_never_hook_owned(env):
+    env.settings(observe=ObserveSettings(retention_metrics_days=30, retention_logs_days=7))
+    sync(env.ctx())
+    assert retention.PROMETHEUS_FILE not in _hook_listed(env, "prometheus")
+    assert retention.LOKI_FILE not in _hook_listed(env, "loki")
+
+
+def test_an_entry_an_earlier_build_listed_is_dropped_once_and_nothing_restarts(env):
+    # an earlier 2.0 build listed both files as hook-owned: a rollback would have kept them over its own template
+    for app, name in ((retention.PROMETHEUS_APP, retention.PROMETHEUS_FILE), (retention.LOKI_APP, retention.LOKI_FILE)):
+        listed = _hook_listed(env, app) | {name, "other.yml"}
+        env.hook_files(app).write_text("\n".join(sorted(listed)) + "\n", encoding="utf-8")
+        dep = records.insert_deployment(env.rt.db, app, rev=1, image_refs={}, render_hash="sha256:x")
+        records.activate(env.rt.db, dep)
+        stackfiles.harvest(env.rt, app, dep)  # a hook-listed file is left out of the baseline
+        assert f"files/{name}" not in {r.path for r in records.deployment_files(env.rt.db, dep)}
+    sync(env.ctx())  # the defaults: the bytes on disk are already the render's
+    for app, name in ((retention.PROMETHEUS_APP, retention.PROMETHEUS_FILE), (retention.LOKI_APP, retention.LOKI_FILE)):
+        # once render output, the file is in the baseline with its bytes: the drift report does not name it
+        drift = stackfiles.file_drift(env.rt, app, records.active_deployment(env.rt.db, app))
+        assert f"files/{name}" not in drift, (app, drift)
+    assert retention.PROMETHEUS_FILE not in _hook_listed(env, "prometheus") and \
+        "other.yml" in _hook_listed(env, "prometheus")
+    assert retention.LOKI_FILE not in _hook_listed(env, "loki") and "other.yml" in _hook_listed(env, "loki")
+    assert env.count("prometheus") == 0 and env.count("loki") == 0
+
+
+def test_a_rollback_render_replaces_the_synced_loki_config(env):
+    from stackhull.render.stack import _write_files
+
+    env.settings(observe=ObserveSettings(retention_logs_days=7))
+    sync(env.ctx())
+    assert env.stack("loki", retention.LOKI_FILE).read_text(encoding="utf-8") == retention.loki_config(7)
+    older = b"server:\n  http_listen_port: 3100\n"  # what an earlier build's template renders (no gateway)
+    _write_files(env.stack("loki", retention.LOKI_FILE).parent, {retention.LOKI_FILE: older}, 0)
+    assert env.stack("loki", retention.LOKI_FILE).read_bytes() == older
 
 
 def test_a_config_the_install_did_not_render_is_never_created(env):
@@ -306,3 +369,40 @@ def test_prometheus_scrapes_a_loki_rendered_before_its_login_without_asking_to_s
     sync(env.ctx())
     assert env.stack("prometheus", obs.scrape_file("loki")).is_file()
     assert not env.stack("prometheus", obs.cred_file("loki")).exists()
+
+
+def test_a_loki_password_rotation_job_gives_alloy_the_new_value_before_loki_starts(env, monkeypatch):
+    """Through the real job lock list and ``ctx.locked``; the render, stop and compose up are stubbed."""
+    from stackhull.core.jobs import _KINDS, JobContext, JobRunner
+    from stackhull.lifecycle import rotate
+
+    cred = env.cred(loki_login.CRED_FILE)
+    assert cred.is_file()  # Alloy is linked to Loki with its login
+    old = cred.read_bytes()
+    seen: dict[str, object] = {}
+    params = {"app": "loki", "secret": "web_password"}
+    spec = _KINDS["secret.rotate"]
+    names = spec.locks(params, env.rt)
+    assert "app:alloy" in names and "app:loki" in names
+
+    def apply(ctx, m, name, new, plan, **kw):  # the compose up: Loki starts here
+        seen["cred_at_up"] = cred.read_bytes().decode()
+        seen["new"] = new
+        seen["locked"] = locks.held()
+        return SimpleNamespace(pending={"loki.web_password": (new, "password")}), None
+
+    monkeypatch.setattr(rotate, "_apply", apply)
+    monkeypatch.setattr(rotate, "stop_app", lambda *a, **k: None)
+    monkeypatch.setattr(rotate, "refuse_pending_join", lambda *a, **k: None)
+    monkeypatch.setattr(rotate.stack_net, "ensure_app", lambda *a, **k: None)
+    monkeypatch.setattr(rotate.alloc, "allocate_app", lambda *a, **k: None)
+    monkeypatch.setattr(rotate.stackfiles, "harvest", lambda *a, **k: None)
+    monkeypatch.setattr("stackhull.links.reconcile.on_secret_rotated", lambda *a, **k: None)
+    monkeypatch.setattr(loki_login, "after_rotation", lambda *a, **k: None)
+    monkeypatch.setattr(prometheus_login, "after_rotation", lambda *a, **k: None)
+    ctx = JobContext(JobRunner(env.rt), 1)
+    with ctx.locked(*names):
+        rotate.rotate_secret(ctx, "loki", "web_password")
+    assert seen["new"] and seen["cred_at_up"] == seen["new"] != old.decode()
+    assert {"app:loki", "app:alloy"} <= set(seen["locked"])
+    assert cred.read_bytes().decode() == seen["new"]

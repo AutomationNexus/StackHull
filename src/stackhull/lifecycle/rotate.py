@@ -354,10 +354,15 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         raise LifecycleError(str(exc)) from None
     stop_app(ctx, app_id, keep_intent=True)  # the job starts it again itself: the operator's intent stays as it was
     rot = _progress(stopped=True)
+    from stackhull.observe import loki_login  # clients that drop a refused push learn the value before the app does
+
+    wrote_new = loki_login.before_up(ctx, app_id, name, new)
     try:
         overlay, dep_id = _apply(ctx, m, name, new, plan, hook=hook, state=rot)
     except BaseException as exc:
         cause = str(exc) or type(exc).__name__
+        if wrote_new:  # Alloy was given the new value: the links sync puts back whatever is stored
+            _resync_links(rt, app_id, name)
         # A job's error is cut to 500 characters: the outcome and its command come first, on a log line of their own.
         if old is None:
             said = f"{_outcome(rt, m, app_id, name, new, source, rot)}; {_condition(rot)}"
@@ -371,6 +376,7 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
             # A harvest hook writes into the app's own config, which a running app may save over: stop it first.
             stop_app(shielded, app_id, keep_intent=True)
             back["stopped"] = True
+            loki_login.before_up(shielded, app_id, name, old)
             # the rotate hook runs again (with the old value) only where it wrote the new one
             _apply(shielded, m, name, old, plan, hook="hook" in rot["placed"], state=back)
         except Exception as fail:
@@ -397,6 +403,24 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
 
     prometheus_login.after_rotation(rt, app_id, name)
     loki_login.after_rotation(rt, app_id, name)
+
+
+def _resync_links(rt: Any, app_id: str, name: str) -> None:
+    """Queue the links sync a stored rotation queues (best effort: a failed rotation keeps its own error)."""
+    try:
+        from stackhull.links import reconcile
+
+        reconcile.on_secret_rotated(rt, app_id, name)
+    except Exception as exc:
+        log.warning("links re-sync after a failed rotation not queued: %s", type(exc).__name__)
+
+
+def _rotate_lock(params: dict[str, Any], runtime: Any) -> list[str]:
+    """Return what a redeploy holds, plus ``app:alloy`` for Loki's login (``loki_login.rotation_locks``)."""
+    from stackhull.observe import loki_login
+
+    held = _alloc_lock(params, runtime)
+    return held + [n for n in loki_login.rotation_locks(runtime, params["app"], params.get("secret", "")) if n not in held]
 
 
 def owned(spec: Any) -> bool:
@@ -447,5 +471,5 @@ def store_current(rt: Any, m: Any, name: str, value: str, audit: Any = None) -> 
 
 
 register_kind("secret.rotate", lambda ctx, p: rotate_secret(ctx, p["app"], p["secret"], p.get("pending")),
-              locks=_alloc_lock)
+              locks=_rotate_lock)
 register_kind("secret.reharvest", lambda ctx, p: reharvest(ctx, p["app"], p["secret"]), locks=_app_lock)

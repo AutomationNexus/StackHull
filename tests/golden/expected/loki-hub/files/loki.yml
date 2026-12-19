@@ -1,0 +1,47 @@
+# Managed by Stackhull: edits are overwritten. Single binary, filesystem storage, 30 days of retention.
+auth_enabled: false
+# Loopback only: the login gateway in this container's network namespace is the one listener on :3100.
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3101
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9095
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+schema_config:
+  configs:
+    - from: "2024-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+limits_config:
+  retention_period: 720h
+  # no log-delete API: nothing StackHull runs erases logs, and the retention below does not use it
+  deletion_mode: disabled
+  discover_service_name: []
+  # explicit ingestion limits (the observe ingest caps each agent first; these bound the store as a whole)
+  ingestion_rate_mb: 8
+  ingestion_burst_size_mb: 16
+  per_stream_rate_limit: 3MB
+  per_stream_rate_limit_burst: 15MB
+  max_global_streams_per_user: 5000
+  max_line_size: 256KB
+  max_label_names_per_series: 64
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+analytics:
+  reporting_enabled: false

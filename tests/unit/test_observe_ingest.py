@@ -238,7 +238,7 @@ def test_malformed_body_is_400_without_echo(hub, path, body):
     assert state.get(hub.rt.db, "pve-a").last_error
 
 
-def test_store_missing_or_failing(hub, monkeypatch):
+def test_store_missing_or_failing(hub, monkeypatch, caplog):
     def gone(_rt, _body):
         raise sinks.SinkMissing("prometheus has no bridge address")
 
@@ -260,6 +260,16 @@ def test_store_missing_or_failing(hub, monkeypatch):
     assert state.get(hub.rt.db, "pve-a").last_push_at is None
     monkeypatch.setattr(sinks, "forward_metrics", refused)
     assert hub.push().status_code == 400
+
+    def stale_login(_rt, _body):
+        raise sinks.SinkLogin("prometheus refused this hub's login (401)")
+
+    monkeypatch.setattr(sinks, "forward_metrics", stale_login)
+    r = hub.push()
+    assert r.status_code == 503 and r.headers.get("retry-after") == "5" and r.json()["code"] == "unavailable"
+    assert "login" not in r.text  # a fixed message: nothing about the hub's own login reaches the agent
+    # the operator still sees it: one rate-limited warning with the status only
+    assert any("metrics push" in m and "(401)" in m for m in caplog.messages), caplog.messages
     monkeypatch.setattr(sinks, "forward_metrics", busy)
     r = hub.push()
     assert r.status_code == 429 and r.headers["retry-after"] == "5"
@@ -400,11 +410,19 @@ def test_sinks_map_store_answers(monkeypatch, papi):
             sinks.forward_metrics(rt, b"x")
         assert "10.0.0.9" not in str(info.value)
     # a store that is not the receiver this hub expects is a retryable failure, never a refusal of the data
-    for status in (401, 403, 404, 405, 302):
+    for status in (404, 405, 302):
         monkeypatch.setattr(sinks, "_send", answer(status))
         with pytest.raises(sinks.SinkFailed) as info:
             sinks.forward_metrics(rt, b"x")
         assert type(info.value) is sinks.SinkFailed, status
+    # the store refused this hub's own login (a rotation's window): retryable, the status alone in the message
+    monkeypatch.setattr(sinks.loki_login, "password", lambda store: "sekret-login-value")
+    for status in (401, 403):
+        monkeypatch.setattr(sinks, "_send", answer(status))
+        for forward, arg in ((sinks.forward_metrics, b"x"), (sinks.forward_logs, {"streams": []})):
+            with pytest.raises(sinks.SinkLogin) as info:
+                forward(rt, arg)
+            assert str(status) in str(info.value) and "sekret" not in str(info.value)
     monkeypatch.setattr(sinks, "missing", lambda _rt: ["loki"])
     with pytest.raises(sinks.SinkMissing):
         sinks.forward_logs(rt, {"streams": []})

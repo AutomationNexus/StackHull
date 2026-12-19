@@ -12,7 +12,7 @@ from stackhull.apps.registry import Registry
 from stackhull.core import naming
 from stackhull.core.secrets import SecretNotFound
 from stackhull.observe import loki_login, sinks
-from stackhull.render.files import load_templates, render_files
+from stackhull.render.files import load_templates, observe_context, render_files
 import stackhull.links.observe as obs
 
 PASSWORD = "S3cret-Loki-Value-0123456789abcdef"
@@ -34,11 +34,16 @@ def manifest():
     return Registry.load().get("loki")
 
 
+
+def _context() -> dict:
+    """The template context an install renders Loki's files with, at the default retention."""
+    return {"app": {"id": "loki"}, "observe": observe_context(15, 14)}
+
 def test_gateway_runs_in_lokis_namespace_and_loki_listens_on_loopback(manifest) -> None:
     gw = manifest.sidecars["gateway"]
     assert gw.netns == "main" and not gw.link_networks and not gw.ports
     assert loki_login.GATEWAY_FLAG in gw.command
-    text = render_files({"loki.yml": load_templates("loki")["loki.yml"]}, {"app": {"id": "loki"}},
+    text = render_files({"loki.yml": load_templates("loki")["loki.yml"]}, _context(),
                         lambda n: pytest.fail(n))["loki.yml"].decode()  # fmt: skip
     assert "http_listen_address: 127.0.0.1\n" in text and "grpc_listen_address: 127.0.0.1\n" in text
     assert "http_listen_port: 3101\n" in text and "instance_addr: 127.0.0.1\n" in text
@@ -59,7 +64,7 @@ def test_gateway_file_holds_the_hash_only() -> None:
         assert name == "web_password_hash", "the gateway file may read the hash only"
         return HASH
 
-    text = render_files({"gateway.yml": load_templates("loki")["gateway.yml"]}, {"app": {"id": "loki"}},
+    text = render_files({"gateway.yml": load_templates("loki")["gateway.yml"]}, _context(),
                         resolve)["gateway.yml"].decode()  # fmt: skip
     assert f'"{loki_login.USER}:{HASH}"' in text and "removeHeader: true" in text
     assert "http://127.0.0.1:3101" in text
@@ -157,3 +162,94 @@ def test_no_rendered_bundle_file_but_the_gateway_file_reads_a_secret() -> None:
         body = src.read_text(encoding="utf-8")
         assert "log." not in body or "reveal()" not in "".join(
             line for line in body.splitlines() if "log." in line), src.name  # fmt: skip
+
+
+def _fake_alloy(monkeypatch, cred: bytes | None, installed=("loki", "alloy")):
+    from types import SimpleNamespace
+
+    from stackhull.lifecycle import hookctx, records
+
+    files = {"loki-login.cred": cred} if cred is not None else {}
+    writes: list[tuple[str, bool]] = []
+
+    def write(root, rel, data, *, secret=False):
+        writes.append((rel, secret))
+        changed = files.get(rel) != data.encode()
+        files[rel] = data.encode()
+        return changed
+
+    ctx = SimpleNamespace(arm=lambda s: None, revoke=lambda: None,
+                          files=SimpleNamespace(read=lambda root, rel: files.get(rel), write=write))
+    monkeypatch.setattr(records, "installed_apps", lambda db: set(installed))
+    monkeypatch.setattr(hookctx, "build_context", lambda jctx, app, **k: ctx)
+    return SimpleNamespace(runtime=SimpleNamespace(db=None, paths=None)), files, writes
+
+
+@pytest.fixture
+def held(state_dir):
+    """Hold ``names`` through the real lock module, as the job runner does around a job."""
+    from contextlib import contextmanager
+
+    from stackhull.core import locks
+
+    @contextmanager
+    def go(*names):
+        with locks.acquire(*names, timeout=2.0, owner="secret.rotate", paths=state_dir):  # state_dir is a StatePaths
+            yield
+
+    return go
+
+
+ROTATION_LOCKS = ("network", "app:loki", "app:alloy")
+
+
+def test_a_rotation_gives_alloy_the_new_password_before_loki_starts(monkeypatch, held) -> None:
+    jctx, files, writes = _fake_alloy(monkeypatch, b"old-value")
+    with held(*ROTATION_LOCKS):
+        assert loki_login.before_up(jctx, "loki", "web_password", "new-value") is True
+        assert files["loki-login.cred"] == b"new-value" and writes == [("loki-login.cred", True)]
+        assert loki_login.before_up(jctx, "loki", "web_password", "new-value") is False  # same bytes
+
+
+def test_without_alloys_lock_the_copy_is_left_to_the_links_sync_and_nothing_raises(monkeypatch, held) -> None:
+    jctx, files, writes = _fake_alloy(monkeypatch, b"old-value")
+    with held("network", "app:loki"):  # Alloy installed after the job took its locks
+        assert loki_login.before_up(jctx, "loki", "web_password", "new-value") is False
+    assert writes == [] and files["loki-login.cred"] == b"old-value"
+
+
+def test_the_rotation_job_declares_alloys_lock_for_lokis_login_only(monkeypatch, held) -> None:
+    from types import SimpleNamespace
+
+    from stackhull.lifecycle import records, rotate, shared_vpn
+
+    monkeypatch.setattr(shared_vpn, "lock_names", lambda rt, apps: [])
+    rt = SimpleNamespace(db=None)
+    monkeypatch.setattr(records, "installed_apps", lambda db: {"loki", "alloy"})
+    names = rotate._rotate_lock({"app": "loki", "secret": "web_password"}, rt)
+    assert sorted(names) == sorted(ROTATION_LOCKS)
+    with held(*names):  # taken in one canonical-order request: no LockOrderError
+        pass
+    assert rotate._rotate_lock({"app": "loki", "secret": "web_password_hash"}, rt) == ["network", "app:loki"]
+    assert rotate._rotate_lock({"app": "prometheus", "secret": "web_password"}, rt) == ["network", "app:prometheus"]
+    monkeypatch.setattr(records, "installed_apps", lambda db: {"loki"})
+    assert rotate._rotate_lock({"app": "loki", "secret": "web_password"}, rt) == ["network", "app:loki"]
+
+
+def test_only_the_loki_login_and_an_existing_alloy_copy_are_written(monkeypatch, held) -> None:
+    jctx, files, writes = _fake_alloy(monkeypatch, None)
+    with held(*ROTATION_LOCKS):
+        assert loki_login.before_up(jctx, "loki", "web_password", "new-value") is False  # Alloy has no login copy
+        assert loki_login.before_up(jctx, "prometheus", "web_password", "new-value") is False
+        assert loki_login.before_up(jctx, "loki", "web_password_hash", "x") is False
+    assert writes == [] and files == {}
+
+
+def test_a_failure_leaves_alloy_to_the_links_sync_and_never_logs_the_value(monkeypatch, caplog, held) -> None:
+    from stackhull.lifecycle import hookctx
+
+    jctx, _files, _writes = _fake_alloy(monkeypatch, b"old-value")
+    monkeypatch.setattr(hookctx, "build_context", lambda *a, **k: (_ for _ in ()).throw(OSError("boom")))
+    with held(*ROTATION_LOCKS):
+        assert loki_login.before_up(jctx, "loki", "web_password", "secret-new-value") is False
+    assert "secret-new-value" not in caplog.text

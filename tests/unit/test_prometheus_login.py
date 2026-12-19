@@ -22,7 +22,7 @@ from stackhull.links import homepage
 from stackhull.links import observe as obs
 from stackhull.observe import prometheus_login, retention, sinks
 from stackhull.render.compose import secret_function
-from stackhull.render.files import load_templates, render_files
+from stackhull.render.files import load_templates, observe_context, render_files
 from stackhull.render.stack import ensure_derived
 
 SECRET = f"prometheus.{prometheus_login.SECRET}"
@@ -33,7 +33,7 @@ def _render(rt):
     m = BUNDLED.get("prometheus")
     ensure_derived(m, rt.secrets)
     resolve = secret_function(m, lambda n: rt.secrets.get(f"prometheus.{n}").reveal())
-    return render_files(load_templates("prometheus"), {"app": {"id": "prometheus"}}, resolve)
+    return render_files(load_templates("prometheus"), {"app": {"id": "prometheus"}, "observe": observe_context(15, 14)}, resolve)
 
 
 def test_the_web_config_holds_a_hash_of_the_stored_password_and_never_the_password(cli):
