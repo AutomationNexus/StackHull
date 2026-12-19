@@ -69,7 +69,11 @@ def test_the_notes_range_is_never_empty_on_a_hop_inside_the_shipped_line(old):
     shipped = _shipped_version()
     got = release_notes.between(release_notes.packaged(), old, shipped)
     assert got and got[0].version == shipped
-    assert release_notes.risk(got[0].text) is None  # no line is a Breaking/Migration warning
+    hit = release_notes.risk(got[0].text)
+    older = [n.version for n in release_notes.packaged() if _rkey(n.version) < _rkey(shipped)]
+    major_bump = bool(older) and _rkey(shipped)[0] > _rkey(older[0])[0]
+    # a Migration-required warning never ships; a Breaking one only on a major version bump
+    assert hit is None or (hit[0] == "breaking" and major_bump), hit
 
 
 def test_the_notes_file_is_packaged_in_the_wheel_and_the_sdist():
