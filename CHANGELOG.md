@@ -6,6 +6,35 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `hull observe legacy list` and `hull observe legacy purge` (`GET /api/observe/legacy`,
+  `POST /api/observe/legacy/purge`). Once a 1.x upgrade is verified, they delete the 1.x observe and federation
+  credentials the upgrade kept for a rollback. The purge names them first and asks, or takes `--yes`, which a
+  non-terminal run requires. It deletes only stored credentials with those 1.x names, never prints a value, and
+  records what it deleted in the activity log. The `observe.legacy` doctor hint points to it.
+
+### Fixed
+
+- Removing an app a release retired (the 1.x `pve-exporter`) now clears Prometheus's link to it and its scrape
+  file. Before, the link stayed in error ("left the catalog") and could not be unlinked. A links sync also clears
+  such a link and its file on a host where it is already stuck.
+- Edge: Loki's operational endpoints (ingester flush and shutdown, log deletion, the compactor, the ring pages,
+  rule writes and the config dump) no longer route through its public domain, whatever the auth mode. Its query
+  API, `/ready` and `/metrics` route as before.
+- Push tokens (`hullpush_…`) are masked in logs, job logs, API errors and command output wherever other secrets
+  are, even when the token was never registered with the redactor.
+- Node agent install steps (the bundle README, the Alloy drop-in comment and docs/observe-agents.md) now enable
+  Alloy at boot. The Alloy package leaves its unit disabled, so after a reboot the agent did not come back.
+
+### Changed
+
+- docs/observe-agents.md covers installing `prometheus-pve-exporter` for a node agent (a virtualenv, a 0640
+  config, a systemd unit on `127.0.0.1:9221`, enabled at boot) and removing the kept 1.x credentials after an
+  upgrade.
+- The observe ingest capacity tests no longer depend on the machine's speed: the decode deadline is checked by
+  its own test with a controlled clock. The production limits are unchanged.
+
 ## [2.0.1] - 2026-12-19
 
 ### Fixed
