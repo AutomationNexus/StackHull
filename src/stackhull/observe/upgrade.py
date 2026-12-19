@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -294,8 +295,11 @@ def _savepoint(conn: Any) -> Iterator[None]:
     try:
         yield
     except BaseException:
-        conn.execute("ROLLBACK TO SAVEPOINT observe_upgrade")
-        conn.execute("RELEASE SAVEPOINT observe_upgrade")
+        try:
+            conn.execute("ROLLBACK TO SAVEPOINT observe_upgrade")
+            conn.execute("RELEASE SAVEPOINT observe_upgrade")
+        except sqlite3.Error as exc:  # SQLite may have ended the transaction itself: the block's error is the one to see
+            log.warning("observe upgrade: could not roll back to the savepoint: %s", type(exc).__name__)
         raise
     conn.execute("RELEASE SAVEPOINT observe_upgrade")
 
