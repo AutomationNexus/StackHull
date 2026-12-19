@@ -192,6 +192,8 @@ def _forget(client: LocalClient, a: Any) -> int:
     if not ID_RE.match(a.app):  # never builds a URL from a bad id
         raise _Usage(f"{a.app!r} is not an app id")
     path = f"/api/apps/{a.app}/credentials/forget"
+    if getattr(a, "ignore_pending_migration", False):  # skips only the pending 1.x dry-run check
+        path += "?ignore_pending_migration=true"
     names = client.get(path)["names"]  # the server refuses (409) while the app is installed or still needs them
     if not names:
         say(f"no secret of {a.app} is stored: nothing to forget")
@@ -261,6 +263,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     fg = act.add_parser("forget", help="delete the stored secrets of a removed app (refused while it is installed)")
     fg.add_argument("app")
     fg.add_argument("--yes", action="store_true", help="confirm the delete; required when not on a terminal")
+    fg.add_argument("--ignore-pending-migration", action="store_true",
+                    help="forget even though the newest 1.x dry run lists the app (you will not migrate it)")
 
 
 CLIENT_HANDLERS = {"credentials": credentials_cmd}

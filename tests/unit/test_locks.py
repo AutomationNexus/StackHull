@@ -125,3 +125,13 @@ def test_lock_released_when_process_dies(state_dir):
         child.wait()
     with acquire("app:x", timeout=2):
         pass
+
+
+def test_the_secrets_lock_comes_after_every_app_lock(state_dir):
+    with acquire("secrets:a", timeout=1):
+        with pytest.raises(LockOrderError):
+            with acquire("app:x", timeout=1):
+                pass
+    with acquire("app:b", timeout=1):
+        with acquire("secrets:a", timeout=1):
+            assert locks.held() == ("app:b", "secrets:a")

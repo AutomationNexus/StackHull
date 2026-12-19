@@ -177,7 +177,7 @@ def _commit(rt: Any, app_id: str, values: Any, given: dict[str, str], drop: set[
         with acquire(f"secrets:{app_id}", timeout=SECRETS_LOCK_WAIT_S, owner="custom.commit", paths=rt.paths):
             _commit_locked(rt, app_id, values, given, drop)
     except LockBusy:
-        raise ApiError(ErrorCode.CONFLICT, f"a credentials forget of {app_id} is running; try again when it finishes",
+        raise ApiError(ErrorCode.CONFLICT, f"another credentials change for {app_id} is in progress (a forget, install inputs or custom-app write); retry shortly",
                        {"app": app_id}) from None  # fmt: skip
 
 
@@ -297,7 +297,7 @@ def update_custom_app(app_id: str, body: CustomAppIn, rt: Runtime) -> dict[str, 
             raise ApiError(ErrorCode.CONFLICT, f"{d.id} is shadowed by {holder}; remove that first to edit it")
         given, drop = _secrets(rt, d)
         ids = _confirmed(rt, d, body.acknowledge)
-        _commit(rt, app_id, _row_values(d, ids, row["created_at"]), given, drop)
+        _commit(rt, row["id"], _row_values(d, ids, row["created_at"]), given, drop)  # the stored id names the lock
         custom.refresh(rt)
     activity.record(rt.db, actor="operator", action="custom_app.update", target=app_id, detail={"acknowledged": ids})
     return _out(rt, custom.row_of(rt.db, app_id), custom.split_secrets(d)[0])
@@ -307,14 +307,14 @@ def update_custom_app(app_id: str, body: CustomAppIn, rt: Runtime) -> dict[str, 
 def delete_custom_app(app_id: str, rt: Runtime) -> Response:
     """Delete the definition and its secrets (needs a recent re-auth); 409 while the app is installed."""
     with _LOCK:
-        _row(rt, app_id)
+        row = _row(rt, app_id)
         if app_id in records.installed_apps(rt.db):
             raise ApiError(ErrorCode.CONFLICT, f"{app_id} is installed; remove it first (its config is kept)")
         if rt.db.connection().execute("SELECT 1 FROM jobs WHERE app_id = ? AND status IN ('queued','running') LIMIT 1",
                                       (app_id,)).fetchone():  # an install would run on with no definition  # fmt: skip
             raise ApiError(ErrorCode.CONFLICT, f"{app_id} has a job queued or running; try again when it ends")
         owned = {m.name for m in rt.secrets.list() if m.owner_app == app_id}
-        _commit(rt, app_id, None, {}, owned)
+        _commit(rt, row["id"], None, {}, owned)  # the stored id names the lock
         custom.refresh(rt)
     activity.record(rt.db, actor="operator", action="custom_app.delete", target=app_id)
     return Response(status_code=204)

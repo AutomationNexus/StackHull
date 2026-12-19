@@ -17445,6 +17445,16 @@
               "title": "App Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "ignore_pending_migration",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ignore Pending Migration",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -17472,7 +17482,7 @@
         "summary": "Forget Preview"
       },
       "post": {
-        "description": "Delete the stored secrets of a removed or retired app named in the body; a reinstall generates new ones.\n\nRefused (409) while the app is installed or anything may still read them, and for StackHull's own secrets. The\ncheck and the deletes run under the app's job lock (``app:<id>``), the one every install, remove and update of\nit holds, so no job can start using the secrets in between; 409 while a job holds it. Only a name that is a\nstored secret of the app now is deleted, so a stale or edited list never removes another app's secret. One\nactivity row per deleted name; never a value.",
+        "description": "Delete the stored secrets of a removed or retired app named in the body; a reinstall generates new ones.\n\nRefused (409) while the app is installed or anything may still read them, and for StackHull's own secrets. The\ncheck and the deletes run under the app's job lock (``app:<id>``), the one every install, remove and update of\nit holds, and ``secrets:<id>``, which a request storing its secrets holds, so nothing starts using the secrets\nin between; 409 while either is held. ``ignore_pending_migration`` skips only the pending 1.x dry-run check.\nOnly a name that is a stored secret of the app now is deleted, so a stale or edited list never removes another app's secret. One\nactivity row per deleted name; never a value.",
         "operationId": "forget_credentials_api_apps__app_id__credentials_forget_post",
         "parameters": [
           {
@@ -17482,6 +17492,16 @@
             "schema": {
               "title": "App Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ignore_pending_migration",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ignore Pending Migration",
+              "type": "boolean"
             }
           }
         ],

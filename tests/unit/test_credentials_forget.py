@@ -258,15 +258,47 @@ def test_a_job_of_another_app_that_never_touches_these_secrets_does_not_refuse(p
     assert papi.client().post(PATH, json={"names": MINE}).json()["removed"] == MINE
 
 
-def test_an_app_the_pending_dry_run_lists_is_refused_before_any_apply(papi, monkeypatch):
-    _store(papi.rt)
-    monkeypatch.setattr(cred_router, "_no_run", lambda _root: True)
-    monkeypatch.setattr(cred_router, "_plan_entry", lambda report, app: {"app_id": app} if app == APP else None)
-    for r in (papi.client().get(PATH), papi.client().post(PATH, json={"names": MINE})):
-        assert r.status_code == 409 and "dry run" in r.json()["message"], r.text
-    assert all(papi.rt.secrets.exists(n) for n in MINE) and _activity(papi.rt) == []
-    monkeypatch.setattr(cred_router, "_no_run", lambda _root: False)  # applied: the unfinished-run check takes over
-    assert cred_router._forget_refusal(papi.rt, APP) is None
+def _dry_run(rt, *apps):
+    from stackhull.migrate.reports import store_report
+
+    store_report(rt.db, {"id": "-".join(("r", *apps)), "generated_at": "2026-12-19T00:00:00Z", "v1_version": "1.0", "plan_hash": "h",
+                         "blockers": [], "plan": {"apps": [{"app_id": a} for a in apps]}}, "cli")  # fmt: skip
+
+
+def test_an_app_the_pending_dry_run_lists_is_refused_before_any_apply(papi):
+    rt = papi.rt
+    _store(rt)
+    _dry_run(rt, APP)  # a stored dry-run report and no migration run
+    c = papi.client()
+    for r in (c.get(PATH), c.post(PATH, json={"names": MINE})):
+        msg = r.json()["message"]
+        assert r.status_code == 409 and "dry run" in msg and "--ignore-pending-migration" in msg, r.text
+    assert all(rt.secrets.exists(n) for n in MINE) and _activity(rt) == []
+    _dry_run(rt, "grafana")  # a newer dry run that no longer lists it
+    assert cred_router._forget_refusal(rt, APP) is None
+
+
+def test_ignore_pending_migration_skips_only_the_dry_run_check(papi):
+    rt = papi.rt
+    _store(rt)
+    _dry_run(rt, APP, "auth")
+    c, q = papi.client(), "?ignore_pending_migration=true"
+    assert c.get(PATH + q).json() == {"app": APP, "names": MINE}
+    rt.runner._insert("app.remove", {}, APP, "operator", "queued")  # every other check still refuses
+    assert c.post(PATH + q, json={"names": MINE}).status_code == 409
+    rt.db.connection().execute("UPDATE jobs SET status = 'succeeded'")
+    rt.db.connection().commit()
+    assert c.post(PATH + q, json={"names": MINE}).json()["removed"] == MINE
+    r = c.get("/api/apps/auth/credentials/forget" + q)
+    assert r.status_code == 409 and "StackHull's own secrets" in r.json()["message"]
+
+
+def test_cli_ignore_pending_migration_sends_the_flag(cli):
+    q = "?ignore_pending_migration=true"
+    fake = Fake({("GET", PATH + q): [jdoc({"app": APP, "names": MINE})],
+                 ("POST", PATH + q): [jdoc({"app": APP, "removed": MINE, "skipped": 0})]})  # fmt: skip
+    assert run_with(cli, fake, "credentials", "forget", APP, "--yes", "--ignore-pending-migration") == 0
+    assert _posts(fake) == [(PATH + q, {"names": MINE})]
 
 
 def test_an_unfinished_migration_refuses(papi, monkeypatch):

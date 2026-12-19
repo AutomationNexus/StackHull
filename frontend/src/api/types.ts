@@ -11648,7 +11648,9 @@ export interface operations {
     };
     forget_preview_api_apps__app_id__credentials_forget_get: {
         parameters: {
-            query?: never;
+            query?: {
+                ignore_pending_migration?: boolean;
+            };
             header?: never;
             path: {
                 app_id: string;
@@ -11679,7 +11681,9 @@ export interface operations {
     };
     forget_credentials_api_apps__app_id__credentials_forget_post: {
         parameters: {
-            query?: never;
+            query?: {
+                ignore_pending_migration?: boolean;
+            };
             header?: never;
             path: {
                 app_id: string;

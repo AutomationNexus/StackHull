@@ -489,7 +489,7 @@ def install(
             return _submit(rt, response, "app.install", app_id, with_requires=body.with_requires,
                            acknowledge=list(body.acknowledge), **params)  # the job enforces the acknowledgement too
     except LockBusy:
-        raise ApiError(ErrorCode.CONFLICT, f"a credentials forget of {m.id} is running; try again when it finishes",
+        raise ApiError(ErrorCode.CONFLICT, f"another credentials change for {m.id} is in progress (a forget, install inputs or custom-app write); retry shortly",
                        {"app": m.id}) from None  # fmt: skip
 
 
