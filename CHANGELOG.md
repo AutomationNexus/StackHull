@@ -10,6 +10,9 @@ All notable changes to StackHull are documented here. The format follows
 
 - Observe ingest: a Loki push in protobuf now accepts `Content-Encoding: snappy`, which Grafana Alloy sends.
   Before, the hub answered 415 and every agent's logs were dropped while its metrics arrived.
+- Observe alerts: "Guest stopped that starts at boot" matched guests on `id` and `instance` only. With two Proxmox
+  agents (each scrapes its exporter as `localhost:9221`), guests with the same VM id on both nodes made the rule fail
+  with a duplicate-series error. It now matches on `site`, `agent` and `id`.
 
 ## [2.0.0] - 2026-12-19
 
