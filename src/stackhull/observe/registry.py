@@ -100,26 +100,25 @@ def update(store: SettingsStore, agent_id: str, changes: dict[str, Any], *, acto
 def expect_pushed(store: SettingsStore, agent_ids: Any, *, actor: str = "system") -> list[str]:
     """Turn ``expected`` on for each of ``agent_ids`` that still waits for its first push (``auto_expect``).
 
-    Called once a push of theirs is on record; return the ids switched. Writes nothing when none waits.
+    Called once a push of theirs is on record; return the ids switched. Writes nothing (no settings row, no activity
+    entry) when none waits, also when another writer switched them between the first look and the write lock.
     """
     wanted = set(agent_ids)
     if not any(a.auto_expect and a.id in wanted for a in agents(store.get(GROUP))):
         return []
-    switched: list[str] = []
-
-    def patch(current: ObserveSettings) -> dict[str, Any]:
-        switched.clear()
+    with store.db.transaction():  # the write lock: the second look and the write see the same agents
+        current = store.get(GROUP)
+        switched = [a.id for a in current.agents if a.auto_expect and a.id in wanted]
+        if not switched:
+            return []
         rows = []
         for a in current.agents:
             row = _dump(a)
-            if a.auto_expect and a.id in wanted:
+            if a.id in switched:
                 row.update(expected=True, auto_expect=False)
-                switched.append(a.id)
             rows.append(row)
-        return {"agents": rows}
-
-    store.update(GROUP, patch, actor=actor)
-    return list(switched)
+        store.update(GROUP, {"agents": rows}, actor=actor)
+    return switched
 
 
 def retire(store: SettingsStore, agent_id: str, *, actor: str) -> tuple[bool, int]:
