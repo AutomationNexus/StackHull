@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from _auth_helpers import Browser, freeze, setup_admin
 from test_cli_client import Fake, jdoc, run_with
 
 from stackhull.api.routers import credentials as cred_router
 from stackhull.cli import commands
+from stackhull.core.locks import acquire
+from stackhull.core.secrets import SYSTEM_NAMESPACES
 from stackhull.lifecycle import records, switch_state
 
 APP = "uptime-kuma"  # a retired app: no definition in this release
@@ -98,6 +101,110 @@ def test_other_users_of_the_secrets_refuse(papi, monkeypatch):
     assert "custom app" in cred_router._forget_refusal(rt, "mine")
 
 
+CORE = ("auth.totp_secret", "auth.totp_pending", "manager.csrf_key", "cloudflare.dns_token",
+        "cloudflare.dns_token.mail", "certs.pfx_passphrase", "registry.ghcr.io", "backups.key", "notify.ops.token")
+
+
+@pytest.mark.parametrize("ns", ["auth", "cloudflare", "registry", "manager", "certs", "backups", "notify"])
+def test_stackhulls_own_secrets_are_never_forgotten(papi, ns):
+    rt = papi.rt
+    for name in CORE:
+        rt.secrets.set(name, VALUE, kind="token")
+    c, path = papi.client(), f"/api/apps/{ns}/credentials/forget"
+    for r in (c.get(path), c.post(path, json={"names": list(CORE)})):
+        assert r.status_code == 409 and "StackHull's own secrets" in r.json()["message"], r.text
+    assert cred_router.forgettable(rt, ns) == []
+    assert all(rt.secrets.exists(n) for n in CORE) and _activity(rt) == []
+
+
+def test_no_app_id_is_a_system_namespace(papi):
+    assert not SYSTEM_NAMESPACES & {m.id for m in papi.rt.registry.all()}
+
+
+def test_an_id_that_is_no_app_finds_nothing(papi):
+    rt = papi.rt
+    rt.secrets.set("orphan.token", VALUE, kind="token")  # named like an app's, but no app is called that
+    c, path = papi.client(), "/api/apps/orphan/credentials/forget"
+    assert c.get(path).json() == {"app": "orphan", "names": []}
+    assert c.post(path, json={"names": ["orphan.token"]}).json() == {"app": "orphan", "removed": [], "skipped": 1}
+    assert rt.secrets.exists("orphan.token") and _activity(rt) == []
+
+
+def test_a_prefixed_name_another_app_owns_is_not_this_apps(papi):
+    rt = papi.rt
+    _store(rt)
+    rt.secrets.set(f"{APP}.shared", VALUE, kind="token", owner_app="grafana")
+    assert f"{APP}.shared" not in cred_router.forgettable(rt, APP)
+    papi.client().post(PATH, json={"names": [*MINE, f"{APP}.shared"]})
+    assert rt.secrets.exists(f"{APP}.shared")
+
+
+def _job(state, kind="app.remove", app=APP):
+    return lambda rt: rt.runner._insert(kind, {}, app, "operator", state)
+
+
+def _switch(state):
+    def make(rt):
+        sw = switch_state.create(rt.db, group="monitor", from_app=APP, to_app="gatus")
+        switch_state.set_state(rt.db, sw, state)
+
+    return make
+
+
+BLOCKERS = {
+    "queued job": (_job("queued"), "job"),
+    "running job": (_job("running"), "job"),
+    "another app's queued install": (_job("queued", "app.install", "grafana"), "install"),
+    "another app's running install": (_job("running", "app.install", "grafana"), "install"),
+    "switch running": (_switch("running"), "switch"),
+    "switch parked": (_switch("parked"), "switch"),
+    "switch interrupted": (_switch("interrupted"), "switch"),
+    "switch rolling back": (_switch("rolling_back"), "switch"),
+    "switch rolled back": (_switch("rolled_back"), "switch"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(BLOCKERS))
+def test_a_blocker_refuses_the_preview_and_the_delete(papi, case):
+    rt = papi.rt
+    _store(rt)
+    make, word = BLOCKERS[case]
+    make(rt)
+    c = papi.client()
+    for r in (c.get(PATH), c.post(PATH, json={"names": MINE})):
+        assert r.status_code == 409 and word in r.json()["message"], (case, r.text)
+    assert all(rt.secrets.exists(n) for n in MINE) and _activity(rt) == []
+
+
+def test_an_unfinished_migration_refuses(papi, monkeypatch):
+    _store(papi.rt)
+    monkeypatch.setattr(cred_router, "_migrating", lambda _rt, app: {"app": app} if app == APP else None)
+    c = papi.client()
+    for r in (c.get(PATH), c.post(PATH, json={"names": MINE})):
+        assert r.status_code == 409 and "migration" in r.json()["message"], r.text
+    assert all(papi.rt.secrets.exists(n) for n in MINE) and _activity(papi.rt) == []
+
+
+def test_the_vpn_and_a_custom_app_are_refused_over_http(papi, monkeypatch):
+    c = papi.client()
+    r = c.get("/api/apps/vpn/credentials/forget")
+    assert r.status_code == 409 and "shared VPN" in r.json()["message"]
+    monkeypatch.setattr(cred_router.custom, "row_of", lambda _db, app: object() if app == "custom-mine" else None)
+    for r in (c.get("/api/apps/custom-mine/credentials/forget"),
+              c.post("/api/apps/custom-mine/credentials/forget", json={"names": ["custom-mine.token"]})):  # fmt: skip
+        assert r.status_code == 409 and "custom app" in r.json()["message"], r.text
+
+
+def test_the_delete_is_refused_while_a_job_holds_the_apps_lock(papi):
+    rt = papi.rt
+    _store(rt)
+    with acquire(f"app:{APP}", timeout=0, owner="test", paths=rt.paths):
+        r = papi.client().post(PATH, json={"names": MINE})
+    assert r.status_code == 409 and "job" in r.json()["message"], r.text
+    assert all(rt.secrets.exists(n) for n in MINE) and _activity(rt) == []
+    assert papi.client().post(PATH, json={"names": MINE}).json()["removed"] == MINE  # free again
+
+
 def test_an_empty_or_oversized_body_is_refused(papi):
     c = papi.client()
     for body in ({"names": []}, {"names": ["x" * 129]}, {"names": ["a"] * 201}, {"names": ["a"], "all": True}, {}):
@@ -164,3 +271,11 @@ def test_cli_an_installed_app_exits_non_zero(cli, capsys):
     fake = Fake({("GET", PATH): [jdoc({"code": "conflict", "message": msg}, status=409)]})
     assert run_with(cli, fake, "credentials", "forget", APP, "--yes") != 0
     assert _posts(fake) == [] and "remove it first" in capsys.readouterr().err
+
+
+def test_cli_warns_when_a_named_secret_was_not_deleted(cli, capsys):
+    fake = Fake({("GET", PATH): [jdoc({"app": APP, "names": MINE})],
+                 ("POST", PATH): [jdoc({"app": APP, "removed": MINE[:1], "skipped": 1})]})  # fmt: skip
+    assert run_with(cli, fake, "credentials", "forget", APP, "--yes") == 0
+    err = capsys.readouterr().err
+    assert "1 were already gone" in err and "1 of the 3 named secret(s) were not deleted" in err

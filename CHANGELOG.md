@@ -11,8 +11,10 @@ All notable changes to StackHull are documented here. The format follows
 - `hull credentials forget <app>` (`GET` and `POST /api/apps/{app}/credentials/forget`) deletes the stored
   secrets of a removed app, including one this release no longer ships. It names them first and asks, or takes
   `--yes`, which a non-terminal run requires. It is refused while the app is installed or anything may still read
-  them (a queued or running job of the app, a switch that can still be rolled back or finalized, an unfinished
-  migration cutting it over, a custom app definition). The delete needs a fresh password confirmation from a
+  them (a queued or running job of the app or any app install, a switch that can still be rolled back or
+  finalized, an unfinished migration cutting it over, a custom app definition); the delete runs under the app's
+  job lock. Only an id that is an app counts, and StackHull's own secrets (panel login and TOTP, CSRF key, DNS
+  tokens, registry logins, backup key, notification channels, the shared VPN) are never touched. The delete needs a fresh password confirmation from a
   browser session, never prints a value, and records each deleted name in the activity log. `hull remove` now
   points to it.
 

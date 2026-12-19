@@ -200,8 +200,11 @@ def _forget(client: LocalClient, a: Any) -> int:
     out = client.post(path, {"names": names})
     removed = out.get("removed") or []
     say(f"deleted {len(removed)} secret(s) of {a.app}" + (f": {', '.join(removed)}" if removed else ""))
-    if out.get("skipped"):
-        warn(f"{out['skipped']} were already gone")
+    skipped = int(out.get("skipped") or 0)
+    if skipped:
+        warn(f"{skipped} were already gone")
+    if (kept := len(names) - len(removed) - skipped) > 0:  # named and stored, yet not deleted
+        warn(f"{kept} of the {len(names)} named secret(s) were not deleted; run it again to see what is left")
     return 0
 
 

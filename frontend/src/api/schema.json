@@ -17434,7 +17434,7 @@
     },
     "/api/apps/{app_id}/credentials/forget": {
       "get": {
-        "description": "Name the stored secrets a forget of a removed app would delete (names only); 409 while they are still needed.",
+        "description": "Name the stored secrets a forget of a removed app would delete (names only); 409 while they are still needed.\n\nStackHull's own secrets (panel login, DNS tokens, registry logins, ...) are never named.",
         "operationId": "forget_preview_api_apps__app_id__credentials_forget_get",
         "parameters": [
           {
@@ -17472,7 +17472,7 @@
         "summary": "Forget Preview"
       },
       "post": {
-        "description": "Delete the stored secrets of a removed or retired app named in the body; a reinstall generates new ones.\n\nRefused (409) while the app is installed or anything may still read them. Only a name that is a stored secret\nof the app now is deleted, so a stale or edited list never removes another app's secret. One activity row per\ndeleted name; never a value.",
+        "description": "Delete the stored secrets of a removed or retired app named in the body; a reinstall generates new ones.\n\nRefused (409) while the app is installed or anything may still read them, and for StackHull's own secrets. The\ncheck and the deletes run under the app's job lock (``app:<id>``), the one every install, remove and update of\nit holds, so no job can start using the secrets in between; 409 while a job holds it. Only a name that is a\nstored secret of the app now is deleted, so a stale or edited list never removes another app's secret. One\nactivity row per deleted name; never a value.",
         "operationId": "forget_credentials_api_apps__app_id__credentials_forget_post",
         "parameters": [
           {
