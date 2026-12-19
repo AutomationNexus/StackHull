@@ -8962,6 +8962,23 @@
         "title": "LastRun",
         "type": "object"
       },
+      "LegacyCredentials": {
+        "description": "The names of the 1.x observe credentials still stored (never a value).",
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "title": "LegacyCredentials",
+        "type": "object"
+      },
       "LegacyPortOut": {
         "description": "One grandfathered published port of an internal app: the address families it binds, too.",
         "properties": {
@@ -9018,6 +9035,49 @@
           "proto"
         ],
         "title": "LegacyPortOut",
+        "type": "object"
+      },
+      "LegacyPurgeIn": {
+        "additionalProperties": false,
+        "description": "The names to delete: the list the operator confirmed.",
+        "properties": {
+          "names": {
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "title": "LegacyPurgeIn",
+        "type": "object"
+      },
+      "LegacyPurged": {
+        "description": "What a purge deleted; ``skipped`` counts the names sent that are not a stored 1.x credential now.",
+        "properties": {
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed",
+          "skipped"
+        ],
+        "title": "LegacyPurged",
         "type": "object"
       },
       "LinkJob": {
@@ -23263,6 +23323,65 @@
           }
         },
         "summary": "Ingest Metrics"
+      }
+    },
+    "/api/observe/legacy": {
+      "get": {
+        "description": "List the 1.x observe and federation credentials the 2.0 upgrade kept for a rollback (names only).",
+        "operationId": "legacy_credentials_api_observe_legacy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyCredentials"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Legacy Credentials"
+      }
+    },
+    "/api/observe/legacy/purge": {
+      "post": {
+        "description": "Delete the kept 1.x credentials named in the body; a rollback to 1.x then has none of them.\n\nOnly a name that is a stored 1.x credential now is deleted, so a stale or edited list never removes another\nsecret. An activity row names what went.",
+        "operationId": "purge_legacy_credentials_api_observe_legacy_purge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyPurgeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyPurged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Purge Legacy Credentials",
+        "x-sensitive": true
       }
     },
     "/api/observe/push": {

@@ -3,7 +3,9 @@
 A push token is printed exactly once, by ``hull observe agent token mint``, and that command writes nothing else
 to stdout, so ``hull observe agent token mint web-1 > token`` captures the token alone. Nothing here prints a
 stored token: the list shows ids and dates only. ``config`` and ``bundle`` render an agent's Alloy config and its
-install files; they hold credential references (``sys.env(...)``) only, never a value.
+install files; they hold credential references (``sys.env(...)``) only, never a value. ``legacy list`` and
+``legacy purge`` name the 1.x observe credentials the 2.0 upgrade kept for a rollback, and delete them once the
+upgrade is verified; they print names only.
 """
 
 from __future__ import annotations
@@ -19,12 +21,14 @@ from urllib.parse import quote
 from pydantic import ValidationError
 
 from stackhull.cli.client import LocalClient
-from stackhull.cli.output import say, say_json, warn
+from stackhull.cli.commands import _common
+from stackhull.cli.output import ask, say, say_json, warn
 from stackhull.core.redaction import register_secret_value
 from stackhull.core.settings import ObserveAgent
 
 AGENTS = "/api/observe/agents"
 SYNC = "/api/observe/sync"
+LEGACY = "/api/observe/legacy"
 
 
 class _Usage(Exception):
@@ -205,6 +209,40 @@ def _sync(client: LocalClient, a: Any) -> int:
     return 0
 
 
+def _legacy_list(client: LocalClient, a: Any) -> int:
+    names = client.get(LEGACY)["names"]
+    if a.json:
+        say_json(names)
+    elif not names:
+        say("no 1.x observe credential is stored")
+    else:
+        say("\n".join(names))
+    return 0
+
+
+def _legacy_purge(client: LocalClient, a: Any) -> int:
+    """Delete the kept 1.x credentials after naming them; ``--yes`` or a terminal answer confirms (rule 2)."""
+    names = client.get(LEGACY)["names"]
+    if not names:
+        say("no 1.x observe credential is stored: nothing to delete")
+        return 0
+    say(f"{len(names)} 1.x observe credential(s) kept for a rollback to 1.x: {', '.join(names)}")
+    if not a.yes:
+        if not _common.interactive():
+            warn("deleting them is destructive (a rollback to 1.x then has none of them): pass --yes to confirm")
+            return 2
+        if not ask("Delete them? A rollback to 1.x then has none of these credentials. [y/N] "):
+            warn("cancelled")
+            return _common.DECLINED
+    out = client.post(f"{LEGACY}/purge", {"names": names})
+    removed = out.get("removed") or []
+    say(f"deleted {len(removed)} 1.x observe credential(s)" + (f": {', '.join(removed)}" if removed else ""))
+    if out.get("skipped"):
+        warn(f"{out['skipped']} were already gone")
+    return 0
+
+
+LEGACY_VERBS = {"list": _legacy_list, "purge": _legacy_purge}
 AGENT_VERBS = {"add": _add, "list": _list, "show": _show, "rm": _remove, "config": _config, "bundle": _bundle}
 TOKEN_VERBS = {"mint": _token_mint, "list": _token_list, "revoke": _token_revoke}
 
@@ -214,6 +252,8 @@ def observe_cmd(client: LocalClient, a: Any) -> int:
     try:
         if a.action == "sync":
             return _sync(client, a)
+        if a.action == "legacy":
+            return LEGACY_VERBS[a.legacy_action](client, a)
         if a.agent_action == "token":
             return TOKEN_VERBS[a.token_action](client, a)
         return AGENT_VERBS[a.agent_action](client, a)
@@ -260,6 +300,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     rv.add_argument("id")
     rv.add_argument("token_id", type=int, help="the token id from `token list`")
     act.add_parser("sync", help="queue one sync of the Observe stack's scrape files and alert rules now")
+    leg = act.add_parser("legacy", help="the 1.x observe credentials the 2.0 upgrade kept for a rollback to 1.x")
+    la = leg.add_subparsers(dest="legacy_action", required=True)
+    la.add_parser("list", help="list their names (never a value)").add_argument("--json", action="store_true")
+    purge = la.add_parser("purge", help="delete them once the upgrade is verified (a rollback to 1.x loses them)")
+    purge.add_argument("--yes", action="store_true", help="confirm without a prompt")
 
 
 CLIENT_HANDLERS = {"observe": observe_cmd}

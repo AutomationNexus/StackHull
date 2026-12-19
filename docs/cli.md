@@ -250,6 +250,8 @@ Tokens are never taken as an argument or printed after they are stored; see [fed
 | `hull observe agent token list <id> [--json]` | List an agent's tokens: id, created and revoked times; never the token |
 | `hull observe agent token revoke <id> <token_id>` | Revoke one token at once |
 | `hull observe sync` | Queue one sync of the observe files and the alert rules now |
+| `hull observe legacy list [--json]` | List the names of the 1.x observe credentials the 2.0 upgrade kept for a rollback; never a value |
+| `hull observe legacy purge [--yes]` | Delete those credentials once the upgrade is verified; it names them first and needs `--yes` off a terminal |
 
 A push token is shown only by `token mint`; see [observe.md](observe.md#from-the-command-line).
 

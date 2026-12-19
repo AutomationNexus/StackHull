@@ -222,3 +222,23 @@ optional interval and alerts switch. Typical uses are the LAN gateway or a switc
 public URL (`http`) and a TLS certificate (the probe also feeds the certificate-expiry rules: a warning at 21
 days and a critical alert at 7). An `icmp` probe needs a raw socket; the bundled drop-in grants it. A node agent
 may probe its own host by a loopback address; a site agent may not.
+
+## After an upgrade from 1.x
+
+The 2.0 upgrade turns each 1.x observe target and federated site into an agent, but it keeps their 1.x
+credentials (`federation-token`, `federation-<site>`, `observe-target-<id>`): a rollback to 1.x restores only
+the database and needs them. 2.0 never reads them. While they exist, `hull doctor` lists them by name:
+
+```text
+info observe.legacy 3 1.x observe credential(s) kept for a rollback to 1.x: federation-token, ...
+```
+
+Once the agents push and you no longer need a way back to 1.x, delete them:
+
+```sh
+hull observe legacy list           # names only, never a value
+hull observe legacy purge          # names them, then asks; off a terminal pass --yes
+```
+
+The purge deletes only stored credentials with those 1.x names, never another secret, and records the names it
+deleted in the activity log. After it, a rollback to 1.x has none of these credentials: re-enter them there.

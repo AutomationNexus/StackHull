@@ -255,8 +255,8 @@ def check_legacy(ctx: CheckContext) -> CheckResult | None:
         hints.append("re-add each as an agent with `hull observe agent add <id>`")
     if kept:
         parts.append(f"{len(kept)} 1.x observe credential(s) kept for a rollback to 1.x: {', '.join(kept)}")
-        hints.append("nothing to do: 2.0 never reads them; they are kept so a rollback to 1.x still has its "
-                     "credentials")  # fmt: skip
+        hints.append("2.0 never reads them; they are kept so a rollback to 1.x still has its credentials. Once the "
+                     "upgrade is verified, `hull observe legacy purge` deletes them")  # fmt: skip
     if leftover:
         parts.append("the 1.x pve-exporter app is still installed")
         hints.append("Proxmox metrics now come from a node agent: remove it with `hull remove pve-exporter`")
