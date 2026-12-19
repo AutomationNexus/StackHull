@@ -43,6 +43,7 @@ hull.credentials.reveal.txt
 hull.credentials.rotate.txt
 hull.credentials.reharvest.txt
 hull.credentials.set.txt
+hull.credentials.forget.txt
 hull.cert.txt
 hull.cert.add.txt
 hull.cert.rm.txt

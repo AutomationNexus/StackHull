@@ -21,7 +21,7 @@ positional arguments:
     app                 app operations: generation upgrades, settings, takeover undo and legacy ports
     custom              custom apps: list, show, preview, add, edit and remove definitions
     pack                app packs: add, list, trust and remove
-    credentials         an app's secrets: list, reveal, rotate, re-harvest, set and verify
+    credentials         an app's secrets: list, reveal, rotate, re-harvest, set, verify and forget
     cert                certificates: add, remove, assign, issue, renew and verify
     network             static IPs, host binds and ports (through the local API)
     net                 Stack networks: move every app onto its own stack network

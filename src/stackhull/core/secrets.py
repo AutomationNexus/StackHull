@@ -35,6 +35,16 @@ _BAD_VALUE_CHARS = ("\0", "\r", "\n")
 # the shape exportarr v2.3.0 accepts for an API key (``regex: api-key must be a 20-32 character alphanumeric
 # string``); the arrs' own keys are 24 or 32 hex characters.
 API_KEY_RE = re.compile(r"[A-Za-z0-9]{20,32}")
+# The name prefixes (before the first dot) of the secrets StackHull keeps for itself, never an app's: panel login
+# and TOTP (``auth.``), CSRF key (``manager.``), DNS tokens (``cloudflare.``), certificate passphrases (``certs.``),
+# registry logins (``registry.``), the backup key (``backups.``), notification channels (``notify.``), the shared
+# VPN tunnel (``vpn.``), plus names reserved for core state so a future one is covered too. No app id is one of
+# them; an operator action that deletes "an app's secrets" by prefix must refuse these.
+SYSTEM_NAMESPACES = frozenset({
+    "api", "auth", "backups", "certs", "cloudflare", "core", "daemon", "dns", "docker", "edge", "federation", "hub",
+    "hull", "links", "manager", "migrate", "migration", "notify", "observe", "passwords", "registry", "settings",
+    "stackhull", "system", "updates", "vpn",
+})  # fmt: skip
 
 
 def generated_value(kind: str, nbytes: int = 32) -> str:

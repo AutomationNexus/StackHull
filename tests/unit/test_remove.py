@@ -46,7 +46,7 @@ def test_remove_takes_down_only_its_own_project(life, server):
     app = records.get_app(rt.db, "web")
     assert app is not None and app.installed is False  # the row (options) is kept
     assert records.active_deployment(rt.db, "web") is None
-    assert "config, data and secrets are kept" in ctx.text
+    assert "config, data and secrets are kept (hull credentials forget web deletes the secrets)" in ctx.text
 
 
 def test_remove_job_refuses_a_builtin_app(life, server, monkeypatch):
