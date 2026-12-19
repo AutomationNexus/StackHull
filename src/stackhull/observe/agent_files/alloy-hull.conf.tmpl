@@ -1,5 +1,6 @@
 # StackHull push agent: a drop-in for the Alloy deb's unit.
-# Install as /etc/systemd/system/alloy.service.d/hull.conf, then `systemctl daemon-reload && systemctl restart alloy`.
+# Install as /etc/systemd/system/alloy.service.d/hull.conf, then
+# `systemctl daemon-reload && systemctl enable alloy && systemctl restart alloy` (the deb leaves the unit disabled).
 [Service]
 EnvironmentFile=@ENV_FILE@
 # loki.source.journal reads the system journal

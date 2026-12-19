@@ -159,6 +159,17 @@ def test_bundle_files_modes_and_env_template_hold_no_value():
     assert site == {"config.alloy", "hull.env", "README.md"}
 
 
+def test_bundle_install_steps_enable_every_unit_at_boot():
+    # the Alloy deb leaves its unit disabled: an install step that only restarts it loses the agent at the next reboot
+    files = {f.name: f.content for f in ac.bundle(ObserveAgent.model_validate(NODE), HUB)}
+    for text in (files["README.md"], files["alloy.service.d/hull.conf"]):
+        assert "systemctl enable alloy && systemctl restart alloy" in text
+        assert "&& systemctl restart alloy`" not in text.replace("enable alloy && systemctl restart alloy", "")
+    assert "systemctl enable --now hull-backup-metrics.timer" in files["README.md"]
+    assert "systemctl enable --now prometheus-pve-exporter" in files["README.md"]
+    assert "127.0.0.1:9221" in files["README.md"]
+
+
 def test_no_secret_in_any_output(monkeypatch):
     secret = "hullpush_Synthetic-Secret-Never-Rendered-7c1e"
     for name in ("HULL_INGEST_TOKEN", "HULL_SCRAPE_HA_TOKEN", "HULL_METRICS_TOKEN"):
