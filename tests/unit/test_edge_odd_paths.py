@@ -192,7 +192,7 @@ LOKI_OPERATIONS = [  # Loki 3.x endpoints that change its state or dump its conf
     "/ingester/prepare_shutdown", "/ingester/prepare_partition_downscale", "/loki/api/v1/delete",
     "/loki/api/v1/delete?query=%7Bjob%3D%22x%22%7D&start=0", "/loki/api/v1/delete_requests",
     "/loki/api/admin/delete", "/compactor/ring", "/ring", "/distributor/ring", "/scheduler/ring",
-    "/indexgateway/ring", "/ruler/ring", "/loki/api/v1/rules", "/loki/api/v1/rules/hull", "/api/prom/rules/hull",
+    "/indexgateway/ring", "/ruler/ring", "/ruler/delete_tenant_config", "/runtime_config", "/services", "/loki/api/v1/rules", "/loki/api/v1/rules/hull", "/api/prom/rules/hull",
     "/prometheus/config/v1/rules/hull", "/config", "/config?mode=defaults",
 ]  # fmt: skip
 LOKI_READS = ["/ready", "/metrics", "/loki/api/v1/query_range", "/loki/api/v1/labels", "/loki/api/v1/tail",

@@ -92,8 +92,10 @@ def purge_legacy_credentials(body: LegacyPurgeIn, rt: Runtime) -> LegacyPurged:
     secret. An activity row names what went.
     """
     kept, asked = set(upgrade.legacy_secrets(rt.secrets)), set(body.names)
-    removed = sorted(name for name in kept & asked if rt.secrets.delete(name))
-    if removed:
-        activity.record(rt.db, actor="operator", action="observe.legacy.purge", target="observe",
-                        detail={"removed": removed})  # fmt: skip
+    removed: list[str] = []
+    for name in sorted(kept & asked):
+        if rt.secrets.delete(name):  # one row per deletion, so a later failure never hides an earlier one
+            removed.append(name)
+            activity.record(rt.db, actor="operator", action="observe.legacy.purge", target="observe",
+                            detail={"removed": [name]})  # fmt: skip
     return LegacyPurged(removed=removed, skipped=len(asked - kept))

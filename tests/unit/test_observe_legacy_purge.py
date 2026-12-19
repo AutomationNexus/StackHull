@@ -48,8 +48,9 @@ def test_the_purge_deletes_only_the_listed_1x_credentials(papi):
     assert not any(rt.secrets.exists(name) for name in KEPT)
     assert rt.secrets.exists("grafana.admin_password") and rt.secrets.exists("observe-push-token")
     assert _doctor_names(rt) == []
-    (row,) = _activity(rt)
-    assert json.loads(row["detail_json"])["removed"] == sorted(KEPT) and VALUE not in json.dumps(row)
+    rows = _activity(rt)  # one row per deleted credential
+    assert sorted(n for row in rows for n in json.loads(row["detail_json"])["removed"]) == sorted(KEPT)
+    assert len(rows) == len(KEPT) and VALUE not in json.dumps(rows)
 
 
 def test_a_name_left_off_the_confirmed_list_stays(papi):

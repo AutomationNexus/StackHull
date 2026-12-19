@@ -66,14 +66,15 @@ _ACME_PREFIX = "/.well-known/acme-challenge/"
 # pushes only from the panel's observe ingest over hull-observe, never through the edge, even behind the sign-in.
 # Loki's push paths (its own API, the legacy one and OTLP logs) are the same for the logs store, and so are its
 # operational endpoints, which nothing StackHull runs calls through the edge: flushing and shutting down the ingester,
-# log deletion, the compactor, the ring pages (their form forgets a ring member), rule writes and the config dump.
+# log deletion, the compactor, the ring pages (their form forgets a ring member), the ruler's API and rule writes, and the config dumps.
 # Prometheus runs without its admin and lifecycle APIs, so it has no such endpoint.
 BLOCKED_PATHS: dict[str, tuple[str, ...]] = {
     "prometheus": ("/api/v1/write",),
     "loki": (
         "/loki/api/v1/push", "/api/prom/push", "/otlp/v1/logs",
         "/flush", "/ingester", "/loki/api/v1/delete", "/loki/api/admin", "/compactor",
-        "/ring", "/distributor/ring", "/scheduler/ring", "/indexgateway/ring", "/ruler/ring",
+        "/ring", "/distributor/ring", "/scheduler/ring", "/indexgateway/ring", "/ruler",
+        "/runtime_config", "/services",
         "/loki/api/v1/rules", "/api/prom/rules", "/prometheus/config/v1/rules", "/config",
     ),
 }

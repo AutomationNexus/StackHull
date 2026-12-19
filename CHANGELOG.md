@@ -20,8 +20,8 @@ All notable changes to StackHull are documented here. The format follows
   file. Before, the link stayed in error ("left the catalog") and could not be unlinked. A links sync also clears
   such a link and its file on a host where it is already stuck.
 - Edge: Loki's operational endpoints (ingester flush and shutdown, log deletion, the compactor, the ring pages,
-  rule writes and the config dump) no longer route through its public domain, whatever the auth mode. Its query
-  API, `/ready` and `/metrics` route as before.
+  the ruler's API and rule writes, the runtime config and services pages, and the config dump) no longer route
+  through its public domain, whatever the auth mode. Its query API, `/ready` and `/metrics` route as before.
 - Push tokens (`hullpush_…`) are masked in logs, job logs, API errors and command output wherever other secrets
   are, even when the token was never registered with the redactor.
 - Node agent install steps (the bundle README, the Alloy drop-in comment and docs/observe-agents.md) now enable
