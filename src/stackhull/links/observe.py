@@ -513,7 +513,7 @@ _RULES: tuple[tuple[str, str, str, str | None, str, str], ...] = (
     ("systemd-failed", "Failed systemd unit", f'node_systemd_unit_state{{state="failed",{_ON}}} == 1', "5m",
      "warning", "A systemd unit of an observed host is in the failed state."),
     ("guest-stopped", "Guest stopped that starts at boot",
-     f'(pve_up{{id=~"(qemu|lxc)/.+",{_ON}}} == bool 0) * on(id, instance) (pve_onboot_status{{{_ON}}} == bool 1)',
+     f'(pve_up{{id=~"(qemu|lxc)/.+",{_ON}}} == bool 0) * on (site, agent, id) (pve_onboot_status{{{_ON}}} == bool 1)',
      "5m", "warning", "A Proxmox VM or container that starts at boot is not running."),
     ("pve-node-down", "Proxmox node down", f'pve_up{{id=~"node/.+",{_ON}}} == bool 0', "3m", "critical",
      "A Proxmox node is not online in its cluster."),

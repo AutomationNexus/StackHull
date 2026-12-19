@@ -631,7 +631,7 @@ def rewrite_loki_push(
     """Turn a Loki push body into Loki's JSON push payload with the hub's ``agent``/``site`` stream labels.
 
     ``content_type`` is ``application/x-protobuf`` (snappy ``logproto.PushRequest``) or ``application/json``;
-    the caller refuses a ``Content-Encoding`` first. The result is ``{"streams": [{"stream": {labels},
+    the caller checks the ``Content-Encoding`` first. The result is ``{"streams": [{"stream": {labels},
     "values": [[ts_ns, line] or [ts_ns, line, {structured metadata}]]}]}``, each timestamp a decimal string
     of nanoseconds. Client ``agent``/``site`` are dropped from stream labels and structured metadata alike.
 

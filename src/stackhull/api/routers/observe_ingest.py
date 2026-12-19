@@ -17,7 +17,7 @@ the body is looked at before the caller is known:
    an agent that is no longer registered.
 3. 503 when Prometheus or Loki (the one this route feeds) is not installed: fail closed.
 4. Headers only: 415 for a ``Content-Encoding`` other than the route's own (``snappy`` for remote write, as the
-   protocol sets; none or ``identity`` for Loki), another content type, or a remote-write version other than
+   protocol sets; none or ``identity`` for Loki, or ``snappy`` on a Loki protobuf push), another content type, or a remote-write version other than
    ``0.1.0`` (remote write 2.0 is refused); 413 when ``Content-Length`` is over the compressed cap.
 5. 429 (``Retry-After: 5``) when this agent already has ``PER_AGENT`` pushes of this route in progress (two
    metrics pushes, so Alloy's remote-write shards are not serialised, and one logs push; the routes never block
@@ -251,11 +251,14 @@ def _check_metrics_headers(request: Request) -> None:
 
 
 def _check_logs_headers(request: Request) -> None:
-    encoding = (request.headers.get("content-encoding") or "identity").strip().lower()
-    if encoding != "identity":
-        raise _unsupported("content encoding")
-    if wire.loki_media_type(request.headers.get("content-type")) is None:
+    media = wire.loki_media_type(request.headers.get("content-type"))
+    if media is None:
         raise _unsupported("content type")
+    encoding = (request.headers.get("content-encoding") or "identity").strip().lower()
+    # a protobuf push is snappy-compressed in its body; Alloy and Promtail say so with Content-Encoding: snappy
+    allowed = ("identity", "snappy") if media == wire.LOKI_PROTOBUF else ("identity",)
+    if encoding not in allowed:
+        raise _unsupported("content encoding")
 
 
 def _too_large() -> ApiError:

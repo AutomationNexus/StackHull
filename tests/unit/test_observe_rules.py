@@ -30,7 +30,7 @@ EXPECTED = {
         "warning", "OK"),
     "hull-obs-systemd-failed": (f'node_systemd_unit_state{{state="failed",{ON}}} == 1', "5m", "warning", "OK"),
     "hull-obs-guest-stopped": (
-        f'(pve_up{{id=~"(qemu|lxc)/.+",{ON}}} == bool 0) * on(id, instance) (pve_onboot_status{{{ON}}} == bool 1)',
+        f'(pve_up{{id=~"(qemu|lxc)/.+",{ON}}} == bool 0) * on (site, agent, id) (pve_onboot_status{{{ON}}} == bool 1)',
         "5m", "warning", "OK"),
     "hull-obs-pve-node-down": (f'pve_up{{id=~"node/.+",{ON}}} == bool 0', "3m", "critical", "OK"),
     "hull-obs-probe-failed": (f"min {NO_ADDR} (probe_success{{{ON}}}) == bool 0", "3m", "critical", "OK"),
