@@ -52,7 +52,7 @@ def _abs_posix(value: str) -> str:
 
 
 def _hostname(value: str) -> str:
-    if not _HOSTNAME.match(value.lower()):
+    if not _HOSTNAME.fullmatch(value.lower()):
         raise ValueError("must be a valid hostname")
     return value.lower()
 
@@ -616,7 +616,7 @@ def _observe_address(value: str, kind: str, *, allow_loopback: bool = False) -> 
         if len(labels) == 4 and all(x.isdigit() for x in labels):  # ``010.0.0.1``: the resolver reads it as octal
             raise ValueError(OBSERVE_LEADING_ZERO)
         raise ValueError(OBSERVE_NUMERIC)
-    if not _HOSTNAME.match(host):
+    if not _HOSTNAME.fullmatch(host):
         raise ValueError("the host must be a DNS name or an IP address")
     return f"{host}:{port}"
 
