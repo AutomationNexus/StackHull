@@ -153,6 +153,9 @@ hull.observe.agent.token.mint.txt
 hull.observe.agent.token.list.txt
 hull.observe.agent.token.revoke.txt
 hull.observe.sync.txt
+hull.observe.legacy.txt
+hull.observe.legacy.list.txt
+hull.observe.legacy.purge.txt
 hull.schedule.txt
 hull.schedule.list.txt
 hull.schedule.run.txt

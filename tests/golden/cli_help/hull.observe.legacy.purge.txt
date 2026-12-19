@@ -1,0 +1,5 @@
+usage: hull observe legacy purge [-h] [--yes]
+
+options:
+  -h, --help  show this help message and exit
+  --yes       confirm without a prompt

@@ -1,0 +1,9 @@
+usage: hull observe legacy [-h] {list,purge} ...
+
+positional arguments:
+  {list,purge}
+    list        list their names (never a value)
+    purge       delete them once the upgrade is verified (a rollback to 1.x loses them)
+
+options:
+  -h, --help    show this help message and exit

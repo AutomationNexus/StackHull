@@ -64,10 +64,19 @@ _ACME_PREFIX = "/.well-known/acme-challenge/"
 # Paths of an app the edge never forwards from its domain, whatever its auth mode: a router above the app's own
 # (and its bypass router) answers them with ``noop@internal``. Prometheus' remote-write receiver (on a hub) takes
 # pushes only from the panel's observe ingest over hull-observe, never through the edge, even behind the sign-in.
-# Loki's push paths (its own API, the legacy one and OTLP logs) are the same for the logs store.
+# Loki's push paths (its own API, the legacy one and OTLP logs) are the same for the logs store, and so are its
+# operational endpoints, which nothing StackHull runs calls through the edge: flushing and shutting down the ingester,
+# log deletion, the compactor, the ring pages (their form forgets a ring member), the ruler's API and rule writes, and the config dumps.
+# Prometheus runs without its admin and lifecycle APIs, so it has no such endpoint.
 BLOCKED_PATHS: dict[str, tuple[str, ...]] = {
     "prometheus": ("/api/v1/write",),
-    "loki": ("/loki/api/v1/push", "/api/prom/push", "/otlp/v1/logs"),
+    "loki": (
+        "/loki/api/v1/push", "/api/prom/push", "/otlp/v1/logs",
+        "/flush", "/ingester", "/loki/api/v1/delete", "/loki/api/admin", "/compactor",
+        "/ring", "/distributor/ring", "/scheduler/ring", "/indexgateway/ring", "/ruler",
+        "/runtime_config", "/services",
+        "/loki/api/v1/rules", "/api/prom/rules", "/prometheus/config/v1/rules", "/config",
+    ),
 }
 _BLOCKED_PRIORITY = 300  # above the app router (100) and its bypass router (200)
 _HEADER_UNSAFE = re.compile(r"[\x00-\x1f\x7f]")

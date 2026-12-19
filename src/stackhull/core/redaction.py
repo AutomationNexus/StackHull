@@ -18,6 +18,11 @@ _KEYVAL = re.compile(
     r"(?i)(?<![\w.-])(?=[\w.-]*?(?:api[_-]?key|token|password|secret|passwd))([\w.-]*+[\"']?\s*[:=]\s*)"
     r"(?:\"[^\"]*\"|'[^']*'|[^\s\"',&;]+)"
 )
+# An observe push token (``observe.tokens.TOKEN_PREFIX`` and URL-safe base64) is masked by its shape wherever it
+# appears, registered or not: in a pasted config, an agent's error text or a support bundle. The prefix stays readable
+# so an operator still sees which kind of secret was there. A literal prefix, then one character class: linear.
+PUSH_TOKEN_PREFIX = "hullpush_"
+_PUSH_TOKEN = re.compile(rf"{PUSH_TOKEN_PREFIX}[A-Za-z0-9_-]+")
 
 # gluetun's settings summary (a tree printed at start) shows credential previews such as ``Private key: ab...c=``.
 # Even truncated, key material stays out of job logs. The server public key, endpoint and addresses are
@@ -96,6 +101,7 @@ def redact(text: str) -> str:
     pattern = _value_pattern()
     if pattern is not None:
         text = pattern.sub(MASK, text)
+    text = _PUSH_TOKEN.sub(PUSH_TOKEN_PREFIX + MASK, text)
     text = _USERINFO.sub(rf"\1{MASK}@", text)
     text = _AUTH.sub(rf"\1\2 {MASK}", text)
     return _KEYVAL.sub(rf"\1{MASK}", text)

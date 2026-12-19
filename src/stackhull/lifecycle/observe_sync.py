@@ -26,7 +26,8 @@ the write, so a sync cut off after it still restarts); with less than ``RESTART_
 restart is left pending and a links sync is requested. Loki restarts only when its bytes changed.
 
 The 1.x pull model is gone: the Prometheus section removes any ``scrape/observe_*`` or ``scrape/federation-*`` file
-(and credential) a 1.x install left in Prometheus's files root, and restarts Prometheus once when one went.
+(and credential) a 1.x install left in Prometheus's files root, and restarts Prometheus once when one went. The
+scrape files of a bundled app a release retired (``pve-exporter``) go the same way once that app is not installed.
 
 The observe alert rules (``alerting/observe-rules.yml``, Grafana) are written while this hub has at least one
 observe agent and Grafana has the ``hull-prometheus`` datasource the rules query. The rules read the legacy labels
@@ -91,6 +92,7 @@ RETRY_SCHEDULE = "observe.sync_retry"
 RETRY_TICK_S = 30
 DAEMON_JOB = 'prometheus.scrape "daemon"'  # the site section's scrape of its own daemon (observe.agent_config)
 # what a 1.x install left in Prometheus's files root: a target's or a federated site's scrape file and credential
+_APP_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")  # an app id that can name a scrape file
 _LEGACY_FILE = re.compile(r"(?:observe_|federation-)[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\.(?:yml|cred)")
 _clock = time.monotonic  # a seam for the tests
 _retry_lock = threading.Lock()
@@ -192,28 +194,48 @@ def _save_restart(rt: Any, restart: bool, app: str = APP) -> None:
 
 
 def _legacy_files(rt: Any) -> list[str]:
-    """Return the stack-relative names of the 1.x scrape and credential files in Prometheus's files root."""
+    """Return the stack-relative names of the stale scrape and credential files in Prometheus's files root.
+
+    Those are the 1.x target and federation files, and the scrape files of a bundled app a release retired
+    (``drift.RETIRED_BUNDLED_APPS``) once it is no longer installed: its link can no longer run the unlink hook.
+    """
     scrape = rt.paths.stacks / APP / "files" / "scrape"
     if not scrape.is_dir():
         return []
-    return sorted(f"scrape/{p.name}" for p in scrape.iterdir()
-                  if _LEGACY_FILE.fullmatch(p.name) and p.is_file() and not p.is_symlink())  # fmt: skip
+    names = sorted(f"scrape/{p.name}" for p in scrape.iterdir()
+                   if _LEGACY_FILE.fullmatch(p.name) and p.is_file() and not p.is_symlink())  # fmt: skip
+    return sorted({*names, *_retired_files(rt)})
 
 
-def _remove_files(rt: Any) -> bool:
-    """Remove the 1.x files and the state file without a context (Prometheus is gone); never a symlink.
+def _retired_files(rt: Any) -> list[str]:
+    """Return the scrape and credential files of the retired bundled apps that are not installed (no symlink)."""
+    from stackhull.lifecycle.drift import RETIRED_BUNDLED_APPS  # drift imports the lifecycle
 
-    The names are also dropped from the stack's ``.hook-files`` list, the bookkeeping ``ctx.files.remove``
-    would have updated, so a later render does not remember files that no longer exist.
-    """
-    _save_restart(rt, False)
-    names = _legacy_files(rt)
-    if not names:
-        return False
+    root = rt.paths.stacks / APP / "files"
+    found = [rel for app_id in RETIRED_BUNDLED_APPS for rel in scrape_files(app_id)
+             if (root / rel).is_file() and not (root / rel).is_symlink()]  # fmt: skip
+    if not found:  # the installed list is read only when there is something to judge
+        return []
+    installed = set(records.installed_apps(rt.db))
+    return [rel for rel in found if rel.split("/", 1)[1].rsplit(".", 1)[0] not in installed]
+
+
+def scrape_files(provider: str) -> tuple[str, str]:
+    """Return the stack-relative scrape file and credential file Prometheus's link hook writes for ``provider``."""
+    if _APP_ID.fullmatch(provider) is None:
+        raise ValueError("not an app id")
+    return obs.scrape_file(provider), obs.cred_file(provider)
+
+
+def _unlink_names(rt: Any, names: list[str]) -> None:
+    """Delete ``names`` from Prometheus's files root (never a symlink) and drop them from ``.hook-files``."""
     from stackhull.core.atomic import atomic_write
 
+    root = rt.paths.stacks / APP / "files"
     for name in names:
-        (rt.paths.stacks / APP / "files" / name).unlink()
+        path = root / name
+        if path.is_file() and not path.is_symlink():
+            path.unlink()
     side = rt.paths.stacks / APP / ".hook-files"
     try:
         have = set(side.read_text(encoding="utf-8").splitlines())
@@ -222,6 +244,37 @@ def _remove_files(rt: Any) -> bool:
     left = have - set(names)
     if left != have:
         atomic_write(side, ("\n".join(sorted(left)) + "\n" if left else "").encode(), 0o600)
+
+
+def _remove_files(rt: Any) -> bool:
+    """Remove the stale files and the state file without a context (Prometheus is gone); never a symlink.
+
+    The names are also dropped from the stack's ``.hook-files`` list, the bookkeeping ``ctx.files.remove``
+    would have updated, so a later render does not remember files that no longer exist.
+    """
+    _save_restart(rt, False)
+    names = _legacy_files(rt)
+    if not names:
+        return False
+    _unlink_names(rt, names)
+    return True
+
+
+def drop_retired_scrape(rt: Any, provider: str) -> bool:
+    """Remove the scrape and credential files of a ``metrics`` provider that left the catalog; True if one went.
+
+    Its link's unlink hook cannot run (it needs the provider's definition), but all that hook removes is these two
+    files. The caller holds ``app:prometheus``. Prometheus has no reload endpoint: a removal marks its restart pending
+    and asks for a links sync, whose Prometheus section restarts it once.
+    """
+    root = rt.paths.stacks / APP / "files"
+    names = [rel for rel in scrape_files(provider) if (root / rel).is_file() and not (root / rel).is_symlink()]
+    if not names:
+        return False
+    if APP in records.installed_apps(rt.db):
+        _save_restart(rt, True)  # before the delete: a removal cut off after it still restarts
+        request_retry()
+    _unlink_names(rt, names)
     return True
 
 
@@ -246,7 +299,7 @@ def sync_prometheus(rt: Any, ctx: Any) -> bool:
             stackfiles.refresh(rt, APP, retention.PROMETHEUS_FILE)
         if written:
             restart = changed = True
-    for name in _legacy_files(rt):  # a 1.x target's or federated site's scrape file: nothing reads it in 2.0
+    for name in _legacy_files(rt):  # a 1.x or retired app's scrape file: nothing reads it in 2.0
         if ctx.files.remove("stack", name):
             if not restart:
                 _save_restart(rt, True)

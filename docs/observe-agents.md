@@ -62,7 +62,16 @@ agent on the panel's Observe page, or in the `observe.agents` settings.
    SNMP community); add those lines to the same file on the host.
 4. **Install the files** the README lists: `config.alloy` as `/etc/alloy/config.alloy` and the drop-in as
    `/etc/systemd/system/alloy.service.d/hull.conf` (it reads the environment file and gives Alloy access to the
-   journal), then `systemctl daemon-reload && systemctl restart alloy`.
+   journal), then:
+
+   ```sh
+   systemctl daemon-reload && systemctl enable alloy && systemctl restart alloy
+   systemctl is-enabled alloy   # must say enabled
+   ```
+
+   The Alloy deb installs its unit **disabled**. A plain `restart` runs the agent until the next reboot and
+   then it stays down, which the hub reports as a silent agent. `enable` makes it start at boot; `restart`
+   (rather than `enable --now`) makes an Alloy that already runs read the new config.
 5. **Proxmox nodes:** install the backup script, service and timer, create the textfile directory the README
    names, and `systemctl enable --now hull-backup-metrics.timer`. The script reads the backup jobs with `pvesh`
    and writes `hull_backup_*` series, including each guest's expected backup interval. StackHull never installs
@@ -74,6 +83,73 @@ replace the value in the environment file, restart Alloy, then `hull observe age
 A node agent's config scrapes what you list for it (kinds `node_exporter`, `pve-exporter`, `cadvisor`,
 `generic`, `ha`, `snmp`). A Proxmox API token for the Proxmox exporter stays in that exporter's own
 environment on the host; StackHull does not hold it.
+
+### Proxmox exporter (`pve-exporter` scrapes)
+
+A `pve-exporter` scrape (every Proxmox node the 2.0 upgrade turned into an agent has one) reads
+[prometheus-pve-exporter](https://github.com/prometheus-pve/prometheus-pve-exporter) on the node itself, at
+`localhost:9221`, with its module `default`. StackHull does not install it; on the node, as root:
+
+1. Create a read-only Proxmox API token for it (role `PVEAuditor`), for example:
+
+   ```sh
+   pveum user add hull-observe@pve
+   pveum acl modify / --users hull-observe@pve --roles PVEAuditor
+   pveum user token add hull-observe@pve exporter --privsep 0
+   ```
+
+   The token value is shown once; it goes into the config file below and nowhere else.
+2. Install the exporter in its own virtual environment, under a system user:
+
+   ```sh
+   apt install python3-venv
+   useradd --system --no-create-home --shell /usr/sbin/nologin pve-exporter
+   python3 -m venv /opt/prometheus-pve-exporter
+   /opt/prometheus-pve-exporter/bin/pip install prometheus-pve-exporter
+   ```
+
+3. Write `/etc/prometheus/pve.yml` with mode `0640`, owner `root`, group `pve-exporter`
+   (`install -d -m 0755 /etc/prometheus`, then `install -o root -g pve-exporter -m 0640 /dev/null
+   /etc/prometheus/pve.yml` and edit it). Paste the token value into the file with an editor rather than on a
+   command line:
+
+   ```yaml
+   default:
+     user: hull-observe@pve
+     token_name: exporter
+     token_value: <the token value>
+     verify_ssl: false   # the node's own API on localhost uses its self-signed certificate
+   ```
+
+4. Install `/etc/systemd/system/prometheus-pve-exporter.service`, which listens on loopback only:
+
+   ```ini
+   [Unit]
+   Description=Prometheus exporter for Proxmox VE
+   Wants=network-online.target
+   After=network-online.target
+
+   [Service]
+   User=pve-exporter
+   Group=pve-exporter
+   ExecStart=/opt/prometheus-pve-exporter/bin/pve_exporter --config.file /etc/prometheus/pve.yml --web.listen-address 127.0.0.1:9221
+   Restart=on-failure
+   NoNewPrivileges=yes
+   ProtectSystem=strict
+   ProtectHome=yes
+   PrivateTmp=yes
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+5. `systemctl daemon-reload && systemctl enable --now prometheus-pve-exporter`, then check it answers on loopback
+   only: `curl -s 'http://127.0.0.1:9221/pve?module=default&target=localhost' | head` and
+   `ss -ltn 'sport = :9221'` (the listener is `127.0.0.1:9221`, never `0.0.0.0` or `*`).
+
+The scrape's `target` parameter is the host part of its address (`localhost` for an upgraded node), which the
+exporter asks on port 8006. Keep the version you install pinned (`pip install prometheus-pve-exporter==<version>`)
+and upgrade it deliberately, like Alloy.
 
 ### Optional: SMART disk health
 
@@ -146,3 +222,23 @@ optional interval and alerts switch. Typical uses are the LAN gateway or a switc
 public URL (`http`) and a TLS certificate (the probe also feeds the certificate-expiry rules: a warning at 21
 days and a critical alert at 7). An `icmp` probe needs a raw socket; the bundled drop-in grants it. A node agent
 may probe its own host by a loopback address; a site agent may not.
+
+## After an upgrade from 1.x
+
+The 2.0 upgrade turns each 1.x observe target and federated site into an agent, but it keeps their 1.x
+credentials (`federation-token`, `federation-<site>`, `observe-target-<id>`): a rollback to 1.x restores only
+the database and needs them. 2.0 never reads them. While they exist, `hull doctor` lists them by name:
+
+```text
+info observe.legacy 3 1.x observe credential(s) kept for a rollback to 1.x: federation-token, ...
+```
+
+Once the agents push and you no longer need a way back to 1.x, delete them:
+
+```sh
+hull observe legacy list           # names only, never a value
+hull observe legacy purge          # names them, then asks; off a terminal pass --yes
+```
+
+The purge deletes only stored credentials with those 1.x names, never another secret, and records the names it
+deleted in the activity log. After it, a rollback to 1.x has none of these credentials: re-enter them there.

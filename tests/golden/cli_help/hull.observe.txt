@@ -1,9 +1,10 @@
-usage: hull observe [-h] {agent,sync} ...
+usage: hull observe [-h] {agent,sync,legacy} ...
 
 positional arguments:
-  {agent,sync}
-    agent       the push agents this hub accepts and their tokens
-    sync        queue one sync of the Observe stack's scrape files and alert rules now
+  {agent,sync,legacy}
+    agent              the push agents this hub accepts and their tokens
+    sync               queue one sync of the Observe stack's scrape files and alert rules now
+    legacy             the 1.x observe credentials the 2.0 upgrade kept for a rollback to 1.x
 
 options:
-  -h, --help    show this help message and exit
+  -h, --help           show this help message and exit

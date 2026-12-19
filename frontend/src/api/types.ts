@@ -2954,6 +2954,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/observe/legacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Legacy Credentials
+         * @description List the 1.x observe and federation credentials the 2.0 upgrade kept for a rollback (names only).
+         */
+        get: operations["legacy_credentials_api_observe_legacy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observe/legacy/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Purge Legacy Credentials
+         * @description Delete the kept 1.x credentials named in the body; a rollback to 1.x then has none of them.
+         *
+         *     Only a name that is a stored 1.x credential now is deleted, so a stale or edited list never removes another
+         *     secret. An activity row names what went.
+         */
+        post: operations["purge_legacy_credentials_api_observe_legacy_purge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/observe/push": {
         parameters: {
             query?: never;
@@ -8190,6 +8233,14 @@ export interface components {
             window_remaining_seconds?: number | null;
         };
         /**
+         * LegacyCredentials
+         * @description The names of the 1.x observe credentials still stored (never a value).
+         */
+        LegacyCredentials: {
+            /** Names */
+            names: string[];
+        };
+        /**
          * LegacyPortOut
          * @description One grandfathered published port of an internal app: the address families it binds, too.
          */
@@ -8209,6 +8260,24 @@ export interface components {
             host_port?: number | null;
             /** Proto */
             proto: string;
+        };
+        /**
+         * LegacyPurgeIn
+         * @description The names to delete: the list the operator confirmed.
+         */
+        LegacyPurgeIn: {
+            /** Names */
+            names: string[];
+        };
+        /**
+         * LegacyPurged
+         * @description What a purge deleted; ``skipped`` counts the names sent that are not a stored 1.x credential now.
+         */
+        LegacyPurged: {
+            /** Removed */
+            removed: string[];
+            /** Skipped */
+            skipped: number;
         };
         /**
          * LinkJob
@@ -16181,6 +16250,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    legacy_credentials_api_observe_legacy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyCredentials"];
+                };
+            };
+        };
+    };
+    purge_legacy_credentials_api_observe_legacy_purge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegacyPurgeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyPurged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
