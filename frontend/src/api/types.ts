@@ -164,6 +164,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/apps/{app_id}/credentials/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Forget Preview
+         * @description Name the stored secrets a forget of a removed app would delete (names only); 409 while they are still needed.
+         */
+        get: operations["forget_preview_api_apps__app_id__credentials_forget_get"];
+        put?: never;
+        /**
+         * Forget Credentials
+         * @description Delete the stored secrets of a removed or retired app named in the body; a reinstall generates new ones.
+         *
+         *     Refused (409) while the app is installed or anything may still read them. Only a name that is a stored secret
+         *     of the app now is deleted, so a stale or edited list never removes another app's secret. One activity row per
+         *     deleted name; never a value.
+         */
+        post: operations["forget_credentials_api_apps__app_id__credentials_forget_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/apps/{app_id}/credentials/verify": {
         parameters: {
             query?: never;
@@ -7538,6 +7566,36 @@ export interface components {
             status: "fail" | "warn";
         };
         /**
+         * ForgetIn
+         * @description The names to delete: the list the operator confirmed.
+         */
+        ForgetIn: {
+            /** Names */
+            names: string[];
+        };
+        /**
+         * ForgettableOut
+         * @description The names of the secrets a forget of ``app`` deletes now (never a value).
+         */
+        ForgettableOut: {
+            /** App */
+            app: string;
+            /** Names */
+            names: string[];
+        };
+        /**
+         * ForgottenOut
+         * @description What a forget deleted; ``skipped`` counts the names sent that are not a stored secret of the app now.
+         */
+        ForgottenOut: {
+            /** App */
+            app: string;
+            /** Removed */
+            removed: string[];
+            /** Skipped */
+            skipped: number;
+        };
+        /**
          * ForwardIn
          * @description Hand-tick (``done: true``) or untick a forward.
          */
@@ -11571,6 +11629,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CredentialsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_preview_api_apps__app_id__credentials_forget_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgettableOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_credentials_api_apps__app_id__credentials_forget_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgottenOut"];
                 };
             };
             /** @description Validation Error */

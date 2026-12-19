@@ -4,6 +4,8 @@
 activity row). ``verify`` checks the stored values with one login each against the running apps and prints the
 verdicts. ``rotate`` and ``set`` are destructive: ``[y/N]`` on a terminal, ``--yes`` off one. ``set`` reads
 the value from stdin off a terminal, or from an echo-off prompt asked twice on one, never from an argument.
+``forget`` names the stored secrets of a removed app, asks (or takes ``--yes``; off a terminal it is required) and
+deletes them; the server refuses while the app is installed.
 ``set --current`` then follows the check the server queues and prints the app's verdict on the stored value (#31).
 The API words every refusal; the CLI prints it as it comes.
 """
@@ -184,7 +186,27 @@ def _verify(client: LocalClient, a: Any) -> int:
     return code
 
 
-VERBS = {"list": _list, "reveal": _reveal, "rotate": _rotate, "reharvest": _reharvest, "set": _set, "verify": _verify}
+def _forget(client: LocalClient, a: Any) -> int:
+    """Delete a removed app's stored secrets after naming them; ``--yes`` or a terminal answer confirms (rule 2)."""
+    path = f"/api/apps/{a.app}/credentials/forget"
+    names = client.get(path)["names"]  # the server refuses (409) while the app is installed or still needs them
+    if not names:
+        say(f"no secret of {a.app} is stored: nothing to forget")
+        return 0
+    say(f"{len(names)} stored secret(s) of {a.app}: {', '.join(names)}")
+    question = f"Delete them? A reinstall of {a.app} then starts with new values. [y/N] "
+    if (refused := _confirm(a, f"forgetting the secrets of {a.app}", question)) is not None:
+        return refused
+    out = client.post(path, {"names": names})
+    removed = out.get("removed") or []
+    say(f"deleted {len(removed)} secret(s) of {a.app}" + (f": {', '.join(removed)}" if removed else ""))
+    if out.get("skipped"):
+        warn(f"{out['skipped']} were already gone")
+    return 0
+
+
+VERBS = {"list": _list, "reveal": _reveal, "rotate": _rotate, "reharvest": _reharvest, "set": _set, "verify": _verify,
+         "forget": _forget}
 
 
 def credentials_cmd(client: LocalClient, a: Any) -> int:
@@ -203,7 +225,8 @@ def credentials_cmd(client: LocalClient, a: Any) -> int:
 
 def register(sub: argparse._SubParsersAction) -> None:
     """Add ``hull credentials`` and its verbs."""
-    s = sub.add_parser("credentials", help="an app's secrets: list, reveal, rotate, re-harvest, set and verify")
+    s = sub.add_parser("credentials",
+                       help="an app's secrets: list, reveal, rotate, re-harvest, set, verify and forget")  # fmt: skip
     act = s.add_subparsers(dest="action", required=True)
     ls = act.add_parser("list", help="list an app's secrets (facts only, never a value)")
     ls.add_argument("app")
@@ -229,6 +252,9 @@ def register(sub: argparse._SubParsersAction) -> None:
             mode.add_argument("--reset", action="store_true", help="make the app use this value (a rotate job)")
         if verb != "reveal":
             p.add_argument("--no-wait", action="store_true", help="print the job id and return")
+    fg = act.add_parser("forget", help="delete the stored secrets of a removed app (refused while it is installed)")
+    fg.add_argument("app")
+    fg.add_argument("--yes", action="store_true", help="confirm the delete; required when not on a terminal")
 
 
 CLIENT_HANDLERS = {"credentials": credentials_cmd}

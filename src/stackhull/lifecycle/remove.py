@@ -122,7 +122,8 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
         _forget_retired(ctx, app_id)
         ctx.log(f"removed {app_id}, which this release no longer ships; config and data are kept")
         return
-    ctx.log(f"removed {app_id}; config, data and secrets are kept")
+    ctx.log(f"removed {app_id}; config, data and secrets are kept ({naming.cmd('credentials forget', app_id)} "
+            "deletes the secrets)")
 
 
 def _forget_retired(ctx: JobContext, app_id: str) -> None:

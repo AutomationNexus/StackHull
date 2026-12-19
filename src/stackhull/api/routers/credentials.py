@@ -1,4 +1,4 @@
-"""Credentials of an app: list, reveal, rotate, re-harvest and set.
+"""Credentials of an app: list, reveal, rotate, re-harvest, set, and forget once the app is removed.
 
 No response, log line, job parameter or activity row carries a value, except the one reveal answer.
 Every answer is ``Cache-Control: no-store`` (the API middleware does it; the reveal sets it too).
@@ -11,15 +11,16 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.routers.apps import JobAccepted, _not_migrating, accepted, require_no_update
-from stackhull.apps.manifest import secret_label
+from stackhull.apps import custom, vpn
+from stackhull.apps.manifest import ID_RE, secret_label
 from stackhull.core import activity, naming
-from stackhull.lifecycle import credentials_verify, options, records, rotate
+from stackhull.lifecycle import credentials_verify, options, records, rotate, switch_state
 from stackhull.links import reconcile
 from stackhull.links.harvest import qbit_get, qbit_verify
 from stackhull.migrate import v1_probes
@@ -365,3 +366,95 @@ def put_secret(app_id: str, name: str, body: SecretIn, rt: Runtime, response: Re
         accepted(response, job)
         audit()
     return {"app": app_id, "secret": name, "action": body.action, "job_id": job}
+
+
+# -- forget: the stored secrets of an app that is gone --------------------------------------
+
+FORGET_MAX = 200  # far more secrets than one app stores
+FORGET_BLOCKING_SWITCH = (*switch_state.ACTIVE, "rolled_back")  # a rollback or finalize still needs its secrets
+
+
+class ForgettableOut(BaseModel):
+    """The names of the secrets a forget of ``app`` deletes now (never a value)."""
+
+    app: str
+    names: list[str]
+
+
+class ForgetIn(BaseModel):
+    """The names to delete: the list the operator confirmed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    names: list[Annotated[str, Field(max_length=128)]] = Field(min_length=1, max_length=FORGET_MAX)
+
+
+class ForgottenOut(BaseModel):
+    """What a forget deleted; ``skipped`` counts the names sent that are not a stored secret of the app now."""
+
+    app: str
+    removed: list[str]
+    skipped: int
+
+
+def forgettable(rt: Any, app_id: str) -> list[str]:
+    """Return the stored secrets of ``app_id``: the ones it owns and the ones named ``<app_id>.<name>``, sorted.
+
+    App ids never hold a dot, so the name prefix never reaches another app's secrets. Works for an app this release
+    no longer ships: it needs no definition.
+    """
+    prefix = f"{app_id}."
+    return sorted(s.name for s in rt.secrets.list() if s.owner_app == app_id or s.name.startswith(prefix))
+
+
+def _forget_refusal(rt: Any, app_id: str) -> str | None:
+    """Return why the secrets of ``app_id`` must stay, or None when nothing will read them again."""
+    if _installed(rt, app_id):
+        return f"{app_id} is installed; remove it first ({naming.cmd('remove', app_id)})"
+    if app_id == vpn.SHARED_ID:
+        return "these are the shared VPN tunnel's credentials, not an app's"
+    if custom.row_of(rt.db, app_id) is not None:
+        return f"{app_id} is a custom app whose definition still uses these secrets; delete the definition first"
+    if any(rt.runner.list(app_id=app_id, status=s, limit=1) for s in ("queued", "running")):
+        return f"a job of {app_id} is queued or running; try again when it finishes"
+    if any(app_id in (sw.from_app, sw.to_app) for sw in switch_state.list_(rt.db)
+           if sw.state in FORGET_BLOCKING_SWITCH):  # fmt: skip
+        return f"a switch involving {app_id} can still be rolled back or finalized; finish it first"
+    if _migrating(rt, app_id) is not None:
+        return f"an unfinished migration is cutting {app_id} over; finalize or roll it back first"
+    return None
+
+
+def _forget_guard(rt: Any, app_id: str) -> None:
+    _not_migrating(rt)
+    if not ID_RE.match(app_id):
+        raise ApiError(ErrorCode.NOT_FOUND, f"no app {app_id!r}")
+    if why := _forget_refusal(rt, app_id):
+        raise ApiError(ErrorCode.CONFLICT, why, {"app": app_id})
+
+
+@router.get("/apps/{app_id}/credentials/forget", response_model=ForgettableOut)
+def forget_preview(app_id: str, rt: Runtime) -> dict[str, Any]:
+    """Name the stored secrets a forget of a removed app would delete (names only); 409 while they are still needed."""
+    _forget_guard(rt, app_id)
+    return {"app": app_id, "names": forgettable(rt, app_id)}
+
+
+@router.post("/apps/{app_id}/credentials/forget", response_model=ForgottenOut,
+             dependencies=[Depends(require_recent_reauth)], openapi_extra=SENSITIVE)  # fmt: skip
+def forget_credentials(app_id: str, body: ForgetIn, rt: Runtime) -> dict[str, Any]:
+    """Delete the stored secrets of a removed or retired app named in the body; a reinstall generates new ones.
+
+    Refused (409) while the app is installed or anything may still read them. Only a name that is a stored secret
+    of the app now is deleted, so a stale or edited list never removes another app's secret. One activity row per
+    deleted name; never a value.
+    """
+    _forget_guard(rt, app_id)
+    kept, asked = set(forgettable(rt, app_id)), set(body.names)
+    removed: list[str] = []
+    for name in sorted(kept & asked):
+        if rt.secrets.delete(name):  # one row per deletion, so a later failure never hides an earlier one
+            removed.append(name)
+            activity.record(rt.db, actor="operator", action="secret.forget", target=app_id,
+                            detail={"removed": [name]})  # fmt: skip
+    return {"app": app_id, "removed": removed, "skipped": len(asked - kept)}
