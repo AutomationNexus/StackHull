@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ from stackhull.observe.limits import DEFAULT_LIMITS, MIB, Limits, TooLarge, TooS
 from stackhull.render.traefik import AppEdge, render_edge
 
 HUB = {"agent": "hub-a", "site": "s1"}
+NO_DEADLINE = math.inf  # a capacity test opts out of the wall-clock backstop (its own test is separate)
 GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "expected"
 
 
@@ -505,7 +507,8 @@ def test_the_field_budget_covers_a_full_batch_at_the_label_cap():
     own = cap - len(wire.STAMPED_LABELS)  # the agent's own labels; agent and site are stamped on top
     labels = [("__name__", "node_load1")] + [(f"l{i:02d}", f"v{i}") for i in range(own - 1)]
     raw = write_request([time_series(labels, sample(float(n), 1000)) for n in range(ALLOY_BATCH)])
-    assert wire.rewrite_write_request_counted(raw, **HUB)[1] == ALLOY_BATCH
+    # a capacity check, not a timing one: no wall-clock deadline, so a loaded test machine cannot fail it
+    assert wire.rewrite_write_request_counted(raw, **HUB, deadline=NO_DEADLINE)[1] == ALLOY_BATCH
     with pytest.raises(TooLarge):  # one label more is refused by the label cap, not the field budget
         wire.rewrite_write_request(write_request([time_series(labels + [("extra", "x")], sample(1.0, 1000))]), **HUB)
 
@@ -514,9 +517,27 @@ def test_a_full_alloy_sized_push_fits_the_caps():
     """2,000 series of 30 labels and one sample each (Alloy's default batch) decode within the field budget."""
     labels = [("__name__", "node_cpu_seconds_total")] + [(f"label_{i:02d}", f"value-{i:04d}") for i in range(29)]
     raw = write_request([time_series(labels, sample(float(n), 1000)) for n in range(2000)])
-    out, kept = wire.rewrite_write_request_counted(raw, **HUB)
+    out, kept = wire.rewrite_write_request_counted(raw, **HUB, deadline=NO_DEADLINE)  # capacity only, no clock
     assert kept == 2000
-    assert wire.snappy_decode(wire.snappy_encode(raw)) == raw
+    assert wire.snappy_decode(wire.snappy_encode(raw), deadline=NO_DEADLINE) == raw
+
+
+def test_without_a_deadline_argument_the_production_wall_clock_budget_applies(monkeypatch):
+    """The capacity tests opt out of the clock; a caller that passes no deadline still gets ``max_decode_s``."""
+    calls = [0]
+
+    def clock():  # the first read sets the deadline, every later read is far past it
+        calls[0] += 1
+        return 0.0 if calls[0] == 1 else DEFAULT_LIMITS.max_decode_s + 1.0
+
+    monkeypatch.setattr(wire.time, "monotonic", clock)
+    labels = [("__name__", "node_cpu_seconds_total")] + [(f"label_{i:02d}", f"value-{i:04d}") for i in range(29)]
+    raw = write_request([time_series(labels, sample(float(n), 1000)) for n in range(2000)])
+    with pytest.raises(TooSlow, match="took too long"):
+        wire.rewrite_write_request_counted(raw, **HUB)
+    calls[0] = 0
+    with pytest.raises(TooSlow, match="took too long"):
+        wire.snappy_decode(varint(1 + 4 * 5000) + b"\x00a" + b"\x01\x01" * 5000)  # 5,001 literals and copies
 
 
 # ------------------------------------------------------------------------------------------ token lookup cache
