@@ -515,7 +515,7 @@ def test_a_federation_role_or_hub_change_queues_an_observe_sync_and_other_edits_
 
 def test_a_role_change_to_or_from_hub_redeploys_an_installed_prometheus(api, monkeypatch):
     calls = []
-    monkeypatch.setattr(api.rt.runner, "submit", lambda kind, params, **kw: calls.append((kind, params, kw)) or 1)
+    monkeypatch.setattr(api.rt.runner, "submit", lambda kind, params, **kw: (kind == "app.redeploy" and calls.append((kind, params, kw))) or 1)
     monkeypatch.setattr(api.rt.docker, "inspect_container", lambda name: {"State": {"Running": True}})
     c = api.client()
     assert c.put("/api/settings/federation", json={"role": "hub"}).status_code == 200
@@ -534,7 +534,7 @@ def test_a_role_change_to_or_from_hub_redeploys_an_installed_prometheus(api, mon
 
 def test_a_role_change_never_starts_a_stopped_prometheus(api, monkeypatch):
     calls = []
-    monkeypatch.setattr(api.rt.runner, "submit", lambda kind, params, **kw: calls.append((kind, params, kw)) or 1)
+    monkeypatch.setattr(api.rt.runner, "submit", lambda kind, params, **kw: (kind == "app.redeploy" and calls.append((kind, params, kw))) or 1)
     records.upsert_app(api.rt.db, "prometheus", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "prometheus", 1)
     for state in ({"State": {"Running": False}}, None):

@@ -185,7 +185,7 @@ def test_the_datasource_counts_only_while_it_is_provisioned(text, linked):
 def _rules_rt(monkeypatch, *, installed=("prometheus",), agents=()):
     monkeypatch.setattr(records, "installed_apps", lambda db: list(installed))
     observe = SimpleNamespace(agents=list(agents), agent_silent_s=180)
-    return SimpleNamespace(db=None, settings=SimpleNamespace(observe=observe))
+    return SimpleNamespace(db=None, settings=SimpleNamespace(observe=observe, site=SimpleNamespace(id="hub")))
 
 
 def test_no_rules_without_the_datasource_prometheus_or_an_agent(monkeypatch):
