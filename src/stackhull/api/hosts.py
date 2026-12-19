@@ -61,6 +61,10 @@ class HostPolicy:
     def _panel_name(self, name: str) -> bool:
         return bool(self.domain and name == f"{self.panel_host}.{self.domain}") or name in self.panel_hosts
 
+    def panel_name(self, header: str | None) -> bool:
+        """Return True when a ``Host`` header names the panel (the panel host or an ``edge.panel_hosts`` entry)."""
+        return bool(header) and self._panel_name(split_host(header)[0])
+
     def ingest_only(self, header: str | None, scope: Scope) -> bool:
         """Return True when the request names an ingest host (bridge listener only) that is not a panel name.
 

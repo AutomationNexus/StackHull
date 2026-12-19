@@ -1,8 +1,10 @@
-"""The bridge listener records a refused private peer; the doctor names it as a panel proxy to trust."""
+"""The bridge listener records a refused panel request; the doctor names the peer as a panel proxy to trust."""
 
 from __future__ import annotations
 
+import ipaddress
 import time
+from types import SimpleNamespace
 
 import pytest
 from _api_helpers import BRIDGE, make_api
@@ -11,7 +13,8 @@ from stackhull.api import auth as api_auth
 from stackhull.core import bridge_refusals, runtime_state
 from stackhull.core.checks import run_checks
 
-LAN_PROXY = "10.10.10.100"  # the host's own LAN address after Docker's MASQUERADE
+LAN_PROXY = "192.168.1.100"  # the host's own LAN address after Docker's MASQUERADE
+PANEL = {"Host": "panel.example.net"}
 
 
 @pytest.fixture(autouse=True)
@@ -23,18 +26,23 @@ def _clean():
 
 
 def doctor(rt):
-    return [r for r in run_checks(rt.check_context, phase="doctor", ids=[bridge_refusals.CHECK_ID])]
+    return run_checks(rt.check_context, phase="doctor", ids=[bridge_refusals.CHECK_ID])
 
 
-def test_a_refused_panel_request_is_stored_and_the_doctor_names_the_command(cli):
+def panel_api(cli):
     api = make_api(cli)
     api_auth.set_peer_source(lambda: frozenset({"172.30.0.7"}))
     api.rt.store.update("edge", {"panel_hosts": ["panel.example.net"]}, actor="operator")
+    return api
+
+
+def test_a_refused_panel_request_is_stored_and_the_doctor_names_the_command(cli):
+    api = panel_api(cli)
     proxy = api.client(base=BRIDGE, peer=(LAN_PROXY, 40000), token=False)
     for _ in range(3):
-        assert proxy.get("/", headers={"Host": "panel.example.net"}).status_code == 403
-    stored = runtime_state.get(api.rt.db, bridge_refusals.KEY)
-    assert set(stored) == {LAN_PROXY}  # the first refusal is written; the rest wait for the next window
+        assert proxy.get("/", headers=PANEL).status_code == 403
+    bridge_refusals.join()
+    assert set(runtime_state.get(api.rt.db, bridge_refusals.KEY)) == {LAN_PROXY}
     [res] = doctor(api.rt)
     assert res.status == "warn" and LAN_PROXY in res.summary
     assert f"`hull edge panel-proxy add {LAN_PROXY}`" in res.hint
@@ -44,38 +52,52 @@ def test_a_refused_panel_request_is_stored_and_the_doctor_names_the_command(cli)
     assert res.status == "ok"  # trusted now: nothing to suggest (the trust itself: test_api_bridge_allowlist)
 
 
+def test_a_refusal_for_a_non_panel_host_is_not_recorded(cli):
+    api = panel_api(cli)
+    peer = api.client(base=BRIDGE, peer=(LAN_PROXY, 40000), token=False)
+    assert peer.get("/api/system/info").status_code in (400, 403)  # the listener's own address as Host
+    assert peer.get("/api/system/info", headers={"Host": "other.example.net"}).status_code in (400, 403)
+    bridge_refusals.join()
+    assert bridge_refusals._pending == {}
+    assert runtime_state.get(api.rt.db, bridge_refusals.KEY) is None
+
+
 def test_no_panel_host_means_no_report(cli):
     api = make_api(cli)
     runtime_state.put(api.rt.db, bridge_refusals.KEY, {LAN_PROXY: {"count": 4, "last": time.time()}})
     assert doctor(api.rt) == []
 
 
-def test_old_malformed_and_container_peers_are_not_suggested(cli):
-    api = make_api(cli)
-    api.rt.store.update("edge", {"panel_hosts": ["panel.example.net"]}, actor="operator")
-    net = api.rt.settings.network
+def test_a_stack_network_peer_is_never_suggested(cli):
+    api = panel_api(cli)
+    api.rt.db.connection().execute(
+        "INSERT INTO stack_networks (stack, network, v4_subnet, v4_gateway, created_at) VALUES (?,?,?,?,?)",
+        ("media", "stackhull-media", "172.20.5.0/24", "172.20.5.1", "2026-12-20T00:00:00Z"))
     now = time.time()
-    record = {"10.10.10.50": {"count": 9, "last": now - 2 * bridge_refusals.RECENT_SECONDS},  # too old
-              "not-an-ip": {"count": 9, "last": now}, "10.10.10.51": "garbage"}
-    if net.v4_subnet is not None:
-        hosts = list(net.v4_subnet.hosts())
-        record[str(hosts[5])] = {"count": 9, "last": now}  # an app container on the core bridge
-    runtime_state.put(api.rt.db, bridge_refusals.KEY, record)
+    runtime_state.put(api.rt.db, bridge_refusals.KEY, {
+        "172.20.5.9": {"count": 9, "last": now},  # an app container on a stack network
+        "172.20.5.1": {"count": 9, "last": now},  # that network's gateway
+        "192.168.1.50": {"count": 9, "last": now - 2 * bridge_refusals.RECENT_SECONDS},  # too old
+        "192.168.1.51": "garbage", "not-an-ip": {"count": 9, "last": now}})
     [res] = doctor(api.rt)
-    assert res.status == "ok"
+    assert res.status == "ok", res.summary
 
 
-def test_the_core_gateway_is_still_suggested():
-    from types import SimpleNamespace
-
-    import ipaddress
-
-    settings = SimpleNamespace(
-        edge=SimpleNamespace(panel_proxies=[]),
-        network=SimpleNamespace(v4_subnet=ipaddress.ip_network("10.89.0.0/24"), v4_gateway=None, extra_networks=[]))
+def test_gateways_and_core_addresses_are_never_suggested():
+    settings = SimpleNamespace(edge=SimpleNamespace(panel_proxies=[]))
+    subnets = [ipaddress.ip_network("10.89.0.0/24")]
     now = time.time()
-    record = {"10.89.0.1": {"count": 2, "last": now}, "10.89.0.9": {"count": 5, "last": now}}
-    assert bridge_refusals.refused_proxies(settings, record, now=now) == [("10.89.0.1", 2)]
+    record = {"10.89.0.1": {"count": 2, "last": now}, "10.89.0.9": {"count": 5, "last": now},
+              "172.16.4.2": {"count": 1, "last": now}}
+    assert bridge_refusals.refused_proxies(settings, record, subnets, now=now) == [("172.16.4.2", 1)]
+
+
+def test_a_corrupt_stored_record_is_reset_on_the_next_write(cli):
+    api = make_api(cli)
+    runtime_state.put(api.rt.db, bridge_refusals.KEY, ["not", "a", "mapping"])
+    assert bridge_refusals.note(LAN_PROXY) is True
+    assert bridge_refusals.flush(api.rt.db) is True
+    assert set(runtime_state.get(api.rt.db, bridge_refusals.KEY)) == {LAN_PROXY}
 
 
 def test_note_is_bounded_and_ignores_unusable_peers():
@@ -83,14 +105,24 @@ def test_note_is_bounded_and_ignores_unusable_peers():
     assert bridge_refusals.note("127.0.0.1") is False
     assert bridge_refusals.note("169.254.1.1") is False
     for i in range(bridge_refusals.MAX_PEERS + 10):
-        bridge_refusals.note(f"10.0.{i}.1")
+        bridge_refusals.note(f"172.16.{i}.1")
     assert len(bridge_refusals._pending) == bridge_refusals.MAX_PEERS
 
 
-def test_a_failing_write_does_not_raise():
-    class Broken:
-        def connection(self):
-            raise RuntimeError("database is locked")
+def test_a_failing_write_keeps_the_counts_and_the_403(cli, monkeypatch):
+    api = panel_api(cli)
+    attempts = []
 
-    assert bridge_refusals.note(LAN_PROXY) is True
-    bridge_refusals.flush(Broken())  # logged, never raised
+    def broken(db, key, value):
+        attempts.append(key)
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(runtime_state, "put", broken)
+    proxy = api.client(base=BRIDGE, peer=(LAN_PROXY, 40000), token=False)
+    assert proxy.get("/", headers=PANEL).status_code == 403
+    bridge_refusals.join()
+    assert attempts == [bridge_refusals.KEY]  # the write was tried, failed, and was swallowed
+    assert bridge_refusals._pending == {LAN_PROXY: 1}  # kept for the next window
+    assert proxy.get("/", headers=PANEL).status_code == 403  # inside the window: no second write yet
+    bridge_refusals.join()
+    assert attempts == [bridge_refusals.KEY] and bridge_refusals._pending == {LAN_PROXY: 2}

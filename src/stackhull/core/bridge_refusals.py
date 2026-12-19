@@ -5,9 +5,10 @@ Notes
 A reverse proxy that forwards the panel to the bridge listener must be a trusted peer (``hull-traefik`` or
 ``edge.panel_proxies``); anyone else gets a 403 outside the bridge allowlist. Docker can rewrite a host-local
 proxy's traffic to the host's own LAN address (a nat MASQUERADE on the core subnet), so the peer the panel sees
-is not always the address an operator expects. The bridge middleware notes each refused non-public IPv4 peer in
-memory and writes a small summary to ``runtime_state`` at most once per ``FLUSH_SECONDS`` (``hull doctor`` runs
-in its own process, so it reads the stored summary). The check only reports; it never trusts an address.
+is not always the address an operator expects. The bridge middleware notes a refused non-public IPv4 peer that
+asked for a panel host name, in memory, and a background thread writes a small summary to ``runtime_state`` at
+most once per ``FLUSH_SECONDS`` (``hull doctor`` runs in its own process, so it reads the stored summary). The
+check only reports; it never trusts an address, and never names one inside a subnet StackHull stores.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import ipaddress
 import logging
 import threading
 import time
+from types import SimpleNamespace
 from typing import Any
 
 from stackhull.core import naming, runtime_state
@@ -33,6 +35,8 @@ MAX_PEERS = 16  # stored and pending peers are capped: a noisy container cannot 
 _lock = threading.Lock()
 _pending: dict[str, int] = {}
 _last_flush = float("-inf")
+_flushing = False
+_thread: threading.Thread | None = None
 
 
 def _usable(peer: str) -> bool:
@@ -45,86 +49,125 @@ def _usable(peer: str) -> bool:
     except ValueError:
         return False
     return not addr.is_global and not (addr.is_loopback or addr.is_link_local or addr.is_unspecified
-                                    or addr.is_multicast or addr.is_reserved)
+                                       or addr.is_multicast or addr.is_reserved)
 
 
 def note(peer: str) -> bool:
-    """Count one refused request from ``peer``; return True when a ``flush`` is due."""
+    """Count one refused request from ``peer``; return True (once per window) when a flush should be scheduled."""
+    global _flushing
     if not _usable(peer):
         return False
     with _lock:
         if peer in _pending or len(_pending) < MAX_PEERS:
             _pending[peer] = _pending.get(peer, 0) + 1
-        return bool(_pending) and time.monotonic() - _last_flush >= FLUSH_SECONDS
+        if _flushing or not _pending or time.monotonic() - _last_flush < FLUSH_SECONDS:
+            return False
+        _flushing = True
+        return True
 
 
-def flush(db: Any, *, now: float | None = None) -> None:
-    """Merge the pending counts into the stored record (blocking: call it off the event loop)."""
-    global _last_flush
-    with _lock:
-        if not _pending or time.monotonic() - _last_flush < FLUSH_SECONDS:
-            return
-        taken = dict(_pending)
-        _pending.clear()
-        _last_flush = time.monotonic()
-    stamp = time.time() if now is None else now
+def schedule(db: Any) -> None:
+    """Write the pending counts on a daemon thread: the refused request never waits for the database."""
+    global _thread
+    _thread = threading.Thread(target=flush, args=(db,), name="bridge-refusals", daemon=True)
+    _thread.start()
+
+
+def join(timeout: float = 5.0) -> None:
+    """Wait for a scheduled write (tests)."""
+    if _thread is not None:
+        _thread.join(timeout)
+
+
+def _stored(db: Any) -> dict[str, dict[str, float]]:
+    """Return the stored record with every malformed row dropped (a corrupt record reads as empty)."""
     try:
-        stored = runtime_state.get(db, KEY)
-        record = {k: v for k, v in (stored or {}).items()
-                  if isinstance(v, dict) and stamp - float(v.get("last", 0)) < KEEP_SECONDS}
-        for peer, count in taken.items():
-            old = record.get(peer) or {}
-            record[peer] = {"count": int(old.get("count", 0)) + count, "last": stamp}
-        newest = sorted(record.items(), key=lambda kv: kv[1]["last"], reverse=True)[:MAX_PEERS]
-        runtime_state.put(db, KEY, dict(newest))
+        raw = runtime_state.get(db, KEY)
+    except ValueError:  # undecodable JSON: start again
+        return {}
+    out: dict[str, dict[str, float]] = {}
+    for peer, row in (raw if isinstance(raw, dict) else {}).items():
+        try:
+            out[str(peer)] = {"count": int(row["count"]), "last": float(row["last"])}
+        except (TypeError, KeyError, ValueError):
+            continue
+    return out
+
+
+def flush(db: Any, *, now: float | None = None) -> bool:
+    """Merge the pending counts into the stored record; on a failed write they stay pending for the next window."""
+    global _last_flush, _flushing
+    with _lock:
+        taken = dict(_pending)
+    stamp = time.time() if now is None else now
+    ok = False
+    try:
+        if taken:
+            record = {k: v for k, v in _stored(db).items() if stamp - v["last"] < KEEP_SECONDS}
+            for peer, count in taken.items():
+                record[peer] = {"count": record.get(peer, {}).get("count", 0) + count, "last": stamp}
+            newest = sorted(record.items(), key=lambda kv: kv[1]["last"], reverse=True)[:MAX_PEERS]
+            runtime_state.put(db, KEY, dict(newest))
+        ok = True
     except Exception as exc:  # a locked database must never break the 403; the next window retries
         log.warning("could not record a refused bridge peer: %s", type(exc).__name__)
+    finally:
+        with _lock:
+            if ok:
+                for peer, count in taken.items():  # keep what arrived while writing
+                    left = _pending.get(peer, 0) - count
+                    if left > 0:
+                        _pending[peer] = left
+                    else:
+                        _pending.pop(peer, None)
+            _last_flush, _flushing = time.monotonic(), False
+    return ok
 
 
 def reset() -> None:
     """Forget the pending counts (tests)."""
-    global _last_flush
+    global _last_flush, _flushing
+    join()
     with _lock:
         _pending.clear()
-        _last_flush = float("-inf")
+        _last_flush, _flushing = float("-inf"), False
 
 
-def _container_nets(settings: Any) -> tuple[list[Any], set[str]]:
-    """Return the StackHull Docker subnets (their addresses are containers) and their gateways (the host)."""
-    nets, gateways = [], set()
-    network = getattr(settings, "network", None)
-    for item in [network, *(getattr(network, "extra_networks", None) or [])]:
-        subnet = getattr(item, "v4_subnet", None)
-        if subnet is not None:
-            nets.append(ipaddress.ip_network(str(subnet), strict=False))
-            gateway = getattr(item, "v4_gateway", None)
-            gateways.add(str(gateway) if gateway is not None else str(next(nets[-1].hosts(), "")))
-    return nets, gateways
+def _stackhull_subnets(settings: Any, db: Any) -> list[Any]:
+    """Return every IPv4 subnet StackHull stores (core, extra, stack, sidecar); gateways included in them."""
+    from stackhull.net.ipam import stored_subnets  # net imports the API-free core
+
+    nets = [n for _, n in stored_subnets(SimpleNamespace(settings=settings), db.connection()) if n.version == 4]
+    gateway = getattr(getattr(settings, "network", None), "v4_gateway", None)
+    if gateway is not None:
+        nets.append(ipaddress.ip_network(f"{gateway}/32"))
+    return nets
 
 
-def refused_proxies(settings: Any, record: dict[str, Any] | None, *, now: float | None = None) -> list[tuple[str, int]]:
-    """Return ``(address, count)`` for recent refusals from an untrusted, non-container, non-public peer."""
+def refused_proxies(settings: Any, record: dict[str, Any] | None, subnets: list[Any], *,
+                    now: float | None = None) -> list[tuple[str, int]]:  # fmt: skip
+    """Return ``(address, count)`` for recent refusals from an untrusted, non-public peer outside ``subnets``."""
     stamp = time.time() if now is None else now
     trusted = {str(a) for a in getattr(settings.edge, "panel_proxies", None) or ()}
-    nets, gateways = _container_nets(settings)
     out = []
     for peer, row in (record or {}).items():
-        if not isinstance(row, dict) or stamp - float(row.get("last", 0)) >= RECENT_SECONDS:
+        try:
+            last, count = float(row["last"]), int(row["count"])
+        except (TypeError, KeyError, ValueError):
             continue
-        if peer in trusted or not _usable(peer):
+        if stamp - last >= RECENT_SECONDS or peer in trusted or not _usable(peer):
             continue
-        addr = ipaddress.IPv4Address(peer)
-        if peer not in gateways and any(addr in net for net in nets):
-            continue  # an app container: the allowlist is for it, never suggest trusting it
-        out.append((peer, int(row.get("count", 0))))
+        if any(ipaddress.IPv4Address(peer) in net for net in subnets):
+            continue  # a container or a gateway: the allowlist is for it, never suggest trusting it
+        out.append((peer, count))
     return sorted(out, key=lambda pc: (-pc[1], pc[0]))
 
 
 def check_panel_proxy_refused(ctx: CheckContext) -> CheckResult | None:
-    """Warn when the panel is served through a reverse proxy and the bridge listener refused a private peer."""
+    """Warn when the panel is served through a reverse proxy and the bridge listener refused a non-public peer."""
     if not getattr(ctx.settings.edge, "panel_hosts", None) or ctx.db is None:
         return None  # no forwarded panel host: a refused peer is not a panel proxy
-    found = refused_proxies(ctx.settings, runtime_state.get(ctx.db, KEY))
+    found = refused_proxies(ctx.settings, _stored(ctx.db), _stackhull_subnets(ctx.settings, ctx.db))
     if not found:
         return CheckResult(CHECK_ID, "ok", "the bridge listener refused no proxy address in the last hour")
     addr, count = found[0]

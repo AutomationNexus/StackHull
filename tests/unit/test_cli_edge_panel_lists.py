@@ -20,24 +20,24 @@ def proxies(cli):
 def test_panel_proxy_add_list_rm_round_trip(run, capsys):
     assert run.run("edge", "panel-proxy", "list") == 0
     assert "no panel proxy is configured" in capsys.readouterr().out
-    assert run.run("edge", "panel-proxy", "add", "10.10.10.100") == 0
-    assert "panel proxy 10.10.10.100 added" in capsys.readouterr().out
-    assert proxies(run) == ["10.10.10.100"]
-    assert run.run("edge", "panel-proxy", "add", " 10.10.10.100 ") == 0  # idempotent; spaces trimmed
+    assert run.run("edge", "panel-proxy", "add", "192.168.1.100") == 0
+    assert "panel proxy 192.168.1.100 added" in capsys.readouterr().out
+    assert proxies(run) == ["192.168.1.100"]
+    assert run.run("edge", "panel-proxy", "add", " 192.168.1.100 ") == 0  # idempotent; spaces trimmed
     assert "already a panel proxy" in capsys.readouterr().out
     assert run.run("edge", "panel-proxy", "add", "192.168.1.20") == 0
     capsys.readouterr()
     assert run.run("edge", "panel-proxy", "list", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == {"panel_proxies": ["10.10.10.100", "192.168.1.20"]}
-    assert run.run("edge", "panel-proxy", "rm", "10.10.10.100") == 0
+    assert json.loads(capsys.readouterr().out) == {"panel_proxies": ["192.168.1.100", "192.168.1.20"]}
+    assert run.run("edge", "panel-proxy", "rm", "192.168.1.100") == 0
     assert proxies(run) == ["192.168.1.20"]
     capsys.readouterr()
-    assert run.run("edge", "panel-proxy", "rm", "10.10.10.100") == 0  # idempotent
+    assert run.run("edge", "panel-proxy", "rm", "192.168.1.100") == 0  # idempotent
     assert "nothing to remove" in capsys.readouterr().out
     assert proxies(run) == ["192.168.1.20"]
 
 
-@pytest.mark.parametrize("bad", ["10.10.10", "300.1.1.1", "2001:db8::1", "proxy.example.com", "010.1.1.1"])
+@pytest.mark.parametrize("bad", ["192.168.1", "300.1.1.1", "2001:db8::1", "proxy.example.com", "010.1.1.1"])
 def test_panel_proxy_add_refuses_a_non_ipv4_before_calling_the_api(run, capsys, bad):
     assert run.run("edge", "panel-proxy", "add", bad) == 2
     assert "is not an IPv4 address" in capsys.readouterr().err
@@ -53,7 +53,7 @@ def test_panel_proxy_add_surfaces_the_api_validation_error(run, capsys):
 
 def test_panel_proxy_add_keeps_the_other_edge_settings(run):
     run.rt.store.update("edge", {"panel_hosts": ["panel.example.com"], "raw_tcp": True}, actor="operator")
-    assert run.run("edge", "panel-proxy", "add", "10.10.10.100") == 0
+    assert run.run("edge", "panel-proxy", "add", "192.168.1.100") == 0
     edge = run.rt.settings.edge
     assert edge.panel_hosts == ["panel.example.com"] and edge.raw_tcp is True
 
