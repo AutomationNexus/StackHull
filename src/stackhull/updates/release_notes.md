@@ -8,6 +8,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 - Fixed: the hub's ingest refused Grafana Alloy's log pushes (sent snappy-compressed) with 415, so agents' logs were dropped while their metrics arrived. Upgrade the hub to receive logs; agents need no change.
 - Fixed: the "Guest stopped that starts at boot" alert failed with a duplicate-series error when two Proxmox nodes had a guest with the same VM id. It now matches guests per agent.
+- Fixed: Links' Take over now replaces a conflicting slot in Maintainerr, Bazarr, Jackett and Tautulli instead of failing with the same conflict.
 
 ## 2.0.0
 
