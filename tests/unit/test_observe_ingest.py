@@ -317,9 +317,10 @@ def _names(snappy_body):
     return [v for k, v in _labels(snappy_body) if k == "__name__"]
 
 
-def _receipt_body():
-    series = [time_series([("__name__", n), ("observe_agent", "pve-b"), ("observe_site", "home")], sample(1.0, 1000))
-              for n in RECEIPTS]  # fmt: skip
+def _receipt_body(*extra):
+    """Both receipt series (``extra`` labels added, e.g. the job) and a site daemon family."""
+    series = [time_series(sorted([("__name__", n), ("observe_agent", "pve-b"), ("observe_site", "home"), *extra]),
+                          sample(1.0, 1000)) for n in RECEIPTS]  # fmt: skip
     series.append(time_series([("__name__", "hull_build_info"), ("version", "2.0.0")], sample(1.0, 1000)))
     return wire.snappy_encode(write_request(series))
 
@@ -341,8 +342,23 @@ def test_the_hubs_own_site_agent_keeps_its_receipt_series(hub):
     registry.add(hub.rt.store, {"id": "hub-site", "name": "Hub", "kind": "site", "site": "hub-site"},
                  actor="operator")  # fmt: skip
     own = tokens.mint(hub.rt.db, "hub-site")
-    assert hub.push(token=own.token, body=_receipt_body()).status_code == 204
+    assert hub.push(token=own.token, body=_receipt_body(("job", "prometheus.scrape.daemon"))).status_code == 204
     assert _names(hub.sent["metrics"][0]) == [*RECEIPTS, "hull_build_info"]
+
+
+def test_the_hubs_own_agent_drops_receipt_series_from_any_scrape_but_its_daemon(hub):
+    """An exporter the hub's own agent scrapes for the operator cannot fake or hide another agent's receipts."""
+    hub.rt.store.update("site", {"id": "hub-site"}, actor="operator")
+    registry.add(hub.rt.store, {"id": "hub-site", "name": "Hub", "kind": "site", "site": "hub-site"},
+                 actor="operator")  # fmt: skip
+    own = tokens.mint(hub.rt.db, "hub-site")
+    bodies = (_receipt_body(("job", "prometheus.scrape.scrape_lan"), ("hull_target", "lan")),  # an operator scrape
+              _receipt_body(("job", "prometheus.scrape.daemon"), ("hull_target", "lan")),  # even under the job
+              _receipt_body(("job", "prometheus.scrape.scrape_lan")),  # another job, no target label
+              _receipt_body())  # no job at all
+    for i, body in enumerate(bodies):
+        assert hub.push(token=own.token, body=body).status_code == 204
+        assert _names(hub.sent["metrics"][i]) == ["hull_build_info"]
 
 
 def _migrated(hub, **extra):

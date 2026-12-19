@@ -549,10 +549,12 @@ def _hub_series(name: str, hub: str | None) -> str:
     """Return ``name`` read from the hub's own daemon only: its direct scrape, or its own agent's push of it.
 
     The direct scrape (``SCRAPE_JOB``) has no ``agent`` label; the hub's own site agent pushes them stamped
-    ``agent``/``site`` = its site id. No other source counts, whatever series reach the store.
+    ``agent``/``site`` = its site id, from its daemon scrape (``AGENT_DAEMON_JOB``, no ``hull_target``). No other
+    source counts, whatever series reach the store.
     """
     direct = f'{name}{{job="{naming.SCRAPE_JOB}",agent=""}}'
-    return f'{direct} or {name}{{agent="{hub}",site="{hub}"}}' if hub else direct
+    pushed = f'{name}{{job="{naming.AGENT_DAEMON_JOB}",agent="{hub}",site="{hub}",hull_target=""}}'
+    return f"{direct} or {pushed}" if hub else direct
 
 
 def agent_silent_expr(silent_s: int, hub: str | None = None) -> str:

@@ -177,6 +177,25 @@ def test_write_request_drops_a_series_by_name_prefix_and_checks_it_first():
             wire.rewrite_write_request(raw, **HUB, drop_prefixes=bad)
 
 
+def test_write_request_keeps_a_dropped_family_only_from_the_named_job_without_a_target():
+    def series(*extra):
+        return time_series(sorted([("__name__", "hull_observe_agent_expected"), *extra]), sample(1.0, 5))
+
+    daemon = series(("job", "prometheus.scrape.daemon"))
+    scraped = series(("hull_target", "lan"), ("job", "prometheus.scrape.daemon"))
+    other = series(("job", "prometheus.scrape.scrape_lan"))
+    raw = write_request([daemon, scraped, other, series()])
+    out = wire.rewrite_write_request(raw, **HUB, drop_prefixes=("hull_observe_",), keep_job="prometheus.scrape.daemon")
+    assert [dict(labels).get("job") for labels, _ in _series(out)] == ["prometheus.scrape.daemon"]
+    assert len(_series(wire.rewrite_write_request(raw, **HUB, drop_prefixes=("hull_observe_",)))) == 0
+    snappy = wire.rewrite_remote_write(wire.snappy_encode(raw), **HUB, drop_prefixes=("hull_observe_",),
+                                       keep_job="prometheus.scrape.daemon")  # fmt: skip
+    assert len(_series(wire.snappy_decode(snappy))) == 1
+    for bad in ("", 5, "x" * 129):
+        with pytest.raises(ValueError):
+            wire.rewrite_write_request(raw, **HUB, drop_prefixes=("hull_observe_",), keep_job=bad)
+
+
 def test_rewrite_remote_write_round_trip():
     raw = write_request([time_series([("__name__", "up")], sample(1.0, 5))])
     out = wire.rewrite_remote_write(wire.snappy_encode(raw), **HUB)

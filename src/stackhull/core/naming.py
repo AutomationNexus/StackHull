@@ -130,6 +130,9 @@ def metric(name: str) -> str:
 
 METRIC_APP_LABEL = metric("app")
 SCRAPE_JOB = f"{PREFIX}daemon"
+# a site agent's Alloy scrape of its own daemon (``observe.agent_config`` pins its ``job_name`` to this, Alloy's
+# default for the component): the one pushed job the hub's own agent may carry the hub's receipt series in
+AGENT_DAEMON_JOB = "prometheus.scrape.daemon"
 SCRAPE_USER = TAG
 
 

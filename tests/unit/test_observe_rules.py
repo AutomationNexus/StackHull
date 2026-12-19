@@ -128,9 +128,10 @@ BARE_WORDS = {"bool", "count", "min", "max", "time"}  # operators and functions;
 
 
 def _hub_only(name: str, hub: str | None) -> str:
-    """The receipt series read from the hub's own daemon only: its direct scrape, or its own agent's push."""
+    """The receipt series read from the hub's own daemon only: its direct scrape, or its own agent's push of its daemon scrape."""
     direct = f'{name}{{job="hull-daemon",agent=""}}'
-    return f'{direct} or {name}{{agent="{hub}",site="{hub}"}}' if hub else direct
+    pushed = f'{name}{{job="prometheus.scrape.daemon",agent="{hub}",site="{hub}",hull_target=""}}'
+    return f"{direct} or {pushed}" if hub else direct
 
 
 def _agent_silent(expr: str, pushed: dict, expected: dict, now: float, hub: str | None = None) -> dict:

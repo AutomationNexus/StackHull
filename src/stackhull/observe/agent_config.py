@@ -28,6 +28,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from stackhull.api.hosts import INGEST_LOGS_PATH, INGEST_METRICS_PATH
+from stackhull.core import naming
 from stackhull.core.settings import AGENT_SCRAPE_PATHS
 
 TOKEN_ENV = "HULL_INGEST_TOKEN"  # the only name the push token is ever referred to by
@@ -313,6 +314,7 @@ def _site(agent: Any, refs: _Refs, daemon: str | None) -> str:
     token = refs.ref(DAEMON_TOKEN_ENV, DAEMON_CRED)
     return (f'prometheus.scrape "daemon" {{\n  targets         = [{{"__address__" = {target}, '
             f'"host" = {river_string(_slug(agent.id))}}}]\n'
+            f"  job_name        = {river_string(naming.AGENT_DAEMON_JOB)}\n"
             f"  metrics_path    = {river_string(DAEMON_PATH)}\n  scrape_interval = {_interval(None)}\n"
             "  forward_to      = [prometheus.remote_write.hub.receiver]\n\n"
             f'  authorization {{\n    type        = "Bearer"\n    credentials = {token}\n  }}\n}}\n')  # fmt: skip

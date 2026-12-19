@@ -6,7 +6,8 @@ These two routes are public (``deps.PUBLIC_ROUTES``): no session, no SSO, no CSR
 only credential is an agent's bearer token (``observe.auth``), and the agent's identity (its id and site) comes
 from the token's record alone; a client's own ``agent``/``site`` labels are dropped and the hub's stamped
 (``observe.wire``). A metric series of a family only the hub's own daemon exports (``HUB_ONLY_PREFIXES``) is
-dropped from every push but the hub's own site agent's. Each request is checked in a fixed order, and nothing about
+dropped from every push, but for the hub's own site agent's scrape of its daemon (``naming.AGENT_DAEMON_JOB``, no
+``hull_target`` label): an exporter that agent scrapes cannot carry them either. Each request is checked in a fixed order, and nothing about
 the body is looked at before the caller is known:
 
 1. 401 (``WWW-Authenticate: Bearer``) at once, on the event loop, when the ``Authorization`` header is missing or
@@ -301,9 +302,10 @@ def _metrics(rt: Any, agent: _Agent, body: bytes, charges: _Charges) -> int:
     deadline = wire.decode_deadline(DEFAULT_LIMITS)  # one budget for the snappy and the protobuf stage
     raw = wire.snappy_decode(body, max_output=DEFAULT_LIMITS.max_decompressed_bytes,
                             max_ops=DEFAULT_LIMITS.max_snappy_ops, deadline=deadline)
-    drop = () if agent.hub_own else HUB_ONLY_PREFIXES  # only the hub's own agent carries the hub's receipt series
+    # only the hub's own agent's scrape of the hub daemon carries the hub's receipt series; its other scrapes do not
+    keep = naming.AGENT_DAEMON_JOB if agent.hub_own else None
     rewritten, samples = wire.rewrite_write_request_counted(raw, agent=agent.id, site=agent.site, deadline=deadline,
-                                                            drop_prefixes=drop)  # fmt: skip
+                                                            drop_prefixes=HUB_ONLY_PREFIXES, keep_job=keep)  # fmt: skip
     _charge(charges, agent.id, "samples", samples, DEFAULT_LIMITS.quota_samples_per_min)
     sinks.forward_metrics(rt, wire.snappy_encode(rewritten))
     return samples

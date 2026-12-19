@@ -3,6 +3,7 @@
 
 prometheus.scrape "daemon" {
   targets         = [{"__address__" = sys.env("HULL_DAEMON_ADDRESS"), "host" = "site-b"}]
+  job_name        = "prometheus.scrape.daemon"
   metrics_path    = "/api/metrics"
   scrape_interval = "60s"
   forward_to      = [prometheus.remote_write.hub.receiver]
