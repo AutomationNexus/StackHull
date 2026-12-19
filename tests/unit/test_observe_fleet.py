@@ -16,7 +16,7 @@ from stackhull.observe import fleet, prometheus_login, sinks, state, tokens
 NOW = datetime(2027, 1, 15, 8, 0, 0, tzinfo=UTC).timestamp()
 PASSWORD = "prom-login-not-to-leak"  # noqa: S105 - a test value
 AGENTS = [
-    {"id": "hub", "name": "Hub", "kind": "site", "site": "home"},
+    {"id": "hub", "name": "Hub", "kind": "site", "site": "hub"},
     {"id": "branch", "name": "Branch", "kind": "site", "site": "branch"},
     {"id": "pve-a", "name": "Proxmox A", "kind": "node", "site": "home"},
     {"id": "spare", "name": "Spare", "kind": "site", "site": "spare", "expected": False},

@@ -16,7 +16,7 @@ GOLDEN = Path(__file__).parent / "golden_observe_agent"
 HUB = "https://hub.example.com"
 LOCAL = "http://loki:3100/loki/api/v1/push"
 DAEMON = "172.30.0.1:8443"
-SITE = {"id": "site-b", "name": "Site B", "kind": "site", "site": "b",
+SITE = {"id": "site-b", "name": "Site B", "kind": "site", "site": "site-b",
         "probes": [{"id": "panel", "module": "http", "target": "https://panel.example.com/"}]}  # fmt: skip
 NODE = {"id": "pve-a", "name": "A", "kind": "node", "site": "home"}
 BOTH = f"forward_to    = [loki.write.{naming.ALLOY_COMPONENT}.receiver, loki.write.hub.receiver]"

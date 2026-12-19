@@ -98,7 +98,7 @@ loki.write "hull" {
 }
 
 // Pushed to the StackHull hub as well: rewritten by the observe sync. Edits are overwritten.
-// agent site-b (site) of site b
+// agent site-b (site) of site site-b
 
 local.file "metrics_scrape" {
   filename  = "/etc/alloy/metrics-scrape.cred"
@@ -157,7 +157,7 @@ prometheus.remote_write "hub" {
   // informational only: the hub stamps agent and site from the token
   external_labels = {
     agent = "site-b",
-    site  = "b",
+    site  = "site-b",
   }
 
   endpoint {
@@ -189,7 +189,7 @@ prometheus.remote_write "hub" {
 loki.write "hub" {
   external_labels = {
     agent = "site-b",
-    site  = "b",
+    site  = "site-b",
   }
 
   endpoint {

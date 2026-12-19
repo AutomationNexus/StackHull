@@ -914,7 +914,7 @@ class ObserveAgent(_Group):
     id: str  # the ``agent`` label; settings' site slug rules
     name: str  # what an operator reads; plain text, never a URL
     kind: Literal["node", "site"]
-    site: str  # the ``site`` label every sample from this agent carries
+    site: str  # the ``site`` label every sample from this agent carries (a site agent's: its own id)
     ingest_url: str | None = None  # the hub base URL the agent pushes to, when not the hub's usual one
     expected: bool = True  # off: a silent agent is shown but never alerted on
     # set by the 1.x upgrade on an agent it created unexpected: its first accepted push turns ``expected`` on (once)
@@ -945,6 +945,9 @@ class ObserveAgent(_Group):
             raise ValueError(f"at most {AGENT_PROBES_MAX} probes per agent")
         _unique([s.id for s in self.scrape], "agent scrapes")
         _unique([p.id for p in self.probes], "agent probes")
+        # a site agent is that site: the hub finds its own agent, and the alert rules its series, by id == site
+        if self.kind == "site" and self.site != self.id:
+            raise ValueError(f"site agent {self.id}: its site must be its own id ({self.id})")
         # a site agent's Alloy runs in a container: a loopback address is that container, never the host
         if self.kind == "site" and (any(s.loopback for s in self.scrape) or any(p.loopback for p in self.probes)):
             raise ValueError(f"site agent {self.id}: {OBSERVE_LOOPBACK}")
