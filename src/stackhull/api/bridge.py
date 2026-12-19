@@ -23,6 +23,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from stackhull.api.auth import refresh_peers_forced, trusted_peer
 from stackhull.api.errors import ErrorCode, error_response
 from stackhull.api.hosts import INGEST_PATHS, is_loopback
+from stackhull.core import bridge_refusals
 from stackhull.core.logsetup import warn_limited
 from stackhull.core.redaction import redact
 
@@ -80,6 +81,10 @@ class BridgeAllowlist:
         cut = next((i for i, ch in enumerate(shown) if not ch.isprintable()), len(shown))
         shown = shown[:cut][:100]  # a control character ends the path: no %0a/%1b line forging
         warn_limited(log, f"bridge:{method}:{shown}", "bridge request refused: %s %s from %s", method, shown, peer)
+        if bridge_refusals.note(peer):  # for the doctor's "trust this panel proxy?" hint; never trusts it
+            runtime = getattr(getattr(scope.get("app"), "state", None), "runtime", None)
+            if runtime is not None:
+                await anyio.to_thread.run_sync(bridge_refusals.flush, runtime.db)
         if scope["type"] == "websocket":
             await send({"type": "websocket.close", "code": 1008})
             return
