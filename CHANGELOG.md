@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-19
+
 ### Added
 
 - `hull observe legacy list` and `hull observe legacy purge` (`GET /api/observe/legacy`,

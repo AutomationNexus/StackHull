@@ -4,6 +4,13 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.0.2
+
+- Fixed: node agent install steps now enable Alloy at boot; before, an agent did not come back after its host rebooted. On a host already installed, run `systemctl enable alloy`.
+- Fixed: Loki's operational endpoints (flush, shutdown, log deletion, compactor, ruler and status pages) no longer route through its public domain; its query API, `/ready` and `/metrics` route as before.
+- Fixed: push tokens are masked in logs, job logs, API errors and command output; removing the retired `pve-exporter` now also clears its stuck link and scrape file.
+- New: `hull observe legacy list|purge` deletes the 1.x observe and federation credentials an upgrade kept for rollback, once the upgrade is verified.
+
 ## 2.0.1
 
 - Fixed: the hub's ingest refused Grafana Alloy's log pushes (sent snappy-compressed) with 415, so agents' logs were dropped while their metrics arrived. Upgrade the hub to receive logs; agents need no change.
