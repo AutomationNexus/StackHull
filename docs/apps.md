@@ -470,7 +470,8 @@ reconciles them now. The end-to-end view of what a fresh deployment automates, a
 which app is wired to which, is in [capabilities.md](capabilities.md).
 
 Every app runs in its own compose project. `hull remove <app>` takes the app down and forgets it; its
-config, data and secrets are kept, and it is refused while another app requires it.
+config, data and secrets are kept, and it is refused while another app requires it. Once an app is gone for good,
+`hull credentials forget <app>` deletes its stored secrets (a reinstall then starts with new values).
 
 ## Exposure
 
