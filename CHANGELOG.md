@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-19
+
 ### Added
 
 - `hull credentials forget <app>` (`GET` and `POST /api/apps/{app}/credentials/forget`) deletes the stored
