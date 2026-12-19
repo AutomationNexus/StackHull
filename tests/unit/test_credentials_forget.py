@@ -134,12 +134,15 @@ def test_an_id_that_is_no_app_finds_nothing(papi):
 
 def _retired_v1_app(rt):
     shipped = {m.id for m in rt.registry.all()}
-    return next(i for i in sorted(cred_router.V1_APP_IDS) if i not in shipped and records.get_app(rt.db, i) is None)
+    return next((i for i in sorted(cred_router.V1_APP_IDS) if i not in shipped and records.get_app(rt.db, i) is None),
+                None)  # fmt: skip
 
 
 def test_a_retired_v1_app_with_only_ownerless_secrets_is_found_and_forgotten(papi):
     rt = papi.rt
     app = _retired_v1_app(rt)
+    if app is None:
+        pytest.skip("every 1.x app id is shipped by this fixture registry")
     rt.secrets.set(f"{app}.api_key", VALUE, kind="api_key")  # what a v1 migration copies: no owner
     path = f"/api/apps/{app}/credentials/forget"
     c = papi.client()
@@ -228,6 +231,7 @@ BLOCKERS = {
                                 "app.switch.finalize"),
     "queued restore of it": (_job("queued", "backup.restore", APP, {"set": "s1", "app": APP}), "job of"),
     "running v1 migration": (_job("running", "migrate.apply", None, {"report_id": 1}), "migrate.apply"),
+    "queued 1.x dry run": (_job("queued", "migrate.dryrun", None), "migrate.dryrun"),
     "queued host rename": (_job("queued", "migration.host_rename", None), "migration.host_rename"),
     "a job naming it in its params": (_job("queued", "app.restart", None, {"app": APP}), "job of"),
 }  # fmt: skip
@@ -252,6 +256,17 @@ def test_a_job_of_another_app_that_never_touches_these_secrets_does_not_refuse(p
         rt.runner._insert(kind, {"app": "grafana"}, "grafana", "operator", "queued")
     assert cred_router._forget_refusal(rt, APP) is None
     assert papi.client().post(PATH, json={"names": MINE}).json()["removed"] == MINE
+
+
+def test_an_app_the_pending_dry_run_lists_is_refused_before_any_apply(papi, monkeypatch):
+    _store(papi.rt)
+    monkeypatch.setattr(cred_router, "_no_run", lambda _root: True)
+    monkeypatch.setattr(cred_router, "_plan_entry", lambda report, app: {"app_id": app} if app == APP else None)
+    for r in (papi.client().get(PATH), papi.client().post(PATH, json={"names": MINE})):
+        assert r.status_code == 409 and "dry run" in r.json()["message"], r.text
+    assert all(papi.rt.secrets.exists(n) for n in MINE) and _activity(papi.rt) == []
+    monkeypatch.setattr(cred_router, "_no_run", lambda _root: False)  # applied: the unfinished-run check takes over
+    assert cred_router._forget_refusal(papi.rt, APP) is None
 
 
 def test_an_unfinished_migration_refuses(papi, monkeypatch):
@@ -368,18 +383,49 @@ def test_cli_warns_when_a_named_secret_was_not_deleted(cli, capsys):
 # -- an install storing one-shot inputs ------------------------------------------------------
 
 
-def test_an_install_storing_one_shot_inputs_holds_the_apps_lock_against_a_forget(bundled):
+def test_a_job_holding_the_apps_lock_never_makes_an_install_with_inputs_wait(bundled):
+    from _api_helpers import Api
+
+    with acquire("app:plex", timeout=0, owner="job:1", paths=bundled.paths):  # e.g. a remove or pack upgrade
+        r = Api(bundled).client().post("/api/apps/plex/install", json={"secrets": {"claim": VALUE}})
+    assert r.status_code == 202, r.text
+    assert bundled.secrets.exists("plex.claim")
+
+
+def test_an_install_storing_one_shot_inputs_holds_the_secrets_lock_against_a_forget(bundled):
     from _api_helpers import Api
 
     c, body = Api(bundled).client(), {"secrets": {"claim": VALUE}}
-    with acquire("app:plex", timeout=0, owner=cred_router.FORGET_KIND, paths=bundled.paths):  # a forget in flight
+    with acquire("secrets:plex", timeout=0, owner=cred_router.FORGET_KIND, paths=bundled.paths):  # a forget in flight
         r = c.post("/api/apps/plex/install", json=body)
-    assert r.status_code == 409 and "busy" in r.json()["message"] and VALUE not in r.text, r.text
+    assert r.status_code == 409 and "forget" in r.json()["message"] and VALUE not in r.text, r.text
     assert not bundled.secrets.exists("plex.claim") and bundled.runner.list(kind="app.install") == []
     r = c.post("/api/apps/plex/install", json=body)  # free again: stored and queued in one step
     assert r.status_code == 202, r.text
     assert bundled.secrets.exists("plex.claim") and bundled.runner.list(kind="app.install", status="queued")
-    with acquire("app:plex", timeout=0, owner="test", paths=bundled.paths):  # the request let go of the lock
+    with acquire("secrets:plex", timeout=0, owner="test", paths=bundled.paths):  # the request let go of the lock
         pass
     r = c.get("/api/apps/plex/credentials/forget")  # and the queued install now refuses a forget
     assert r.status_code == 409 and "queued" in r.json()["message"]
+
+
+def test_a_forget_arriving_while_an_install_stores_its_inputs_is_refused(bundled, monkeypatch):
+    import threading
+
+    from _api_helpers import Api
+
+    bundled.secrets.set("plex.token", VALUE, kind="token")  # a stored secret of plex a forget would delete
+    c, real, seen = Api(bundled).client(), bundled.secrets.set, []
+
+    def racing_set(name, *args, **kwargs):  # inside the install's store-then-queue step
+        if name == "plex.claim" and not seen:
+            t = threading.Thread(target=lambda: seen.append(
+                c.post("/api/apps/plex/credentials/forget", json={"names": ["plex.token", "plex.claim"]})))
+            t.start()
+            t.join()
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(bundled.secrets, "set", racing_set)
+    assert c.post("/api/apps/plex/install", json={"secrets": {"claim": VALUE}}).status_code == 202
+    assert seen and seen[0].status_code == 409 and "busy" in seen[0].json()["message"], seen[0].text
+    assert bundled.secrets.exists("plex.token") and bundled.secrets.exists("plex.claim")

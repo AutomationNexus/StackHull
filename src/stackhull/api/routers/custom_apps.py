@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode, field_errors
+from stackhull.core.locks import LockBusy, acquire
 from stackhull.apps import compose_import, custom, guardrails
 from stackhull.apps.guardrails import Guardrail
 from stackhull.apps.manifest import AuthMode, Exposure, LoginCheck
@@ -159,6 +160,9 @@ def _row_values(d: custom.CustomAppDefinition, ids: list[str], created: str | No
             created or now, now)  # fmt: skip
 
 
+SECRETS_LOCK_WAIT_S = 2.0  # how long a custom app write waits for a running credentials forget
+
+
 def _write_row(rt: Any, app_id: str, values: Any) -> None:
     with rt.db.transaction() as conn:
         if values is None:
@@ -168,6 +172,16 @@ def _write_row(rt: Any, app_id: str, values: Any) -> None:
 
 
 def _commit(rt: Any, app_id: str, values: Any, given: dict[str, str], drop: set[str]) -> None:
+    """Run ``_commit_locked`` under ``secrets:<id>``, so a credentials forget never runs in between; 409 while it does."""
+    try:
+        with acquire(f"secrets:{app_id}", timeout=SECRETS_LOCK_WAIT_S, owner="custom.commit", paths=rt.paths):
+            _commit_locked(rt, app_id, values, given, drop)
+    except LockBusy:
+        raise ApiError(ErrorCode.CONFLICT, f"a credentials forget of {app_id} is running; try again when it finishes",
+                       {"app": app_id}) from None  # fmt: skip
+
+
+def _commit_locked(rt: Any, app_id: str, values: Any, given: dict[str, str], drop: set[str]) -> None:
     """Write the secrets, then the row, then drop what is no longer wanted; on a failure put it all back.
 
     ``values`` ``None`` deletes the row. Each restore step is in its own ``suppress``.

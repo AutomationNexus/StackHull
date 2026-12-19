@@ -379,9 +379,10 @@ FORGET_KIND = "secret.forget"  # the activity action and the lock owner
 FORGET_BLOCKING_SWITCH = (*switch_state.ACTIVE, "rolled_back")  # a rollback or finalize still needs its secrets
 # Job kinds that may write or read any app's secrets under another app id (or none): an install of a plan, a switch
 # (queued before its switch row exists, ``app`` is the target and ``from`` the source), a switch rollback or
-# finalize (only a switch id), a v1 migration and a host rename. Any of them queued or running refuses a forget.
+# finalize (only a switch id), a v1 migration step (a dry run too) and a host rename. Any of them queued or running
+# refuses a forget; an install refuses with its own message.
 FORGET_BLOCKING_KINDS = frozenset({
-    "app.install", "app.switch", "app.switch.rollback", "app.switch.finalize",
+    "app.switch", "app.switch.rollback", "app.switch.finalize", "migrate.dryrun",
     "migrate.apply", "migrate.rollback", "migrate.finalize", "migration.host_rename",
 })  # fmt: skip
 FORGET_PARAM_KEYS = ("app", "from", "to")  # a job's params naming an app under another job app id
@@ -458,6 +459,8 @@ def _forget_refusal(rt: Any, app_id: str) -> str | None:
         return f"a switch involving {app_id} can still be rolled back or finalized; finish it first"
     if _migrating(rt, app_id) is not None:
         return f"an unfinished migration is cutting {app_id} over; finalize or roll it back first"
+    if _no_run(rt.paths.root) and _plan_entry(latest_report(rt.db), app_id) is not None:
+        return f"the pending 1.x migration (its newest dry run) lists {app_id} and still needs these secrets"
     return None
 
 
@@ -509,13 +512,13 @@ def forget_credentials(app_id: str, body: ForgetIn, rt: Runtime) -> dict[str, An
 
     Refused (409) while the app is installed or anything may still read them, and for StackHull's own secrets. The
     check and the deletes run under the app's job lock (``app:<id>``), the one every install, remove and update of
-    it holds, so no job can start using the secrets in between; 409 while a job holds it. Only a name that is a
+    it holds, and ``secrets:<id>``, which a request storing its secrets holds, so no job can start using the secrets in between; 409 while a job holds it. Only a name that is a
     stored secret of the app now is deleted, so a stale or edited list never removes another app's secret. One
     activity row per deleted name; never a value.
     """
     _forget_guard(rt, app_id)  # before the lock: a bad id never names a lock file
     try:
-        with acquire(f"app:{app_id}", timeout=0, owner=FORGET_KIND, paths=rt.paths):
+        with acquire(f"app:{app_id}", f"secrets:{app_id}", timeout=0, owner=FORGET_KIND, paths=rt.paths):
             _forget_guard(rt, app_id)  # again under the lock: a job queued since the first check refuses
             kept, asked = set(forgettable(rt, app_id)), set(body.names)
             removed: list[str] = []
@@ -525,6 +528,7 @@ def forget_credentials(app_id: str, body: ForgetIn, rt: Runtime) -> dict[str, An
                     activity.record(rt.db, actor="operator", action=FORGET_KIND, target=app_id,
                                     detail={"removed": [name]})  # fmt: skip
     except LockBusy:
-        raise ApiError(ErrorCode.CONFLICT, f"a job of {app_id} is running; try again when it finishes",
+        raise ApiError(ErrorCode.CONFLICT, f"{app_id} is busy (a job, an install or a custom app write holds it); "
+                       "try again when it finishes",
                        {"app": app_id}) from None  # fmt: skip
     return {"app": app_id, "removed": removed, "skipped": len(asked - kept)}

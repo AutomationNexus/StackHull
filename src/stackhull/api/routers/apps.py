@@ -40,7 +40,7 @@ from stackhull.net.ports import APP_LABEL
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 
-INSTALL_LOCK_WAIT_S = 2.0  # an install with one-shot inputs waits this long for the app's lock, then 409
+INSTALL_LOCK_WAIT_S = 2.0  # an install with one-shot inputs waits this long for ``secrets:<id>``, then 409
 # An ``apps`` list of a request body is bounded before the handler runs: an app id is spelled as a
 # manifest spells it (at most 32 characters), and no real selection comes near 64 of them
 MAX_APPS = 64
@@ -474,11 +474,10 @@ def install(
     choices = _choices(rt, m, body, request)
     params: dict[str, Any] = {"choices": choices} if choices else {}
     params.update(takeover)
-    # Storing one-shot inputs and queuing the job is one step under the app's lock, so a ``credentials forget``
-    # (which takes the same lock and refuses while an install is queued) never deletes them in between. The
-    # request releases the lock on return; the queued job waits for it on its own.
+    # Storing one-shot inputs and queuing the job is one step under ``secrets:<id>``, which only a credentials forget
+    # (refused while an install is queued) also takes, so it never deletes them in between; a job never conflicts.
     try:
-        with (acquire(f"app:{app_id}", timeout=INSTALL_LOCK_WAIT_S, owner="app.install.request", paths=rt.paths)
+        with (acquire(f"secrets:{m.id}", timeout=INSTALL_LOCK_WAIT_S, owner="app.install.request", paths=rt.paths)
               if body.secrets else contextlib.nullcontext()):  # fmt: skip
             stamps: dict[str, str] = {}  # value-free identities of this request's writes: the cleanup deletes these
             for name, value in body.secrets.items():  # the value never goes into the job params or its log
@@ -490,8 +489,8 @@ def install(
             return _submit(rt, response, "app.install", app_id, with_requires=body.with_requires,
                            acknowledge=list(body.acknowledge), **params)  # the job enforces the acknowledgement too
     except LockBusy:
-        raise ApiError(ErrorCode.CONFLICT, f"{app_id} is busy (a job or a credentials forget holds it); try again "
-                       "when it finishes", {"app": app_id}) from None  # fmt: skip
+        raise ApiError(ErrorCode.CONFLICT, f"a credentials forget of {m.id} is running; try again when it finishes",
+                       {"app": m.id}) from None  # fmt: skip
 
 
 @router.post("/apps/{app_id}/takeover/undo", response_model=JobAccepted, status_code=202)
