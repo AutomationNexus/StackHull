@@ -47,7 +47,9 @@ Observe is now push-based. Grafana Alloy agents on each Proxmox host and each St
   federation site into a `site` agent, all "waiting for first push" with no token, removes the old scrape files
   and stored target and federation credentials, and restarts Prometheus once. A node-exporter target that cannot
   be folded into an agent is reported by `hull doctor` (`observe.legacy`). Mint a token for each agent
-  (`hull observe agent token mint <id>`) and install the pushing side.
+  (`hull observe agent token mint <id>`) and install the pushing side. A migrated agent does not raise an
+  "agent silent" alert while it is waiting: it becomes expected, and alerts when it goes quiet, after its
+  first push.
 - **Standalone hosts with observe targets.** Agents push only to a hub. On a host with federation off that
   used `observe.targets`, those targets are migrated to agents but nothing scrapes them any more until the host
   is made a hub (`hull federation role hub`) and agents push to it.

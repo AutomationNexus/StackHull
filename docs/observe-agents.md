@@ -26,7 +26,8 @@ hull observe agent list
 ```
 
 `hull observe agent list` shows each agent's kind, site, live token count and last push; a new one is
-**waiting for first push**. The hub stamps every series and log line from an agent with that agent's `agent`
+**waiting for first push**. An agent added by hand is expected at once and alerts if it never pushes; one
+created by the 2.0 upgrade becomes expected on its first push. The hub stamps every series and log line from an agent with that agent's `agent`
 and `site` labels, whatever the sender claims. Scrapes and probes of an agent (below) are edited with the
 agent on the panel's Observe page, or in the `observe.agents` settings.
 
