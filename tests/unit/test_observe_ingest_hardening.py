@@ -346,6 +346,17 @@ def test_the_edge_never_routes_the_prometheus_write_path():
     assert blocked["entryPoints"] == main["entryPoints"]
 
 
+def test_the_edge_never_routes_the_loki_push_paths():
+    manifest = Registry.load().get("loki")
+    out = render_edge(make_settings(), [AppEdge(manifest, "domain", "sso")], ("10.0.0.1", 8800))
+    doc = yaml.safe_load(out.files["dynamic/loki.yml"])["http"]["routers"]
+    blocked, main = doc["app-loki-blocked"], doc["app-loki"]
+    assert blocked["service"] == "noop@internal" and blocked["priority"] > main["priority"]
+    paths = "PathPrefix(`/loki/api/v1/push`) || PathPrefix(`/api/prom/push`) || PathPrefix(`/otlp/v1/logs`)"
+    assert blocked["rule"] == f"{main['rule']} && ({paths})"
+    assert blocked["entryPoints"] == main["entryPoints"]
+
+
 # ------------------------------------------------------------------------------------------ per-agent quotas
 
 

@@ -32,7 +32,7 @@ NODE = {
         {"id": "smtp", "module": "tcp", "target": "mail.example.com:25", "alerts": False},
     ],
 }  # fmt: skip
-SITE = {"id": "site-b", "name": "Site B", "kind": "site", "site": "b",
+SITE = {"id": "site-b", "name": "Site B", "kind": "site", "site": "site-b",
         "probes": [{"id": "panel", "module": "http", "target": "https://panel.example.com/"}]}  # fmt: skip
 
 

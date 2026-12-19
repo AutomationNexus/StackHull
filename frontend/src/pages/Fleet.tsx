@@ -31,6 +31,7 @@ function Status({ row, known, receiverReady }: {
     <div className="fleet-status">
       <Badge tone={chip.tone} dot>{chip.text}</Badge>
       {status === 'disabled' && <span className="fleet-note">Disabled: listed, never alerted on.</span>}
+      {status === 'pending' && <span className="fleet-note">Alerting on it turns on at its first push.</span>}
       {status === 'no-token' && (
         <span className="fleet-note">
           {receiverReady ? 'Mint a push token for this site in Settings → Observe.' : 'Push tokens are not available yet.'}

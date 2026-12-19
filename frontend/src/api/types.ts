@@ -4758,7 +4758,7 @@ export interface components {
              * @default waiting
              * @enum {string}
              */
-            status: "ok" | "stale" | "waiting" | "no-token" | "disabled";
+            status: "ok" | "stale" | "waiting" | "no-token" | "pending" | "disabled";
         };
         /**
          * AgentScrape
@@ -8904,6 +8904,8 @@ export interface components {
          *     agent. Its push tokens live in the ``observe_agent_tokens`` table (sha256 only), never in settings.
          */
         ObserveAgent: {
+            /** Auto Expect */
+            auto_expect?: boolean | null;
             /**
              * Expected
              * @default true

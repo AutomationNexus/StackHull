@@ -83,7 +83,7 @@ class AgentRow(BaseModel):
     first_push_at: str | None = None
     last_push_at: str | None = None
     last_error: str | None = None
-    status: Literal["ok", "stale", "waiting", "no-token", "disabled"] = "waiting"
+    status: Literal["ok", "stale", "waiting", "no-token", "pending", "disabled"] = "waiting"
     healthy: bool = False
     facts: SiteFacts | None = None
 

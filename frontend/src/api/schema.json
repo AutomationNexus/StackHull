@@ -360,6 +360,7 @@
               "stale",
               "waiting",
               "no-token",
+              "pending",
               "disabled"
             ],
             "title": "Status",
@@ -10881,6 +10882,17 @@
         "additionalProperties": false,
         "description": "One host or site that pushes its metrics (and logs) to this hub.\n\nA ``node`` agent is an Alloy on a host outside StackHull (a Proxmox node: its own node metrics, the\npve-exporter, VM exporters, SNMP devices). A ``site`` agent is another StackHull site's Alloy (the hub is a site\nagent of itself). The hub stamps ``agent`` and ``site`` on every sample from the agent's token, never from the\nagent. Its push tokens live in the ``observe_agent_tokens`` table (sha256 only), never in settings.",
         "properties": {
+          "auto_expect": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Expect"
+          },
           "expected": {
             "default": true,
             "title": "Expected",

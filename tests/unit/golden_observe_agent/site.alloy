@@ -1,8 +1,9 @@
 // Managed by StackHull: rendered by `hull observe agent config`. Edits are overwritten.
-// agent site-b (site) of site b
+// agent site-b (site) of site site-b
 
 prometheus.scrape "daemon" {
   targets         = [{"__address__" = sys.env("HULL_DAEMON_ADDRESS"), "host" = "site-b"}]
+  job_name        = "prometheus.scrape.daemon"
   metrics_path    = "/api/metrics"
   scrape_interval = "60s"
   forward_to      = [prometheus.remote_write.hub.receiver]
@@ -47,7 +48,7 @@ prometheus.remote_write "hub" {
   // informational only: the hub stamps agent and site from the token
   external_labels = {
     agent = "site-b",
-    site  = "b",
+    site  = "site-b",
   }
 
   endpoint {
@@ -79,7 +80,7 @@ prometheus.remote_write "hub" {
 loki.write "hub" {
   external_labels = {
     agent = "site-b",
-    site  = "b",
+    site  = "site-b",
   }
 
   endpoint {

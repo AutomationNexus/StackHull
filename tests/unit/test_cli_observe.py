@@ -42,6 +42,22 @@ def test_add_refuses_an_invalid_id_before_any_call(cli, capsys):
     assert fake.calls == [] and "invalid agent" in capsys.readouterr().err
 
 
+def test_list_and_show_name_an_agent_waiting_for_its_first_push(cli, capsys):
+    row = {**ROW, "agent": {**ROW["agent"], "expected": False, "auto_expect": True}, "status": "pending"}
+    fake = Fake({("GET", AGENTS): [jdoc([row])], ("GET", f"{AGENTS}/pve-a"): [jdoc(row)]})
+    assert run_with(cli, fake, "observe", "agent", "list") == 0
+    assert "(not expected until its first push)" in capsys.readouterr().out
+    assert run_with(cli, fake, "observe", "agent", "show", "pve-a") == 0
+    out = capsys.readouterr().out
+    assert "expected: no, until its first push" in out and "status: waiting for its first push" in out
+    quiet = {**row, "agent": {**row["agent"], "auto_expect": False}, "status": "disabled"}
+    fake = Fake({("GET", AGENTS): [jdoc([quiet])], ("GET", f"{AGENTS}/pve-a"): [jdoc(quiet)]})
+    assert run_with(cli, fake, "observe", "agent", "list") == 0
+    assert "(not expected)" in capsys.readouterr().out
+    assert run_with(cli, fake, "observe", "agent", "show", "pve-a") == 0
+    assert "expected: no\n" in capsys.readouterr().out
+
+
 def test_list_show_rm_and_tokens(cli, capsys):
     tok = [{"id": 3, "created_at": "2026-01-01T00:00:00Z", "revoked_at": None, "live": True}]
     fake = Fake({("GET", AGENTS): [jdoc([ROW])], ("GET", f"{AGENTS}/pve-a"): [jdoc(ROW)],

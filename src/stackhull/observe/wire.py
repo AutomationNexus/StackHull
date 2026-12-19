@@ -11,7 +11,10 @@ forwarded), so it is written defensively and has no dependencies beyond the stan
   bounds-checked lengths, fixed32/fixed64 skipped, groups and unknown wire types refused.
 - ``rewrite_write_request`` rebuilds a Prometheus remote-write 1.0 ``WriteRequest``: it parses only the labels of
   each series, drops the client's ``agent``/``site`` labels, stamps the hub's values, sorts the set and copies
-  every other series field (samples, exemplars, histograms) byte for byte. Metadata and unknown fields are dropped.
+  every other series field (samples, exemplars, histograms) byte for byte. Metadata and unknown fields are dropped,
+  and so is a whole series whose metric name starts with one of the caller's ``drop_prefixes`` (the families only
+  the hub itself may write), unless the caller's ``keep_job`` names the one scrape job allowed to carry them: then
+  a series of that ``job`` and without a ``hull_target`` label (which every other scrape of an agent sets) is kept.
 - ``rewrite_loki_push`` turns a Loki push (snappy ``logproto.PushRequest`` or JSON) into Loki's JSON push payload
   with the same label stamping, parsing each protobuf stream's label selector with a small strict parser.
 
@@ -64,6 +67,7 @@ _SLIPS = (IndexError, KeyError, ValueError, TypeError, OverflowError, RecursionE
 _LABEL_NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*", re.ASCII)
 _RESERVED_PREFIX = "__"
 _METRIC_NAME_LABEL = "__name__"
+_TARGET_LABEL = "hull_target"  # every scrape of an agent but its site daemon's sets it (observe.agent_config)
 _SELECTOR_WS = " \t\r\n"
 _QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"', re.DOTALL)
 # Go's strconv.Quote / Unquote escapes (what Loki writes a stream's labels with): one-letter escapes, \xNN (a
@@ -442,13 +446,16 @@ def _stamped(labels: dict[str, str], stamp: tuple[tuple[str, str], ...], limits:
 
 
 def rewrite_write_request(
-    raw: bytes | bytearray | memoryview, *, agent: str, site: str, limits: Limits = DEFAULT_LIMITS
+    raw: bytes | bytearray | memoryview, *, agent: str, site: str, limits: Limits = DEFAULT_LIMITS,
+    drop_prefixes: tuple[str, ...] = (), keep_job: str | None = None,
 ) -> bytes:
     """Rebuild a decompressed remote-write 1.0 ``WriteRequest`` with the hub's ``agent``/``site`` labels.
 
     Kept: every ``TimeSeries`` (field 1), its labels rebuilt (client ``agent``/``site`` dropped, the hub's
     stamped, sorted by name) and every other series field copied byte for byte after them. Dropped: metadata
-    (field 3) and unknown top-level fields. Returns protobuf bytes; the caller snappy-encodes them.
+    (field 3), unknown top-level fields, and every series whose ``__name__`` starts with one of ``drop_prefixes``
+    (still parsed and checked against every cap), except one whose ``job`` is ``keep_job`` and that has no
+    ``hull_target`` label. Returns protobuf bytes; the caller snappy-encodes them.
 
     Raises
     ------
@@ -457,19 +464,36 @@ def rewrite_write_request(
     WireError
         Bad protobuf, a duplicate or invalid label name, a non-UTF-8 value, or a series without ``__name__``.
     """
-    return rewrite_write_request_counted(raw, agent=agent, site=site, limits=limits)[0]
+    return rewrite_write_request_counted(raw, agent=agent, site=site, limits=limits, drop_prefixes=drop_prefixes,
+                                         keep_job=keep_job)[0]  # fmt: skip
 
 
 def rewrite_write_request_counted(
     raw: bytes | bytearray | memoryview, *, agent: str, site: str, limits: Limits = DEFAULT_LIMITS,
-    deadline: float | None = None,
+    deadline: float | None = None, drop_prefixes: tuple[str, ...] = (), keep_job: str | None = None,
 ) -> tuple[bytes, int]:
     """``rewrite_write_request``, and the number of samples and histograms it kept (counted in the same pass).
 
     ``deadline``: the request's shared decode deadline (``decode_deadline``); default ``max_decode_s`` from now.
     """
     stamp = _check_stamp(agent, site)
-    return _guard(_rewrite_write_request, bytes(raw), stamp, limits, deadline)
+    return _guard(_rewrite_write_request, bytes(raw), stamp, limits, deadline, _check_prefixes(drop_prefixes),
+                  _check_job(keep_job))  # fmt: skip
+
+
+def _check_job(job: str | None) -> str | None:
+    """Return ``job`` (None, or a non-empty label value of at most 128 characters); anything else is a ``ValueError``."""
+    if job is not None and not (isinstance(job, str) and 0 < len(job) <= 128):
+        raise ValueError("not a scrape job")
+    return job
+
+
+def _check_prefixes(prefixes: tuple[str, ...]) -> tuple[str, ...]:
+    """Return ``prefixes`` as a tuple of non-empty metric-name prefixes; anything else is a ``ValueError``."""
+    out = tuple(prefixes)
+    if not all(isinstance(p, str) and p and _LABEL_NAME.fullmatch(p) for p in out):
+        raise ValueError("not a metric name prefix")
+    return out
 
 
 def _now_ms() -> int:
@@ -492,7 +516,8 @@ def _timestamp(buf: bytes, field: Field, budget: Budget) -> int:
 
 
 def _rewrite_write_request(buf: bytes, stamp: tuple[tuple[str, str], ...], limits: Limits,
-                           deadline: float | None = None) -> tuple[bytes, int]:  # fmt: skip
+                           deadline: float | None = None, drop: tuple[str, ...] = (),
+                           keep_job: str | None = None) -> tuple[bytes, int]:  # fmt: skip
     if len(buf) > limits.max_decompressed_bytes:
         raise TooLarge("write request is over the decompressed cap")
     budget = Budget(limits.max_fields, limits.max_decode_s, deadline)
@@ -507,8 +532,8 @@ def _rewrite_write_request(buf: bytes, stamp: tuple[tuple[str, str], ...], limit
         series += 1
         if series > limits.max_series:
             raise TooLarge("too many series")
-        body, kept = _rewrite_series(buf, field.value_start, field.end, stamp, limits, budget, window)
-        if body is None:  # every sample of it was too old
+        body, kept = _rewrite_series(buf, field.value_start, field.end, stamp, limits, budget, window, drop, keep_job)
+        if body is None:  # every sample of it was too old, or its name is one the caller drops
             continue
         out += _len_field(1, body)
         samples += kept
@@ -516,8 +541,13 @@ def _rewrite_write_request(buf: bytes, stamp: tuple[tuple[str, str], ...], limit
 
 
 def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, str], ...], limits: Limits,
-                    budget: Budget, window: tuple[int, int]) -> tuple[bytes | None, int]:  # fmt: skip
-    """Rewrite one series; ``(None, 0)`` when it had samples and every one was older than ``window`` allows."""
+                    budget: Budget, window: tuple[int, int],
+                    drop: tuple[str, ...] = (), keep_job: str | None = None) -> tuple[bytes | None, int]:  # fmt: skip
+    """Rewrite one series; ``(None, 0)`` when every sample was too old or its name starts with one of ``drop``.
+
+    ``window`` bounds the sample timestamps; ``drop`` is checked after the whole series, so every cap still applies.
+    A ``drop`` series is kept only when ``keep_job`` is its ``job`` and it has no ``hull_target`` label.
+    """
     labels: dict[str, str] = {}
     rest = bytearray()
     samples = kept = 0
@@ -542,6 +572,8 @@ def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, st
     final = _stamped(labels, stamp, limits)
     if not final.get("__name__"):
         raise WireError("series has no __name__ label")
+    if drop and final["__name__"].startswith(drop) and not _kept_job(final, keep_job):
+        return None, 0
     out = bytearray()
     for name, value in final.items():
         out += _len_field(1, _len_field(1, name.encode("utf-8")) + _len_field(2, value.encode("utf-8")))
@@ -551,8 +583,14 @@ def _rewrite_series(buf: bytes, start: int, end: int, stamp: tuple[tuple[str, st
     return bytes(out), kept
 
 
+def _kept_job(labels: dict[str, str], keep_job: str | None) -> bool:
+    """Say whether a ``drop`` series is the one ``keep_job`` scrape's own (that job, no ``hull_target``)."""
+    return keep_job is not None and labels.get("job") == keep_job and _TARGET_LABEL not in labels
+
+
 def rewrite_remote_write(
-    body: bytes | bytearray | memoryview, *, agent: str, site: str, limits: Limits = DEFAULT_LIMITS
+    body: bytes | bytearray | memoryview, *, agent: str, site: str, limits: Limits = DEFAULT_LIMITS,
+    drop_prefixes: tuple[str, ...] = (), keep_job: str | None = None,
 ) -> bytes:
     """Run a whole remote-write body through the codec: size cap, snappy decode, rewrite, snappy encode.
 
@@ -560,13 +598,15 @@ def rewrite_remote_write(
     compressed cap.
     """
     stamp = _check_stamp(agent, site)
+    drop = _check_prefixes(drop_prefixes)
+    job = _check_job(keep_job)
     data = bytes(body)
     if len(data) > limits.max_compressed_bytes:
         raise TooLarge("request body is over the compressed cap")
     deadline = decode_deadline(limits)  # one budget for both stages
     raw = _guard(_snappy_decode, data, limits.max_decompressed_bytes, limits.max_decompression_ratio,
                  limits.max_snappy_ops, limits.max_decode_s, deadline)  # fmt: skip
-    return snappy_encode(_guard(_rewrite_write_request, raw, stamp, limits, deadline)[0])
+    return snappy_encode(_guard(_rewrite_write_request, raw, stamp, limits, deadline, drop, job)[0])
 
 
 # ------------------------------------------------------------------------------------------------ loki push

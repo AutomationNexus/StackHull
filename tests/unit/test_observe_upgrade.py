@@ -94,7 +94,8 @@ def test_a_1x_hub_becomes_agents(hub_1x):
     agents = _agents(hub_1x)
     assert list(agents) == ["pve-a", "pve-b", "node-b", "node-c"]
     pve_a = agents["pve-a"]
-    assert (pve_a["kind"], pve_a["site"], pve_a["name"], pve_a["expected"]) == ("node", "node-a", "pve-a", True)
+    assert (pve_a["kind"], pve_a["site"], pve_a["name"], pve_a["expected"]) == ("node", "node-a", "pve-a", False)
+    assert pve_a["auto_expect"] is True  # enabled in 1.x: alerted on from its first push, never before
     assert [(s["id"], s["kind"]) for s in pve_a["scrape"]] == [("pve-a", "pve-exporter"), ("nas", "node_exporter")]
     pve_scrape, nas = pve_a["scrape"]
     assert pve_scrape["address"] == "localhost:9221" and pve_scrape["role"] == "hypervisor"
@@ -102,12 +103,13 @@ def test_a_1x_hub_becomes_agents(hub_1x):
     assert nas["alerts"] is False and nas["auth"] == "basic" and nas["auth_user"] == "prom"
     assert nas["metrics_path"] == "/node/nas/metrics" and nas["address"] == "nas.example.com:9100"
     pve_b = agents["pve-b"]
-    assert (pve_b["name"], pve_b["site"], pve_b["expected"]) == ("PVE B", "pve-b", False)
+    assert (pve_b["name"], pve_b["site"], pve_b["expected"], pve_b["auto_expect"]) == ("PVE B", "pve-b", False, False)
     assert pve_b["scrape"][0]["enabled"] is False
     node_b = agents["node-b"]
-    assert (node_b["kind"], node_b["site"], node_b["expected"]) == ("site", "node-b", True)
+    assert (node_b["kind"], node_b["site"], node_b["expected"], node_b["auto_expect"]) == ("site", "node-b", False, True)
     assert [s["id"] for s in node_b["scrape"]] == ["vm1"]  # no node agent for node-b: its site agent
-    assert agents["node-c"]["expected"] is False and agents["node-c"]["scrape"] == []
+    assert agents["node-c"]["expected"] is False and agents["node-c"]["auto_expect"] is False
+    assert agents["node-c"]["scrape"] == []
     assert tokens.list_tokens(hub_1x.db) == []  # site agents wait for a token
 
     assert sorted((u["what"], u["id"], u["reason"]) for u in out.unmigrated) == [
@@ -237,3 +239,38 @@ def test_a_sync_already_queued_is_not_a_warning(hub_1x, monkeypatch, caplog):
     with caplog.at_level(logging.DEBUG, logger=upgrade.__name__):
         upgrade._request_sync(hub_1x)
     assert [r.levelno for r in caplog.records if r.name == upgrade.__name__] == [logging.DEBUG]
+
+
+def test_a_savepoint_that_cannot_roll_back_lets_the_blocks_own_error_through(caplog):
+    import sqlite3
+
+    class Conn:
+        def __init__(self):
+            self.sql = []
+
+        def execute(self, sql):
+            self.sql.append(sql)
+            if sql.startswith("ROLLBACK TO"):
+                raise sqlite3.OperationalError("no such savepoint")
+
+    conn = Conn()
+    with pytest.raises(ValueError, match="the block's own"), caplog.at_level(logging.WARNING):
+        with upgrade._savepoint(conn):
+            raise ValueError("the block's own")
+    assert conn.sql == ["SAVEPOINT observe_upgrade", "ROLLBACK TO SAVEPOINT observe_upgrade"]
+    assert "OperationalError" in caplog.text
+
+
+def test_an_agent_refused_part_way_leaves_nothing_behind_and_the_rest_is_written(hub_1x, monkeypatch):
+    real = upgrade.tokens.revoke_agent
+
+    def revoke(db, agent_id):
+        if agent_id == "pve-b":
+            raise ValueError("refused")
+        return real(db, agent_id)
+
+    monkeypatch.setattr(upgrade.tokens, "revoke_agent", revoke)
+    out = upgrade.run(hub_1x)
+    assert list(_agents(hub_1x)) == ["pve-a", "node-b", "node-c"]  # pve-b's settings write rolled back with it
+    assert ("agent", "pve-b", "refused by the settings") in {(u["what"], u["id"], u["reason"]) for u in out.unmigrated}
+    assert upgrade.done(hub_1x.db)

@@ -115,6 +115,21 @@ def test_bad_probes_are_refused(probe, match):
         AgentProbe.model_validate(probe)
 
 
+def test_a_site_agent_is_its_own_site():
+    with pytest.raises(ValidationError, match="its site must be its own id"):
+        ObserveAgent(id="node-b", name="B", kind="site", site="home")
+    assert ObserveAgent(id="node-b", name="B", kind="site", site="node-b").site == "node-b"
+    assert ObserveAgent(id="pve-a", name="A", kind="node", site="home").site == "home"  # a node agent names any site
+
+
+def test_a_stored_site_agent_of_another_site_is_dropped_at_load(store):
+    rows = [{"id": "node-b", "name": "B", "kind": "site", "site": "home"},
+            {"id": "pve-a", "name": "A", "kind": "node", "site": "home"}]  # fmt: skip
+    store.db.connection().execute("INSERT INTO settings(key, value_json, updated_at) VALUES ('observe', ?, 'x')",
+                                  (json.dumps({"agents": rows}),))  # fmt: skip
+    assert [a.id for a in store.get("observe").agents] == ["pve-a"]
+
+
 def test_a_site_agent_never_names_loopback():
     with pytest.raises(ValidationError, match="loopback"):
         ObserveAgent(id="b", name="B", kind="site", site="b",

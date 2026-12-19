@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from stackhull.core import observe_checks as checks
 from stackhull.lifecycle import records
-from stackhull.observe import state, tokens, upgrade
+from stackhull.observe import registry, state, tokens, upgrade
 
 AGENT = {"id": "pve-a", "name": "A", "kind": "node", "site": "home"}
 
@@ -178,20 +178,21 @@ def _upgraded(rt, counts, unmigrated=()):
             {"done_at": "x", "counts": counts, "unmigrated": list(unmigrated)})))
 
 
-def test_legacy_warns_that_1x_targets_are_no_longer_scraped_until_the_receiver_ships(cli, monkeypatch):
-    monkeypatch.setattr(checks, "RECEIVER_READY", False)
+def test_legacy_says_migrated_agents_alert_after_their_first_push(cli):
     rt = cli.build()
     _upgraded(rt, {"node_agents": 2, "site_agents": 0, "scrapes_folded": 1, "unmigrated": 0})
+    registry.add(rt.store, {"id": "pve-a", "name": "A", "kind": "node", "site": "a", "expected": False,
+                            "auto_expect": True}, actor="operator")  # fmt: skip
     r = checks.check_legacy(_ctx(rt))
-    assert r.status == "warn" and r.data["not_scraped"] is True
-    assert "1.x targets are no longer scraped; push agents arrive in a later build" in r.summary
-    monkeypatch.setattr(checks, "RECEIVER_READY", True)
+    assert r.status == "info" and r.data["waiting_first_push"] == ["pve-a"]
+    assert "migrated agents start alerting after their first push" in r.hint
+    registry.expect_pushed(rt.store, ["pve-a"])
     r = checks.check_legacy(_ctx(rt))
-    assert r.status == "ok" and r.data["not_scraped"] is False
+    assert r.status == "ok" and r.data["waiting_first_push"] == []
 
 
 def test_legacy_is_quiet_after_an_upgrade_that_found_nothing(cli):
     rt = cli.build()
     _upgraded(rt, {"node_agents": 0, "site_agents": 0, "scrapes_folded": 0, "unmigrated": 0})
     r = checks.check_legacy(_ctx(rt))
-    assert r.status == "ok" and r.data["not_scraped"] is False
+    assert r.status == "ok" and r.data["waiting_first_push"] == []

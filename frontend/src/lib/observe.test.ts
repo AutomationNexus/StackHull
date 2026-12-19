@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { EMPTY_DRAFT, agentOf, baseUrlError, draftErrors, draftOf, nameError, factText, healthChip, patchOf, shownStatus, STATUS_CHIP, type AgentRow } from './observe'
+import { EMPTY_DRAFT, agentOf, awaitsFirstPush, baseUrlError, draftErrors, draftOf, nameError, factText, healthChip, patchOf, shownStatus, STATUS_CHIP, toggleOf, type AgentRow } from './observe'
 
 const draft = (over: Partial<typeof EMPTY_DRAFT> = {}) => ({ ...EMPTY_DRAFT, id: 'pve-a', name: 'Proxmox A', ...over })
 const none = new Set<string>()
@@ -110,6 +110,7 @@ test('each server status has one chip, and only pushing is green', () => {
   expect(STATUS_CHIP.waiting.text).toBe('never pushed')
   expect(STATUS_CHIP['no-token'].text).toBe('no live token')
   expect(STATUS_CHIP.disabled).toEqual({ tone: undefined, text: 'disabled' })
+  expect(STATUS_CHIP.pending).toEqual({ tone: undefined, text: 'waiting for first push' })
   expect(Object.entries(STATUS_CHIP).filter(([, c]) => c.tone === 'ok').map(([k]) => k)).toEqual(['ok'])
 })
 
@@ -122,6 +123,24 @@ test('the status shown is the server\u2019s, and unknown when the list could not
   // nothing but the server's status decides: a recent push or a stored error changes nothing here
   expect(shownStatus(row({ status: 'disabled', last_push_at: new Date().toISOString() }), true)).toBe('disabled')
   expect(shownStatus(row({ status: 'no-token', live_count: 0, last_push_at: new Date().toISOString() }), true)).toBe('no-token')
+})
+
+test('an agent waiting for its first push is pending, also when the list could not be refreshed', () => {
+  const waiting = { id: 'a', name: 'A', kind: 'node' as const, site: 's', expected: false, auto_expect: true }
+  expect(shownStatus(row({ status: 'pending', agent: waiting }), true)).toBe('pending')
+  expect(shownStatus(row({ status: 'pending', agent: waiting }), false)).toBe('pending')
+  expect(shownStatus(row({ status: 'ok', agent: waiting }), false)).toBe('pending')
+  expect(awaitsFirstPush(waiting)).toBe(true)
+  expect(awaitsFirstPush({ ...waiting, auto_expect: false })).toBe(false)
+  expect(awaitsFirstPush({ ...waiting, expected: true })).toBe(false)
+})
+
+test('the row toggle always clears auto_expect, so the operator\u2019s choice sticks', () => {
+  const base = { id: 'a', name: 'A', kind: 'node' as const, site: 's' }
+  expect(toggleOf({ ...base, expected: true })).toEqual({ expected: false, auto_expect: false })
+  expect(toggleOf({ ...base, expected: false })).toEqual({ expected: true, auto_expect: false })
+  // waiting for its first push: the button keeps it quiet for good
+  expect(toggleOf({ ...base, expected: false, auto_expect: true })).toEqual({ expected: false, auto_expect: false })
 })
 
 test('a disabled agent keeps its neutral look when the list could not be refreshed: that is a setting, not a measurement', () => {

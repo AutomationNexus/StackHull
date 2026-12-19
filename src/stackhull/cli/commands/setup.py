@@ -88,12 +88,29 @@ def _request_links_sync() -> None:
         LocalClient.from_state().post("/api/links/sync-all", {})
 
 
+def _prometheus_hint(rt: Any, before: str, after: str) -> None:
+    """Say how to apply a role change to or from hub to an installed Prometheus (its receiver flag is rendered).
+
+    The panel and API queue that redeploy themselves; a CLI process has no job workers, and setup may run before the
+    daemon, so it only says what to run.
+    """
+    from stackhull.lifecycle import records  # lazy: setup's own imports stay light
+
+    if (before == "hub") == (after == "hub"):
+        return
+    with contextlib.suppress(Exception):  # a hint only; setup itself already succeeded
+        if "prometheus" in records.installed_apps(rt.db):
+            say("Prometheus applies the new role at its next redeploy: run `hull redeploy prometheus` if it runs")
+
+
 def _apply_identity(rt: Any, identity: dict[str, Any]) -> None:
     """Persist the role and site identity chosen at setup, then refresh DNS/edge links."""
     role, site_patch = identity.get("role"), identity.get("site") or {}
     changed = False
-    if role is not None and rt.settings.federation.role != role:
+    before = rt.settings.federation.role
+    if role is not None and before != role:
         rt.store.update("federation", {"role": role}, actor="operator")
+        _prometheus_hint(rt, before, role)
         changed = True
         if role == "spoke":
             say("federation role: spoke; on the hub, add this site with `hull observe agent add <id> --kind site`")

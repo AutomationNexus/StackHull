@@ -310,6 +310,101 @@ def test_identity_comes_from_the_token_record_only(hub):
     assert state.get(hub.rt.db, "pve-a") is None
 
 
+RECEIPTS = ("hull_observe_agent_last_push_timestamp_seconds", "hull_observe_agent_expected")
+
+
+def _names(snappy_body):
+    return [v for k, v in _labels(snappy_body) if k == "__name__"]
+
+
+def _receipt_body(*extra):
+    """Both receipt series (``extra`` labels added, e.g. the job) and a site daemon family."""
+    series = [time_series(sorted([("__name__", n), ("observe_agent", "pve-b"), ("observe_site", "home"), *extra]),
+                          sample(1.0, 1000)) for n in RECEIPTS]  # fmt: skip
+    series.append(time_series([("__name__", "hull_build_info"), ("version", "2.0.0")], sample(1.0, 1000)))
+    return wire.snappy_encode(write_request(series))
+
+
+def test_a_pushed_series_of_the_hubs_own_receipt_families_is_dropped(hub):
+    assert hub.push(body=_receipt_body()).status_code == 204
+    assert _names(hub.sent["metrics"][0]) == ["hull_build_info"]  # a site's daemon families stay allowed
+    assert state.get(hub.rt.db, "pve-a").last_samples == 1  # the dropped series are not counted
+    # a site agent of another site is not the hub's own agent either
+    hub.rt.store.update("site", {"id": "hub-site"}, actor="operator")
+    registry.add(hub.rt.store, {"id": "spoke", "name": "Spoke", "kind": "site", "site": "spoke"}, actor="operator")
+    other = tokens.mint(hub.rt.db, "spoke")
+    assert hub.push(token=other.token, body=_receipt_body()).status_code == 204
+    assert _names(hub.sent["metrics"][1]) == ["hull_build_info"]
+
+
+def test_the_hubs_own_site_agent_keeps_its_receipt_series(hub):
+    hub.rt.store.update("site", {"id": "hub-site"}, actor="operator")
+    registry.add(hub.rt.store, {"id": "hub-site", "name": "Hub", "kind": "site", "site": "hub-site"},
+                 actor="operator")  # fmt: skip
+    own = tokens.mint(hub.rt.db, "hub-site")
+    assert hub.push(token=own.token, body=_receipt_body(("job", "prometheus.scrape.daemon"))).status_code == 204
+    assert _names(hub.sent["metrics"][0]) == [*RECEIPTS, "hull_build_info"]
+
+
+def test_the_hubs_own_agent_drops_receipt_series_from_any_scrape_but_its_daemon(hub):
+    """An exporter the hub's own agent scrapes for the operator cannot fake or hide another agent's receipts."""
+    hub.rt.store.update("site", {"id": "hub-site"}, actor="operator")
+    registry.add(hub.rt.store, {"id": "hub-site", "name": "Hub", "kind": "site", "site": "hub-site"},
+                 actor="operator")  # fmt: skip
+    own = tokens.mint(hub.rt.db, "hub-site")
+    bodies = (_receipt_body(("job", "prometheus.scrape.scrape_lan"), ("hull_target", "lan")),  # an operator scrape
+              _receipt_body(("job", "prometheus.scrape.daemon"), ("hull_target", "lan")),  # even under the job
+              _receipt_body(("job", "prometheus.scrape.scrape_lan")),  # another job, no target label
+              _receipt_body())  # no job at all
+    for i, body in enumerate(bodies):
+        assert hub.push(token=own.token, body=body).status_code == 204
+        assert _names(hub.sent["metrics"][i]) == ["hull_build_info"]
+
+
+def _migrated(hub, **extra):
+    """The agent as the 1.x upgrade leaves it: not expected until its first push."""
+    registry.update(hub.rt.store, "pve-a", {"expected": False, "auto_expect": True, **extra}, actor="system")
+
+
+def test_the_first_push_of_a_migrated_agent_turns_its_alerting_on(hub):
+    _migrated(hub)
+    registry.update(hub.rt.store, "pve-a", {"name": "Renamed", "expected": False}, actor="operator")  # unchanged
+    assert registry.get(hub.rt.store.get("observe"), "pve-a").auto_expect is True
+    assert hub.push().status_code == 204
+    agent = registry.get(hub.rt.store.get("observe"), "pve-a")
+    assert (agent.expected, agent.auto_expect) == (True, False)
+    # the operator turns it off again: a later push never overrides that
+    registry.update(hub.rt.store, "pve-a", {"expected": False}, actor="operator")
+    assert hub.push().status_code == 204
+    assert registry.get(hub.rt.store.get("observe"), "pve-a").expected is False
+
+
+def test_an_operator_choice_before_the_first_push_wins(hub):
+    _migrated(hub)
+    registry.update(hub.rt.store, "pve-a", {"expected": True}, actor="operator")
+    registry.update(hub.rt.store, "pve-a", {"expected": False}, actor="operator")
+    agent = registry.get(hub.rt.store.get("observe"), "pve-a")
+    assert (agent.expected, agent.auto_expect) == (False, False)
+    assert hub.push().status_code == 204
+    assert registry.get(hub.rt.store.get("observe"), "pve-a").expected is False
+
+
+def test_an_agent_added_by_hand_is_never_switched_by_a_push(hub):
+    registry.add(hub.rt.store, {**AGENT, "id": "quiet", "expected": False}, actor="operator")
+    assert registry.get(hub.rt.store.get("observe"), "quiet").auto_expect is None
+    assert registry.expect_pushed(hub.rt.store, ["quiet", "pve-a"]) == []
+
+
+def test_a_first_push_switch_another_writer_already_made_writes_nothing(hub, monkeypatch):
+    from stackhull.core import activity
+
+    before = len(activity.list_recent(hub.rt.db, 500, action="settings.update"))
+    waiting = [SimpleNamespace(id="pve-a", auto_expect=True)]  # the first look still sees it waiting
+    monkeypatch.setattr(registry, "agents", lambda _settings: waiting)
+    assert registry.expect_pushed(hub.rt.store, ["pve-a"]) == []  # under the write lock it no longer waits
+    assert len(activity.list_recent(hub.rt.db, 500, action="settings.update")) == before
+
+
 # ------------------------------------------------------------------------------------------------- hosts
 
 

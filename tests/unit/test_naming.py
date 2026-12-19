@@ -81,6 +81,7 @@ FIXED = {
     "LABEL_PREFIX": "io.stackhull.",
     "PANEL_HOST_DEFAULT": "stackhull",
     "DOCKERAPI_KEY": "dockerapi",
+    "AGENT_DAEMON_JOB": "prometheus.scrape.daemon",
 }
 SOURCE = Path(naming.__file__)
 

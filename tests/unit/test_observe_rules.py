@@ -48,8 +48,9 @@ EXPECTED = {
                                "OK"),
     "hull-obs-agent-silent": (
         'label_join(label_join((time() - max by (observe_agent, observe_site) '
-        "(hull_observe_agent_last_push_timestamp_seconds)) > 270 and on (observe_agent, observe_site) "
-        "(max by (observe_agent, observe_site) (hull_observe_agent_expected) == 1), "
+        '(hull_observe_agent_last_push_timestamp_seconds{job="hull-daemon",agent=""})) > 270 '
+        "and on (observe_agent, observe_site) "
+        '(max by (observe_agent, observe_site) (hull_observe_agent_expected{job="hull-daemon",agent=""}) == 1), '
         '"agent", "", "observe_agent"), "site", "", "observe_site")', "1m", "critical", "OK"),
 }  # fmt: skip
 
@@ -97,7 +98,7 @@ def test_agent_silent_joins_the_expected_agents_and_fires_for_one_that_never_pus
     # 0 (never pushed) makes time() - 0 huge, so it passes the threshold; only expected agents survive the join
     # the setting plus the receipt flush and the daemon scrape lag, so a 60 s setting cannot flap
     assert f"> {600 + obs.AGENT_SILENT_SLACK_S} and on (observe_agent, observe_site)" in expr
-    assert obs.AGENT_SILENT_SLACK_S == 90 and "hull_observe_agent_expected) == 1" in expr
+    assert obs.AGENT_SILENT_SLACK_S == 90 and 'hull_observe_agent_expected{job="hull-daemon",agent=""}) == 1' in expr
     assert '"agent", "", "observe_agent"' in expr and '"site", "", "observe_site"' in expr
     for bad in (59, 86401, True, "180"):
         with pytest.raises(ValueError):
@@ -126,7 +127,14 @@ def test_every_selector_reads_observe_targets_and_skips_the_ones_with_alerts_off
 BARE_WORDS = {"bool", "count", "min", "max", "time"}  # operators and functions; any other bare word is a metric
 
 
-def _agent_silent(expr: str, pushed: dict, expected: dict, now: float) -> dict:
+def _hub_only(name: str, hub: str | None) -> str:
+    """The receipt series read from the hub's own daemon only: its direct scrape, or its own agent's push of its daemon scrape."""
+    direct = f'{name}{{job="hull-daemon",agent=""}}'
+    pushed = f'{name}{{job="prometheus.scrape.daemon",agent="{hub}",site="{hub}",hull_target=""}}'
+    return f"{direct} or {pushed}" if hub else direct
+
+
+def _agent_silent(expr: str, pushed: dict, expected: dict, now: float, hub: str | None = None) -> dict:
     """Evaluate the agent-silent shape the way PromQL does, after checking the text is exactly that shape.
 
     ``pushed`` and ``expected`` map ``(observe_agent, observe_site)`` to a sample. A comparison without ``bool``
@@ -134,11 +142,13 @@ def _agent_silent(expr: str, pushed: dict, expected: dict, now: float) -> dict:
     """
     m = re.fullmatch(
         r'label_join\(label_join\(\(time\(\) - max by \(observe_agent, observe_site\) '
-        r"\(hull_observe_agent_last_push_timestamp_seconds\)\) > (\d+) and on \(observe_agent, observe_site\) "
-        r"\(max by \(observe_agent, observe_site\) \(hull_observe_agent_expected\) == 1\), "
+        r"\((.+)\)\) > (\d+) and on \(observe_agent, observe_site\) "
+        r"\(max by \(observe_agent, observe_site\) \((.+)\) == 1\), "
         r'"agent", "", "observe_agent"\), "site", "", "observe_site"\)', expr)  # fmt: skip
     assert m, expr
-    threshold = int(m.group(1))
+    assert m.group(1) == _hub_only("hull_observe_agent_last_push_timestamp_seconds", hub)
+    assert m.group(3) == _hub_only("hull_observe_agent_expected", hub)
+    threshold = int(m.group(2))
     left = {k: now - v for k, v in pushed.items() if now - v > threshold}
     right = {k for k, v in expected.items() if v == 1}
     return {k: {"agent": k[0], "site": k[1], "value": v} for k, v in left.items() if k in right}
@@ -153,6 +163,16 @@ def test_agent_silent_fires_for_a_never_pushed_expected_agent_and_never_for_an_u
     assert sorted(firing) == [("never", "a"), ("quiet", "a")]  # 0 survives the join; expected == 0 suppresses it
     assert firing[("never", "a")]["agent"] == "never" and firing[("never", "a")]["site"] == "a"
     assert _agent_silent(expr, pushed, {}, now) == {}  # no expected series: nothing fires
+
+
+@pytest.mark.parametrize("hub", [None, "hub-a"])
+def test_agent_silent_reads_the_receipts_from_the_hubs_own_daemon_only(hub):
+    expr = _rules(obs.observe_rules("5m", 0, hub=hub))["hull-obs-agent-silent"]["data"][0]["model"]["expr"]
+    _agent_silent(expr, {}, {}, 0.0, hub)  # the exact shape, its two sources pinned
+    assert 'job="hull-daemon",agent=""' in expr and ('agent="hub-a",site="hub-a"' in expr) == bool(hub)
+    for bad in ("", "Hub", 'a"}', 3):
+        with pytest.raises(ValueError):
+            obs.agent_silent_expr(180, bad)
 
 
 def test_the_rule_shape_is_query_reduce_threshold(text):

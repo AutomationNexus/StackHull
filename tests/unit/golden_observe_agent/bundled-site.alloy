@@ -98,7 +98,7 @@ loki.write "hull" {
 }
 
 // Pushed to the StackHull hub as well: rewritten by the observe sync. Edits are overwritten.
-// agent site-b (site) of site b
+// agent site-b (site) of site site-b
 
 local.file "metrics_scrape" {
   filename  = "/etc/alloy/metrics-scrape.cred"
@@ -112,6 +112,7 @@ local.file "observe_push" {
 
 prometheus.scrape "daemon" {
   targets         = [{"__address__" = "172.30.0.1:8443", "host" = "site-b"}]
+  job_name        = "prometheus.scrape.daemon"
   metrics_path    = "/api/metrics"
   scrape_interval = "60s"
   forward_to      = [prometheus.remote_write.hub.receiver]
@@ -156,7 +157,7 @@ prometheus.remote_write "hub" {
   // informational only: the hub stamps agent and site from the token
   external_labels = {
     agent = "site-b",
-    site  = "b",
+    site  = "site-b",
   }
 
   endpoint {
@@ -188,7 +189,7 @@ prometheus.remote_write "hub" {
 loki.write "hub" {
   external_labels = {
     agent = "site-b",
-    site  = "b",
+    site  = "site-b",
   }
 
   endpoint {

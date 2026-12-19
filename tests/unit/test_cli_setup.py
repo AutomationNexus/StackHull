@@ -251,6 +251,23 @@ def test_identity_plan_and_apply_persist_role_and_site(cli, monkeypatch):
     assert queued == [True]
 
 
+def test_a_role_change_to_or_from_hub_says_how_to_apply_it_to_an_installed_prometheus(cli, monkeypatch, capsys):
+    from stackhull.cli.commands import setup as setup_mod
+    from stackhull.lifecycle import records
+
+    rt = cli.build()
+    monkeypatch.setattr(setup_mod, "_request_links_sync", lambda: None)
+    rt.store.update("site", {"id": "hub"}, actor="operator")
+    setup_mod._apply_identity(rt, {"role": "hub", "site": {}})
+    assert "hull redeploy prometheus" not in capsys.readouterr().out  # not installed: its install renders the flag
+    records.upsert_app(rt.db, "prometheus", options={}, exposure="lan", auth_mode="none")
+    records.mark_installed(rt.db, "prometheus", 1)
+    setup_mod._apply_identity(rt, {"role": "spoke", "site": {}})
+    assert "run `hull redeploy prometheus` if it runs" in capsys.readouterr().out
+    setup_mod._apply_identity(rt, {"role": "hub", "site": {}})
+    assert "hull redeploy prometheus" in capsys.readouterr().out
+
+
 def test_identity_plan_is_none_without_flags_and_keeps_existing_site(cli):
     from types import SimpleNamespace
 
