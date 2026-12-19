@@ -10,14 +10,16 @@ All notable changes to StackHull are documented here. The format follows
 
 - `hull credentials forget <app>` can no longer delete the one-shot inputs (such as a Plex claim) of an install
   that was just requested: the install request stores them and queues its job under the app's lock, and answers
-  409 if a forget holds it at that moment.
+  409 if a forget is deleting that app's secrets at that moment (a custom app's secrets are written the same
+  way). A running job of the app never makes the request wait.
 - `hull credentials forget <app>` is also refused while a queued or running job names the app in its parameters
   (a switch away from it that has not started yet, a restore) or may still use any app's secrets (a switch
-  rollback or finalize, a 1.x migration step, a host rename), not only while a job of the app itself or an
-  install is queued or running.
-- `hull credentials forget <app>` now finds a retired app whose secrets a 1.x migration copied without an owner,
-  so they can be deleted; before, it said there was nothing to forget. StackHull's own secrets stay out of reach.
-  A malformed app id is a usage error (exit 2) before any request is sent.
+  rollback or finalize, a 1.x migration step or dry run, a host rename), not only while a job of the app itself
+  or an install is queued or running. It is also refused for an app the newest 1.x dry run lists while no
+  migration has been applied yet, so a value stored for that migration stays.
+- `hull credentials forget <app>` will also find an app a future release retires whose secrets a 1.x migration
+  copied without an owner (every such app is still shipped today). StackHull's own secrets stay out of reach. A
+  malformed app id is a usage error (exit 2) before any request is sent.
 
 ## [2.0.3] - 2026-12-19
 
@@ -29,9 +31,9 @@ All notable changes to StackHull are documented here. The format follows
   them (a queued or running job of the app or any app install, a switch that can still be rolled back or
   finalized, an unfinished migration cutting it over, a custom app definition); the delete runs under the app's
   job lock. Only an id that is an app counts, and StackHull's own secrets (panel login and TOTP, CSRF key, DNS
-  tokens, registry logins, backup key, notification channels, the shared VPN) are never touched. The delete
-  needs a fresh password confirmation from a browser session, never prints a value, and records each deleted
-  name in the activity log. `hull remove` now points to it.
+  tokens, registry logins, backup key, notification channels, the shared VPN) are never touched. The delete needs a fresh password confirmation from a
+  browser session, never prints a value, and records each deleted name in the activity log. `hull remove` now
+  points to it.
 
 ## [2.0.2] - 2026-12-19
 
