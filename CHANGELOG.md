@@ -6,7 +6,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-19
 
 Observe is now push-based. Grafana Alloy agents on each Proxmox host and each StackHull site send metrics
 (Prometheus `remote_write`) and logs (Loki push) over HTTPS to an ingest host on the hub. See

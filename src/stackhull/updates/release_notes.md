@@ -4,6 +4,13 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.0.0
+
+- Breaking: observe is push-based. Grafana Alloy agents on each Proxmox host and each StackHull site send metrics and logs over HTTPS to an ingest host on the hub, each with its own token minted on the hub (`hull observe agent`, Settings → Observe). Pull federation, `observe.targets`, `hull observe target` and the `pve-exporter` app are removed.
+- Upgrade the hub first. Existing Proxmox targets and federation sites become agents "waiting for first push"; mint a token for each and install the pushing side. They start alerting after their first push. Remove the old container with `hull remove pve-exporter`. Read the upgrade notes in the changelog before upgrading; rolling back needs a backup or snapshot.
+- New: retention settings (hub default 90 days of metrics, 30 of logs), StackHull-managed logins for Prometheus and Loki, severity-routed Grafana alerts (critical to ntfy and email, warning to email every 12 hours), new rules for silent agents, failed probes, certificate expiry, backups, ZFS and SMART, and six dashboards.
+- Changed: StackHull now owns Grafana's notification policy and the ntfy topic changes; target down fires after 5 minutes as critical.
+
 ## 1.10.1
 
 - Security: observe target addresses that are link-local, multicast, broadcast, in `0.0.0.0/8` or written as an unusual IPv4 number are refused; the target check connects only to an address it vetted, keeps TLS checks on the target's name, and storing, removing or sending a target's credential from the panel needs a recent password confirmation.
