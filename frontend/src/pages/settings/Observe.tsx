@@ -17,7 +17,7 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import {
   DEFAULT_SILENT_S, EMPTY_DRAFT, FLEET_POLL_MS, KIND_LABEL, STATUS_CHIP, agentOf, baseUrlError, draftErrors, draftOf, healthChip, patchOf,
-  shownStatus, type AgentRow, type Draft, type Kind,
+  awaitsFirstPush, shownStatus, toggleOf, type AgentRow, type Draft, type Kind,
 } from '../../lib/observe'
 import { ago, when } from '../dashboard/format'
 
@@ -287,6 +287,11 @@ function AgentItem({ row, known, receiverReady, isHub, version, onEdit, onMint, 
   const removal = useAction()
   const toggle = useAction()
   const expected = a.expected ?? true
+  const toggleBody = toggleOf(a)
+  const toggleText = toggleBody.expected ? 'Enable' : 'Disable'
+  const toggleTitle = awaitsFirstPush(a)
+    ? 'Keep it listed but never alert on it, even after its first push'
+    : expected ? 'Keep it listed but stop alerting on it' : 'Alert on it again'
   // The server settles the status and health (a disabled or token-less agent never reads as pushing or healthy,
   // whatever its last push); this page only names them, and says unknown when the list could not be refreshed.
   const chip = STATUS_CHIP[shownStatus(row, known)]
@@ -326,12 +331,12 @@ function AgentItem({ row, known, receiverReady, isHub, version, onEdit, onMint, 
           <Button size="sm" variant="ghost" aria-label={`Config of ${a.name}`} aria-expanded={config}
             aria-controls={configId} onClick={() => setConfig((c) => !c)}>Config</Button>
         )}
-        <Button size="sm" variant="ghost" busy={toggle.pending} aria-label={`${expected ? 'Disable' : 'Enable'} ${a.name}`}
-          title={expected ? 'Keep it listed but stop alerting on it' : 'Alert on it again'}
+        <Button size="sm" variant="ghost" busy={toggle.pending} aria-label={`${toggleText} ${a.name}`}
+          title={toggleTitle}
           onClick={() => void toggle.run(async () => {
-            await api(agentPath(a.id), { method: 'PATCH', body: { expected: !expected } })
+            await api(agentPath(a.id), { method: 'PATCH', body: toggleBody })
             onChanged()
-          })}>{expected ? 'Disable' : 'Enable'}</Button>
+          })}>{toggleText}</Button>
         <Button size="sm" variant="danger" aria-label={`Remove ${a.name}`}
           onClick={() => setConfirming(true)}>Remove</Button>
       </div>

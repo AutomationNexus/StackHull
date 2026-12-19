@@ -67,6 +67,15 @@ def _add(client: LocalClient, a: Any) -> int:
     return 0
 
 
+_STATUS = {"ok": "pushing", "stale": "silent", "waiting": "never pushed", "no-token": "no live token",
+           "pending": "waiting for its first push (alerting turns on then)", "disabled": "disabled"}
+
+
+def _quiet(agent: dict[str, Any]) -> str:
+    """How a not-expected agent reads: quiet for good, or until its first push turns alerting on."""
+    return "not expected until its first push" if agent.get("auto_expect") else "not expected"
+
+
 def _list(client: LocalClient, a: Any) -> int:
     rows = client.get(AGENTS)
     if a.json:
@@ -77,7 +86,7 @@ def _list(client: LocalClient, a: Any) -> int:
         return 0
     for row in rows:
         ag = row["agent"]
-        quiet = "" if ag.get("expected", True) else "  (not expected)"
+        quiet = "" if ag.get("expected", True) else f"  ({_quiet(ag)})"
         say(f"{ag['id']}  {ag['kind']}  site {ag['site']}  {row['live_count']} live token(s)  {_when(row)}{quiet}")
     return 0
 
@@ -89,7 +98,10 @@ def _show(client: LocalClient, a: Any) -> int:
         return 0
     ag = row["agent"]
     say(f"agent: {ag['id']} ({ag['name']})")
-    say(f"kind: {ag['kind']}  site: {ag['site']}  expected: {'yes' if ag.get('expected', True) else 'no'}")
+    expected = "yes" if ag.get("expected", True) else "no" if not ag.get("auto_expect") else "no, until its first push"
+    say(f"kind: {ag['kind']}  site: {ag['site']}  expected: {expected}")
+    if row.get("status"):
+        say(f"status: {_STATUS.get(row['status'], row['status'])}")
     if ag.get("ingest_url"):
         say(f"ingest url: {ag['ingest_url']}")
     say(f"scrapes: {len(ag.get('scrape') or [])}  probes: {len(ag.get('probes') or [])}")

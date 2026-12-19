@@ -9,15 +9,15 @@ import { Fleet } from './Fleet'
 afterEach(() => vi.unstubAllGlobals())
 
 type Over = {
-  id?: string; name?: string; kind?: string; expected?: boolean; live?: number; last?: string | null; error?: string | null
+  id?: string; name?: string; kind?: string; expected?: boolean; autoExpect?: boolean | null; live?: number; last?: string | null; error?: string | null
   status?: string; healthy?: boolean; facts?: unknown
 }
 const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
 // The server settles status, health and facts; a row says what it says and the page shows it as it is.
 const FACTS = { version: '1.10.1', apps_total: 12, apps_unhealthy: 0, updates_available: 3 }
-const row = ({ id = 'node-b', name = 'Node B', kind = 'site', expected = true, live = 1, last = ago(30), error = null,
-  status = 'ok', healthy = true, facts = FACTS }: Over = {}) => ({
-  agent: { id, name, kind, site: id, ingest_url: null, expected, scrape: [], probes: [] },
+const row = ({ id = 'node-b', name = 'Node B', kind = 'site', expected = true, autoExpect = null, live = 1, last = ago(30),
+  error = null, status = 'ok', healthy = true, facts = FACTS }: Over = {}) => ({
+  agent: { id, name, kind, site: id, ingest_url: null, expected, auto_expect: autoExpect, scrape: [], probes: [] },
   live_count: live, first_push_at: last, last_push_at: last, last_error: error, status, healthy, facts,
 })
 const settings = res({
@@ -48,6 +48,7 @@ test('each server status reads as its own chip, and only ok reads pushing', asyn
     row({ id: 'bare', name: 'Bare', last: null, live: 0, status: 'no-token', healthy: false, facts: null }),
     row({ id: 'quiet', name: 'Quiet', last: ago(3600), status: 'stale', healthy: false, facts: null }),
     row({ id: 'off', name: 'Off', expected: false, status: 'disabled', healthy: false, facts: null }),
+    row({ id: 'new', name: 'New', expected: false, autoExpect: true, last: null, status: 'pending', healthy: false, facts: null }),
   ])
   await screen.findByText('Never')
   expect(screen.queryByText('pushing')).not.toBeInTheDocument()
@@ -57,8 +58,10 @@ test('each server status reads as its own chip, and only ok reads pushing', asyn
   expect(cells('Quiet').getByText('silent')).toBeInTheDocument()
   expect(cells('Off').getByText('disabled')).toBeInTheDocument()
   expect(cells('Off').getByText('Disabled: listed, never alerted on.')).toBeInTheDocument()
+  expect(cells('New').getByText('waiting for first push')).toBeInTheDocument()
+  expect(cells('New').getByText('Alerting on it turns on at its first push.')).toBeInTheDocument()
   // not pushing: no health to report, a dash that a screen reader hears as why
-  for (const name of ['Never', 'Bare', 'Quiet', 'Off']) {
+  for (const name of ['Never', 'Bare', 'Quiet', 'Off', 'New']) {
     expect(cells(name).getByText('no health to report while it is not pushing')).toBeInTheDocument()
     expect(cells(name).queryByText('not healthy')).not.toBeInTheDocument()
   }

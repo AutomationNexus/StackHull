@@ -140,6 +140,7 @@ export const STATUS_CHIP: Record<Shown, { tone: ChipTone; text: string }> = {
   stale: { tone: 'fail', text: 'silent' },
   waiting: { tone: 'warn', text: 'never pushed' },
   'no-token': { tone: 'warn', text: 'no live token' },
+  pending: { tone: undefined, text: 'waiting for first push' },
   disabled: { tone: undefined, text: 'disabled' },
   unknown: { tone: 'warn', text: 'status unknown' },
 }
@@ -151,8 +152,24 @@ export const STATUS_CHIP: Record<Shown, { tone: ChipTone; text: string }> = {
  */
 export const shownStatus = (row: AgentRow, known: boolean): Shown => {
   if (known) return row.status
+  if (row.status === 'pending' || awaitsFirstPush(row.agent)) return 'pending'
   return row.status === 'disabled' || row.agent.expected === false ? 'disabled' : 'unknown'
 }
+
+/**
+ * An agent the upgrade from 1.x left quiet until its first accepted push turns its alerting on (`auto_expect`). Like
+ * a disabled one it is never alerted on yet, but it is not the operator's choice of quiet, so it is named apart.
+ */
+export const awaitsFirstPush = (agent: AgentRow['agent']): boolean => agent.expected === false && agent.auto_expect === true
+
+/**
+ * The body of a row's Disable/Enable button. It always clears `auto_expect`: the operator's choice sticks, and an
+ * agent waiting for its first push that is disabled stays quiet after that push too.
+ */
+export const toggleOf = (agent: AgentRow['agent']) => ({
+  expected: awaitsFirstPush(agent) ? false : !(agent.expected ?? true),
+  auto_expect: false,
+})
 
 /** A health chip: `sr` is what a screen reader hears in place of a text that is only a dash. */
 export type HealthChip = { tone: ChipTone; text: string; sr?: string }

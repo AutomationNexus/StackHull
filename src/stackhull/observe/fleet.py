@@ -6,6 +6,8 @@ The status comes only from what the hub measured itself (``observe.state``, writ
 route and the ``observe.receipts_flush`` schedule), so an agent's clock never counts:
 
 - ``disabled``: the agent is set as not expected (shown, never alerted on), whether or not it pushes;
+- ``pending``: not expected yet, but alerting turns on at its first accepted push (``auto_expect``, an agent the
+  1.x upgrade created); with no live token it reads ``no-token`` instead, since it cannot push at all;
 - ``no-token``: no live push token, so it cannot push (a recent push from a revoked token is not ``ok``);
 - ``waiting``: it never pushed;
 - ``ok``: an accepted push within ``observe.agent_silent_s``;
@@ -41,7 +43,7 @@ from stackhull.observe import registry, sinks, state, tokens
 
 log = logging.getLogger(__name__)
 
-Status = Literal["ok", "stale", "waiting", "no-token", "disabled"]
+Status = Literal["ok", "stale", "waiting", "no-token", "pending", "disabled"]
 QUERY_PATH = "/api/v1/query"
 TIMEOUT_S = 3.0  # the whole query, connect to last byte: a slow Prometheus gives null facts, not a slow panel
 CACHE_S = 10.0  # an answer (or a failure) is reused this long
@@ -80,7 +82,9 @@ def _now() -> float:
 def status_of(agent: Any, st: state.AgentState | None, live_tokens: int, silent_s: float, now: float) -> Status:
     """Return the agent's status from its receipt state (see the module notes for the order)."""
     if not agent.expected:
-        return "disabled"
+        if not getattr(agent, "auto_expect", False):
+            return "disabled"
+        return "pending" if live_tokens > 0 else "no-token"
     if live_tokens <= 0:
         return "no-token"
     last = st.last_push_ts if st is not None else 0.0

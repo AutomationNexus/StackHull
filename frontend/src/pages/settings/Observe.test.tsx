@@ -312,9 +312,21 @@ test('Disable keeps an agent listed but not expected, and Enable expects it agai
     'PATCH /api/observe/agents/pve-a': res({}), 'PATCH /api/observe/agents/off': res({}),
   })
   await userEvent.click(await screen.findByRole('button', { name: 'Disable Proxmox A' }))
-  await waitFor(() => expect(body(f, 'PATCH /api/observe/agents/pve-a')).toEqual({ expected: false }))
+  await waitFor(() => expect(body(f, 'PATCH /api/observe/agents/pve-a')).toEqual({ expected: false, auto_expect: false }))
   await userEvent.click(screen.getByRole('button', { name: 'Enable Off' }))
-  await waitFor(() => expect(body(f, 'PATCH /api/observe/agents/off')).toEqual({ expected: true }))
+  await waitFor(() => expect(body(f, 'PATCH /api/observe/agents/off')).toEqual({ expected: true, auto_expect: false }))
+})
+
+test('an agent waiting for its first push is named apart, and Disable keeps it quiet after that push too', async () => {
+  const f = open([row(agent({ expected: false, auto_expect: true }), { status: 'pending', healthy: false, last_push_at: null })], {
+    'PATCH /api/observe/agents/pve-a': res({}),
+  })
+  expect(await screen.findByText('waiting for first push')).toBeInTheDocument()
+  expect(screen.queryByText('disabled')).not.toBeInTheDocument()
+  const disable = screen.getByRole('button', { name: 'Disable Proxmox A' })
+  expect(disable).toHaveAttribute('title', 'Keep it listed but never alert on it, even after its first push')
+  await userEvent.click(disable)
+  await waitFor(() => expect(body(f, 'PATCH /api/observe/agents/pve-a')).toEqual({ expected: false, auto_expect: false }))
 })
 
 test('Config shows the install commands and each file with a copy button, and holds no token', async () => {

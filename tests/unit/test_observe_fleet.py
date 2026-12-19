@@ -106,6 +106,14 @@ def test_status_order():
     assert fleet.status_of(a, errored_only, 1, 180, NOW) == "waiting"
 
 
+def test_an_upgraded_agent_waiting_for_its_first_push_is_pending_not_disabled():
+    migrated = SimpleNamespace(expected=False, auto_expect=True)
+    assert fleet.status_of(migrated, None, 1, 180, NOW) == "pending"
+    assert fleet.status_of(migrated, None, 0, 180, NOW) == "no-token"  # it cannot push at all
+    assert fleet.status_of(SimpleNamespace(expected=False, auto_expect=False), None, 1, 180, NOW) == "disabled"
+    assert fleet.status_of(SimpleNamespace(expected=False, auto_expect=None), None, 1, 180, NOW) == "disabled"
+
+
 def test_ok_site_agents_carry_facts_and_the_query_sends_the_login(hub, monkeypatch):
     prom = Prom(monkeypatch, ANSWER)
     _push(hub, "hub", 20)

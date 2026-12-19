@@ -360,6 +360,7 @@
               "stale",
               "waiting",
               "no-token",
+              "pending",
               "disabled"
             ],
             "title": "Status",

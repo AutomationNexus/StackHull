@@ -4758,7 +4758,7 @@ export interface components {
              * @default waiting
              * @enum {string}
              */
-            status: "ok" | "stale" | "waiting" | "no-token" | "disabled";
+            status: "ok" | "stale" | "waiting" | "no-token" | "pending" | "disabled";
         };
         /**
          * AgentScrape
