@@ -187,6 +187,33 @@ def test_a_spelling_the_edge_lets_through_never_reaches_the_write_handler(app, w
             assert not _store_serves_write(target, write), target
 
 
+LOKI_OPERATIONS = [  # Loki 3.x endpoints that change its state or dump its config (single binary, target all)
+    "/flush", "/ingester/shutdown", "/ingester/shutdown?flush=false", "/ingester/flush_shutdown",
+    "/ingester/prepare_shutdown", "/ingester/prepare_partition_downscale", "/loki/api/v1/delete",
+    "/loki/api/v1/delete?query=%7Bjob%3D%22x%22%7D&start=0", "/loki/api/v1/delete_requests",
+    "/loki/api/admin/delete", "/compactor/ring", "/ring", "/distributor/ring", "/scheduler/ring",
+    "/indexgateway/ring", "/ruler/ring", "/loki/api/v1/rules", "/loki/api/v1/rules/hull", "/api/prom/rules/hull",
+    "/prometheus/config/v1/rules/hull", "/config", "/config?mode=defaults",
+]  # fmt: skip
+LOKI_READS = ["/ready", "/metrics", "/loki/api/v1/query_range", "/loki/api/v1/labels", "/loki/api/v1/tail",
+              "/loki/api/v1/index/stats", "/loki/api/v1/series", "/"]  # fmt: skip
+
+
+@pytest.mark.parametrize("target", LOKI_OPERATIONS)
+def test_lokis_operational_endpoints_never_route_through_the_edge(target):
+    routers = _routers("loki")
+    host = _host(routers, "loki")
+    assert _winner(routers, host, target) == "app-loki-blocked", target
+    assert _winner(routers, host, "/" + target) == "app-loki-blocked", target  # and a doubled leading slash
+    assert "Method(" not in routers["app-loki-blocked"]["rule"]  # no method matcher: every method is refused
+
+
+@pytest.mark.parametrize("target", LOKI_READS)
+def test_lokis_query_api_still_routes_behind_the_sign_in(target):
+    routers = _routers("loki")
+    assert _winner(routers, _host(routers, "loki"), target) == "app-loki"
+
+
 def test_the_static_config_keeps_traefiks_path_sanitising_and_encoded_character_defaults():
     """The model above relies on Traefik's defaults: path sanitising on, encoded reserved characters not allowed."""
     out = render_edge(make_settings(), [], MANAGER)

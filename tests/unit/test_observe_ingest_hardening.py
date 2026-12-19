@@ -355,7 +355,7 @@ def test_the_edge_never_routes_the_loki_push_paths():
     blocked, main = doc["app-loki-blocked"], doc["app-loki"]
     assert blocked["service"] == "noop@internal" and blocked["priority"] > main["priority"]
     paths = "PathPrefix(`/loki/api/v1/push`) || PathPrefix(`/api/prom/push`) || PathPrefix(`/otlp/v1/logs`)"
-    assert blocked["rule"] == f"{main['rule']} && ({paths})"
+    assert blocked["rule"].startswith(f"{main['rule']} && ({paths} || ")  # the operational paths follow
     assert blocked["entryPoints"] == main["entryPoints"]
 
 
