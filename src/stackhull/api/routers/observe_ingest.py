@@ -104,9 +104,9 @@ class _Agent:
         self.id, self.site, self.hub_own = agent_id, site, hub_own
 
 
-def _hub_own(rt: Any, agent: Any) -> bool:
+def _hub_own(settings: Any, agent: Any) -> bool:
     """Say whether ``agent`` is this hub's own site agent (its bundled Alloy pushing the hub daemon's series)."""
-    site = getattr(rt.settings.site, "id", None) or ""
+    site = getattr(settings.site, "id", None) or ""
     return bool(site) and agent.kind == "site" and agent.id == site and agent.site == site
 
 
@@ -209,11 +209,12 @@ def flush_receipts(rt: Any) -> int:
 
 def _authenticate(rt: Any, request: Request, app_id: str) -> _Agent:
     """Check the role, the bearer token and the store (steps 2-3); read headers and the database only."""
-    if rt.settings.federation.role != "hub":
+    settings = rt.settings  # loaded from the store on each access: once per request
+    if settings.federation.role != "hub":
         raise _refuse(request, "not a hub")
     if not tokens.cached_live_digests(rt.db):  # cached for tokens.LIVE_TTL_S: no SQLite read per request
         raise _refuse(request, "no live token")
-    agents = registry.agents(rt.settings)
+    agents = registry.agents(settings)
     agent_id = auth.resolve(rt.db, request.headers.get("authorization"), [a.id for a in agents])
     if agent_id is None:
         raise _refuse(request, "bad token")
@@ -221,7 +222,7 @@ def _authenticate(rt: Any, request: Request, app_id: str) -> _Agent:
     if app_id in sinks.missing(rt):
         _record_error(rt, agent.id, f"this hub has no {app_id}")
         raise ApiError(ErrorCode.UNAVAILABLE, "this hub cannot store pushes now")
-    return _Agent(agent.id, agent.site, _hub_own(rt, agent))
+    return _Agent(agent.id, agent.site, _hub_own(settings, agent))
 
 
 def _media(value: str | None) -> tuple[str, dict[str, str]]:
