@@ -65,7 +65,8 @@ nav:
       - External routes: operator/external-routes.md
       - Mail and Exchange: operator/mail-exchange.md
       - Federation: federation.md
-      - Observe targets: observe.md
+      - Observe: observe.md
+      - Observe agents: observe-agents.md
   - Development:
       - Testing: development/testing.md
       - Update ceilings: development/ceilings.md

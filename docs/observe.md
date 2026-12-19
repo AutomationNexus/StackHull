@@ -1,129 +1,113 @@
-# Observe targets
+# Observe
 
-StackHull's Observe stack (Prometheus, Grafana, the pve-exporter) can watch hosts it does not run apps on. Each
-host is an **observe target** in the `observe` settings group:
+StackHull's Observe stack (Prometheus, Loki, Grafana, Alloy and ntfy) watches the machines you run. Since 2.0 it
+gets data by **push**: a Grafana Alloy on each Proxmox host and each StackHull site sends metrics and logs to
+the hub, and the hub stores them. This page covers what the hub keeps, the dashboards, the alerts and where
+alerts go. To add a host, see [Observe agents](observe-agents.md); for several sites, see
+[Federation](federation.md).
 
-- `node`: a host running a Prometheus node exporter, scraped directly (for example `10.0.0.5:9100` or
-  `node-1.example.com:9100`, optionally over https and with basic or bearer auth).
-- `pve`: a Proxmox VE host or cluster (for example `192.168.1.20:8006`), scraped through the pve-exporter app with a
-  read-only API token.
+## What the hub stores
 
-The links sync writes one scrape file per enabled target into Prometheus, the pve-exporter's modules, and the alert
-rules below. A target's credential is kept in the secret `observe-target-<id>` and never appears in a scrape file, a
-log line or an API answer.
+| Data | Where | Default retention |
+|---|---|---|
+| Metrics | Prometheus | 90 days on a hub, 15 days elsewhere |
+| Logs | Loki | 30 days on a hub, 14 days elsewhere |
 
-## From the command line
+Change them with `observe.retention_metrics_days` and `observe.retention_logs_days` (`hull settings show
+observe`). StackHull writes Prometheus' and Loki's own settings from them and restarts the app only when the
+value changed.
 
-The target list is the `observe` settings group; `hull observe` edits it through the local API and also stores
-each target's credential. A node exporter on the LAN without auth:
-
-```sh
-hull observe target add nas --kind node --address 192.168.10.20 --name "Storage box"
-```
-
-A node exporter behind a reverse proxy with basic auth (the password comes from stdin, never an argument):
-
-```sh
-printf '%s\n' "$NODE_PASSWORD" | hull observe target add edge --kind node \
-    --address edge.example.com:443 --scheme https --path /node/edge/metrics \
-    --auth basic --auth-user scraper --secret-stdin
-```
-
-A Proxmox VE host with a read-only API token `monitor@pve!prom`. Make it a privilege-separated token and give it the
-`PVEAuditor` role on `/` and nothing more: the pve-exporter only reads. It sits on `hull-pve`, a network only
-Prometheus shares, because it would send the token to any host a caller names. Add one `pve` target per Proxmox
-cluster, not one per node: the exporter reads the whole cluster through any node, so a second target in the same
-cluster scrapes every series twice. Without a pipe, `--secret-stdin` asks for the token value with echo off:
-
-```sh
-hull observe target add pve1 --kind pve --address 10.0.0.2 \
-    --pve-user monitor@pve --pve-key-name prom --role hypervisor --secret-stdin
-```
-
-Then check and apply:
-
-```sh
-hull observe target list           # id, kind, address, enabled, credential stored or missing (+ plain-HTTP warning)
-hull observe target test pve1      # builds the scrape configuration, then probes the host once
-hull observe sync                  # writes the scrape files now instead of waiting for the next sync
-hull observe target remove pve1    # the stored credential goes with it
-```
-
-`test` runs from the StackHull host, not from the Prometheus container: a node target is fetched at
-`<scheme>://<address><path>` with its credential, a pve target at `https://<address>/api2/json/version` with its API
-token. It uses no proxy, follows no redirect, reads at most 64 KiB, gives up when the whole request takes more than
-10 seconds and reports the HTTP status and a fixed phrase, never the credential or the target's answer. Changing a
-target's kind, address, scheme, TLS check, auth or login removes its stored credential, so store it again with
-`--secret-stdin`. A loopback or unspecified address (`127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, `localhost`) is
-refused: Prometheus would scrape its own container, not the host, so use the host's LAN address or DNS name. A
-link-local address (`169.254.0.0/16`, `fe80::/10`) and a multicast or broadcast address (`224.0.0.0/4`, `ff00::/8`,
-`255.255.255.255`) are refused too, and an IPv4 address must be written as four decimal numbers without leading
-zeros (`192.168.1.20`, not `127.1`, `2130706433`, `0x7f000001` or `010.0.0.1`). Private (RFC 1918) addresses are the
-normal case and are accepted. A target saved by an earlier release whose address these rules now refuse is left
-out when the settings load (a warning names its id) and is no longer scraped; add it again with a LAN address or
-DNS name, then store its credential again.
-
-Before `test` connects it resolves the name and refuses the probe if any answer is a loopback, link-local,
-unspecified or multicast address; it then connects to one of exactly the addresses it checked, while TLS still
-checks the certificate against the name. One check per target runs at a time; a second one while it runs is
-refused (HTTP 409).
-
-A node target with `--auth basic` or `--auth bearer` over `--scheme http` is accepted, but its credential crosses
-the network in clear text: `add` and `list` warn about it, and the panel shows the same warning on the target. Use
-`--scheme https` when the host offers it.
-
-Older releases ignore the `observe` setting but leave the `observe_*` scrape files in Prometheus, which keeps
-scraping them. Remove the targets (`hull observe target remove <id>`) before downgrading.
-
-The API routes behind these commands are `GET /api/observe/targets`, `PUT`/`DELETE
-/api/observe/targets/{id}/secret` (body `{"value": "..."}`; the value is never returned), `POST
-/api/observe/targets/{id}/test` and `POST /api/observe/sync`; the target list itself is `/api/settings/observe`. From a
-panel session the credential routes and the test need a recent password confirmation; the CLI's local token
-passes.
+Prometheus has a basic-auth login and Loki sits behind a login gateway. StackHull generates both passwords,
+configures every client with them (Grafana, Alloy, the ingest receiver, health checks) and, behind the StackHull
+sign-in, adds the Prometheus login to the requests the edge forwards, so you see no prompt. See
+[security.md](security.md).
 
 ## Dashboards
 
-Grafana's read-only dashboards folder (the one the overview dashboard is in) holds two more for the targets:
+Grafana's read-only StackHull folder holds the overview dashboard and six more:
 
 | Dashboard | Shows |
 |---|---|
+| StackHull estate (`hull-estate`) | expected, silent and scraped agents, seconds since each last push, sites, scrape targets down, unhealthy apps |
 | StackHull Proxmox (`hull-proxmox`) | node up, node CPU and memory, storage use, every guest with its running and start-at-boot state |
 | StackHull hosts (`hull-hosts`) | target up, failed systemd units, CPU, memory, load per core, filesystems, network |
+| StackHull containers (`hull-containers`) | per-app up, CPU, memory and network, from the daemon's own container figures |
+| StackHull probes and certificates (`hull-probes`) | probe success, HTTP status, duration and days until each certificate expires |
+| StackHull storage and backups (`hull-storage`) | filesystem and Proxmox storage use, ZFS pools not online, SMART health when scraped, days since the last backup, last backup result and guests without a backup job |
 
-Both filter by the `hull_target` (the target id) and `host` variables. To change one, copy it in Grafana.
+They filter by `site` and `agent` (the Proxmox and hosts dashboards also by `hull_target` and `host`). To change one, copy it in Grafana.
+
+## The Fleet page
+
+The panel's Fleet page and `GET /api/observe/agents` read the pushes: each site's state (`ok`, `stale`,
+`waiting`, `no-token`, `disabled`), its version, its apps and its updates. A site that is stale or has never
+pushed shows no facts rather than healthy ones. See [federation.md](federation.md#fleet-view).
 
 ## Alerts
 
-While at least one target is scraped and Grafana has the Prometheus datasource, StackHull provisions one rule group,
-`observe`, in the Grafana folder `StackHull alerts` (file `alerting/observe-rules.yml` in Grafana's provisioning
-directory). The rules are read-only in Grafana and evaluated every minute.
+While at least one agent target is scraped and Grafana has the Prometheus datasource, StackHull provisions one
+rule group, `observe`, in the Grafana folder `StackHull alerts` (file `alerting/observe-rules.yml` in Grafana's
+provisioning directory). The rules are read-only in Grafana and evaluated every minute. Every rule carries a
+`severity` label (`critical` or `warning`) and `component=observe`.
 
 | Rule | Fires when | For | Severity |
 |---|---|---|---|
-| Observe target down | Prometheus cannot scrape a target (`up` is 0) | 3 scrape intervals, at least 3m | warning |
-| Observe targets not scraped | fewer targets are scraped than configured, or none at all (a dead-man check) | as above | critical |
-| Filesystem over 85 percent | an ext, xfs, btrfs, zfs or f2fs filesystem of a node target is over 85% full | 10m | warning |
-| Proxmox storage over 85 percent | a Proxmox storage is over 85% full | 10m | warning |
-| Memory pressure | a node target has less than 10% of its memory available | 15m | warning |
-| Failed systemd unit | a unit is in the `failed` state (needs the node exporter's systemd collector) | 5m | warning |
-| Guest stopped that starts at boot | a VM or container with "start at boot" is not running | 5m | warning |
+| Observe agent silent | an expected agent has not pushed for `observe.agent_silent_s` (180 s), or never pushed | 1m | critical |
+| Scrape target down | an agent cannot scrape a target (`up` is 0) | 5m at least | critical |
+| Observe targets not scraped | fewer targets are scraped than configured, or none (a dead-man check) | as above | critical |
+| Probe failed | a blackbox probe fails | 3m | critical |
 | Proxmox node down | a Proxmox node is not online in its cluster | 3m | critical |
+| ZFS pool degraded | a ZFS pool is not online | 5m | critical |
+| SMART health check failing | a disk's SMART overall health fails (needs the opt-in SMART scrape) | 5m | critical |
+| Backup failed | the newest backup run of a guest failed | 1m | critical |
+| Certificate expires within 7 days | a probed TLS certificate expires in under 7 days, or has expired | 10m | critical |
+| Certificate expires within 21 days | the same, in under 21 days | 10m | warning |
+| Filesystem over 85 percent | an ext, xfs, btrfs, zfs or f2fs filesystem is over 85% full | 10m | warning |
+| Proxmox storage over 85 percent | a Proxmox storage is over 85% full | 10m | warning |
+| Memory pressure | a host has less than 10% of its memory available | 15m | warning |
+| Failed systemd unit | a unit is in the `failed` state | 5m | warning |
+| Guest stopped that starts at boot | a VM or container with "start at boot" is not running | 5m | warning |
+| Backup overdue | a guest's newest backup is older than its job's schedule allows, plus two hours | 10m | warning |
+| Guest with no backup job | no enabled backup job covers a guest | 60m | warning |
 
-Every rule carries the labels `severity` and `component=observe`. A target with `alerts` turned off still gets
-scraped and shown on the dashboards; its series carry `hull_alert="off"`, which every rule skips (use it for a host
-whose guests are stopped on purpose). The dead-man check expects one series per scraped target with alerts on.
-When Grafana cannot evaluate a rule (Prometheus is restarting or unreachable), every rule but the dead-man check
-keeps its last state, so a restart neither fires nor resolves them; the dead-man check fires.
-
-When the last target is removed or disabled, the file is replaced by one that deletes the rules (`deleteRules`, by
-uid), because Grafana keeps a provisioned rule whose file is simply removed. A host that never had a target gets no
-file. Grafana restarts only when the file's contents change.
+A target with `alerts` turned off still gets scraped and shown on the dashboards; its series carry
+`hull_alert="off"`, which every rule skips. When Grafana cannot evaluate a rule (Prometheus is restarting or
+unreachable), every rule but the dead-man check keeps its last state, so a restart neither fires nor resolves
+them. When the last agent is removed, the file is replaced by one that deletes the rules by uid.
 
 ### Where alerts go
 
-No rule names a contact point: Grafana routes them through its **default notification policy**. With ntfy
-installed and linked, StackHull provisions the ntfy contact point (topic `hull-grafana`); open Alerting, then
-Notification policies in Grafana, and set the default contact point to ntfy (the Grafana app's checklist says the
-same). StackHull does not provision a policy, because a provisioned one makes the whole policy tree read-only.
+StackHull provisions Grafana's **notification policy** from your notification channels. Do not edit the
+policy tree in Grafana: StackHull owns it and rewrites it on the next sync.
 
-Grafana does not send alert email in this release.
+- Contact points `StackHull ntfy` and `StackHull email` come from the enabled ntfy and SMTP channels under
+  Settings, Notifications. With neither, StackHull resets the tree to Grafana's own.
+- **critical** goes to ntfy and email immediately (grouped by alert, site and agent) and repeats every 4 hours
+  while it fires.
+- **warning** goes to email only (to ntfy when there is no email channel), grouped for a few minutes and
+  repeated every 12 hours.
+- An alert of your own without a severity uses the default route.
+
+Muting the `ntfy-local` channel in Settings, Notifications also mutes Grafana's ntfy route; mute email the same
+way. The ntfy topic follows the channel, so subscribe to the topic shown under the channel; see
+[apps.md](apps.md). The SMTP password reaches Grafana as a secret file, not as text in its settings.
+
+## Settings
+
+| Setting | Meaning |
+|---|---|
+| `observe.agents` | the agents that push to this hub, with their scrapes and probes (hub only) |
+| `observe.retention_metrics_days`, `observe.retention_logs_days` | how long Prometheus and Loki keep data |
+| `observe.agent_silent_s` | how long an expected agent may stay quiet before the silent alert (default 180) |
+| `observe.ingest_hosts` | host names that answer the ingest paths only |
+| `federation.role`, `federation.hub_url`, `federation.push_logs` | this install's role and, for a spoke, its hub |
+
+The panel's Observe page edits the same settings and mints tokens (shown once, after a password confirmation).
+
+## From 1.x
+
+`observe.targets`, the pve-exporter app and pull federation are gone. The first start of 2.0 turns each
+Proxmox target into a `node` agent and each federation site into a `site` agent, all "waiting for first push",
+and removes the old scrape files and stored credentials. A node-exporter target that cannot be folded into an
+agent is listed by `hull doctor`. Mint a token for each agent, install the pushing side, and the agent turns
+`ok`. See the 2.0.0 entry in the changelog.

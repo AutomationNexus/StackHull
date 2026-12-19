@@ -202,9 +202,9 @@ What each link actually creates:
 | Maintainerr ← Plex / Sonarr / Radarr | Its settings API |
 | Jackett ← FlareSolverr / Byparr | Solver URL (single slot) |
 | Snappymail ← Stalwart | A domain file with IMAP/SMTP on the bridge |
-| Prometheus ← any `metrics` provider | One scrape file per provider (Traefik, Loki, Alloy, ntfy, Uptime Kuma, the PVE exporter, and the six exporter sidecars of the Arrs, SABnzbd and qBittorrent); a provider with a credential also gets `scrape/<app>.cred`, and until you save the credential its link is a checklist step; a restart reads them |
+| Prometheus ← any `metrics` provider | One scrape file per provider (Traefik, Loki, Alloy, ntfy, Uptime Kuma, and the six exporter sidecars of the Arrs, SABnzbd and qBittorrent); a provider with a credential also gets `scrape/<app>.cred`, and until you save the credential its link is a checklist step; a restart reads them |
 | Grafana ← Prometheus / Loki | A provisioned datasource, read-only in the UI |
-| Grafana ← ntfy | A provisioned contact point `ntfy` (webhook to the topic `hull-grafana`, Bearer token); never a notification policy, so choosing it as the default contact point stays a checklist step |
+| Grafana ← ntfy / SMTP channels | Provisioned contact points `StackHull ntfy` and `StackHull email` and the whole notification policy, routed on each rule's `severity` (critical: ntfy and email at once; warning: email, repeated every 12 hours); the policy tree is StackHull's and edits to it are overwritten |
 | Alloy ← Loki | `config.alloy` with the log pipeline pushing to Loki's push URL; unlinked, a comment only |
 
 **Webhook sinks.** A `webhook-sink` provide declares a `webhook:` block: `fields` maps each form field to a
@@ -476,7 +476,6 @@ with a deep link and a Done tick; ticking one re-syncs that app's links.
 - Paperless mail accounts.
 - Uptime Kuma: its admin account, its metrics API key (saved in StackHull so Prometheus can scrape it) and its
   monitors.
-- Grafana: the default contact point, set to ntfy once, so alerts reach it.
 - The second factor, and the recovery key for encrypted backups.
 
 ## 12. What it deliberately does not do

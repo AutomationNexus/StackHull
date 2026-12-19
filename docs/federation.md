@@ -1,177 +1,134 @@
 # Federation
 
 Federation lets one StackHull install show a read-only view of several independent sites. Each site
-keeps its own database, settings and apps; nothing is merged and nothing is moved. The examples use
-`example.com` and RFC 1918 addresses such as `192.168.1.10`.
+keeps its own database, settings and apps; nothing is merged and nothing is moved. Since 2.0 it is
+**push-only**: every site sends its own metrics and logs to the hub, and the hub never connects to a
+site. The examples use `example.com` and RFC 1918 addresses such as `192.168.1.10`.
 
 ## Connect two sites in 5 minutes
 
 ```
-      hub  (role: hub)                                    spoke  (role: spoke, site id: node-b)
-+------------------------------+   GET <target>/api/federation/metrics   +---------------------------+
-| hull federation role hub     | --------------------------------------> | StackHull panel :8800     |
-| hull federation site add ... |  Authorization: Bearer <token>          | (or its edge, or a proxy  |
-+------------------------------+                                         |  that forwards /api/federation only) |
-                                                                         +---------------------------+
+  site (role: spoke, id: node-b)                                 hub (role: hub)
++---------------------------+   POST https://ingest.example.com/api/observe/ingest/{metrics,logs}
+| Grafana Alloy             | ----------------------------------------------->  +-----------------------+
+| (metrics + logs)          |   Authorization: Bearer <agent token>             | StackHull API (ingest)|
++---------------------------+                                                   | -> Prometheus, Loki   |
+                                                                                +-----------------------+
 ```
 
-The hub only reads from a spoke (one `GET` per site for metrics and one for logs). Nothing on a
-spoke connects to the hub.
+A site opens one outbound HTTPS connection to the hub's ingest host. Nothing on the hub connects to a
+site, so a site behind NAT, a VPN or a firewall needs no inbound rule.
 
-1. On the **spoke** (say `192.168.1.20`, or `node-b.example.com` behind its edge):
-
-   ```sh
-   hull setup --role spoke --site-id node-b --site-name "HomeServer"
-   hull federation token mint       # prints the token once; copy it now
-   ```
-
-   `hull federation token mint` prints on its own line; the CLI never stores or shows it again.
-
-2. On the **hub**:
+1. On the **hub**, set the role, name the ingest host and register the site as an agent:
 
    ```sh
    hull federation role hub
-   hull federation site add node-b "HomeServer" http://192.168.1.20:8800 --token-stdin
-   # paste the token when asked (echo is off), or pipe it in from a file or variable
+   hull observe agent add node-b --kind site --name "HomeServer" --site node-b
+   hull observe agent token mint node-b      # prints the token once; copy it now
+   ```
+
+   The ingest host is a name that points at the hub's edge (for example `ingest.example.com`), listed in
+   `observe.ingest_hosts`; see [Observe agents](observe-agents.md#the-ingest-host).
+
+2. On the **spoke**, set the role, the hub and this site's identity, then store the token:
+
+   ```sh
+   hull setup --role spoke --site-id node-b --site-name "HomeServer"
+   hull federation role spoke --hub-url https://ingest.example.com
    hull federation status
    ```
 
-3. `hull federation status` and `hull federation site list` read the fleet live, so the site's
-   state (`ok`, `stale`, `never`, `error`, `no-token`, `disabled`) shows as soon as the hub can
-   reach the target.
+   Then store the token the hub minted on the spoke with `hull federation push-token set` (it prompts, or
+   reads `--stdin`). It is entered from the command line only: the panel and the setup wizard show whether it
+   is stored, and never take or show the value. `hull federation push-token clear` removes it.
+   `hull federation status` prints what is still missing.
 
-The target is the spoke's base URL **as the hub reaches it**, with no path, query or credentials:
-
-- over a LAN or VPN: `http://192.168.1.20:8800` (the spoke's panel port);
-- through the spoke's own edge: `https://node-b.example.com`;
-- through a reverse proxy: `http://10.0.0.5:9443`, if it forwards only `/api/federation/metrics` and
-  `/api/federation/logs` to the panel.
-
-Changing a site's target removes its stored token (`hull federation site set node-b --target ...`),
-so store it again with `hull federation site token node-b --stdin` (piped or asked with echo off).
-Removing a site (`hull federation site rm node-b`) forgets its token too.
-
-**Traefik is a site edge, not part of the hub role.** The site that owns the public IP runs the
-built-in edge and its certificates; a hub normally has no edge and no public exposure. If a hub has
-apps of its own, route them through an edge site like any other app. Each install keeps its own
-notification channels: nothing is synced. A site with an identity (`site.name`, else `site.id`)
-prefixes every notification title with it — `[HomeServer] Certificate failed: default` — so the
-operator sees which install sent the message.
+3. On the hub, `hull observe agent list` shows the site as `waiting` until its first push, then `ok`.
 
 ## What a site is
 
-A site is one StackHull install with a short identity, `site.id` (for example `node-b`). That slug is
-what the site reports in its metrics, and it is the id a hub lists. A site without an id still runs,
-but a hub cannot tell it apart from another one, so set the id first.
+A site is one StackHull install with a short identity, `site.id` (for example `node-b`). The hub stamps every
+series and log line it receives from an agent with that agent's `agent` and `site` labels, taken from the
+authenticated token and never from what the sender claims. A site without an id still runs, but cannot be told
+apart from another one, so set the id first.
+
+Each install keeps its own notification channels: nothing is synced. A site with an identity (`site.name`,
+else `site.id`) prefixes every notification title with it, for example `[HomeServer] Certificate failed:
+default`, so the operator sees which install sent the message.
+
+**Traefik is a site edge, not part of the hub role.** The site that owns the public IP runs the built-in edge
+and its certificates; the hub's ingest host is routed through whichever edge reaches it.
 
 ## Roles
 
 | Role | What it does |
 |---|---|
-| `off` | The default. The site serves no federation metrics at all, even to a caller holding the right token. |
-| `spoke` | Serves its metrics on `GET /api/federation/metrics` to a caller that presents the site's token. |
-| `hub` | Holds no site data of its own; it reads every listed spoke's metrics and shows a fleet view. |
+| `off` | The default. The site pushes nothing and accepts no pushes. |
+| `spoke` | Pushes its metrics, and its logs unless `federation.push_logs` is off, to `federation.hub_url`. |
+| `hub` | Accepts pushes from the agents registered in `observe.agents` and shows a fleet view. |
 
-Only a hub may list sites. A spoke or an `off` site with a site list is rejected, because a site list
-on a site that does not read other sites would be a token and target nobody uses.
+Only a hub lists agents. On any other role the ingest routes answer `404`.
 
 ## The token flow
 
-The CLI wraps the same steps (`hull federation role`, `token mint`, `site add`, `site token`,
-`site list`, `site set`, `site rm`, `status`, `logs run` — see [cli.md](cli.md#federation)).
-Over the API:
+A push token is minted on the hub, for one agent, and shown **once**.
 
-1. On each spoke, set `federation.role` to `spoke`.
-2. Mint the spoke's token with `POST /api/federation/token` from an admin session. The value is
-   shown **once**; afterwards only the secret file (`secrets/federation-token`) holds it, and
-   `GET /api/federation/token` reports only whether it exists and when it was last written.
-3. On the hub, set `federation.role` to `hub` and list each site's `id`, `name` and base `target`
-   URL (an `http://` or `https://` host with an optional port; a path, query, fragment or embedded
-   credentials are refused). Paste each spoke's token into that site's row (see below), which
-   stores it in the hub's secret store as `federation-<site id>`.
-4. The hub reads `GET <target>/api/federation/metrics` with `Authorization: Bearer <token>` and
-   parses only the site's fleet samples. The call goes through the spoke's own edge, so the target
-   should be the spoke's panel name or an address that reaches it.
+1. `hull observe agent token mint <id>` (or **Mint token** on the panel's Observe page, which asks for your
+   password) creates the token. The hub keeps only its SHA-256 digest; nothing can show it again.
+2. The token reaches the sender by a path you choose: piped over SSH into a root-only file for a Proxmox
+   host (see [Observe agents](observe-agents.md)), or stored on a spoke with `hull federation push-token set`.
+3. Rotate by minting a second token, switching the sender over, then revoking the old one:
+   `hull observe agent token revoke <id> <token-id>`. Tokens overlap while both are live, and a revoked token
+   stops working on the next request.
+4. `hull observe agent rm <id>` removes an agent and revokes its tokens.
 
-## Storing and rotating a hub's tokens
-
-On the hub, each site row in Settings, Federation has a token field. Mint the token on the spoke
-(step 2 above), paste it into the hub's row for that site and press **Save token**. The hub writes
-it to its own secret store as `federation-<site-id>` (for example `federation-node-b`); no route
-ever returns the value, and the page reports only that it was stored in this session. A row starts
-as `unknown` because the page cannot read a stored value back.
-
-The same actions are available over the API; both are hub-only and a value is never returned:
-
-| Request | What it does |
-|---|---|
-| `PUT /api/federation/sites/<site-id>/token` with `{"token": "..."}` | Store the site's bearer, or rotate it. |
-| `DELETE /api/federation/sites/<site-id>/token` | Remove it; the next fleet read marks that site `no-token`. |
-
-Rotate by minting a new token on the spoke and storing it again with `PUT` (or **Save token**); the
-old value stops working on the spoke as soon as it is re-minted. Deleting an absent token is not an
-error (`removed: false`). The routes answer `409` off a hub and `404` for an id the hub does not
-list, and a token that is empty, over 512 characters or contains whitespace or a control character
-is refused with `422`.
+A token is never logged, returned by a read route, written to a rendered file or taken as a command argument.
 
 ## What is central and what is not
 
-Central to a hub, in the hub's own state only:
+Central to a hub:
 
-- The read-only Fleet view, built from each spoke's `/api/federation/metrics` response.
-- The per-site bearer tokens, in the hub's secret store (`federation-<site-id>`).
-- Which sites the hub lists, and how often it reads them.
-- The last good reading per site, kept in memory for at most `3 x scrape_interval_s`.
+- The metrics and logs the agents push, in the hub's Prometheus and Loki, with the hub's retention
+  (default 90 days of metrics, 30 days of logs; `observe.retention_metrics_days` and
+  `observe.retention_logs_days`).
+- The agent list, the token digests and each agent's last push, in the hub's database.
+- The Fleet view and the alert rules, which read what was pushed.
 
 Never central, and never copied or controlled by a hub:
 
 - Site databases, settings, installed apps, updates and credentials.
-- The spoke's own federation token (`secrets/federation-token` on the spoke).
-- Any write to a spoke: the hub's only outbound call is one `GET` per site.
+- A spoke's own push token (the hub holds only a digest).
+- Any write to a site: the hub makes no outbound call to one.
 
-Each site keeps working with the hub off, and the hub keeps working with a spoke off; a site that
-fails to answer is reported `stale` or `never`, never as healthy.
+Each site keeps working with the hub off: its Alloy queues and retries, and its own Prometheus and Loki keep
+their data. The hub keeps working with a site off; that site is shown `stale` and alerts as silent.
 
+## Fleet view
 
-## Logs
+The Fleet page and `GET /api/observe/agents` combine two things. The hub measures the time of each push
+itself, so a wrong clock on a site cannot hide an outage. The facts about a site (its version, apps, unhealthy
+apps and available updates) come from the metrics it pushed.
 
-A hub can also collect recent container logs from each spoke into its **own** Loki, for one
-search across the fleet. The model stays pull-only:
+| State | Meaning |
+|---|---|
+| `ok` | The agent pushed recently. |
+| `stale` | It pushed before, but not within `observe.agent_silent_s` (default 180 seconds). |
+| `waiting` | Registered with a token, but nothing has arrived yet. |
+| `no-token` | Registered, but no live token. |
+| `disabled` | Not expected (`--not-expected`); it is listed and never alerts. |
 
-- A spoke serves `GET /api/federation/logs` with the same `secrets/federation-token` bearer and the
-  same `role != "off"` gate as its metrics route. Nothing connects outward from a spoke, and the
-  route has no write: it reads the spoke's own Loki and returns a page.
-- A page is bounded by `since` (required ISO-8601), an optional `until` (default: now) and `limit`
-  (default 1000, at most 5000). Every exported line is capped (8 KiB, then a `truncated` marker)
-  and the whole page stops at 8 MiB of text, so one site can never flood a hub. Stream labels are
-  Alloy's container/app/service labels; container environment variables are never exported.
-- A site without Loki installed or running answers `409 no log store`.
-- The hub job `federation.logs` runs every five minutes on a hub, under the `app:loki` lock and
-  single-flight. It keeps one cursor per site in the hub database (`federation_cursors`:
-  `site`, `since`, `updated_at`) and advances it **only after** that page was pushed into the hub's
-  Loki, adding `site="<site-id>"` and `federation_source="spoke"` to each line's labels.
-- A dead or tokenless site is skipped by id; the other sites still run. The cursor is left where it
-  was, so the next run replays from the same point (a page boundary may repeat one line; lines are
-  never dropped because a push failed).
-- Loki retention is the hub bundle's: 14 days. Per-site volume is the site's own container output,
-  so it is bounded by how much each app logs and by that retention, not by the fleet size.
-- With the hub down, nothing on a spoke changes: each site keeps logging to its own Loki, and the
-  hub catches up from its stored cursor when it returns. With no Loki on the hub the job is a
-  no-op and the `federation.logs` doctor check warns.
-
-`POST /api/federation/logs/run` (admin, hub only) queues one pull on demand and returns its job id.
+A stale or never-seen site reports `null` facts, never `0`, so a broken push is never shown as healthy.
 
 ## Fail-closed behaviour
 
-- A site whose role is `off` answers `401` on its federation metrics route even when the caller
-  presents the exact token.
-- A missing or empty token file means **no** token is accepted; the route never falls back to open.
-- The token is compared in constant time and is never logged or returned by any read route.
-- The hub never writes to a spoke. Its only outbound call is the one `GET` per site.
-- A failed fetch keeps the last good reading marked **stale** for at most three scrape intervals
-  (`3 x scrape_interval_s`). A stale, failed or never-seen site reports `null` counters, never `0`,
-  so a broken scrape is never shown as a healthy one.
+- The ingest routes check the bearer token **before** reading the request body. A missing, wrong or revoked
+  token is `401`; a hub with no live tokens, or with no Prometheus or Loki, refuses (`401` or `503`) rather
+  than accepting.
+- The ingest host answers only the two ingest paths; every other path on that name is refused.
+- Requests are bounded: over the size or series limits they are refused with `413`, malformed ones with `400`,
+  and when the receiver is busy it answers `429` with `Retry-After`.
+- The hub overwrites any `agent` or `site` label a sender supplies.
 
-The `federation.mode`, `federation.token`, `federation.sites` and `federation.logs` doctor checks
-report the role, a spoke's missing token, a hub's sites whose token is missing, and whether a hub
-has the Loki that collects site logs.
+`hull doctor` reports an agent with no token, one that never pushed or fell silent, a hub whose Prometheus or
+Loki is missing, and a spoke that cannot push (`observe.agents`, `observe.ingest`, `observe.push`,
+`observe.legacy`).

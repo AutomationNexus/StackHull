@@ -448,9 +448,8 @@ other stack net, following `network.v6_mode`):
 | App | Networks |
 |---|---|
 | Loki, Alloy | `hull-observe` (their stack net) |
-| Prometheus | `hull-observe` (its stack net) + `hull-pve` |
+| Prometheus | `hull-observe` (its stack net) |
 | Grafana, ntfy, Uptime Kuma, Homepage | `hull-observe` (their stack net) |
-| PVE exporter | `hull-pve` only, a link network it shares with Prometheus alone (it is `internal` only and publishes no port) |
 | Traefik | every stack net, `hull-observe` included (Prometheus scrapes its metrics port 8082; only loopback, the core gateways and the `hull-observe` subnets may read `:8082`, a stack-net source is refused) |
 | `<app>-exporter` (Sonarr, Radarr, Lidarr, Prowlarr, SABnzbd, qBittorrent) | its app's stack net + `hull-observe` |
 
