@@ -395,6 +395,16 @@ def test_an_agent_added_by_hand_is_never_switched_by_a_push(hub):
     assert registry.expect_pushed(hub.rt.store, ["quiet", "pve-a"]) == []
 
 
+def test_a_first_push_switch_another_writer_already_made_writes_nothing(hub, monkeypatch):
+    from stackhull.core import activity
+
+    before = len(activity.list_recent(hub.rt.db, 500, action="settings.update"))
+    waiting = [SimpleNamespace(id="pve-a", auto_expect=True)]  # the first look still sees it waiting
+    monkeypatch.setattr(registry, "agents", lambda _settings: waiting)
+    assert registry.expect_pushed(hub.rt.store, ["pve-a"]) == []  # under the write lock it no longer waits
+    assert len(activity.list_recent(hub.rt.db, 500, action="settings.update")) == before
+
+
 # ------------------------------------------------------------------------------------------------- hosts
 
 

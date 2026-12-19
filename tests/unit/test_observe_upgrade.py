@@ -241,6 +241,26 @@ def test_a_sync_already_queued_is_not_a_warning(hub_1x, monkeypatch, caplog):
     assert [r.levelno for r in caplog.records if r.name == upgrade.__name__] == [logging.DEBUG]
 
 
+def test_a_savepoint_that_cannot_roll_back_lets_the_blocks_own_error_through(caplog):
+    import sqlite3
+
+    class Conn:
+        def __init__(self):
+            self.sql = []
+
+        def execute(self, sql):
+            self.sql.append(sql)
+            if sql.startswith("ROLLBACK TO"):
+                raise sqlite3.OperationalError("no such savepoint")
+
+    conn = Conn()
+    with pytest.raises(ValueError, match="the block's own"), caplog.at_level(logging.WARNING):
+        with upgrade._savepoint(conn):
+            raise ValueError("the block's own")
+    assert conn.sql == ["SAVEPOINT observe_upgrade", "ROLLBACK TO SAVEPOINT observe_upgrade"]
+    assert "OperationalError" in caplog.text
+
+
 def test_an_agent_refused_part_way_leaves_nothing_behind_and_the_rest_is_written(hub_1x, monkeypatch):
     real = upgrade.tokens.revoke_agent
 
