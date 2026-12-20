@@ -61,15 +61,22 @@ def host_v4(host: Any) -> dict[str, str]:
 
 
 def stackhull_subnets(settings: Any, db: Any) -> list[Any]:
-    """Return every IPv4 subnet StackHull has stored (core, extra, stack and sidecar networks); empty when unknown."""
+    """Return every IPv4 bridge subnet StackHull has stored (core, bridge extra, stack, sidecar); empty when unknown.
+
+    A ``macvlan``/``ipvlan`` extra network shares the LAN's own subnet, so it is skipped: the LAN address to bind
+    and the edge on that LAN live there.
+    """
     from types import SimpleNamespace
 
     from stackhull.net.ipam import stored_subnets  # net imports the API-free core
 
+    extras = getattr(getattr(settings, "network", None), "extra_networks", None) or ()
+    lan = {f"extra {e.name}" for e in extras if getattr(e, "driver", "bridge") != "bridge"}
     try:
-        return [n for _, n in stored_subnets(SimpleNamespace(settings=settings), db.connection()) if n.version == 4]
+        rows = stored_subnets(SimpleNamespace(settings=settings), db.connection())
     except Exception:  # an unreadable database checks nothing more
         return []
+    return [n for owner, n in rows if n.version == 4 and owner not in lan]
 
 
 def conflict(settings: Any, manager_port: int, *, nets: Any = (), addrs: dict[str, str] | None = None) -> str | None:

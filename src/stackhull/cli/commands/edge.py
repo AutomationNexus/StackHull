@@ -129,7 +129,7 @@ def _remote_access(client: LocalClient, a: Any) -> int:
         if not current.get("bind"):
             say(f"binding {bind} (this host's primary LAN address; pass --bind to choose another)")
     port = a.port or current.get("port") or 9444
-    public = bool(a.allow_public or current.get("allow_public"))
+    public = bool(current.get("allow_public")) if a.allow_public is None else a.allow_public
     body: dict[str, Any] = {"remote_access": {"enabled": True, "bind": bind, "port": port, "allow": allow,
                                               "allow_public": public}}  # fmt: skip
     panel_hosts = [str(h) for h in values.get("panel_hosts") or []]
@@ -203,8 +203,9 @@ def register(sub: argparse._SubParsersAction) -> None:
                     help="the edge proxy's IPv4 address (repeatable; required the first time)")
     en.add_argument("--bind", metavar="LAN_IP", help="this host's LAN address (default: the default route's source)")
     en.add_argument("--port", type=int, help="the port (default 9444)")
-    en.add_argument("--allow-public", action="store_true",
-                    help="accept a public --bind or --from address (refused by default; kept once set)")
+    en.add_argument("--allow-public", action=argparse.BooleanOptionalAction, default=None,
+                    help="accept a public --bind or --from address (refused by default; kept until "
+                         "--no-allow-public)")
     en.add_argument("--host", dest="hosts", action="append", metavar="FQDN",
                     help="a public host name the edge forwards (added to edge.panel_hosts; repeatable)")
     ops.add_parser("disable", help="turn it off (the setting is kept for the next enable)")

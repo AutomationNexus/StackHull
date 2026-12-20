@@ -318,8 +318,7 @@ class RemoteAccessSupervisor(BridgeSupervisor):
 
     async def stop(self) -> None:
         """Stop the supervisor and the listener."""
-        with contextlib.suppress(Exception):
-            self.runtime.store.remove_listener(self._on_settings)
+        self.runtime.store.remove_listener(self._on_settings)  # a stopped panel no longer follows the setting
         self._abort_connections()
         await super().stop()
         self.app.state.remote_access = None

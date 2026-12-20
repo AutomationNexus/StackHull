@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import logging
@@ -1164,6 +1165,11 @@ class SettingsStore:
         swallowed, so the write still succeeds. Nothing may rely on the hook alone.
         """
         self._listeners.append(fn)
+
+    def remove_listener(self, fn: Callable[[str, list[str], str], None]) -> None:
+        """Stop calling ``fn`` (an equal bound method counts); nothing happens when it is not registered."""
+        with contextlib.suppress(ValueError):
+            self._listeners.remove(fn)
 
     def get(self, group: str) -> Any:
         """Load one group; a missing row means defaults, unknown stored keys are dropped."""

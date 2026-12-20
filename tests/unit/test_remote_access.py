@@ -117,6 +117,19 @@ def test_conflict_names_the_bridge_gateway_and_the_manager_port():
     assert remote_access.conflict(with_ra(), 8800, nets=stack, addrs=own) is None
 
 
+def test_a_macvlan_extra_network_on_the_lan_is_not_a_stackhull_network(api):
+    from stackhull.core.remote_access import stackhull_subnets
+
+    api.rt.store.update("network", {"extra_networks": [
+        {"name": "lan", "driver": "macvlan", "parent": "eth0", "v4_subnet": "192.168.1.0/24"},
+        {"name": "side", "v4_subnet": "10.90.0.0/24"}]}, actor="operator")  # fmt: skip
+    nets = stackhull_subnets(api.rt.settings, api.rt.db)
+    assert ipaddress.IPv4Network("10.90.0.0/24") in nets
+    assert all(ipaddress.IPv4Address(LAN) not in n for n in nets)
+    settings = api.rt.settings.model_copy(update={"edge": EdgeSettings(remote_access=ON)})
+    assert remote_access.conflict(settings, 8800, nets=nets) is None  # the LAN bind and edge stay usable
+
+
 def test_host_v4_reads_ip_json_and_tolerates_a_failing_probe():
     class H:
         def ip_json(self, *args):
@@ -494,6 +507,7 @@ def runtime_with(ra=None):
     base = configured_settings()
     store = SimpleNamespace(listeners=[])
     store.add_listener = store.listeners.append
+    store.remove_listener = store.listeners.remove
     rt = SimpleNamespace(settings=base, store=store, db=None, bootstrap=SimpleNamespace(port=8800))
     if ra is not None:
         set_ra(rt, ra)
@@ -552,6 +566,28 @@ def test_the_record_is_refreshed_while_on_and_cleared_at_stop(records, monkeypat
 
     asyncio.run(scenario())
     assert records[-1] is None
+
+
+def test_stop_unregisters_the_settings_listener(records):
+    from stackhull.core.settings import SettingsStore
+
+    calls = []
+    store = SettingsStore.__new__(SettingsStore)
+    store._listeners = []
+    store.add_listener(calls.append)
+    store.remove_listener(calls.append)
+    store.remove_listener(calls.append)  # not registered: nothing happens
+    assert store._listeners == []
+
+    async def scenario():
+        rt = runtime_with(ON)
+        sup, _, _ = sup_for(rt, Factory())
+        sup.start()
+        assert rt.store.listeners == [sup._on_settings]
+        await sup.stop()
+        assert rt.store.listeners == []
+
+    asyncio.run(scenario())
 
 
 def test_a_dropped_listener_aborts_its_open_connections(records):
@@ -734,10 +770,15 @@ def test_cli_public_addresses_need_allow_public_and_no_public_default(run, capsy
     assert ra.enabled and ra.allow_public and [str(a) for a in ra.allow] == ["198.51.100.1"]
     assert run.run("edge", "remote-access", "enable", "--port", "9555") == 0  # allow_public is kept
     assert run.rt.settings.edge.remote_access.allow_public
+    assert run.run("edge", "remote-access", "enable", "--from", EDGE, "--no-allow-public") == 0
+    assert not run.rt.settings.edge.remote_access.allow_public  # cleared again
+    assert run.run("edge", "remote-access", "enable", "--from", "198.51.100.1", "--no-allow-public") == 2
+    capsys.readouterr()
     rows = run.rt.db.connection().execute(
         "SELECT detail_json FROM activity WHERE action = 'edge.remote_access' ORDER BY id").fetchall()
     last = json.loads(rows[-1]["detail_json"])
-    assert (last["before"]["port"], last["after"]["port"], last["after"]["allow"]) == (9444, 9555, ["198.51.100.1"])
+    assert (last["before"]["allow_public"], last["after"]["allow_public"], last["after"]["allow"]) == (
+        True, False, [EDGE])
     monkeypatch.setattr(remote_access, "suggest_bind", lambda: None)  # only a public default route
     run.rt.store.update("edge", {"remote_access": {}}, actor="operator")
     capsys.readouterr()
