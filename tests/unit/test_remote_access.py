@@ -655,6 +655,7 @@ def test_a_bind_failure_is_retried_never_raised(records, caplog):
         await until(lambda: app.state.remote_access is not None)
         assert app.state.remote_access["bound"] is False and "in use" in app.state.remote_access["error"]
         await until(lambda: sup.server is not None)
+        await until(lambda: len(records) >= 2)  # the bound state is recorded before stop clears it
         await sup.stop()
 
     with caplog.at_level("DEBUG", logger="stackhull.api.listeners"):
