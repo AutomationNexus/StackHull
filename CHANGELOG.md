@@ -8,7 +8,11 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Added
 
-- Built-in remote access for a site reached through another site's edge: `hull edge remote-access enable --from <edge-ip>` makes StackHull listen on a LAN address of the host (port 9444 by default) and serve the panel and the observe ingest paths to the named edge addresses only, replacing a hand-run reverse proxy. `status` prints the `hull routes add` line for the edge site; `GET /api/edge/remote-access` reports whether the listener is bound. `hull doctor` warns when it is on but not bound and names a hand-made `hull-panel-proxy.service` that still runs.
+- Built-in remote access for a site reached through another site's edge: `hull edge remote-access enable --from <edge-ip>` makes StackHull listen on a LAN address of the host (port 9444 by default) and serve the panel and the observe ingest paths to the named edge addresses only, replacing a hand-run reverse proxy. `status` prints the `hull routes add` line for the edge site; `GET /api/edge/remote-access` reports whether the listener is bound. `hull doctor` warns when it is on but not bound and names a hand-made `hull-panel-proxy.service` that still runs. The bind and edge addresses must be private unless `--allow-public` is given; the edge addresses are trusted on that listener only.
+
+### Fixed
+
+- A panel behind another site's edge keeps its session: the edge now strips only its own domain-wide sign-in cookie (`hull_sso`) before a backend, not the backend host's own host-only cookies. Upgrade the edge site too.
 
 ## [2.0.4] - 2026-12-20
 
