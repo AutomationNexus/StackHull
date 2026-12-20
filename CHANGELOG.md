@@ -9,6 +9,7 @@ All notable changes to StackHull are documented here. The format follows
 ### Added
 
 - Built-in remote access for a site reached through another site's edge: `hull edge remote-access enable --from <edge-ip>` makes StackHull listen on a LAN address of the host (port 9444 by default) and serve the panel and the observe ingest paths to the named edge addresses only, replacing a hand-run reverse proxy. `status` prints the `hull routes add` line for the edge site; `GET /api/edge/remote-access` reports whether the listener is bound. `hull doctor` warns when it is on but not bound and names a hand-made `hull-panel-proxy.service` that still runs. The bind and edge addresses must be private unless `--allow-public` is given; the edge addresses are trusted on that listener only.
+- The panel's Settings → Domain & certs page has a Remote access card for the same setting: the switch, listen address, port, edge addresses and the public-address checkbox, the live listening state, and the route command to copy for the edge site. Changing it asks for the password again, like the panel proxy and host lists.
 
 ### Fixed
 

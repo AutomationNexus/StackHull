@@ -809,7 +809,11 @@ Trust is by address: every process and container on the edge host that connects 
 trusted as the edge proxy, so its forwarded client address is believed. Keep `allow` to dedicated edge hosts;
 the panel's own login (and TOTP) still applies to every request. The local token, the metrics scrape token and
 the detailed health answer are never accepted through this listener.
-`hull edge remote-access disable` closes the listener (the settings are kept). The same setting is editable with
+`hull edge remote-access disable` closes the listener (the settings are kept). The panel has the same controls in
+**Settings → Domain & certs → Remote access**: the on/off switch, the listen address (filled in from the host's primary
+LAN address), the port, the edge addresses and **Allow public addresses**, the live listening state with the reason when
+it is not up, and the `hull routes add` line to copy for the edge site. The names it serves come from **Panel hosts**
+on the same page. The setting is also editable with
 `PUT /api/settings/edge` (`remote_access`: `enabled`, `bind`, `port`, `allow`, `allow_public`; changing it from a
 browser session asks for your password again like the panel proxies, and each change is an `edge.remote_access`
 row in the activity log with the old and new values), and `GET /api/edge/remote-access` reports
