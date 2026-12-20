@@ -4,6 +4,12 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.1.0
+
+- New: built-in remote access for a site reached through another site's edge: `hull edge remote-access enable|disable|status` (or Settings → Domain & certs → Remote access) makes StackHull listen on a LAN address (default 9444) for the edge addresses you allow. It replaces a hand-made panel proxy.
+- Fixed: a panel behind another site's edge keeps its session — the edge strips only its own domain-wide sign-in cookie. The edge site must run 2.1.0 too.
+- Changed: allowed edges are trusted only on the remote-access listener; addresses must be private unless `--allow-public` is given; `hull doctor` warns about a public address, a listener that is not bound, and a still-running hand-made proxy.
+
 ## 2.0.4
 
 - New: `hull edge panel-proxy` and `hull edge panel-host` (list, add, rm) and matching lists under Settings → Domain & certs edit the panel's trusted reverse-proxy addresses and extra host names. `hull doctor` warns when panel requests from a proxy were refused and names the command that trusts it.
