@@ -97,7 +97,7 @@ REMOTE_ACCESS_SCOPE = "stackhull.remote_access"  # set by the remote access guar
 
 def via_remote_access(request: HTTPConnection) -> bool:
     """Return whether the request came in on the remote access listener from one of its allowed edge addresses."""
-    return bool(request.scope.get(REMOTE_ACCESS_SCOPE))
+    return bool((getattr(request, "scope", None) or {}).get(REMOTE_ACCESS_SCOPE))
 
 
 def trusted_peer(request: HTTPConnection) -> bool:

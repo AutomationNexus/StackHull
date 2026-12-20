@@ -242,8 +242,14 @@ class NetworkSettings(_Group):
 
 
 REMOTE_ACCESS_PORT_DEFAULT = 9444  # ``edge.remote_access.port``
-MANAGER_PORT_DEFAULT = 8800  # the loopback and bridge listeners' port (bootstrap ``port``)
 REMOTE_ACCESS_ALLOW_MAX = 16
+# the private ranges remote access binds and trusts without ``allow_public``: RFC 1918 and RFC 6598 (CGNAT)
+PRIVATE_V4 = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"))
+
+
+def is_private_v4(addr: Any) -> bool:
+    """Return whether ``addr`` is in RFC 1918 or the RFC 6598 shared space (what remote access accepts by default)."""
+    return any(ipaddress.IPv4Address(str(addr)) in net for net in PRIVATE_V4)
 
 
 def _unusable_peer(addr: V4Addr) -> bool:
@@ -257,13 +263,16 @@ class RemoteAccessSettings(_Group):
 
     Off by default. When on, the manager also listens on ``bind:port`` and serves the panel to the ``allow``
     addresses only (another site's edge proxy); every other peer is dropped. ``bind`` must be one of this host's
-    own LAN addresses; whether it exists is checked when the listener binds, not here.
+    own LAN addresses; whether it exists is checked when the listener binds, not here. ``bind`` and ``allow`` must
+    be private (RFC 1918 or 100.64.0.0/10) unless ``allow_public`` says otherwise. The manager's own port and the
+    host's networks are checked against the running install (``core.remote_access.conflict``), not here.
     """
 
     enabled: bool = False
     bind: V4Addr | None = None
     port: Annotated[int, Field(ge=1024, le=65535)] = REMOTE_ACCESS_PORT_DEFAULT
     allow: list[V4Addr] = Field(default_factory=list, max_length=REMOTE_ACCESS_ALLOW_MAX)
+    allow_public: bool = False  # a public bind or edge address is refused unless this is set
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -276,8 +285,11 @@ class RemoteAccessSettings(_Group):
             raise ValueError("remote_access.allow: an address is listed twice")
         if self.bind is not None and self.bind in self.allow:
             raise ValueError("remote_access.allow: the listener's own address cannot be an edge")
-        if self.port == MANAGER_PORT_DEFAULT:
-            raise ValueError(f"remote_access.port: {MANAGER_PORT_DEFAULT} is the manager's own port")
+        if not self.allow_public:
+            if self.bind is not None and not is_private_v4(self.bind):
+                raise ValueError("remote_access.bind: a public address needs allow_public (--allow-public)")
+            if any(not is_private_v4(a) for a in self.allow):
+                raise ValueError("remote_access.allow: a public address needs allow_public (--allow-public)")
         if self.enabled and self.bind is None:
             raise ValueError("remote_access.bind: required when remote access is enabled")
         if self.enabled and not self.allow:
@@ -341,7 +353,7 @@ class EdgeSettings(_Group):
             if port in taken:
                 raise ValueError(f"tcp_entrypoints: port {port} ({name}) is already used")
             taken.add(port)
-        if self.remote_access.port in taken:
+        if self.remote_access.enabled and self.remote_access.port in taken:  # stored settings off must still load
             raise ValueError(f"remote_access.port: port {self.remote_access.port} is already used by the edge")
         return self
 

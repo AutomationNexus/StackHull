@@ -776,7 +776,9 @@ hull edge remote-access enable --from 192.168.1.1 --host hub.example.com
 ```
 
 StackHull then also listens on `192.168.1.20:9444` (`--bind` and `--port` choose others; without `--bind` it
-uses the host's primary LAN address, the source address of its default route, and prints it). That listener:
+uses the host's primary LAN address, the source address of its default route, and prints it; a public address is
+never picked). The bind and edge addresses must be private (RFC 1918 or `100.64.0.0/10`); a public one is refused
+unless `--allow-public` (`allow_public`) is given, and `hull doctor` then warns. That listener:
 
 - accepts connections **only** from the `--from` addresses (`edge.remote_access.allow`); any other peer is
   dropped before a byte of HTTP is read, and an empty list drops everyone;
@@ -791,16 +793,20 @@ uses the host's primary LAN address, the source address of its default route, an
 `hull edge remote-access status` shows whether it is listening and prints the line to run **on the edge site**:
 
 ```
-hull routes add hub http://192.168.1.20:9444 --auth sso
+hull routes add hub http://192.168.1.20:9444 --auth sso   # serves hub.example.com on an edge site whose domain is example.com
 ```
+
+An edge route is one label under the edge site's own `edge.domain`, so the line names the domain it assumes.
 
 `--auth sso` keeps the edge site's StackHull login in front; the remote panel still asks for its own sign-in.
 `hull edge remote-access disable` closes the listener (the settings are kept). The same setting is editable with
-`PUT /api/settings/edge` (`remote_access`: `enabled`, `bind`, `port`, `allow`; changing it from a browser
-session asks for your password again like the panel proxies), and `GET /api/edge/remote-access` reports
+`PUT /api/settings/edge` (`remote_access`: `enabled`, `bind`, `port`, `allow`, `allow_public`; changing it from a
+browser session asks for your password again like the panel proxies, and each change is an `edge.remote_access`
+row in the activity log with the old and new values), and `GET /api/edge/remote-access` reports
 `bound`, `error`, `suggested_bind` and `route_hints`. The bind address must be a LAN address of this host: not
-loopback, link-local, multicast, the StackHull network or its gateway. The port must not be the manager's own
-port or an edge port. If the address is missing or the port is taken, the panel keeps running, retries every
+loopback, link-local, multicast, inside a StackHull network or on a Docker bridge. An edge address must not be
+inside a StackHull network, the core gateway or one of this host's own addresses. While remote access is on,
+the port must not be the manager's own port or an edge port. If the address is missing or the port is taken, the panel keeps running, retries every
 30 s and `hull doctor` warns (`edge.remote_access`). The doctor also names a hand-made
 `hull-panel-proxy.service` that still runs: stop it (`systemctl disable --now hull-panel-proxy.service`) once
 remote access is on.

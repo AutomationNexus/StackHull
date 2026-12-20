@@ -72,7 +72,10 @@ _BIND_WAIT = 5.0  # seconds ``enable`` waits for the listener to come up before 
 
 
 def _v4(value: str) -> str:
-    return str(ipaddress.IPv4Address(value.strip()))
+    try:
+        return str(ipaddress.IPv4Address(value.strip()))
+    except ValueError:
+        raise ValueError(f"{value!r} is not an IPv4 address") from None
 
 
 def _show_remote(s: dict[str, Any]) -> None:
@@ -111,7 +114,8 @@ def _remote_access(client: LocalClient, a: Any) -> int:
         bind = _v4(a.bind) if a.bind else None
         hosts = [_hostname(h) for h in a.hosts or ()]
     except ValueError as exc:
-        warn(f"{exc.args[0] if exc.args else exc!r} is not usable here (an IPv4 address or a host name)")
+        bad = exc.args[0] if exc.args else ""
+        warn(bad if " is not " in str(bad) else f"{bad!r} is not a host name (a full name such as hub.example.com)")
         return 2
     if not allow:
         warn("name the edge proxy's address: --from <edge-ip> (the address the edge site connects from)")
@@ -119,12 +123,15 @@ def _remote_access(client: LocalClient, a: Any) -> int:
     if bind is None:
         bind = current.get("bind") or client.get(_REMOTE).get("suggested_bind")
         if not bind:
-            warn("could not find this host's LAN address; pass --bind <lan-ip>")
+            warn("could not find a private LAN address on this host (a public one is never picked); "
+                 "pass --bind <lan-ip>")
             return 2
         if not current.get("bind"):
             say(f"binding {bind} (this host's primary LAN address; pass --bind to choose another)")
     port = a.port or current.get("port") or 9444
-    body: dict[str, Any] = {"remote_access": {"enabled": True, "bind": bind, "port": port, "allow": allow}}
+    public = bool(a.allow_public or current.get("allow_public"))
+    body: dict[str, Any] = {"remote_access": {"enabled": True, "bind": bind, "port": port, "allow": allow,
+                                              "allow_public": public}}  # fmt: skip
     panel_hosts = [str(h) for h in values.get("panel_hosts") or []]
     added = [h for h in dict.fromkeys(hosts) if h not in panel_hosts]
     if added:
@@ -196,6 +203,8 @@ def register(sub: argparse._SubParsersAction) -> None:
                     help="the edge proxy's IPv4 address (repeatable; required the first time)")
     en.add_argument("--bind", metavar="LAN_IP", help="this host's LAN address (default: the default route's source)")
     en.add_argument("--port", type=int, help="the port (default 9444)")
+    en.add_argument("--allow-public", action="store_true",
+                    help="accept a public --bind or --from address (refused by default; kept once set)")
     en.add_argument("--host", dest="hosts", action="append", metavar="FQDN",
                     help="a public host name the edge forwards (added to edge.panel_hosts; repeatable)")
     ops.add_parser("disable", help="turn it off (the setting is kept for the next enable)")

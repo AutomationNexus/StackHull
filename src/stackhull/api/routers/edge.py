@@ -58,7 +58,7 @@ def edge_status(rt: Runtime) -> dict[str, Any]:
 class RemoteAccessStatus(BaseModel):
     """The built-in remote access listener as ``hull edge remote-access status`` shows it.
 
-    ``enabled``/``bind``/``port``/``allow`` are ``edge.remote_access`` (change them with ``PUT /api/settings/edge``
+    ``enabled``/``bind``/``port``/``allow``/``allow_public`` are ``edge.remote_access`` (change them with ``PUT /api/settings/edge``
     and a full ``remote_access`` object; a change needs a recent re-auth from a browser session). ``bound`` says the
     listener is up now and ``error`` why not (``None`` when off or bound). ``hosts`` are the public names the panel
     answers on through it (``<panel_host>.<domain>`` and ``edge.panel_hosts``). ``suggested_bind`` is this host's
@@ -70,6 +70,7 @@ class RemoteAccessStatus(BaseModel):
     bind: str | None = None
     port: int
     allow: list[str] = []
+    allow_public: bool = False
     hosts: list[str] = []
     bound: bool = False
     error: str | None = None
@@ -90,7 +91,7 @@ def edge_remote_access(rt: Runtime, request: Request) -> dict[str, Any]:
         error = (state.get("error") if same else None) or "not bound yet"
     suggested = remote_access.suggest_bind()
     return {"enabled": ra.enabled, "bind": str(ra.bind) if ra.bind else None, "port": ra.port,
-            "allow": [str(a) for a in ra.allow], "hosts": remote_access.panel_names(settings), "bound": bound,
+            "allow": [str(a) for a in ra.allow], "allow_public": ra.allow_public, "hosts": remote_access.panel_names(settings), "bound": bound,
             "error": error, "suggested_bind": suggested,
             "route_hints": remote_access.route_hints(settings, None if ra.bind else suggested)}  # fmt: skip
 

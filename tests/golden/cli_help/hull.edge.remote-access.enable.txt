@@ -1,8 +1,9 @@
-usage: hull edge remote-access enable [-h] [--from EDGE_IP] [--bind LAN_IP] [--port PORT] [--host FQDN]
+usage: hull edge remote-access enable [-h] [--from EDGE_IP] [--bind LAN_IP] [--port PORT] [--allow-public] [--host FQDN]
 
 options:
   -h, --help      show this help message and exit
   --from EDGE_IP  the edge proxy's IPv4 address (repeatable; required the first time)
   --bind LAN_IP   this host's LAN address (default: the default route's source)
   --port PORT     the port (default 9444)
+  --allow-public  accept a public --bind or --from address (refused by default; kept once set)
   --host FQDN     a public host name the edge forwards (added to edge.panel_hosts; repeatable)

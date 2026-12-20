@@ -11,13 +11,13 @@ from typing import Annotated, Any, Optional
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
-from stackhull.api.auth import require_recent_reauth
+from stackhull.api.auth import client_ip, require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode, field_errors
 from stackhull.api.routers.apps import JobAccepted, accepted
 from stackhull.api.routers.system import Doctor
 from stackhull.certs import swap
-from stackhull.core import naming, remote_access
+from stackhull.core import activity, naming, remote_access
 from stackhull.core.checks import checks_document, run_checks
 from stackhull.core.setup import domain_step_ever_done
 from stackhull.core.settings import AUTH_CAPS, GROUPS, RemoteAccessSettings
@@ -137,11 +137,20 @@ def _remote_access_conflict(rt: Any, request: Request, value: Any) -> None:
         ra = RemoteAccessSettings.model_validate(value)
     except ValidationError:
         return  # the group validation below answers it with the field errors
+    if not ra.enabled:
+        return  # turning it off (or keeping it off) never clashes
     port = getattr(request.app.state, "port", None) or rt.bootstrap.port
-    why = remote_access.conflict(SimpleNamespace(edge=SimpleNamespace(remote_access=ra), network=rt.settings.network),
-                                 port)  # fmt: skip
+    settings = SimpleNamespace(edge=SimpleNamespace(remote_access=ra), network=rt.settings.network)
+    why = remote_access.conflict(settings, port, nets=remote_access.stackhull_subnets(rt.settings, rt.db),
+                                 addrs=remote_access.host_v4(rt.host))  # fmt: skip
     if why:
         raise ApiError(ErrorCode.VALIDATION_ERROR, f"edge.remote_access: {why}", {"fields": ["remote_access"]})
+
+
+def _ra_audit(ra: Any) -> dict[str, Any]:
+    """Return the audited fields of ``edge.remote_access`` (addresses only; nothing secret)."""
+    return {"enabled": ra.enabled, "bind": str(ra.bind) if ra.bind else None, "port": ra.port,
+            "allow": [str(a) for a in ra.allow], "allow_public": ra.allow_public}  # fmt: skip
 
 
 def _domain_choice_changes(patch: dict[str, Any], now: dict[str, Any]) -> bool:
@@ -332,6 +341,10 @@ def _routes(group: str) -> None:
                            {"errors": errors}) from None  # fmt: skip
         if group == "certs" and "consumers" in patch:
             swap.queue_membership(rt, before, list(rt.settings.certs.consumers))
+        if group == "edge" and rt.settings.edge.remote_access != current.remote_access:
+            activity.record(rt.db, actor="operator", action="edge.remote_access", detail={
+                "ip": client_ip(request), "before": _ra_audit(current.remote_access),
+                "after": _ra_audit(rt.settings.edge.remote_access)})  # fmt: skip
         if group == "auth" and current.shell_enabled and not rt.settings.auth.shell_enabled:
             request.app.state.shell_sessions.close_all("disabled")  # blocks briefly: joins the shells' threads
         extra = _media_apply(rt, current) if group == "media" and (
