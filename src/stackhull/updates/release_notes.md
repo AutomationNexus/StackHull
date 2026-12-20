@@ -4,6 +4,12 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.0.4
+
+- New: `hull edge panel-proxy` and `hull edge panel-host` (list, add, rm) and matching lists under Settings → Domain & certs edit the panel's trusted reverse-proxy addresses and extra host names. `hull doctor` warns when panel requests from a proxy were refused and names the command that trusts it.
+- Fixed: `hull credentials forget` can no longer delete the inputs of an install that was just requested, and is refused while a queued or running job may still use the app's secrets or while a pending 1.x migration lists the app (`--ignore-pending-migration` skips that one check).
+- Changed: changing the panel proxy or panel host list from a browser needs a recent sign-in; the CLI is unaffected.
+
 ## 2.0.3
 
 - New: `hull credentials forget <app>` deletes the stored secrets of a removed app (`hull remove` keeps them). It lists the names first, never shows a value, and is refused while the app is installed or still in use; StackHull's own secrets are never touched.

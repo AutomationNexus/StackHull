@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-12-20
+
 ### Added
 
 - `hull edge panel-proxy list|add|rm` and `hull edge panel-host list|add|rm` edit the panel's trusted reverse-proxy addresses and extra host names without a raw settings call.
