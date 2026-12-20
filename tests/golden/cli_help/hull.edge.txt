@@ -1,9 +1,11 @@
-usage: hull edge [-h] {status,repair} ...
+usage: hull edge [-h] {status,repair,panel-proxy,panel-host} ...
 
 positional arguments:
-  {status,repair}
-    status         where the edge stands and what is routed through it
-    repair         render the edge files again, then install, start or redeploy Traefik
+  {status,repair,panel-proxy,panel-host}
+    status              where the edge stands and what is routed through it
+    repair              render the edge files again, then install, start or redeploy Traefik
+    panel-proxy         list, add or remove a panel proxy (edge.panel_proxies)
+    panel-host          list, add or remove a panel host (edge.panel_hosts)
 
 options:
-  -h, --help       show this help message and exit
+  -h, --help            show this help message and exit

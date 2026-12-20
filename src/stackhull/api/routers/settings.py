@@ -267,6 +267,9 @@ def _routes(group: str) -> None:
             require_recent_reauth(request)  # every dns change can write or delete public records
         if group == "edge" and _domain_choice_changes(patch, now) and domain_step_ever_done(rt.db, current):
             require_recent_reauth(request)  # the domain names the zone; not in the first-run wizard
+        if group == "edge" and any(k in patch and [str(v) for v in patch[k] or ()] != [str(v) for v in now[k]]
+                                   for k in ("panel_proxies", "panel_hosts")):  # fmt: skip
+            require_recent_reauth(request)  # a trusted proxy's forwarded headers are believed
         if group == "updates" and _self_update_sensitive(patch, now):
             require_recent_reauth(request)  # the manager installs its own code, like the manual POST
         if group == "federation" and any(v != now[k] for k, v in patch.items()):
