@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 ADMIN_COOKIE, CSRF_COOKIE, SSO_COOKIE = naming.COOKIE_ADMIN, naming.COOKIE_CSRF, naming.COOKIE_SSO
 CSRF_HEADER = "x-csrf-token"
 # The password step's proof that a login is in progress: scoped to the auth
-# routes, so it reaches no other route and is stripped from every upstream request like any hull_*.
+# routes, so it reaches no other route; it is host-only, so a browser never sends it to an app's host.
 CHALLENGE_COOKIE, CHALLENGE_PATH, CHALLENGE_MAX_AGE = naming.COOKIE_CHALLENGE, "/api/auth", 300
 
 
@@ -92,6 +92,14 @@ def refresh_peers_forced() -> None:
             _peers = frozenset()
 
 
+REMOTE_ACCESS_SCOPE = "stackhull.remote_access"  # set by the remote access guard only, after it checked the peer
+
+
+def via_remote_access(request: HTTPConnection) -> bool:
+    """Return whether the request came in on the remote access listener from one of its allowed edge addresses."""
+    return bool((getattr(request, "scope", None) or {}).get(REMOTE_ACCESS_SCOPE))
+
+
 def trusted_peer(request: HTTPConnection) -> bool:
     """Return whether the TCP peer is a trusted proxy, whose forwarded headers may be believed.
 
@@ -101,6 +109,8 @@ def trusted_peer(request: HTTPConnection) -> bool:
     the lookup (and the Docker inspect behind it) is skipped outright. This keeps the installer's
     frequent loopback health polls off the event loop when the daemon is slow or down.
     """
+    if via_remote_access(request):
+        return True  # ``edge.remote_access.allow`` is trusted on its own listener only (the guard checked the peer)
     peer = request.client.host if request.client else None
     if peer is None or peer == LOOPBACK_ADDR:
         return False
@@ -164,7 +174,8 @@ def start_session(request: Request, response: Response, rt: Any) -> bool:
     settings = rt.settings
     domain = sso_cookie_domain(settings)
     host = split_host(request.headers.get("host", ""))[0]
-    sso = bool(domain) and host == f"{settings.edge.panel_host}.{settings.edge.domain}" and request_is_https(request)
+    sso = (bool(domain) and host == f"{settings.edge.panel_host}.{settings.edge.domain}" and request_is_https(request)
+           and not via_remote_access(request))  # behind another site's edge, the domain-wide cookie is that edge's
     ttl = settings.auth.session_ttl
     admin_id, sso_id = store(rt).create_pair(
         ttl=ttl, sso=sso, ip=client_ip(request), ua=request.headers.get("user-agent")
@@ -178,13 +189,14 @@ def start_session(request: Request, response: Response, rt: Any) -> bool:
     return bool(sso_id)
 
 
-def clear_cookies(response: Response, rt: Any) -> None:
+def clear_cookies(response: Response, rt: Any, request: HTTPConnection | None = None) -> None:
     """Expire the three session cookies (``hull_sso`` with its own domain) and the challenge."""
     flags = {"path": "/", "secure": True}
     response.delete_cookie(ADMIN_COOKIE, httponly=True, samesite="strict", **flags)
     response.delete_cookie(CSRF_COOKIE, httponly=False, samesite="strict", **flags)
-    response.delete_cookie(SSO_COOKIE, httponly=True, samesite="lax",
-                           domain=sso_cookie_domain(rt.settings), **flags)  # fmt: skip
+    if request is None or not via_remote_access(request):  # never sign a browser out of another site's edge
+        response.delete_cookie(SSO_COOKIE, httponly=True, samesite="lax",
+                               domain=sso_cookie_domain(rt.settings), **flags)  # fmt: skip
     clear_challenge_cookie(response)
 
 
@@ -253,6 +265,12 @@ def safe_rd(url: str | None, settings: Any) -> str | None:
 
 
 def filter_cookie_header(values: list[str]) -> str:
-    """Join the ``Cookie`` headers and drop every ``hull_*`` pair; the rest passes byte for byte."""
+    """Join the ``Cookie`` headers and drop the edge's own sign-in cookie (``hull_sso``); the rest passes byte for byte.
+
+    ``hull_sso`` is the only StackHull cookie set with a ``Domain`` (the edge domain), so it is the only one a
+    browser sends to every host under that domain, a backend's included: it never reaches a backend. The session,
+    CSRF and challenge cookies are host-only, so a browser sends them only to the host that set them; on a
+    backend's host they are that backend's own (a StackHull panel served there through remote access) and pass.
+    """
     pairs = [p.strip() for v in values for p in v.split(";")]
-    return "; ".join(p for p in pairs if p and not p.lower().startswith(naming.COOKIE_PREFIX))
+    return "; ".join(p for p in pairs if p and p.partition("=")[0].strip().lower() != naming.COOKIE_SSO)

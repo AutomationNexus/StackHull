@@ -2,18 +2,15 @@ import { useId, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
-import { fieldErrors } from '../../pages/apps/fields/model'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Field'
+import { checkUnicastV4, refusals, type Checked } from './addresses'
 
 type Edge = Schemas['EdgeSettingsResponse']
-type Checked = { value: string } | { error: string }
 
 /** The API's own bound for `edge.panel_proxies` and `edge.panel_hosts`. */
 const MAX_ENTRIES = 16
 
-const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)'
-const IPV4 = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`)
 // The API's own host name rule: at most 253 characters, labels of 1-63 letters, digits and inner hyphens.
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/
 
@@ -25,17 +22,6 @@ interface Kind {
   placeholder: string
   help: string
   check: (raw: string) => Checked
-}
-
-/** A unicast IPv4 address the panel could see as a peer: not loopback, `0.0.0.0/8`, multicast or reserved. */
-function checkProxy(raw: string): Checked {
-  const value = raw.trim()
-  if (!IPV4.test(value)) return { error: 'Enter an IPv4 address such as 192.168.1.20.' }
-  const first = Number(value.split('.')[0])
-  if (first === 0 || first === 127 || first >= 224) {
-    return { error: 'Use a unicast address: not loopback, 0.0.0.0/8, multicast or reserved.' }
-  }
-  return { value }
 }
 
 /** A fully qualified host name, lower-cased and without a trailing dot, as the API stores it. */
@@ -53,7 +39,7 @@ const PROXIES: Kind = {
   title: 'Panel proxies',
   placeholder: '192.168.1.20',
   help: "Addresses of the proxies that forward this panel from another machine's edge. List the address shown in the doctor warning or in the panel's 'bridge request refused … from <address>' log line. Only add addresses you control.",
-  check: checkProxy,
+  check: checkUnicastV4,
 }
 
 const HOSTS: Kind = {
@@ -63,12 +49,6 @@ const HOSTS: Kind = {
   placeholder: 'panel.example.com',
   help: 'Extra fully qualified host names the panel answers on when a reverse proxy forwards them. Pair each with the proxy address in Panel proxies.',
   check: checkHost,
-}
-
-/** The API's messages for a refused save, without pydantic's `Value error, ` prefix; empty when it sent none. */
-function refusals(failure: unknown): string[] {
-  const all = Object.values(fieldErrors(failure)).flat().map((m) => m.replace(/^Value error, /, ''))
-  return [...new Set(all)]
 }
 
 /**

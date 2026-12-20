@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import logging
@@ -241,6 +242,62 @@ class NetworkSettings(_Group):
         return cidrs
 
 
+REMOTE_ACCESS_PORT_DEFAULT = 9444  # ``edge.remote_access.port``
+REMOTE_ACCESS_ALLOW_MAX = 16
+# the private ranges remote access binds and trusts without ``allow_public``: RFC 1918 and RFC 6598 (CGNAT)
+PRIVATE_V4 = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"))
+
+
+def is_private_v4(addr: Any) -> bool:
+    """Return whether ``addr`` is in RFC 1918 or the RFC 6598 shared space (what remote access accepts by default)."""
+    return any(ipaddress.IPv4Address(str(addr)) in net for net in PRIVATE_V4)
+
+
+def _unusable_peer(addr: V4Addr) -> bool:
+    """Return True for a loopback, unspecified, multicast, reserved or ``0.0.0.0/8`` address (the panel_proxies rule)."""
+    return bool(addr.is_loopback or addr.is_unspecified or addr.is_multicast or addr.is_reserved
+                or addr in _ZERO_NET_V4)
+
+
+class RemoteAccessSettings(_Group):
+    """The built-in remote access listener: the panel on a LAN address, for another site's edge only.
+
+    Off by default. When on, the manager also listens on ``bind:port`` and serves the panel to the ``allow``
+    addresses only (another site's edge proxy); every other peer is dropped. ``bind`` must be one of this host's
+    own LAN addresses; whether it exists is checked when the listener binds, not here. ``bind`` and ``allow`` must
+    be private (RFC 1918 or 100.64.0.0/10) unless ``allow_public`` says otherwise. The manager's own port and the
+    host's networks are checked against the running install (``core.remote_access.conflict``), not here.
+    """
+
+    enabled: bool = False
+    bind: V4Addr | None = None
+    port: Annotated[int, Field(ge=1024, le=65535)] = REMOTE_ACCESS_PORT_DEFAULT
+    allow: list[V4Addr] = Field(default_factory=list, max_length=REMOTE_ACCESS_ALLOW_MAX)
+    allow_public: bool = False  # a public bind or edge address is refused unless this is set
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.bind is not None and (_unusable_peer(self.bind) or self.bind.is_link_local):
+            raise ValueError("remote_access.bind: not a unicast LAN address of this host")
+        for addr in self.allow:
+            if _unusable_peer(addr):
+                raise ValueError("remote_access.allow: an entry is not a unicast, non-loopback address")
+        if len(set(self.allow)) != len(self.allow):
+            raise ValueError("remote_access.allow: an address is listed twice")
+        if self.bind is not None and self.bind in self.allow:
+            raise ValueError("remote_access.allow: the listener's own address cannot be an edge")
+        if not self.allow_public:
+            if self.bind is not None and not is_private_v4(self.bind):
+                raise ValueError("remote_access.bind: a public address needs allow_public (--allow-public)")
+            if any(not is_private_v4(a) for a in self.allow):
+                raise ValueError("remote_access.allow: a public address needs allow_public (--allow-public)")
+        if self.enabled and self.bind is None:
+            raise ValueError("remote_access.bind: required when remote access is enabled")
+        if self.enabled and not self.allow:
+            raise ValueError("remote_access.allow: name at least one edge address when remote access is enabled")
+        return self
+
+
 class EdgeSettings(_Group):
     """Public edge: domain, ports, TCP entrypoints."""
 
@@ -262,6 +319,8 @@ class EdgeSettings(_Group):
     # IPv4 peer addresses of reverse proxies whose forwarded headers the panel believes (the bridge listener is
     # plain HTTP and IPv4-only, so trust is by TCP peer, never by a header). Empty by default.
     panel_proxies: list[V4Addr] = Field(default_factory=list, max_length=PANEL_PROXIES_MAX)
+    # The built-in remote access listener (another site's edge reaches the panel on a LAN address); off by default
+    remote_access: RemoteAccessSettings = RemoteAccessSettings()
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -295,6 +354,8 @@ class EdgeSettings(_Group):
             if port in taken:
                 raise ValueError(f"tcp_entrypoints: port {port} ({name}) is already used")
             taken.add(port)
+        if self.remote_access.enabled and self.remote_access.port in taken:  # stored settings off must still load
+            raise ValueError(f"remote_access.port: port {self.remote_access.port} is already used by the edge")
         return self
 
 
@@ -1104,6 +1165,11 @@ class SettingsStore:
         swallowed, so the write still succeeds. Nothing may rely on the hook alone.
         """
         self._listeners.append(fn)
+
+    def remove_listener(self, fn: Callable[[str, list[str], str], None]) -> None:
+        """Stop calling ``fn`` (an equal bound method counts); nothing happens when it is not registered."""
+        with contextlib.suppress(ValueError):
+            self._listeners.remove(fn)
 
     def get(self, group: str) -> Any:
         """Load one group; a missing row means defaults, unknown stored keys are dropped."""

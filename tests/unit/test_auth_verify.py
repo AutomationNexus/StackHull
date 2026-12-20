@@ -50,7 +50,7 @@ def test_valid_sso_gives_200_and_a_filtered_cookie(api):
     sso = sso_value(api)
     r = verify(edge_client(api, f"theme=dark; hull_sso={sso}; hull_admin=x; sid=1"))
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
-    assert r.headers["cookie"] == "theme=dark; sid=1"
+    assert r.headers["cookie"] == "theme=dark; hull_admin=x; sid=1"  # host-only: the backend host's own
     assert "cookie" not in verify(edge_client(api, f"hull_sso={sso}")).headers  # nothing left: omitted
 
 
@@ -88,7 +88,7 @@ def test_rd_outside_domain_rejected(api):
 def test_strip_mode_filters_for_any_peer_without_reading_a_session(api):
     b = edge_client(api, "a=1; hull_sso=bad; hull_admin=x; b=2", peer=OUTSIDER)
     r = verify(b, "/api/auth/verify?mode=strip")
-    assert r.status_code == 200 and r.headers["cookie"] == "a=1; b=2" and r.headers["cache-control"] == "no-store"
+    assert r.status_code == 200 and r.headers["cookie"] == "a=1; hull_admin=x; b=2" and r.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize(

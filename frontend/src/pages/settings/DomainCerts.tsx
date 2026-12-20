@@ -7,6 +7,7 @@ import { CertAddForm } from '../../components/certs/CertAddForm'
 import { CertRow } from '../../components/certs/CertRow'
 import { DomainCertsForm } from '../../components/certs/DomainCertsForm'
 import { PanelHosts, PanelProxies } from '../../components/certs/PanelProxies'
+import { RemoteAccess } from '../../components/certs/RemoteAccess'
 import { RawTcpRoutes } from '../../components/certs/RawTcpRoutes'
 import { TraefikDashboard } from '../../components/certs/TraefikDashboard'
 import { JobView } from '../../components/JobView'
@@ -86,6 +87,9 @@ export function DomainCerts() {
       </Panel>
       <Panel title="Panel hosts">
         <PanelHosts />
+      </Panel>
+      <Panel title="Remote access">
+        <RemoteAccess />
       </Panel>
       <Panel title="Certificates">
         {list.error && <p role="alert">{list.error}</p>}

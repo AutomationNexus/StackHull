@@ -1,32 +1,10 @@
 import { useState } from 'react'
 import type { Schemas } from '../../api/client'
 import { useApi } from '../../api/useApi'
-import { Button } from '../ui/Button'
+import { CopyButton } from '../ui/CopyButton'
 import { Tabs } from '../ui/Tabs'
 
 type Config = Schemas['AgentConfig']
-
-/** Copies text and says whether it worked; the text stays selectable on screen, so copying is a convenience only. */
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setState('copied')
-    } catch {
-      setState('failed')
-    }
-  }
-  return (
-    <>
-      <Button size="sm" aria-label={label} onClick={() => void copy()}>Copy</Button>
-      {/* mounted before it speaks: a live region that appears with its text is often not announced */}
-      <span role="status">
-        {state === 'copied' ? 'Copied.' : state === 'failed' ? 'Could not copy; select the text and copy it by hand.' : ''}
-      </span>
-    </>
-  )
-}
 
 /** The two commands that install an agent from the hub. They name the agent by id only: no token, no address. */
 const installCommands = (id: string): { label: string; text: string }[] => [

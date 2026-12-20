@@ -187,6 +187,11 @@ Agents reach the hub through the hub's edge on a host name you choose, for examp
   tells the hub to accept the name and makes it the default ingest URL in generated agent configs. It does
   not create an edge route: route the name to the hub's panel listener on the edge or reverse proxy in front
   of the hub, without a sign-in, for the two ingest paths only.
+- A hub with no public edge of its own is reached through another site's edge: turn on remote access on the
+  hub (`hull edge remote-access enable --from <edge-ip>`), then on the edge site add an external route for the
+  ingest name to the hub's listener with no login, e.g. `hull routes add ingest http://192.168.1.20:9444
+  --auth none`. The listener answers an `observe.ingest_hosts` name on the ingest paths only. See
+  [networking.md](networking.md#the-panel-behind-a-reverse-proxy).
 - That name carries **no StackHull sign-in** (agents are not people) and answers only the two ingest paths,
   `POST /api/observe/ingest/metrics` and `POST /api/observe/ingest/logs`. Any other path on it is refused,
   so the panel is never reachable through it.

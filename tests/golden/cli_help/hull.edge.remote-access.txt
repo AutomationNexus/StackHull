@@ -1,0 +1,12 @@
+usage: hull edge remote-access [-h] {status,enable,disable} ...
+
+StackHull listens on a LAN address of this host and serves the panel to the named edge proxies only; every other peer is dropped. Their forwarded headers are believed.
+
+positional arguments:
+  {status,enable,disable}
+    status              the setting, whether it is listening, and the edge site's route line
+    enable              turn it on (or change it)
+    disable             turn it off (the setting is kept for the next enable)
+
+options:
+  -h, --help            show this help message and exit

@@ -163,6 +163,7 @@ def create_app(runtime: Any = None) -> FastAPI:
     )  # fmt: skip
     app.state.runtime = None
     app.state.bridge_up = False
+    app.state.remote_access = None  # the remote access listener's state (listeners.RemoteAccessSupervisor)
     app.state.listen = None
     app.state.port = None
     app.state.host_policy = HostPolicy()

@@ -326,7 +326,7 @@ def login_totp(body: TotpLoginBody, request: Request, response: Response, rt: Ru
 def logout(request: Request, response: Response, rt: Runtime) -> None:
     """Revoke the caller's login (both cookies) and clear the cookies."""
     web.store(rt).revoke_login(_session(request).login_id)
-    web.clear_cookies(response, rt)
+    web.clear_cookies(response, rt, request)
     _ok(rt, "auth.logout", web.client_ip(request))
 
 

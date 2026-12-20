@@ -3,7 +3,8 @@
 An early warning on a Linux dev box (the binding proof is the gate run): Traefik runs on the
 host network with the rendered ``static.yml`` and dynamic files, high ports and 127.0.0.1
 upstreams substituted. The verifier is the real ``filter_cookie_header``; the echo upstream
-reports the ``Cookie`` header it received, which must carry no ``hull_*`` pair.
+reports the ``Cookie`` header it received, which must carry no ``hull_sso`` pair (the only
+cookie the edge sets for the whole domain; host-only cookies belong to the backend's host).
 Needs Linux and Docker (``-m "linux and docker"``).
 """
 
@@ -82,7 +83,7 @@ def request(host, cookies=COOKIES):
             time.sleep(1)
 
 
-def test_upstream_sees_no_hull_cookies(tmp_path):
+def test_upstream_sees_no_edge_sso_cookie(tmp_path):
     verifier, echo = serve(Verifier), serve(Echo)
     app = load_manifest(FIXTURES / "traefik" / "appsso" / "app.yml")
     rendered = render_edge(settings(), [AppEdge(app, "domain", "sso")], ("127.0.0.1", verifier.server_port))
@@ -103,9 +104,9 @@ def test_upstream_sees_no_hull_cookies(tmp_path):
     try:
         status, seen = request("appsso.example.com")
         assert status == 200, seen
-        assert seen == "theme=dark; sid=1"  # no hull_admin, hull_sso or hull_csrf reached the upstream
-        # only hull_* cookies: the verifier sends no Cookie, and Traefik must drop the original
-        status, seen = request("appsso.example.com", "hull_admin=a; hull_sso=s; hull_csrf=c")
+        assert seen == "hull_admin=a; theme=dark; hull_csrf=c; sid=1"  # the edge's hull_sso never reached it
+        # only the SSO cookie: the verifier sends no Cookie, and Traefik must drop the original
+        status, seen = request("appsso.example.com", "hull_sso=s; HULL_SSO=t")
         assert status == 200, seen
         assert seen == "<none>"
     finally:

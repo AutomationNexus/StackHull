@@ -406,7 +406,7 @@ def test_a_failing_app_renders_nothing():
 
 @pytest.mark.usefixtures("cheap_hash")
 def test_cs_cookies_stripped_before_upstream(cli, monkeypatch):
-    """Every app router's guard replaces Cookie with the filtered one, whichever verifier it names."""
+    """Every app router's guard replaces Cookie with the filtered one (no ``hull_sso``), whichever verifier it names."""
     from urllib.parse import urlsplit
 
     from _api_helpers import BRIDGE, make_api
@@ -435,7 +435,7 @@ def test_cs_cookies_stripped_before_upstream(cli, monkeypatch):
         r = api.client(base=BRIDGE, peer=PROXY, token=False).get(
             f"{url.path}?{url.query}", headers={"cookie": cookie, "x-forwarded-method": "GET"}
         )
-        assert r.status_code == 200 and r.headers["cookie"] == "theme=dark", name
+        assert r.status_code == 200 and r.headers["cookie"] == "hull_admin=a; theme=dark; hull_csrf=c", name  # only hull_sso
         seen += 1
     assert seen >= 4
 

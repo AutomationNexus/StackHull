@@ -24,7 +24,11 @@ What it is responsible for:
 - **Sign-in.** The StackHull SSO login (and the `sso+bypass` paths an app declares) is a `forwardAuth`
   middleware calling the manager's `/api/auth/verify`; only that middleware's `Cookie` response header is
   copied back to the client. An app on `app` auth mode still passes through the same middleware with
-  `?mode=strip`, which removes StackHull's session cookies so the app's own login is the only gate. HSTS is
+  `?mode=strip`, which removes the StackHull sign-in cookie (`hull_sso`) so the app's own login is the only gate.
+  `hull_sso` is the only StackHull cookie scoped to the whole edge domain, so it is the only one a browser
+  sends to an app's host; it never reaches a backend. The panel's session cookies are host-only (sent to the
+  panel's own host and no other) and a host-only cookie of the app's own host passes untouched, which is how a
+  StackHull panel behind this edge ([remote access](#remote-access-built-in)) keeps its session. HSTS is
   added on every TLS router.
 - **TCP listeners.** The mail app's `routes.tcp` entries (SMTP 25, SMTPS 465, IMAPS 993) are TCP routers by
   SNI with TLS passthrough or termination and **PROXY protocol v2**, so the mail server sees real client
@@ -760,8 +764,74 @@ reason. The edge only serves routes StackHull writes, so a Traefik file is never
 
 ### The panel behind a reverse proxy
 
-A site without a domain of its own (or any second site) can reach its panel through the edge of the site that
-has one, or through any reverse proxy you run. Two `edge` settings, both empty by default
+A site without a domain of its own (an observe hub, or any second site) can reach its panel through the edge of
+the site that has one. StackHull has this built in: **remote access** (`edge.remote_access`, off by default).
+
+#### Remote access (built in)
+
+On the site to reach (this host, LAN address `192.168.1.20`; the edge site connects from `192.168.1.1`):
+
+```
+hull edge remote-access enable --from 192.168.1.1 --host hub.example.com
+```
+
+StackHull then also listens on `192.168.1.20:9444` (`--bind` and `--port` choose others; without `--bind` it
+uses the host's primary LAN address, the source address of its default route, and prints it; a public address is
+never picked). The bind and edge addresses must be private (RFC 1918 or `100.64.0.0/10`); a public one is refused
+unless `--allow-public` (`allow_public`) is given, and `hull doctor` then warns. That listener:
+
+- accepts connections **only** from the `--from` addresses (`edge.remote_access.allow`); any other peer is
+  dropped before a byte of HTTP is read, and an empty list drops everyone;
+- answers only the panel's host names (`<panel_host>.<domain>` and `edge.panel_hosts`, where `--host` adds the
+  name) and the observe ingest host names (`observe.ingest_hosts`, ingest paths only); any other `Host` gets a 400;
+- treats the edge like a trusted panel proxy **on this listener only** (the same address reaching the manager
+  any other way is not trusted, and nothing is added to `edge.panel_proxies`): the client address is the last
+  `X-Forwarded-For` entry the edge sent when it is an IP address (else the edge's own address);
+  `X-Forwarded-Proto: https` is set; `Host`, `X-Forwarded-Host` and `X-Forwarded-Port` keep the edge's port
+  when it is not 443 (an edge on `https_port` 8443), so the same-origin check, WebSockets and HSTS work as on
+  the site's own domain. Removing an address from `allow`, or turning remote access off, also ends that
+  edge's open event streams and WebSockets;
+- serves the whole panel, server-sent events and WebSockets, and the observe ingest paths, with no extra hop.
+
+`hull edge remote-access status` shows whether it is listening and prints the line to run **on the edge site**:
+
+```
+hull routes add hub http://192.168.1.20:9444 --auth sso   # serves hub.example.com on an edge site whose domain is example.com
+```
+
+An edge route is one label under the edge site's own `edge.domain`, so the line names the domain it assumes.
+
+`--auth sso` keeps the edge site's StackHull login in front; the remote panel still asks for its own sign-in.
+The panel's own session cookies pass the edge (only the edge's domain-wide `hull_sso` is removed), and a panel
+reached this way never sets or clears `hull_sso`, so it cannot sign you out of the edge site. The edge site must
+run the same StackHull release (2.1.0 or newer): an older edge strips every `hull_*` cookie, so the remote
+panel's login never sticks and sends you back to its sign-in page (nothing leaks; upgrade the edge site).
+
+Trust is by address: every process and container on the edge host that connects from an `allow` address is
+trusted as the edge proxy, so its forwarded client address is believed. Keep `allow` to dedicated edge hosts;
+the panel's own login (and TOTP) still applies to every request. The local token, the metrics scrape token and
+the detailed health answer are never accepted through this listener.
+`hull edge remote-access disable` closes the listener (the settings are kept). The panel has the same controls in
+**Settings → Domain & certs → Remote access**: the on/off switch, the listen address (filled in from the host's primary
+LAN address), the port, the edge addresses and **Allow public addresses**, the live listening state with the reason when
+it is not up, and the `hull routes add` line to copy for the edge site. The names it serves come from **Panel hosts**
+on the same page. The setting is also editable with
+`PUT /api/settings/edge` (`remote_access`: `enabled`, `bind`, `port`, `allow`, `allow_public`; changing it from a
+browser session asks for your password again like the panel proxies, and each change is an `edge.remote_access`
+row in the activity log with the old and new values), and `GET /api/edge/remote-access` reports
+`bound`, `error`, `suggested_bind` and `route_hints`. The bind address must be a LAN address of this host: not
+loopback, link-local, multicast, inside a StackHull network or on a Docker bridge. An edge address must not be
+inside a StackHull network, the core gateway or one of this host's own addresses. While remote access is on,
+the port must not be the manager's own port or an edge port. If the address is missing or the port is taken, the panel keeps running, retries every
+30 s and `hull doctor` warns (`edge.remote_access`). The doctor also names a hand-made
+`hull-panel-proxy.service` that still runs: stop it (`systemctl disable --now hull-panel-proxy.service`) once
+remote access is on. Do not keep both: through a hand-made proxy listed in `edge.panel_proxies` the remote panel
+is a trusted HTTPS panel host, so a login there can still set its own `hull_sso` on the shared edge domain (and
+overwrite the edge site's sign-in cookie); through the built-in listener it never does.
+
+#### Any other reverse proxy
+
+Any reverse proxy you run still works. Two `edge` settings, both empty by default
 (`PUT /api/settings/edge`), say what the panel accepts:
 
 - `panel_hosts` — fully qualified hostnames (`panel.example.com`) the bridge listener accepts in its `Host`
@@ -780,7 +850,7 @@ has one, or through any reverse proxy you run. Two `edge` settings, both empty b
 
 To trust such an address, run `hull edge panel-proxy add <address>` on this host (`hull edge panel-proxy list` shows the list, `hull edge panel-proxy rm <address>` removes one; `hull edge panel-host` does the same for `edge.panel_hosts`; both lists are also editable under Settings → Domain & certs in the panel). When the panel answers a forwarded host name and the bridge listener refused a non-public address in the last hour, `hull doctor` warns (`edge.panel_proxy_refused`) with the address it saw and that exact command. Nothing is trusted on its own: add an address only when it is your reverse proxy, because its forwarded headers are believed. Every edit, from the CLI or the panel, writes the whole list, so two edits made at the same time keep only the last one; changing either list from the panel asks for your password again when the last sign-in is older than the re-auth window.
 
-The proxy runs on the site's own host and forwards to the bridge listener's core-gateway address
+Such a proxy runs on the site's own host and forwards to the bridge listener's core-gateway address
 (`http://<gateway>:<port>`), sending the public hostname as `Host` and `X-Forwarded-Proto: https`; it should
 accept connections from the edge's address only. It must forward the edge's `X-Forwarded-For` header
 unchanged (or set it to the real client address) and must not append its own peer address: the panel takes the
