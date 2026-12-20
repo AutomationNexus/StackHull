@@ -209,6 +209,73 @@ def test_an_allowed_request_gets_the_edge_headers_and_keeps_the_edge_xff():
     assert sum(1 for k, _ in inner.scopes[-1]["headers"] if k == b"x-forwarded-for") == 1
 
 
+def test_a_non_443_edge_port_is_kept_for_the_origin_check():
+    g, inner = guard()
+    client = TestClient(g, base_url=REMOTE, client=(EDGE, 5000))
+    client.get("/", headers={"Host": f"{PANEL}:8443", "X-Forwarded-Port": "8443"})
+    h = headers(inner.scopes[-1])
+    assert (h["host"], h["x-forwarded-host"], h["x-forwarded-port"]) == (f"{PANEL}:8443", f"{PANEL}:8443", "8443")
+    conn = HTTPConnection({**inner.scopes[-1], "headers": [*inner.scopes[-1]["headers"],
+                                                           (b"origin", f"https://{PANEL}:8443".encode())]})  # fmt: skip
+    api_auth.check_origin(conn)  # no raise: Origin matches https://<Host>
+    client.get("/", headers={"Host": PANEL, "X-Forwarded-Port": "8443"})  # an edge that drops the port from Host
+    assert headers(inner.scopes[-1])["host"] == f"{PANEL}:8443"
+    client.get("/", headers={"Host": PANEL, "X-Forwarded-Port": "nope"})
+    h = headers(inner.scopes[-1])
+    assert (h["host"], h["x-forwarded-port"]) == (PANEL, "443")
+
+
+@pytest.mark.parametrize("lines, want", [
+    (["198.51.100.1", "203.0.113.7"], "203.0.113.7"),  # several header lines are one list
+    (["198.51.100.1, 203.0.113.7"], "203.0.113.7"),
+    (["203.0.113.7, not-an-address"], EDGE),  # a forged or broken last entry: the peer
+    (["203.0.113.7, "], EDGE),
+    (["2001:db8::7"], "2001:db8::7"),
+])
+def test_the_forwarded_for_is_the_last_parsable_entry_or_the_peer(lines, want):
+    g, inner = guard()
+    raw = [(b"host", PANEL.encode()), *((b"x-forwarded-for", v.encode()) for v in lines)]
+
+    async def go():
+        async def receive():
+            return {"type": "http.request", "body": b""}
+
+        async def send(message):
+            pass
+
+        await g({"type": "http", "client": (EDGE, 1), "headers": raw, "method": "GET", "path": "/"}, receive, send)
+
+    asyncio.run(go())
+    assert headers(inner.scopes[-1])["x-forwarded-for"] == want
+
+
+def test_an_open_stream_ends_when_its_edge_is_no_longer_allowed():
+    allow = {EDGE}
+    policy = guard()[0].policy
+    sent = []
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"a", "more_body": True})
+        allow.clear()  # the operator removes the edge while the stream is open
+        await send({"type": "http.response.body", "body": b"b", "more_body": True})
+        raise AssertionError("never reached")
+
+    g = RemoteAccessGuard(app, lambda: frozenset(allow), policy)
+
+    async def go():
+        async def receive():
+            return {"type": "http.request", "body": b""}
+
+        async def send(message):
+            sent.append(message)
+
+        await g({"type": "http", "client": (EDGE, 1), "headers": [(b"host", PANEL.encode())]}, receive, send)
+
+    asyncio.run(go())
+    assert [m.get("body") for m in sent] == [None, b"a"]  # the third message never left
+
+
 def test_a_missing_xff_becomes_the_peer():
     g, inner = guard()
     TestClient(g, base_url=REMOTE, client=(EDGE, 5000)).get("/", headers={"Host": PANEL})
@@ -254,11 +321,14 @@ def remote_client(api, peer=EDGE):
 
 
 def test_the_edge_is_trusted_only_while_remote_access_is_on_and_never_stored(api):
-    assert EDGE not in deps._edge_peers(api.rt)
+    from _api_helpers import BRIDGE
+
     api.rt.store.update("edge", {"remote_access": ON}, actor="operator")
     api_auth.invalidate_peer_cache()
-    assert EDGE in deps._edge_peers(api.rt)
-    assert api.rt.settings.edge.panel_proxies == []  # derived at runtime, not merged into the stored list
+    assert EDGE not in deps._edge_peers(api.rt)  # trusted on the remote listener only, never a global peer
+    assert api.rt.settings.edge.panel_proxies == []  # never merged into the stored list
+    bridge = api.client(base=BRIDGE, peer=(EDGE, 40000), token=False)
+    assert bridge.get("/", headers={"Host": PANEL}).status_code == 403  # the same address on the bridge listener
     r = remote_client(api).get("/api/health", headers={"Host": PANEL, "X-Forwarded-For": "203.0.113.7"})
     assert r.status_code == 200 and r.headers.get("strict-transport-security")  # https via a trusted edge: HSTS
     r = remote_client(api).get("/", headers={"Host": PANEL})
@@ -267,6 +337,31 @@ def test_the_edge_is_trusted_only_while_remote_access_is_on_and_never_stored(api
     api_auth.invalidate_peer_cache()
     assert EDGE not in deps._edge_peers(api.rt)
     assert remote_client(api).get("/api/health", headers={"Host": PANEL}).status_code == 403
+
+
+def test_a_failing_docker_inspect_keeps_the_configured_panel_proxies(api, monkeypatch):
+    def boom(rt):
+        raise RuntimeError("docker is down")
+
+    monkeypatch.setattr("stackhull.lifecycle.edge.traefik_addresses", boom)
+    api.rt.store.update("edge", {"panel_proxies": ["192.168.1.2"]}, actor="operator")
+    assert deps._edge_peers(api.rt) == frozenset({"192.168.1.2"})
+
+
+def test_the_local_token_scrape_token_and_health_detail_are_refused_remotely(api):
+    from _api_helpers import LOOPBACK
+
+    api.rt.store.update("edge", {"remote_access": ON}, actor="operator")
+    api_auth.invalidate_peer_cache()
+    scrape = api.rt.secrets.generate("metrics_scrape_token", kind="token").reveal()
+    remote = remote_client(api)
+    host = {"Host": PANEL}
+    assert remote.get("/api/settings", headers={**host, "Authorization": f"Bearer {api.token}"}).status_code == 401
+    assert api.client(base=LOOPBACK).get("/api/settings").status_code == 200  # the same token works locally
+    assert remote.get("/api/metrics", headers={**host, "Authorization": f"Bearer {scrape}"}).status_code == 401
+    detail = api.client(base=LOOPBACK, token=False).get("/api/health").json()
+    plain = remote.get("/api/health", headers={**host, "X-Forwarded-For": "127.0.0.1"}).json()
+    assert set(plain) < set(detail)  # liveness only, even with a forged loopback client address
 
 
 def test_the_client_address_is_the_edges_forwarded_one(api):
@@ -445,6 +540,48 @@ def test_off_binds_nothing(records):
     assert factory.calls == [] and records == []
 
 
+def test_the_record_is_refreshed_while_on_and_cleared_at_stop(records, monkeypatch):
+    monkeypatch.setattr(remote_access, "REFRESH_SECONDS", 0)
+    on = {"bound": True, "bind": LAN, "port": 9444, "error": None}
+
+    async def scenario():
+        sup, _, _ = sup_for(runtime_with(ON), Factory())
+        sup.start()
+        await until(lambda: records.count(on) >= 3)  # the same state, re-recorded: a fresh heartbeat
+        await sup.stop()
+
+    asyncio.run(scenario())
+    assert records[-1] is None
+
+
+def test_a_dropped_listener_aborts_its_open_connections(records):
+    class Transport:
+        aborted = False
+
+        def abort(self):
+            self.aborted = True
+
+    transport = Transport()
+
+    class Server(FakeServer):
+        def __init__(self, app, sock):
+            super().__init__(app, sock)
+            self.server_state = SimpleNamespace(connections=[SimpleNamespace(transport=transport)])
+
+    async def scenario():
+        rt = runtime_with(ON)
+        sup, _, opts = sup_for(rt, Factory())
+        opts.remote_server_factory = Server
+        sup.start()
+        await until(lambda: sup.server is not None)
+        set_ra(rt, {**ON, "enabled": False})
+        await until(lambda: sup.server is None)
+        await sup.stop()
+
+    asyncio.run(scenario())
+    assert transport.aborted
+
+
 def test_enable_rebind_disable_follow_the_setting(records):
     factory = Factory()
     rt = runtime_with()
@@ -487,7 +624,7 @@ def test_a_bind_failure_is_retried_never_raised(records, caplog):
     with caplog.at_level("DEBUG", logger="stackhull.api.listeners"):
         asyncio.run(scenario())
     assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 1
-    assert records[0]["bound"] is False and records[-1]["bound"] is True
+    assert records[0]["bound"] is False and records[-2]["bound"] is True and records[-1] is None  # cleared at stop
 
 
 def test_a_clash_with_the_gateway_is_not_bound(records):

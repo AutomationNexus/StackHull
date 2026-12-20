@@ -91,18 +91,20 @@ def _scrape_ok(request: Request) -> bool:
 
 
 def _edge_peers(runtime: Any) -> frozenset[str]:
-    """Return the ``hull-traefik`` addresses, the panel proxies and the enabled remote access edge addresses.
+    """Return the ``hull-traefik`` addresses plus the configured panel proxies (``edge.panel_proxies``).
 
-    ``edge.panel_proxies`` is stored; ``edge.remote_access.allow`` counts only while remote access is enabled and
-    is derived here, never written into the stored panel proxies.
-
+    A Docker inspect that fails drops only the Traefik addresses: the configured proxies still count.
+    ``edge.remote_access.allow`` is not here: it is trusted on the remote access listener only (``auth.trusted_peer``).
     The import is late: lifecycle imports the API-free core.
     """
-    from stackhull.core import remote_access
     from stackhull.lifecycle.edge import traefik_addresses
 
-    configured = {str(addr) for addr in getattr(runtime.settings.edge, "panel_proxies", None) or ()}
-    return traefik_addresses(runtime) | configured | remote_access.allowed(runtime.settings)
+    configured = frozenset(str(addr) for addr in getattr(runtime.settings.edge, "panel_proxies", None) or ())
+    try:
+        return traefik_addresses(runtime) | configured
+    except Exception:
+        log.warning("could not read the edge proxy's addresses; the configured panel proxies still count")
+        return configured
 
 
 def bind_runtime(app: FastAPI, runtime: Any) -> None:

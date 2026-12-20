@@ -784,10 +784,13 @@ unless `--allow-public` (`allow_public`) is given, and `hull doctor` then warns.
   dropped before a byte of HTTP is read, and an empty list drops everyone;
 - answers only the panel's host names (`<panel_host>.<domain>` and `edge.panel_hosts`, where `--host` adds the
   name) and the observe ingest host names (`observe.ingest_hosts`, ingest paths only); any other `Host` gets a 400;
-- treats the edge like a trusted panel proxy: its `X-Forwarded-For` is kept (or set to the edge's address when
-  absent), `X-Forwarded-Proto: https`, `X-Forwarded-Host` and `X-Forwarded-Port: 443` are set, so the
-  same-origin check and HSTS work as on the site's own domain. The trust is derived while remote access is on;
-  nothing is added to `edge.panel_proxies`;
+- treats the edge like a trusted panel proxy **on this listener only** (the same address reaching the manager
+  any other way is not trusted, and nothing is added to `edge.panel_proxies`): the client address is the last
+  `X-Forwarded-For` entry the edge sent when it is an IP address (else the edge's own address);
+  `X-Forwarded-Proto: https` is set; `Host`, `X-Forwarded-Host` and `X-Forwarded-Port` keep the edge's port
+  when it is not 443 (an edge on `https_port` 8443), so the same-origin check, WebSockets and HSTS work as on
+  the site's own domain. Removing an address from `allow`, or turning remote access off, also ends that
+  edge's open event streams and WebSockets;
 - serves the whole panel, server-sent events and WebSockets, and the observe ingest paths, with no extra hop.
 
 `hull edge remote-access status` shows whether it is listening and prints the line to run **on the edge site**:
@@ -799,6 +802,13 @@ hull routes add hub http://192.168.1.20:9444 --auth sso   # serves hub.example.c
 An edge route is one label under the edge site's own `edge.domain`, so the line names the domain it assumes.
 
 `--auth sso` keeps the edge site's StackHull login in front; the remote panel still asks for its own sign-in.
+The panel's own session cookies pass the edge (only the edge's domain-wide `hull_sso` is removed), and a panel
+reached this way never sets or clears `hull_sso`, so it cannot sign you out of the edge site.
+
+Trust is by address: every process and container on the edge host that connects from an `allow` address is
+trusted as the edge proxy, so its forwarded client address is believed. Keep `allow` to dedicated edge hosts;
+the panel's own login (and TOTP) still applies to every request. The local token, the metrics scrape token and
+the detailed health answer are never accepted through this listener.
 `hull edge remote-access disable` closes the listener (the settings are kept). The same setting is editable with
 `PUT /api/settings/edge` (`remote_access`: `enabled`, `bind`, `port`, `allow`, `allow_public`; changing it from a
 browser session asks for your password again like the panel proxies, and each change is an `edge.remote_access`
