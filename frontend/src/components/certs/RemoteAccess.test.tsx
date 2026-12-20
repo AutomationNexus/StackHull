@@ -194,7 +194,7 @@ test('a seventeenth edge address is refused', async () => {
 test.each([
   ['an empty listen address when enabled', { bind: '' }, 'Listen address', /Enter the LAN address StackHull should listen on/],
   ['a listen address that is not an address', { bind: 'lan.local' }, 'Listen address', /Enter an IPv4 address/],
-  ['a public listen address', { bind: '8.8.8.8' }, 'Listen address', /8\.8\.8\.8 is not a private address\. .*Allow public addresses/],
+  ['a public listen address', { bind: '203.0.113.9' }, 'Listen address', /203\.0\.113\.9 is not a private address\. .*Allow public addresses/],
   ['a link-local listen address', { bind: '169.254.1.5' }, 'Listen address', /not a link-local one/],
   ['a port below 1024', { port: '80' }, 'Port', /Enter a port from 1024 to 65535/],
   ['a port above 65535', { port: '70000' }, 'Port', /Enter a port from 1024 to 65535/],
