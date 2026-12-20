@@ -91,14 +91,18 @@ def _scrape_ok(request: Request) -> bool:
 
 
 def _edge_peers(runtime: Any) -> frozenset[str]:
-    """Return the ``hull-traefik`` addresses plus the configured panel proxies (``edge.panel_proxies``).
+    """Return the ``hull-traefik`` addresses, the panel proxies and the enabled remote access edge addresses.
+
+    ``edge.panel_proxies`` is stored; ``edge.remote_access.allow`` counts only while remote access is enabled and
+    is derived here, never written into the stored panel proxies.
 
     The import is late: lifecycle imports the API-free core.
     """
+    from stackhull.core import remote_access
     from stackhull.lifecycle.edge import traefik_addresses
 
     configured = {str(addr) for addr in getattr(runtime.settings.edge, "panel_proxies", None) or ()}
-    return traefik_addresses(runtime) | configured
+    return traefik_addresses(runtime) | configured | remote_access.allowed(runtime.settings)
 
 
 def bind_runtime(app: FastAPI, runtime: Any) -> None:

@@ -13,7 +13,7 @@ from fastapi import FastAPI
 
 from stackhull.api.deps import bind_runtime
 from stackhull.apps import fixtures
-from stackhull.api.listeners import BridgeSupervisor
+from stackhull.api.listeners import BridgeSupervisor, RemoteAccessSupervisor
 from stackhull.api.routers import observe_ingest
 from stackhull.certs import adguard_dot
 from stackhull.certs import jobs as cert_jobs
@@ -178,15 +178,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     scheduler = None
     try:
         scheduler = await anyio.to_thread.run_sync(_start, app)
-        bridge = None
+        supervisors: list[BridgeSupervisor] = []
         opts = getattr(app.state, "listen", None)
         if opts is not None:
-            bridge = BridgeSupervisor(app, app.state.runtime, opts)
-            bridge.start()
+            supervisors = [BridgeSupervisor(app, app.state.runtime, opts),
+                           RemoteAccessSupervisor(app, app.state.runtime, opts)]  # fmt: skip
+            for supervisor in supervisors:
+                supervisor.start()
         try:
             yield
         finally:
-            if bridge is not None:
-                await bridge.stop()
+            for supervisor in reversed(supervisors):
+                await supervisor.stop()
     finally:
         await anyio.to_thread.run_sync(_stop, app, scheduler)

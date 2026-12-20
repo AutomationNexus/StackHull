@@ -241,6 +241,50 @@ class NetworkSettings(_Group):
         return cidrs
 
 
+REMOTE_ACCESS_PORT_DEFAULT = 9444  # ``edge.remote_access.port``
+MANAGER_PORT_DEFAULT = 8800  # the loopback and bridge listeners' port (bootstrap ``port``)
+REMOTE_ACCESS_ALLOW_MAX = 16
+
+
+def _unusable_peer(addr: V4Addr) -> bool:
+    """Return True for a loopback, unspecified, multicast, reserved or ``0.0.0.0/8`` address (the panel_proxies rule)."""
+    return bool(addr.is_loopback or addr.is_unspecified or addr.is_multicast or addr.is_reserved
+                or addr in _ZERO_NET_V4)
+
+
+class RemoteAccessSettings(_Group):
+    """The built-in remote access listener: the panel on a LAN address, for another site's edge only.
+
+    Off by default. When on, the manager also listens on ``bind:port`` and serves the panel to the ``allow``
+    addresses only (another site's edge proxy); every other peer is dropped. ``bind`` must be one of this host's
+    own LAN addresses; whether it exists is checked when the listener binds, not here.
+    """
+
+    enabled: bool = False
+    bind: V4Addr | None = None
+    port: Annotated[int, Field(ge=1024, le=65535)] = REMOTE_ACCESS_PORT_DEFAULT
+    allow: list[V4Addr] = Field(default_factory=list, max_length=REMOTE_ACCESS_ALLOW_MAX)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.bind is not None and (_unusable_peer(self.bind) or self.bind.is_link_local):
+            raise ValueError("remote_access.bind: not a unicast LAN address of this host")
+        for addr in self.allow:
+            if _unusable_peer(addr):
+                raise ValueError("remote_access.allow: an entry is not a unicast, non-loopback address")
+        if len(set(self.allow)) != len(self.allow):
+            raise ValueError("remote_access.allow: an address is listed twice")
+        if self.bind is not None and self.bind in self.allow:
+            raise ValueError("remote_access.allow: the listener's own address cannot be an edge")
+        if self.port == MANAGER_PORT_DEFAULT:
+            raise ValueError(f"remote_access.port: {MANAGER_PORT_DEFAULT} is the manager's own port")
+        if self.enabled and self.bind is None:
+            raise ValueError("remote_access.bind: required when remote access is enabled")
+        if self.enabled and not self.allow:
+            raise ValueError("remote_access.allow: name at least one edge address when remote access is enabled")
+        return self
+
+
 class EdgeSettings(_Group):
     """Public edge: domain, ports, TCP entrypoints."""
 
@@ -262,6 +306,8 @@ class EdgeSettings(_Group):
     # IPv4 peer addresses of reverse proxies whose forwarded headers the panel believes (the bridge listener is
     # plain HTTP and IPv4-only, so trust is by TCP peer, never by a header). Empty by default.
     panel_proxies: list[V4Addr] = Field(default_factory=list, max_length=PANEL_PROXIES_MAX)
+    # The built-in remote access listener (another site's edge reaches the panel on a LAN address); off by default
+    remote_access: RemoteAccessSettings = RemoteAccessSettings()
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -295,6 +341,8 @@ class EdgeSettings(_Group):
             if port in taken:
                 raise ValueError(f"tcp_entrypoints: port {port} ({name}) is already used")
             taken.add(port)
+        if self.remote_access.port in taken:
+            raise ValueError(f"remote_access.port: port {self.remote_access.port} is already used by the edge")
         return self
 
 
