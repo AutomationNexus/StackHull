@@ -5713,6 +5713,14 @@
             "title": "Raw Tcp",
             "type": "boolean"
           },
+          "remote_access": {
+            "$ref": "#/components/schemas/RemoteAccessSettings",
+            "default": {
+              "allow": [],
+              "enabled": false,
+              "port": 9444
+            }
+          },
           "tcp_entrypoints": {
             "additionalProperties": {
               "maximum": 65535.0,
@@ -5851,6 +5859,16 @@
               }
             ],
             "title": "Raw Tcp"
+          },
+          "remote_access": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteAccessSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tcp_entrypoints": {
             "anyOf": [
@@ -12655,6 +12673,128 @@
           "password_set"
         ],
         "title": "RegistryOut",
+        "type": "object"
+      },
+      "RemoteAccessSettings": {
+        "additionalProperties": false,
+        "description": "The built-in remote access listener: the panel on a LAN address, for another site's edge only.\n\nOff by default. When on, the manager also listens on ``bind:port`` and serves the panel to the ``allow``\naddresses only (another site's edge proxy); every other peer is dropped. ``bind`` must be one of this host's\nown LAN addresses; whether it exists is checked when the listener binds, not here.",
+        "properties": {
+          "allow": {
+            "items": {
+              "format": "ipv4",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Allow",
+            "type": "array"
+          },
+          "bind": {
+            "anyOf": [
+              {
+                "format": "ipv4",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bind"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "port": {
+            "default": 9444,
+            "maximum": 65535.0,
+            "minimum": 1024.0,
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "title": "RemoteAccessSettings",
+        "type": "object"
+      },
+      "RemoteAccessStatus": {
+        "description": "The built-in remote access listener as ``hull edge remote-access status`` shows it.\n\n``enabled``/``bind``/``port``/``allow`` are ``edge.remote_access`` (change them with ``PUT /api/settings/edge``\nand a full ``remote_access`` object; a change needs a recent re-auth from a browser session). ``bound`` says the\nlistener is up now and ``error`` why not (``None`` when off or bound). ``hosts`` are the public names the panel\nanswers on through it (``<panel_host>.<domain>`` and ``edge.panel_hosts``). ``suggested_bind`` is this host's\nprimary LAN IPv4 (the default route's source address), for a form's default. ``route_hints`` are the\n``hull routes add`` lines to run on the edge site, one per ``edge.panel_hosts`` entry.",
+        "properties": {
+          "allow": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Allow",
+            "type": "array"
+          },
+          "bind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bind"
+          },
+          "bound": {
+            "default": false,
+            "title": "Bound",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "hosts": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "route_hints": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Route Hints",
+            "type": "array"
+          },
+          "suggested_bind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Bind"
+          }
+        },
+        "required": [
+          "enabled",
+          "port"
+        ],
+        "title": "RemoteAccessStatus",
         "type": "object"
       },
       "RemovePreview": {
@@ -21493,6 +21633,25 @@
           }
         },
         "summary": "Update External Route"
+      }
+    },
+    "/api/edge/remote-access": {
+      "get": {
+        "description": "Return the remote access setting, whether its listener is bound, and the edge site's route line.",
+        "operationId": "edge_remote_access_api_edge_remote_access_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAccessStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Edge Remote Access"
       }
     },
     "/api/edge/repair": {

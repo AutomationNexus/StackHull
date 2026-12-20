@@ -1,0 +1,5 @@
+usage: hull edge remote-access status [-h] [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --json

@@ -91,6 +91,10 @@ hull.edge.panel-host.txt
 hull.edge.panel-host.list.txt
 hull.edge.panel-host.add.txt
 hull.edge.panel-host.rm.txt
+hull.edge.remote-access.txt
+hull.edge.remote-access.status.txt
+hull.edge.remote-access.enable.txt
+hull.edge.remote-access.disable.txt
 hull.dns.txt
 hull.dns.status.txt
 hull.dns.plan.txt
