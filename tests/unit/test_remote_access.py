@@ -567,3 +567,44 @@ def test_doctor_warns_until_bound_then_is_ok(api):
     assert res.status == "ok" and EDGE in res.summary
     [res] = doctor(api.rt, legacy=True)
     assert res.status == "info" and "disable --now" in res.hint
+
+
+# ------------------------------------------------------------------ the session across the edge hop
+
+
+def test_the_remote_panel_session_survives_the_edge_and_the_edge_sso_does_not(api):
+    """Browser -> edge forwardAuth filter -> remote listener: login, an authenticated call and a logout work."""
+    from _auth_helpers import USER, cookies_of
+
+    setup_admin(api)
+    api.rt.store.update("edge", {"domain": "example.com", "panel_host": "hub", "panel_hosts": [], "remote_access": ON},
+                        actor="operator")  # fmt: skip
+    api_auth.invalidate_peer_cache()
+    edge_sso = "hull_sso=the-edge-sites-session"  # Domain=.example.com: the browser sends it to every host
+    jar: dict[str, str] = {}
+    client = remote_client(api)
+
+    def call(method, path, **kw):
+        sent = "; ".join([edge_sso, "theme=dark", *(f"{k}={v}" for k, v in jar.items())])
+        cookie = api_auth.filter_cookie_header([sent])  # what the edge's forwardAuth hands Traefik
+        assert "hull_sso" not in cookie and "theme=dark" in cookie
+        headers = {"Host": PANEL, "Cookie": cookie, "X-Forwarded-For": "203.0.113.7", **kw.pop("headers", {})}
+        if "hull_csrf" in jar:
+            headers.setdefault("X-CSRF-Token", jar["hull_csrf"])
+        r = client.request(method, path, headers=headers, **kw)
+        for name, morsel in cookies_of(r).items():
+            assert name != "hull_sso", "a remote panel never sets or clears the edge's domain-wide cookie"
+            if morsel.value:
+                jar[name] = morsel.value
+            else:
+                jar.pop(name, None)
+        return r
+
+    assert call("GET", "/api/settings").status_code == 401
+    r = call("POST", "/api/auth/login", json={"username": USER, "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    assert {"hull_admin", "hull_csrf"} <= set(jar)
+    assert call("GET", "/api/settings").status_code == 200  # the session arrived through the filter
+    assert call("POST", "/api/auth/logout").status_code == 204  # a mutation: the CSRF pair arrived too
+    assert call("GET", "/api/settings").status_code == 401
+    assert api_auth.filter_cookie_header([f"{edge_sso}; a=1", "HULL_SSO=x"]) == "a=1"  # never to a backend

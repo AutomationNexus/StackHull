@@ -24,7 +24,11 @@ What it is responsible for:
 - **Sign-in.** The StackHull SSO login (and the `sso+bypass` paths an app declares) is a `forwardAuth`
   middleware calling the manager's `/api/auth/verify`; only that middleware's `Cookie` response header is
   copied back to the client. An app on `app` auth mode still passes through the same middleware with
-  `?mode=strip`, which removes StackHull's session cookies so the app's own login is the only gate. HSTS is
+  `?mode=strip`, which removes the StackHull sign-in cookie (`hull_sso`) so the app's own login is the only gate.
+  `hull_sso` is the only StackHull cookie scoped to the whole edge domain, so it is the only one a browser
+  sends to an app's host; it never reaches a backend. The panel's session cookies are host-only (sent to the
+  panel's own host and no other) and a host-only cookie of the app's own host passes untouched, which is how a
+  StackHull panel behind this edge ([remote access](#remote-access-built-in)) keeps its session. HSTS is
   added on every TLS router.
 - **TCP listeners.** The mail app's `routes.tcp` entries (SMTP 25, SMTPS 465, IMAPS 993) are TCP routers by
   SNI with TLS passthrough or termination and **PROXY protocol v2**, so the mail server sees real client

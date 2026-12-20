@@ -26,6 +26,7 @@ from typing import Any
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from stackhull.api.auth import REMOTE_ACCESS_SCOPE
 from stackhull.api.hosts import split_host
 from stackhull.core.logsetup import warn_limited
 
@@ -78,7 +79,7 @@ class RemoteAccessGuard:
         host = name.encode("latin-1")
         kept += [(b"host", host), (b"x-forwarded-proto", b"https"), (b"x-forwarded-host", host),
                  (b"x-forwarded-port", b"443"), (b"x-forwarded-for", xff or peer.encode("latin-1"))]  # fmt: skip
-        return {**scope, "headers": kept}
+        return {**scope, "headers": kept, REMOTE_ACCESS_SCOPE: True}
 
     @staticmethod
     async def _refuse(scope: Scope, receive: Receive, send: Send, status: int) -> None:

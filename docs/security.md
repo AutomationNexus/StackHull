@@ -103,7 +103,9 @@ no sign-in to go back to, so the guard skips it and nothing turns a StackHull si
 For those apps the signal is `hull doctor`: it warns about every app published on its own login only
 (`edge.app_login_only`) and fails when an app's own login is off (`edge.app_login_off`).
 
-The panel's cookies are stripped from every request before it reaches an app, in every mode.
+The sign-in cookie (`hull_sso`, the only StackHull cookie scoped to the whole edge domain) is stripped from every
+request before it reaches an app, in every mode. The panel's session and CSRF cookies are host-only, so a browser
+never sends them to an app's host in the first place.
 
 **Host ports follow the exposure.** An `internal` app publishes no host port: no manifest default and no
 operator bind. Apps reach each other by container alias on the Docker network, so nothing depends on a host
