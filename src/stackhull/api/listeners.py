@@ -15,6 +15,7 @@ import errno
 import logging
 import os
 import socket
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -229,6 +230,7 @@ class RemoteAccessSupervisor(BridgeSupervisor):
         self.allow: frozenset[str] = frozenset()
         self._state: dict[str, Any] | None = None
         self._recorded: dict[str, Any] | None = None
+        self._recorded_at = float("-inf")
         self._error: str | None = None
 
     def allowed(self) -> frozenset[str]:
@@ -291,20 +293,41 @@ class RemoteAccessSupervisor(BridgeSupervisor):
             state = {"bound": up, "bind": str(ra.bind), "port": int(ra.port), "error": None if up else self._error}
         self._state = state
         self.app.state.remote_access = state
-        if state != self._recorded:
+        stale = state is not None and time.monotonic() - self._recorded_at >= remote_access.REFRESH_SECONDS
+        if state != self._recorded or stale:  # re-recorded while on, so the doctor can tell a stopped process
             try:
                 await asyncio.to_thread(remote_access.record, self.runtime.db, state)
-                self._recorded = state
+                self._recorded, self._recorded_at = state, time.monotonic()
             except Exception:
                 log.warning("could not record the remote access listener state")
         return up
+
+    def _abort_connections(self) -> None:
+        """Abort every connection the listener accepted (open event streams and WebSockets included)."""
+        state = getattr(self.server, "server_state", None)
+        for conn in list(getattr(state, "connections", None) or ()):
+            transport = getattr(conn, "transport", None)
+            if transport is not None:
+                with contextlib.suppress(Exception):
+                    transport.abort()
+
+    async def drop(self) -> None:
+        """Close the listener and every connection it accepted: a moved or disabled listener keeps no stream."""
+        self._abort_connections()
+        await super().drop()
 
     async def stop(self) -> None:
         """Stop the supervisor and the listener."""
         with contextlib.suppress(Exception):
             self.runtime.store.remove_listener(self._on_settings)
+        self._abort_connections()
         await super().stop()
         self.app.state.remote_access = None
+        if self._recorded is not None:  # a stopped process is not listening: the doctor must not say it is
+            try:
+                await asyncio.to_thread(remote_access.record, self.runtime.db, None)
+            except Exception:
+                log.warning("could not clear the remote access listener state")
 
 
 def serve(

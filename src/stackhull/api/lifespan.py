@@ -180,12 +180,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         scheduler = await anyio.to_thread.run_sync(_start, app)
         supervisors: list[BridgeSupervisor] = []
         opts = getattr(app.state, "listen", None)
-        if opts is not None:
-            supervisors = [BridgeSupervisor(app, app.state.runtime, opts),
-                           RemoteAccessSupervisor(app, app.state.runtime, opts)]  # fmt: skip
-            for supervisor in supervisors:
-                supervisor.start()
         try:
+            for kind in (BridgeSupervisor, RemoteAccessSupervisor) if opts is not None else ():
+                supervisor = kind(app, app.state.runtime, opts)
+                supervisor.start()
+                supervisors.append(supervisor)  # a later start that raises still stops this one below
             yield
         finally:
             for supervisor in reversed(supervisors):
