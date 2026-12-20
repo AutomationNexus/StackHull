@@ -322,3 +322,24 @@ def test_removing_the_pack_brings_a_shadowed_custom_app_back(papi, tmp_path):
     papi.rt.registry.set_packs({}, {})
     custom.refresh(papi.rt)
     assert papi.rt.registry.source_of("custom-demo") == "custom"
+
+
+def test_a_held_secrets_lock_makes_add_update_and_delete_409_and_write_nothing(papi):
+    from stackhull.core.locks import acquire
+
+    c, rt = papi.client(), papi.rt
+    sent = body(env=[{"name": "KEY", "secret": True, "value": VALUE}])
+    with acquire("secrets:custom-demo", timeout=0, owner="secret.forget", paths=rt.paths):
+        r = c.post(BASE, json=sent)
+    assert r.status_code == 409 and "in progress" in r.json()["message"] and VALUE not in r.text, r.text
+    assert rows(rt) == [] and owned(rt) == []
+    assert c.post(BASE, json=sent).status_code == 201
+    before = rows(rt)
+    with acquire("secrets:custom-demo", timeout=0, owner="secret.forget", paths=rt.paths):
+        r = c.put(f"{BASE}/custom-demo", json=body(env=[{"name": "KEY", "secret": True, "value": "other-value-2"}]))
+        assert r.status_code == 409 and "in progress" in r.json()["message"], r.text
+        r = c.delete(f"{BASE}/custom-demo")
+        assert r.status_code == 409 and "in progress" in r.json()["message"], r.text
+    assert rows(rt) == before and owned(rt) == ["custom-demo.key"]
+    assert rt.secrets.get("custom-demo.key").reveal() == VALUE
+    assert c.delete(f"{BASE}/custom-demo").status_code == 204

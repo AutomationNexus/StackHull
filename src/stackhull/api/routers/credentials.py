@@ -6,6 +6,7 @@ Every answer is ``Cache-Control: no-store`` (the API middleware does it; the rev
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -26,7 +27,7 @@ from stackhull.core.secrets import SYSTEM_NAMESPACES
 from stackhull.lifecycle import credentials_verify, options, records, rotate, switch_state
 from stackhull.links import reconcile
 from stackhull.links.harvest import qbit_get, qbit_verify
-from stackhull.migrate import v1_probes
+from stackhull.migrate import v1_probes, v1_reader
 from stackhull.migrate.ledger import UNFINALIZED, Ledger, migration_root
 from stackhull.migrate.reports import get_report, latest_report
 from stackhull.render.compose import config_dir
@@ -376,6 +377,18 @@ def put_secret(app_id: str, name: str, body: SecretIn, rt: Runtime, response: Re
 FORGET_MAX = 200  # far more secrets than one app stores
 FORGET_KIND = "secret.forget"  # the activity action and the lock owner
 FORGET_BLOCKING_SWITCH = (*switch_state.ACTIVE, "rolled_back")  # a rollback or finalize still needs its secrets
+# Job kinds that may write or read any app's secrets under another app id (or none): an install of a plan, a switch
+# (queued before its switch row exists, ``app`` is the target and ``from`` the source), a switch rollback or
+# finalize (only a switch id), a v1 migration step (a dry run too) and a host rename. Any of them queued or running
+# refuses a forget; an install refuses with its own message.
+FORGET_BLOCKING_KINDS = frozenset({
+    "app.switch", "app.switch.rollback", "app.switch.finalize", "migrate.dryrun",
+    "migrate.apply", "migrate.rollback", "migrate.finalize", "migration.host_rename",
+})  # fmt: skip
+FORGET_PARAM_KEYS = ("app", "from", "to")  # a job's params naming an app under another job app id
+# The app ids StackHull 1.x (v1) stored secrets for: a migration copies them with no owner (``s03_secrets``), so an
+# app this release no longer ships keeps them under ``<id>.<name>`` with nothing else naming the app.
+V1_APP_IDS = frozenset({r.new_name.split(".", 1)[0] for r in v1_reader.SECRET_MAP} | v1_probes.KEY_APPS) - SYSTEM_NAMESPACES
 
 
 class ForgettableOut(BaseModel):
@@ -402,8 +415,11 @@ class ForgottenOut(BaseModel):
 
 
 def _known(rt: Any, app_id: str) -> bool:
-    """Return whether ``app_id`` is an app: a row in ``apps``, a definition in the registry, or a secret it owns."""
-    if records.get_app(rt.db, app_id) is not None:
+    """Return whether ``app_id`` is an app: a row in ``apps``, a definition in the registry, or a secret it owns.
+
+    Also an app whose secrets a v1 migration copied with no owner (``V1_APP_IDS``, never a system namespace).
+    """
+    if app_id in V1_APP_IDS or records.get_app(rt.db, app_id) is not None:
         return True
     try:
         rt.registry.get(app_id)
@@ -426,8 +442,11 @@ def forgettable(rt: Any, app_id: str) -> list[str]:
                   if s.owner_app == app_id or (s.owner_app is None and s.name.startswith(prefix)))  # fmt: skip
 
 
-def _forget_refusal(rt: Any, app_id: str) -> str | None:
-    """Return why the secrets of ``app_id`` must stay, or None when nothing will read them again."""
+def _forget_refusal(rt: Any, app_id: str, *, ignore_pending_migration: bool = False) -> str | None:
+    """Return why the secrets of ``app_id`` must stay, or None when nothing will read them again.
+
+    ``ignore_pending_migration`` skips only the check for a 1.x dry run no migration has applied yet.
+    """
     if app_id == vpn.SHARED_ID:
         return "these are the shared VPN tunnel's credentials, not an app's"
     if app_id in SYSTEM_NAMESPACES:
@@ -436,51 +455,78 @@ def _forget_refusal(rt: Any, app_id: str) -> str | None:
         return f"{app_id} is installed; remove it first ({naming.cmd('remove', app_id)})"
     if custom.row_of(rt.db, app_id) is not None:
         return f"{app_id} is a custom app whose definition still uses these secrets; delete the definition first"
-    if any(rt.runner.list(app_id=app_id, status=s, limit=1) for s in ("queued", "running")):
-        return f"a job of {app_id} is queued or running; try again when it finishes"
-    if any(rt.runner.list(kind="app.install", status=s, limit=1) for s in ("queued", "running")):
-        return "an app install is queued or running and may install this app too; try again when it finishes"
+    if why := _job_refusal(rt, app_id):
+        return why
     if any(app_id in (sw.from_app, sw.to_app) for sw in switch_state.list_(rt.db)
            if sw.state in FORGET_BLOCKING_SWITCH):  # fmt: skip
         return f"a switch involving {app_id} can still be rolled back or finalized; finish it first"
     if _migrating(rt, app_id) is not None:
         return f"an unfinished migration is cutting {app_id} over; finalize or roll it back first"
+    if (not ignore_pending_migration and _no_run(rt.paths.root)
+            and _plan_entry(latest_report(rt.db), app_id) is not None):  # fmt: skip
+        return (f"the pending 1.x migration (its newest dry run) lists {app_id} and still needs these secrets; "
+                f"migrate first, or if you will not: {naming.cmd('credentials', 'forget', app_id)} "
+                "--ignore-pending-migration")  # fmt: skip
     return None
 
 
-def _forget_guard(rt: Any, app_id: str) -> None:
+def _named(params_json: str | None, app_id: str) -> bool:
+    """Return whether a job's params name ``app_id`` under ``FORGET_PARAM_KEYS``; unreadable params count as yes."""
+    try:
+        params = json.loads(params_json or "{}")
+    except ValueError:
+        return True
+    return isinstance(params, dict) and any(params.get(k) == app_id for k in FORGET_PARAM_KEYS)
+
+
+def _job_refusal(rt: Any, app_id: str) -> str | None:
+    """Return why a queued or running job may still bring back or read the secrets of ``app_id``, or None."""
+    rows = rt.db.connection().execute(
+        "SELECT kind, app_id, params_json FROM jobs WHERE status IN ('queued','running') ORDER BY id")
+    for row in rows:
+        if row["app_id"] == app_id or _named(row["params_json"], app_id):
+            return f"a job of {app_id} is queued or running; try again when it finishes"
+        if row["kind"] == "app.install":
+            return "an app install is queued or running and may install this app too; try again when it finishes"
+        if row["kind"] in FORGET_BLOCKING_KINDS:
+            return f"a {row['kind']} job is queued or running and may still use these secrets; try again when it finishes"
+    return None
+
+
+def _forget_guard(rt: Any, app_id: str, ignore_pending_migration: bool = False) -> None:
     _not_migrating(rt)
     if not ID_RE.match(app_id):
         raise ApiError(ErrorCode.NOT_FOUND, f"no app {app_id!r}")
-    if why := _forget_refusal(rt, app_id):
+    if why := _forget_refusal(rt, app_id, ignore_pending_migration=ignore_pending_migration):
         raise ApiError(ErrorCode.CONFLICT, why, {"app": app_id})
 
 
 @router.get("/apps/{app_id}/credentials/forget", response_model=ForgettableOut)
-def forget_preview(app_id: str, rt: Runtime) -> dict[str, Any]:
+def forget_preview(app_id: str, rt: Runtime, ignore_pending_migration: bool = False) -> dict[str, Any]:
     """Name the stored secrets a forget of a removed app would delete (names only); 409 while they are still needed.
 
     StackHull's own secrets (panel login, DNS tokens, registry logins, ...) are never named.
     """
-    _forget_guard(rt, app_id)
+    _forget_guard(rt, app_id, ignore_pending_migration)
     return {"app": app_id, "names": forgettable(rt, app_id)}
 
 
 @router.post("/apps/{app_id}/credentials/forget", response_model=ForgottenOut,
              dependencies=[Depends(require_recent_reauth)], openapi_extra=SENSITIVE)  # fmt: skip
-def forget_credentials(app_id: str, body: ForgetIn, rt: Runtime) -> dict[str, Any]:
+def forget_credentials(app_id: str, body: ForgetIn, rt: Runtime, ignore_pending_migration: bool = False) -> dict[str, Any]:
     """Delete the stored secrets of a removed or retired app named in the body; a reinstall generates new ones.
 
     Refused (409) while the app is installed or anything may still read them, and for StackHull's own secrets. The
     check and the deletes run under the app's job lock (``app:<id>``), the one every install, remove and update of
-    it holds, so no job can start using the secrets in between; 409 while a job holds it. Only a name that is a
-    stored secret of the app now is deleted, so a stale or edited list never removes another app's secret. One
+    it holds, and ``secrets:<id>``, which a request storing its secrets holds, so nothing starts using the secrets
+    in between; 409 while either is held. ``ignore_pending_migration`` skips only the pending 1.x dry-run check.
+    Only a name that is a stored secret of the app now is deleted, so a stale or edited list never removes another app's secret. One
     activity row per deleted name; never a value.
     """
-    _forget_guard(rt, app_id)  # before the lock: a bad id never names a lock file
+    _forget_guard(rt, app_id, ignore_pending_migration)  # before the lock: a bad id never names a lock file
     try:
-        with acquire(f"app:{app_id}", timeout=0, owner=FORGET_KIND, paths=rt.paths):
-            _forget_guard(rt, app_id)  # again under the lock: a job queued since the first check refuses
+        with acquire(f"app:{app_id}", f"secrets:{app_id}", timeout=0, owner=FORGET_KIND, paths=rt.paths):
+            _forget_guard(rt, app_id, ignore_pending_migration)  # again under the lock: a job queued since the first check refuses
             kept, asked = set(forgettable(rt, app_id)), set(body.names)
             removed: list[str] = []
             for name in sorted(kept & asked):
@@ -489,6 +535,7 @@ def forget_credentials(app_id: str, body: ForgetIn, rt: Runtime) -> dict[str, An
                     activity.record(rt.db, actor="operator", action=FORGET_KIND, target=app_id,
                                     detail={"removed": [name]})  # fmt: skip
     except LockBusy:
-        raise ApiError(ErrorCode.CONFLICT, f"a job of {app_id} is running; try again when it finishes",
+        raise ApiError(ErrorCode.CONFLICT, f"{app_id} is busy (a job, an install or a custom app write holds it); "
+                       "try again when it finishes",
                        {"app": app_id}) from None  # fmt: skip
     return {"app": app_id, "removed": removed, "skipped": len(asked - kept)}

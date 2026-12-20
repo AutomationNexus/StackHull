@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
 from typing import Annotated, Any, Literal
 
@@ -20,6 +21,7 @@ from stackhull.apps.generations import manifest_for
 from stackhull.apps.manifest import ID_RE, secret_label
 from stackhull.api.routers.system import ContainerStats
 from stackhull.core import activity
+from stackhull.core.locks import LockBusy, acquire
 from stackhull.docker.controller import MANAGED_LABEL
 from stackhull.docker.stats import sampler_for
 from stackhull.lifecycle import exposure_default, external_routes, options, preview, records, route_takeover, status
@@ -38,6 +40,7 @@ from stackhull.net.ports import APP_LABEL
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 
+INSTALL_LOCK_WAIT_S = 2.0  # an install with one-shot inputs waits this long for ``secrets:<id>``, then 409
 # An ``apps`` list of a request body is bounded before the handler runs: an app id is spelled as a
 # manifest spells it (at most 32 characters), and no real selection comes near 64 of them
 MAX_APPS = 64
@@ -469,17 +472,25 @@ def install(
                        {"guardrails": [g.model_dump() for g in open_]})  # fmt: skip
     takeover = _takeover_options(rt, m, body, installed, request)  # before anything is stored
     choices = _choices(rt, m, body, request)
-    stamps: dict[str, str] = {}  # value-free identities of this request's writes: the cleanup deletes only these
-    for name, value in body.secrets.items():  # the value never goes into the job params or its log
-        stamps[name] = rt.secrets.set(f"{app_id}.{name}", value.get_secret_value(), kind=specs[name].kind,
-                                      owner_app=app_id)  # fmt: skip
     params: dict[str, Any] = {"choices": choices} if choices else {}
     params.update(takeover)
-    if body.secrets:  # the names only: a job refused before any write deletes what this request stored
-        params["one_shot"] = sorted(body.secrets)
-        params["one_shot_stamps"] = dict(sorted(stamps.items()))
-    return _submit(rt, response, "app.install", app_id, with_requires=body.with_requires,
-                   acknowledge=list(body.acknowledge), **params)  # the job enforces the acknowledgement too
+    # Storing one-shot inputs and queuing the job is one step under ``secrets:<id>``, which only a credentials forget
+    # (refused while an install is queued) also takes, so it never deletes them in between; a job never conflicts.
+    try:
+        with (acquire(f"secrets:{m.id}", timeout=INSTALL_LOCK_WAIT_S, owner="app.install.request", paths=rt.paths)
+              if body.secrets else contextlib.nullcontext()):  # fmt: skip
+            stamps: dict[str, str] = {}  # value-free identities of this request's writes: the cleanup deletes these
+            for name, value in body.secrets.items():  # the value never goes into the job params or its log
+                stamps[name] = rt.secrets.set(f"{app_id}.{name}", value.get_secret_value(), kind=specs[name].kind,
+                                              owner_app=app_id)  # fmt: skip
+            if body.secrets:  # the names only: a job refused before any write deletes what this request stored
+                params["one_shot"] = sorted(body.secrets)
+                params["one_shot_stamps"] = dict(sorted(stamps.items()))
+            return _submit(rt, response, "app.install", app_id, with_requires=body.with_requires,
+                           acknowledge=list(body.acknowledge), **params)  # the job enforces the acknowledgement too
+    except LockBusy:
+        raise ApiError(ErrorCode.CONFLICT, f"another credentials change for {m.id} is in progress (a forget, install inputs or custom-app write); retry shortly",
+                       {"app": m.id}) from None  # fmt: skip
 
 
 @router.post("/apps/{app_id}/takeover/undo", response_model=JobAccepted, status_code=202)

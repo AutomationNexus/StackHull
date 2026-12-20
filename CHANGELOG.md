@@ -6,6 +6,22 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `hull credentials forget <app>` can no longer delete the one-shot inputs (such as a Plex claim) of an install
+  that was just requested: the install request stores them and queues its job under a per-app secrets lock, and answers
+  409 if a forget is deleting that app's secrets at that moment (a custom app's secrets are written the same
+  way). A running job of the app never makes the request wait.
+- `hull credentials forget <app>` is also refused while a queued or running job names the app in its parameters
+  (a switch away from it that has not started yet, a restore) or may still use any app's secrets (a switch
+  rollback or finalize, a 1.x migration step or dry run, a host rename), not only while a job of the app itself
+  or an install is queued or running. It is also refused for an app the newest 1.x dry run lists while no
+  migration has been applied yet, so a value stored for that migration stays; `--ignore-pending-migration`
+  (API `?ignore_pending_migration=true`) skips only that check for an operator who will not migrate.
+- `hull credentials forget <app>` will also find an app a future release retires whose secrets a 1.x migration
+  copied without an owner (every such app is still shipped today). StackHull's own secrets stay out of reach. A
+  malformed app id is a usage error (exit 2) before any request is sent.
+
 ## [2.0.3] - 2026-12-19
 
 ### Added

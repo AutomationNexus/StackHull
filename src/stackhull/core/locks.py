@@ -1,8 +1,9 @@
 """Cross-process locks taken in one fixed order.
 
-Names are ``self_update``, ``setup``, ``network``, ``cert:<name>``, ``edge``, ``packs`` and ``app:<id>``; the canonical
-order is ``self_update`` < ``setup`` < ``network`` < ``cert:*`` < ``edge`` < ``packs`` < ``app:*`` (certs and apps
-sorted by name). ``packs`` serializes changes to the app packs on disk (``hull pack``, the panel's pack removal); an
+Names are ``self_update``, ``setup``, ``network``, ``cert:<name>``, ``edge``, ``packs``, ``app:<id>`` and
+``secrets:<id>``; the canonical order is ``self_update`` < ``setup`` < ``network`` < ``cert:*`` < ``edge`` < ``packs``
+< ``app:*`` < ``secrets:*`` (certs and apps sorted by name). ``secrets:<id>`` is held only by request paths that
+write an app's secrets (an install's one-shot inputs, a custom app's) and by a credentials forget, never by a job. ``packs`` serializes changes to the app packs on disk (``hull pack``, the panel's pack removal); an
 in-place pack upgrade or a pack removal takes it with the ``app:*`` locks of the pack's apps, so it waits for
 their running jobs. ``setup``
 serializes ``system.setup`` jobs, which take ``network`` themselves; ``cert:<name>`` serializes
@@ -36,6 +37,7 @@ else:
 
 _APP_RE = re.compile(r"^app:[a-z0-9][a-z0-9_.-]{0,127}$")
 _CERT_RE = re.compile(r"^cert:[a-z0-9][a-z0-9_.-]{0,63}$")
+_SECRETS_RE = re.compile(r"^secrets:[a-z0-9][a-z0-9_.-]{0,127}$")
 _POLL = 0.02
 _held = threading.local()
 
@@ -75,6 +77,8 @@ def _key(name: str) -> tuple[int, str]:
         return (3, name)
     if _APP_RE.match(name):
         return (4, name)
+    if _SECRETS_RE.match(name):
+        return (5, name)
     raise ValueError(f"invalid lock name {name!r}")
 
 
