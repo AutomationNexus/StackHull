@@ -648,7 +648,7 @@ def render_external(settings: Settings, routes: Sequence[ExternalEdge]) -> bytes
     """Render ``dynamic/_external.yml`` for ``routes``, or ``None`` without a domain or a route.
 
     One router ``ext-<host>`` per route on ``<host>.<edge.domain>``, behind ``hull-sso``, or with
-    login ``none`` behind ``hull-strip`` (the ``hull_*`` cookies never reach the backend),
+    login ``none`` behind ``hull-strip`` (the edge's ``hull_sso`` never reaches the backend),
     and one single-server service; ``https`` without verification gets
     its own ``insecureSkipVerify`` transport. The caller has validated and de-conflicted the routes.
     """

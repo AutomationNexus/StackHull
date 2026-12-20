@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 ADMIN_COOKIE, CSRF_COOKIE, SSO_COOKIE = naming.COOKIE_ADMIN, naming.COOKIE_CSRF, naming.COOKIE_SSO
 CSRF_HEADER = "x-csrf-token"
 # The password step's proof that a login is in progress: scoped to the auth
-# routes, so it reaches no other route and is stripped from every upstream request like any hull_*.
+# routes, so it reaches no other route; it is host-only, so a browser never sends it to an app's host.
 CHALLENGE_COOKIE, CHALLENGE_PATH, CHALLENGE_MAX_AGE = naming.COOKIE_CHALLENGE, "/api/auth", 300
 
 

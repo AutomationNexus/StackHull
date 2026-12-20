@@ -803,7 +803,9 @@ An edge route is one label under the edge site's own `edge.domain`, so the line 
 
 `--auth sso` keeps the edge site's StackHull login in front; the remote panel still asks for its own sign-in.
 The panel's own session cookies pass the edge (only the edge's domain-wide `hull_sso` is removed), and a panel
-reached this way never sets or clears `hull_sso`, so it cannot sign you out of the edge site.
+reached this way never sets or clears `hull_sso`, so it cannot sign you out of the edge site. The edge site must
+run the same StackHull release (2.1.0 or newer): an older edge strips every `hull_*` cookie, so the remote
+panel's login never sticks and sends you back to its sign-in page (nothing leaks; upgrade the edge site).
 
 Trust is by address: every process and container on the edge host that connects from an `allow` address is
 trusted as the edge proxy, so its forwarded client address is believed. Keep `allow` to dedicated edge hosts;
@@ -823,7 +825,9 @@ inside a StackHull network, the core gateway or one of this host's own addresses
 the port must not be the manager's own port or an edge port. If the address is missing or the port is taken, the panel keeps running, retries every
 30 s and `hull doctor` warns (`edge.remote_access`). The doctor also names a hand-made
 `hull-panel-proxy.service` that still runs: stop it (`systemctl disable --now hull-panel-proxy.service`) once
-remote access is on.
+remote access is on. Do not keep both: through a hand-made proxy listed in `edge.panel_proxies` the remote panel
+is a trusted HTTPS panel host, so a login there can still set its own `hull_sso` on the shared edge domain (and
+overwrite the edge site's sign-in cookie); through the built-in listener it never does.
 
 #### Any other reverse proxy
 
