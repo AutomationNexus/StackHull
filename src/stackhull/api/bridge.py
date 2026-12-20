@@ -101,8 +101,10 @@ class BridgeAllowlist:
         if policy is None or peer == server or not policy.panel_name(conn.headers.get("host")):
             return
         runtime = getattr(state, "runtime", None)
-        if bridge_refusals.note(peer) and runtime is not None:
-            try:
-                bridge_refusals.schedule(runtime.db)
-            except RuntimeError:  # no thread could be started: the next window retries
-                log.warning("could not schedule the refused-peer record")
+        if runtime is None or not bridge_refusals.note(peer):
+            return
+        try:
+            bridge_refusals.schedule(runtime.db)
+        except RuntimeError:  # no thread could be started: the next request retries
+            bridge_refusals.unschedule()
+            log.warning("could not schedule the refused-peer record")

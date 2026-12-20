@@ -18,7 +18,7 @@ from stackhull.api.routers import observe_ingest
 from stackhull.certs import adguard_dot
 from stackhull.certs import jobs as cert_jobs
 from stackhull.certs import swap as cert_swap
-from stackhull.core import hostmig, stats_history
+from stackhull.core import bridge_refusals, hostmig, stats_history
 from stackhull.core.localtoken import ensure_local_token
 from stackhull.core.redaction import install_log_redaction
 from stackhull.core.runtime import Runtime, open_runtime
@@ -166,6 +166,7 @@ def _stop(app: FastAPI, scheduler: Scheduler | None) -> None:
     except Exception as exc:
         log.warning("observe receipts were not written at shutdown (%s)", type(exc).__name__)
     rt.runner.stop(timeout=20)
+    bridge_refusals.join(timeout=2.0)  # a refused-peer write in flight finishes before the database closes
     if app.state.owns_runtime:
         rt.db.close()
         app.state.runtime = None

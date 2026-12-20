@@ -8,7 +8,7 @@ proxy's traffic to the host's own LAN address (a nat MASQUERADE on the core subn
 is not always the address an operator expects. The bridge middleware notes a refused non-public IPv4 peer that
 asked for a panel host name, in memory, and a background thread writes a small summary to ``runtime_state`` at
 most once per ``FLUSH_SECONDS`` (``hull doctor`` runs in its own process, so it reads the stored summary). The
-check only reports; it never trusts an address, and never names one inside a subnet StackHull stores.
+check only reports; it never trusts an address, and never names one inside any Docker network on the host.
 """
 
 from __future__ import annotations
@@ -133,11 +133,35 @@ def reset() -> None:
         _last_flush, _flushing = float("-inf"), False
 
 
-def _stackhull_subnets(settings: Any, db: Any) -> list[Any]:
-    """Return every IPv4 subnet StackHull stores (core, extra, stack, sidecar); gateways included in them."""
+def unschedule() -> None:
+    """Undo a ``note`` that asked for a flush that could not be started: the next request retries."""
+    global _last_flush, _flushing
+    with _lock:
+        _last_flush, _flushing = float("-inf"), False
+
+
+def _excluded_subnets(settings: Any, db: Any, docker: Any) -> list[Any]:
+    """Return every IPv4 subnet whose addresses are containers or gateways, never a panel proxy to suggest.
+
+    The subnets StackHull stores (core, extra, stack, sidecar), every Docker network on the host (link networks,
+    ``docker0``, an operator's own compose networks) and the core gateway. A daemon that cannot be asked counts
+    as no networks; the stored subnets still count.
+    """
+    from stackhull.docker.controller import DockerUnavailable
     from stackhull.net.ipam import stored_subnets  # net imports the API-free core
 
     nets = [n for _, n in stored_subnets(SimpleNamespace(settings=settings), db.connection()) if n.version == 4]
+    try:
+        live = list(docker.network_subnets()) if docker is not None else []
+    except DockerUnavailable:
+        live = []
+    for subnet in live:
+        try:
+            net = ipaddress.ip_network(str(subnet), strict=False)
+        except ValueError:
+            continue
+        if net.version == 4:
+            nets.append(net)
     gateway = getattr(getattr(settings, "network", None), "v4_gateway", None)
     if gateway is not None:
         nets.append(ipaddress.ip_network(f"{gateway}/32"))
@@ -167,7 +191,7 @@ def check_panel_proxy_refused(ctx: CheckContext) -> CheckResult | None:
     """Warn when the panel is served through a reverse proxy and the bridge listener refused a non-public peer."""
     if not getattr(ctx.settings.edge, "panel_hosts", None) or ctx.db is None:
         return None  # no forwarded panel host: a refused peer is not a panel proxy
-    found = refused_proxies(ctx.settings, _stored(ctx.db), _stackhull_subnets(ctx.settings, ctx.db))
+    found = refused_proxies(ctx.settings, _stored(ctx.db), _excluded_subnets(ctx.settings, ctx.db, ctx.docker))
     if not found:
         return CheckResult(CHECK_ID, "ok", "the bridge listener refused no proxy address in the last hour")
     addr, count = found[0]

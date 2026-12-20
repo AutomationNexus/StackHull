@@ -126,3 +126,85 @@ def test_a_failing_write_keeps_the_counts_and_the_403(cli, monkeypatch):
     assert proxy.get("/", headers=PANEL).status_code == 403  # inside the window: no second write yet
     bridge_refusals.join()
     assert attempts == [bridge_refusals.KEY] and bridge_refusals._pending == {LAN_PROXY: 2}
+
+
+def test_a_docker_only_subnet_peer_is_never_suggested(cli, monkeypatch):
+    from stackhull.docker.controller import DockerUnavailable
+
+    api = panel_api(cli)
+    now = time.time()
+    runtime_state.put(api.rt.db, bridge_refusals.KEY, {"172.17.0.5": {"count": 3, "last": now}})  # docker0
+    monkeypatch.setattr(api.rt.docker, "network_subnets", lambda: ["172.17.0.0/16", "fd00:1::/64", "junk"])
+    [res] = doctor(api.rt)
+    assert res.status == "ok", res.summary
+
+    def down():
+        raise DockerUnavailable("no daemon")
+
+    monkeypatch.setattr(api.rt.docker, "network_subnets", down)
+    [res] = doctor(api.rt)  # no daemon: only the stored subnets count, and the check still answers
+    assert res.status == "warn" and "172.17.0.5" in res.summary
+
+
+def test_the_listeners_own_address_is_not_recorded(cli):
+    api = panel_api(cli)
+    own = api.client(base=BRIDGE, peer=("172.30.0.1", 40000), token=False)  # BRIDGE's own address
+    assert own.get("/", headers=PANEL).status_code == 403
+    bridge_refusals.join()
+    assert bridge_refusals._pending == {}
+
+
+def _scope(runtime):
+    from stackhull.api.hosts import HostPolicy
+
+    policy = HostPolicy()
+    policy.panel_hosts = frozenset({"panel.example.net"})
+    app = SimpleNamespace(state=SimpleNamespace(host_policy=policy, runtime=runtime))
+    return {"type": "http", "headers": [(b"host", b"panel.example.net")], "server": ("172.30.0.1", 8800),
+            "app": app}
+
+
+def test_no_runtime_means_nothing_is_noted():
+    from starlette.requests import HTTPConnection
+
+    from stackhull.api.bridge import BridgeAllowlist
+
+    scope = _scope(None)
+    BridgeAllowlist._note_refusal(scope, HTTPConnection(scope), LAN_PROXY)
+    assert bridge_refusals._pending == {}
+
+
+def test_a_schedule_that_cannot_start_a_thread_is_retried(monkeypatch):
+    from starlette.requests import HTTPConnection
+
+    from stackhull.api.bridge import BridgeAllowlist
+
+    def no_thread(db):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(bridge_refusals, "schedule", no_thread)
+    scope = _scope(SimpleNamespace(db=object()))
+    BridgeAllowlist._note_refusal(scope, HTTPConnection(scope), LAN_PROXY)
+    assert bridge_refusals._pending == {LAN_PROXY: 1} and bridge_refusals._flushing is False
+    assert bridge_refusals.note(LAN_PROXY) is True  # the next request asks for the write again
+
+
+def test_the_403_does_not_wait_for_a_blocked_write(cli, monkeypatch):
+    import threading
+
+    api = panel_api(cli)
+    release, started = threading.Event(), threading.Event()
+    real_put = runtime_state.put
+
+    def slow_put(db, key, value):
+        started.set()
+        assert release.wait(10)
+        real_put(db, key, value)
+
+    monkeypatch.setattr(runtime_state, "put", slow_put)
+    proxy = api.client(base=BRIDGE, peer=(LAN_PROXY, 40000), token=False)
+    assert proxy.get("/", headers=PANEL).status_code == 403  # answered while the write is still blocked
+    assert started.wait(5) and runtime_state.get(api.rt.db, bridge_refusals.KEY) is None
+    release.set()
+    bridge_refusals.join()
+    assert set(runtime_state.get(api.rt.db, bridge_refusals.KEY)) == {LAN_PROXY}
