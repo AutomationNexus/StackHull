@@ -2048,6 +2048,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/edge/remote-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Edge Remote Access
+         * @description Return the remote access setting, whether its listener is bound, and the edge site's route line.
+         */
+        get: operations["edge_remote_access_api_edge_remote_access_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/edge/repair": {
         parameters: {
             query?: never;
@@ -6957,6 +6977,15 @@ export interface components {
              */
             raw_tcp: boolean;
             /**
+             * @default {
+             *       "allow": [],
+             *       "allow_public": false,
+             *       "enabled": false,
+             *       "port": 9444
+             *     }
+             */
+            remote_access: components["schemas"]["RemoteAccessSettings"];
+            /**
              * Tcp Entrypoints
              * @default {
              *       "imaps": 993,
@@ -6994,6 +7023,7 @@ export interface components {
             panel_proxies?: string[] | null;
             /** Raw Tcp */
             raw_tcp?: boolean | null;
+            remote_access?: components["schemas"]["RemoteAccessSettings"] | null;
             /** Tcp Entrypoints */
             tcp_entrypoints?: {
                 [key: string]: number;
@@ -9722,6 +9752,85 @@ export interface components {
             password_set: boolean;
             /** Username */
             username: string;
+        };
+        /**
+         * RemoteAccessSettings
+         * @description The built-in remote access listener: the panel on a LAN address, for another site's edge only.
+         *
+         *     Off by default. When on, the manager also listens on ``bind:port`` and serves the panel to the ``allow``
+         *     addresses only (another site's edge proxy); every other peer is dropped. ``bind`` must be one of this host's
+         *     own LAN addresses; whether it exists is checked when the listener binds, not here. ``bind`` and ``allow`` must
+         *     be private (RFC 1918 or 100.64.0.0/10) unless ``allow_public`` says otherwise. The manager's own port and the
+         *     host's networks are checked against the running install (``core.remote_access.conflict``), not here.
+         */
+        RemoteAccessSettings: {
+            /** Allow */
+            allow?: string[];
+            /**
+             * Allow Public
+             * @default false
+             */
+            allow_public: boolean;
+            /** Bind */
+            bind?: string | null;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Port
+             * @default 9444
+             */
+            port: number;
+        };
+        /**
+         * RemoteAccessStatus
+         * @description The built-in remote access listener as ``hull edge remote-access status`` shows it.
+         *
+         *     ``enabled``/``bind``/``port``/``allow``/``allow_public`` are ``edge.remote_access`` (change them with ``PUT /api/settings/edge``
+         *     and a full ``remote_access`` object; a change needs a recent re-auth from a browser session). ``bound`` says the
+         *     listener is up now and ``error`` why not (``None`` when off or bound). ``hosts`` are the public names the panel
+         *     answers on through it (``<panel_host>.<domain>`` and ``edge.panel_hosts``). ``suggested_bind`` is this host's
+         *     primary LAN IPv4 (the default route's source address), for a form's default. ``route_hints`` are the
+         *     ``hull routes add`` lines to run on the edge site, one per ``edge.panel_hosts`` entry.
+         */
+        RemoteAccessStatus: {
+            /**
+             * Allow
+             * @default []
+             */
+            allow: string[];
+            /**
+             * Allow Public
+             * @default false
+             */
+            allow_public: boolean;
+            /** Bind */
+            bind?: string | null;
+            /**
+             * Bound
+             * @default false
+             */
+            bound: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Error */
+            error?: string | null;
+            /**
+             * Hosts
+             * @default []
+             */
+            hosts: string[];
+            /** Port */
+            port: number;
+            /**
+             * Route Hints
+             * @default []
+             */
+            route_hints: string[];
+            /** Suggested Bind */
+            suggested_bind?: string | null;
         };
         /**
          * RemovePreview
@@ -14733,6 +14842,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edge_remote_access_api_edge_remote_access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteAccessStatus"];
                 };
             };
         };
