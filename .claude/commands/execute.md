@@ -46,7 +46,8 @@ dedicated solver agent.
 - PR text and test names describe behaviour — they never cite audit finding IDs.
 - Commits and merges carry noreply identities only.
 - Text people read says `StackHull`; lowercase technical names stay `stackhull`; the
-  short tag is `hull` after the rename (never reintroduce `cs`/`cognitivesystems`).
+  short tag is `hull`; the older short and long names are retired, never
+  reintroduce them (see `tools/old_names.py`).
 - Regenerate goldens only with the documented update switch and read the diff;
   regenerate the API schema/types (`python -m stackhull.api.openapi --write`,
   `npm run gen:api`) — never hand-edit `types.ts` or `schema.json`.

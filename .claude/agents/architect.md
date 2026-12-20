@@ -21,8 +21,8 @@ reference paths instead.
 <!-- repo-specific -->
 
 StackHull is a pip-installable manager that renders and deploys stacks of Docker apps
-on one Linux host, with a React panel and a CLI (`stackhull`, plus `cs` until the
-rename). Core layout:
+on one Linux host, with a React panel and a CLI (`stackhull`, the current short tag is `hull`).
+Core layout:
 
 - `src/stackhull/apps/<app>/` — one bundle per app: `app.yml` manifest, `hooks.py`,
   `files/` templates, `icon.svg`.
