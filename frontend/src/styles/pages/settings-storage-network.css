@@ -55,3 +55,10 @@
 @media (max-width: 640px) {
   .setting-row > .field { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "control" "help"; }
 }
+
+/* Remote access (Settings → Domain & certs): the live status line and the route command for the edge site. */
+.remote-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.remote-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.remote-commands { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.remote-commands li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.remote-commands code { font-family: var(--font-mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }

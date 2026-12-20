@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
@@ -47,6 +47,21 @@ test('without a domain the Traefik dashboard toggle is disabled and says it need
   const box = await screen.findByRole('checkbox', { name: 'Traefik dashboard' })
   expect(box).toBeDisabled()
   expect(box).toHaveAccessibleDescription(/Needs a domain/)
+})
+
+test('the Remote access card follows Panel hosts and shows the listener status', async () => {
+  stubFetch({
+    ...routes(),
+    'GET /api/edge/remote-access': res({
+      enabled: true, bind: '192.168.1.20', port: 9444, allow: ['192.168.1.1'], allow_public: false, hosts: ['hull.example.com'],
+      bound: true, error: null, suggested_bind: '192.168.1.20', route_hints: [],
+    }),
+  })
+  renderAt(<DomainCerts />, '/settings/domain')
+  const card = await screen.findByRole('region', { name: 'Remote access' })
+  expect(await within(card).findByText('Listening on 192.168.1.20:9444')).toBeInTheDocument()
+  const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+  expect(titles.indexOf('Remote access')).toBe(titles.indexOf('Panel hosts') + 1)
 })
 
 test('the nav has a Domain & certs entry', () => {
