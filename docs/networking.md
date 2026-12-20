@@ -760,8 +760,50 @@ reason. The edge only serves routes StackHull writes, so a Traefik file is never
 
 ### The panel behind a reverse proxy
 
-A site without a domain of its own (or any second site) can reach its panel through the edge of the site that
-has one, or through any reverse proxy you run. Two `edge` settings, both empty by default
+A site without a domain of its own (an observe hub, or any second site) can reach its panel through the edge of
+the site that has one. StackHull has this built in: **remote access** (`edge.remote_access`, off by default).
+
+#### Remote access (built in)
+
+On the site to reach (this host, LAN address `192.168.1.20`; the edge site connects from `192.168.1.1`):
+
+```
+hull edge remote-access enable --from 192.168.1.1 --host hub.example.com
+```
+
+StackHull then also listens on `192.168.1.20:9444` (`--bind` and `--port` choose others; without `--bind` it
+uses the host's primary LAN address, the source address of its default route, and prints it). That listener:
+
+- accepts connections **only** from the `--from` addresses (`edge.remote_access.allow`); any other peer is
+  dropped before a byte of HTTP is read, and an empty list drops everyone;
+- answers only the panel's host names (`<panel_host>.<domain>` and `edge.panel_hosts`, where `--host` adds the
+  name) and the observe ingest host names (`observe.ingest_hosts`, ingest paths only); any other `Host` gets a 400;
+- treats the edge like a trusted panel proxy: its `X-Forwarded-For` is kept (or set to the edge's address when
+  absent), `X-Forwarded-Proto: https`, `X-Forwarded-Host` and `X-Forwarded-Port: 443` are set, so the
+  same-origin check and HSTS work as on the site's own domain. The trust is derived while remote access is on;
+  nothing is added to `edge.panel_proxies`;
+- serves the whole panel, server-sent events and WebSockets, and the observe ingest paths, with no extra hop.
+
+`hull edge remote-access status` shows whether it is listening and prints the line to run **on the edge site**:
+
+```
+hull routes add hub http://192.168.1.20:9444 --auth sso
+```
+
+`--auth sso` keeps the edge site's StackHull login in front; the remote panel still asks for its own sign-in.
+`hull edge remote-access disable` closes the listener (the settings are kept). The same setting is editable with
+`PUT /api/settings/edge` (`remote_access`: `enabled`, `bind`, `port`, `allow`; changing it from a browser
+session asks for your password again like the panel proxies), and `GET /api/edge/remote-access` reports
+`bound`, `error`, `suggested_bind` and `route_hints`. The bind address must be a LAN address of this host: not
+loopback, link-local, multicast, the StackHull network or its gateway. The port must not be the manager's own
+port or an edge port. If the address is missing or the port is taken, the panel keeps running, retries every
+30 s and `hull doctor` warns (`edge.remote_access`). The doctor also names a hand-made
+`hull-panel-proxy.service` that still runs: stop it (`systemctl disable --now hull-panel-proxy.service`) once
+remote access is on.
+
+#### Any other reverse proxy
+
+Any reverse proxy you run still works. Two `edge` settings, both empty by default
 (`PUT /api/settings/edge`), say what the panel accepts:
 
 - `panel_hosts` — fully qualified hostnames (`panel.example.com`) the bridge listener accepts in its `Host`
@@ -780,7 +822,7 @@ has one, or through any reverse proxy you run. Two `edge` settings, both empty b
 
 To trust such an address, run `hull edge panel-proxy add <address>` on this host (`hull edge panel-proxy list` shows the list, `hull edge panel-proxy rm <address>` removes one; `hull edge panel-host` does the same for `edge.panel_hosts`; both lists are also editable under Settings → Domain & certs in the panel). When the panel answers a forwarded host name and the bridge listener refused a non-public address in the last hour, `hull doctor` warns (`edge.panel_proxy_refused`) with the address it saw and that exact command. Nothing is trusted on its own: add an address only when it is your reverse proxy, because its forwarded headers are believed. Every edit, from the CLI or the panel, writes the whole list, so two edits made at the same time keep only the last one; changing either list from the panel asks for your password again when the last sign-in is older than the re-auth window.
 
-The proxy runs on the site's own host and forwards to the bridge listener's core-gateway address
+Such a proxy runs on the site's own host and forwards to the bridge listener's core-gateway address
 (`http://<gateway>:<port>`), sending the public hostname as `Host` and `X-Forwarded-Proto: https`; it should
 accept connections from the edge's address only. It must forward the edge's `X-Forwarded-For` header
 unchanged (or set it to the real client address) and must not append its own peer address: the panel takes the

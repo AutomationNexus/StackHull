@@ -165,4 +165,4 @@ def check_remote_access(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(CHECK_ID, "ok", f"remote access is listening on {where} for {allow}")
 
 
-register_check(CHECK_ID, check_remote_access, order=64, phases=["doctor"])
+register_check(CHECK_ID, check_remote_access, order=63, phases=["doctor"])
