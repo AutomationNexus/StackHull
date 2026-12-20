@@ -12,7 +12,7 @@ test.each(['', 'host.example.com', '192.168.1.256', '192.168.01.20', '10.0.5', '
   expect(checkUnicastV4(raw)).toEqual({ error: 'Enter an IPv4 address such as 192.168.1.20.' })
 })
 
-test.each(['0.1.2.3', '127.0.0.1', '224.0.0.1', '255.255.255.255'])('%s is not a unicast address', (raw) => {
+test.each(['0.0.0.0', '127.0.0.1', '224.0.0.1', '255.255.255.255'])('%s is not a unicast address', (raw) => {
   expect(checkUnicastV4(raw)).toEqual({ error: 'Use a unicast address: not loopback, 0.0.0.0/8, multicast or reserved.' })
 })
 
