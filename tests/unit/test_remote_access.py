@@ -799,7 +799,7 @@ class Host:
         self.legacy = legacy
 
     def run(self, argv):
-        return (0 if self.legacy else 3, "")
+        return (0, "active") if self.legacy else (3, "inactive")
 
 
 def doctor(rt, legacy=False):
@@ -879,3 +879,13 @@ def test_the_remote_panel_session_survives_the_edge_and_the_edge_sso_does_not(ap
     assert call("POST", "/api/auth/logout").status_code == 204  # a mutation: the CSRF pair arrived too
     assert call("GET", "/api/settings").status_code == 401
     assert api_auth.filter_cookie_header([f"{edge_sso}; a=1", "HULL_SSO=x"]) == "a=1"  # never to a backend
+
+
+class _AnswersEverything:
+    def run(self, argv):
+        return (0, "")  # a probe that answers every command alike, like the e2e fake host
+
+
+def test_doctor_does_not_take_a_blank_zero_exit_for_a_running_hand_made_proxy(api):
+    ctx = dataclasses.replace(api.rt.check_context, host=_AnswersEverything())
+    assert run_checks(ctx, phase="doctor", ids=[remote_access.CHECK_ID]) == []

@@ -183,10 +183,11 @@ def stored(db: Any) -> dict[str, Any] | None:
 
 def _legacy_active(ctx: CheckContext) -> bool:
     try:
-        got = ctx.host.run(["systemctl", "is-active", "--quiet", LEGACY_UNIT])
+        got = ctx.host.run(["systemctl", "is-active", LEGACY_UNIT])
     except Exception:
         return False
-    return got is not None and got[0] == 0
+    # require systemd's own word, not just a zero exit: a probe that answers every command alike must not count
+    return got is not None and got[0] == 0 and str(got[1]).strip() == "active"
 
 
 _STOP_LEGACY = f"stop the hand-made proxy: `systemctl disable --now {LEGACY_UNIT}`"
