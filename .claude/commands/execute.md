@@ -5,24 +5,24 @@ argument-hint: [optional focus notes]
 
 Run the build pipeline for an approved plan: $ARGUMENTS
 
-0. Classify the change into a risk track before dispatching anything:
-   - **Track A — trivial/direct** (one file or docs-only, no behavioural/security/
+0. Classify the change into a risk track (`CLAUDE.md`'s "Risk tracks" — defaults below
+   if this repo hasn't customized them) before dispatching anything:
+   - **Track A — trivial/direct** (one file or docs-only, no behavioral/security/
      release/shared-contract impact): implement directly in the main session, run
      `qa-gatekeeper`, self-review, `/prepush`, PR. Skip steps 2 and 4 below.
-   - **Track B — standard behaviour change** (one domain): dispatch `architect` only if
+   - **Track B — standard behavior change** (one domain): dispatch `architect` only if
      boundaries are unclear, then run steps 1–6 in order.
    - **Track C — multi-domain/high-risk**: dispatch `architect` first to partition the
      work; run domain engineers in parallel only for genuinely disjoint, non-shared
      paths (serialize or have the main session own any shared/contract file); then
      steps 3–6, plus a mandatory `security-auditor` pass if any trigger below applies.
-   - **Track D — release**: do not run this pipeline. Releases here are a human-confirmed
-     stop point — use `/release`.
-1. Confirm you are on a feature branch off `origin/dev` (never `dev` or `main` directly) —
-   `git worktree add ../../_worktrees/StackHull-<purpose> -b <branch> origin/dev` is the standard
-   isolation for anything beyond a one-file fix.
-2. Dispatch the repo's domain engineer(s) for the implementation: `app-engineer` for
-   app bundles, manifests, hooks, packs and lifecycle defaults; `frontend-engineer` for
-   `frontend/`; the main session may implement small backend changes itself.
+   - **Track D — release/promote**: do not run this pipeline. Confirm `dev` CI is
+     green, run the security/release readiness gate, then use `/release` or the org
+     root's `/promote` with explicit human confirmation.
+1. Confirm you are on a feature branch off `dev` (never `dev`/`main` directly), using
+   the repo's branch prefix from `CLAUDE.md`.
+2. Dispatch the repo's domain engineer agent(s) for the implementation (see the
+   CLAUDE.md subagent table).
 3. Dispatch `qa-gatekeeper` for the local QA gate.
 4. Dispatch `reviewer` for independent review. If the change touches workflows,
    dependencies, permissions, `.claude/settings.json`, authentication/session/
@@ -33,8 +33,7 @@ Run the build pipeline for an approved plan: $ARGUMENTS
    `reviewer`/`security-auditor` request fixes, apply them, then **rerun the QA gate**
    before proceeding — a QA pass recorded before a post-review fix is invalidated by
    that fix and does not carry forward.
-6. Push the feature branch and open a PR to `dev` (squash-only merge; seven required
-   checks must go green).
+6. Push the feature branch and open a PR to `dev`.
 
 For hard cross-module conflicts or disagreement between subagents, escalate by
 switching the main session to opus (`/model opus` or `opusplan`) rather than a
