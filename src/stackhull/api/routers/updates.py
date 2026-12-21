@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from urllib.parse import quote
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -22,7 +21,7 @@ from stackhull.core import activity
 from stackhull.lifecycle import records
 from stackhull.migrate import ledger
 from stackhull.updates import app_notes as app_notes_source
-from stackhull.updates import apply, check, policy, release_notes
+from stackhull.updates import apply, check, notes_link, policy, release_notes
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -237,15 +236,9 @@ def release_notes_url(rt: Any, row: Any) -> str | None:
         spec = manifest_for(rt, row["app_id"]).all_containers[row["container"]].update
     except (ValueError, KeyError, AttributeError):
         return None
-    if spec is None or not spec.release_notes:
+    if spec is None:
         return None
-    values = {"tag": row["available_tag"], "version": row["available_version"]}
-    if any(f"{{{k}}}" in spec.release_notes and not v for k, v in values.items()):
-        return None
-    out = spec.release_notes
-    for k, v in values.items():
-        out = out.replace(f"{{{k}}}", quote(v or "", safe=""))
-    return out
+    return notes_link.fill(spec.release_notes, row["available_tag"], row["available_version"])
 
 
 def notes_source(rt: Any, row: Any) -> str | None:

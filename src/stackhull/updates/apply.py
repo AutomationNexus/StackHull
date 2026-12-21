@@ -37,7 +37,7 @@ from stackhull.lifecycle.hookctx import run_phase
 from stackhull.lifecycle.order import start_order
 from stackhull.links import reconcile
 from stackhull.notify import emit
-from stackhull.updates import check, series, versions
+from stackhull.updates import check, notes_link, series, versions
 from stackhull.updates.policy import above_ceiling, effective_auto_update, follows_release, update_source
 
 log = logging.getLogger(__name__)
@@ -193,6 +193,26 @@ class _Update:
     def _tag_detail(self) -> dict[str, Any]:
         """Return the activity detail of a version update (only when a tag moved: older entries keep their shape)."""
         return {"tags": {k: {"old": o, "new": n} for k, (o, n) in self.tags.items()}} if self.tags else {}
+
+    def _release(self, key: str) -> dict[str, str]:
+        """Return the ``update_applied`` fields of a version move: the tags it went from and to, and the release-notes link.
+
+        Empty for a digest-only move (the same tag on a new image): there is no version to name or link to. The link
+        comes from the container's ``update.release_notes`` template, filled for the new tag exactly as the panel's.
+        """
+        move = self.tags.get(key)
+        if not move:
+            return {}
+        old_tag, new_tag = move
+        out = {"old_tag": old_tag, "new_tag": new_tag}
+        spec = self.m.all_containers.get(key)
+        update = spec.update if spec is not None else None
+        if update is not None:
+            version = notes_link.version_text(new_tag, update.scheme, update.series)
+            link = notes_link.fill(update.release_notes, new_tag, version)
+            if link:
+                out["release_notes"] = link
+        return out
 
     def _mark(self, result: str) -> None:
         with self.rt.db.transaction() as conn:
@@ -654,7 +674,7 @@ class _Update:
             conn.execute("UPDATE updates SET fail_count = 0, quarantined_until = NULL WHERE app_id = ?",
                          (self.id,))  # fmt: skip
         for key, d in self._digests().items():
-            self._emit("update_applied", container=key, old=d["old"], new=d["new"])
+            self._emit("update_applied", container=key, old=d["old"], new=d["new"], **self._release(key))
         acked = [d for k, d in self.untested.items() if k in self.tags]
         self._done("update.applied", digests=self._digests(), **self._tag_detail(),
                    **({"untested": acked} if acked else {}))  # fmt: skip

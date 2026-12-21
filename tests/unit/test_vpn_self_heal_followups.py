@@ -177,7 +177,7 @@ def test_c5_two_members_giving_up_on_one_tick_write_two_rows_and_one_notice(srt,
     give_up(srt, _clean)
     assert {r.target for r in rows(srt, "vpn.self_heal_gave_up")} == {"a", "b"}
     notices = [d for e, d in sunk if e == "vpn_self_heal_gave_up"]
-    assert len(notices) == 1 and notices[0]["stuck"] == "a,b"
+    assert len(notices) == 1 and notices[0]["stuck"] == "a, b"
 
 
 def test_c6_a_failed_give_up_row_write_is_retried_on_the_next_tick(srt, _clean, monkeypatch, sunk):
