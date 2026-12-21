@@ -53,10 +53,23 @@ End-to-end tests need Playwright's Chromium: `cd frontend && npx playwright inst
 
 ## Releases
 
-A release is cut from `dev` by a maintainer: run the **Promote dev to main** workflow
-(`patch`, `minor` or `major`), which bumps the version in `pyproject.toml`, opens a
-promotion pull request and merges it into `main` once CI is green. The matching
-`vX.Y.Z` tag is pushed on `main` by a maintainer, and `release.yml` publishes to PyPI.
+A release is cut from `dev` in two steps. The package must ship release notes for
+its own version (`src/stackhull/updates/release_notes.md`), so the new version is
+prepared on `dev` first:
+
+1. **Prepare** — a `chore(release): prepare X.Y.Z` pull request onto `dev` sets
+   `version` in `pyproject.toml`, adds the `## X.Y.Z` section (newest first) to
+   `src/stackhull/updates/release_notes.md` and the `## [X.Y.Z] - YYYY-MM-DD`
+   heading to `CHANGELOG.md`.
+2. **Promote** — a maintainer runs the **Promote dev to main** workflow with
+   `bump-type: none`, which opens a promotion pull request and merges `dev` into
+   `main` once CI is green, without changing the prepared version. `patch`, `minor`
+   and `major` bump `pyproject.toml` from the latest `vX.Y.Z` tag on the promotion
+   branch, which cannot add a notes section — CI fails unless that section already
+   exists, so releases use the prepare step.
+
+The matching `vX.Y.Z` tag is pushed on `main` by a maintainer, and `release.yml`
+publishes to PyPI.
 
 ## App definitions
 
