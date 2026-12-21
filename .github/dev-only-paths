@@ -1,0 +1,8 @@
+(^|/)docs/access\.md$
+(^|/)CLAUDE\.md$
+(^|/)\.claude/
+(^|/)AGENTS\.md$
+(^|/)\.mcp\.json$
+(^|/)\.cursorrules$
+(^|/)\.(cursor|windsurf|copilot|continuedev|codeium)/
+(^|/)\.aider

@@ -27,13 +27,14 @@ End-to-end tests need Playwright's Chromium: `cd frontend && npx playwright inst
 
 ## Pull requests
 
-- Branch from `main`; never push to `main` directly.
+- Branch from `dev`; open your pull request against `dev`. Never push to `dev` or `main`
+  directly: `dev` reaches `main` only through the Promote dev to main workflow.
 - Keep a pull request focused and describe the user-visible change.
 - Add or update tests for behavior changes.
 - Do not commit build output, rendered stacks, credentials, or operator state.
 - CI must be green. A ready (non-draft) pull request from a branch of this
   repository is squash-merged automatically by the CI-Bot once every check passes,
-  and is brought up to date with `main` automatically when `main` moves. The merge is
+  and is brought up to date with `dev` automatically when `dev` moves. The merge is
   decided when a check workflow finishes, so a draft marked ready after its checks
   already passed is merged by a maintainer (or on its next push).
 - A pull request is never merged automatically when it changes anything under
@@ -45,10 +46,17 @@ End-to-end tests need Playwright's Chromium: `cd frontend && npx playwright inst
 - Open other security-sensitive changes as a **draft** and mark them ready only after
   a maintainer review; a draft is never merged automatically. Pull requests from forks
   are always merged by a maintainer.
-- Because the CI-Bot may merge `main` into your branch, pull before you push and
+- Because the CI-Bot may merge `dev` into your branch, pull before you push and
   never force-push its merge commit away.
 - Dependabot: grouped pip and npm minor/patch updates merge automatically; GitHub
   Actions updates and any major version are merged by a maintainer after review.
+
+## Releases
+
+A release is cut from `dev` by a maintainer: run the **Promote dev to main** workflow
+(`patch`, `minor` or `major`), which bumps the version in `pyproject.toml`, opens a
+promotion pull request and merges it into `main` once CI is green. The matching
+`vX.Y.Z` tag is pushed on `main` by a maintainer, and `release.yml` publishes to PyPI.
 
 ## App definitions
 

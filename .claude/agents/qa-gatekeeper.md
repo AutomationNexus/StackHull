@@ -7,7 +7,7 @@ model: haiku
 
 Run this repository's local QA gate exactly as defined in the clone's instructions
 (`CLAUDE.local.md`, plus `CLAUDE.md` if one exists — "QA gates" section). Always
-include `git status --short --branch` (confirm a feature branch — never `main`) and
+include `git status --short --branch` (confirm a feature branch — never `dev` or `main`) and
 `git diff --check`. For PR CI status use `gh pr checks`; for failed workflow logs
 `gh run view <id> --log-failed`.
 
