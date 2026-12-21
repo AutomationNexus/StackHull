@@ -5,13 +5,16 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from _lifecycle_helpers import write_app
+
 from stackhull import notify
+from stackhull.apps.registry import Registry
 from stackhull.core.jobs import JobRunner
 from stackhull.core.locks import LockBusy, acquire
 from stackhull.core.scheduler import Interval
 from stackhull.core.settings import Settings
 from stackhull.docker.images import HELPER_IMAGES
-from stackhull.docker.registry_client import HeadResult, RegistryError
+from stackhull.docker.registry_client import HeadResult, RegistryError, TagList
 from stackhull.lifecycle import records
 from stackhull.updates import check
 
@@ -150,6 +153,40 @@ def test_update_available_is_emitted_once_per_new_digest(rt, events):
     assert [(e, d["digest"]) for e, d in events] == [("update_available", NEW),
                                                      ("update_available", NEWER)]  # fmt: skip
     assert events[0][1]["app"] == "a" and events[0][1]["container"] == "main"
+
+
+class FakeClientWithTags(FakeClient):
+    """A FakeClient that also answers the tag listing with a single tag (no newer release)."""
+
+    def list_tags(self, repo):
+        return TagList(["1"], False)
+
+
+def with_release_notes(rt, tmp_path, template):
+    """Write the fixture app ``a`` with an ``update`` block whose ``release_notes`` template is ``template``."""
+    write_app(tmp_path / "apps", "a")
+    app_yml = tmp_path / "apps" / "a" / "app.yml"
+    text = app_yml.read_text(encoding="utf-8")
+    block = f"    tag: \"1\"\n    update: {{series: '^\\d+$', release_notes: '{template}'}}\n"
+    app_yml.write_text(text.replace('    tag: "1"\n', block, 1), encoding="utf-8")
+    rt.registry = Registry.load(tmp_path / "apps")
+
+
+def test_update_available_carries_the_release_notes_link(rt, tmp_path, events):
+    deploy(rt, "a", {"main": ("example.test/a", "1", OLD)})
+    with_release_notes(rt, tmp_path, "https://example.test/a/releases/{tag}")
+    check.check_app(rt, "a", client=FakeClientWithTags({"example.test/a:1": NEW}))
+    assert [(e, d["release_notes"]) for e, d in events] == [
+        ("update_available", "https://example.test/a/releases/1")]  # fmt: skip
+    assert events[0][1]["digest"] == NEW
+
+
+def test_offer_link_fills_the_template_for_a_version_or_returns_nothing(rt, tmp_path):
+    with_release_notes(rt, tmp_path, "https://example.test/a/releases/{tag}?v={version}")
+    assert check._offer_link(rt, "a", "main", "1.2.4", "1.2.4") == {
+        "release_notes": "https://example.test/a/releases/1.2.4?v=1.2.4"}  # fmt: skip
+    assert check._offer_link(rt, "a", "main", "latest", None) == {}  # the template needs {version} a digest offer lacks
+    assert check._offer_link(rt, "not-installed", "main", "1", None) == {}
 
 
 def test_a_failing_sink_does_not_break_the_check(rt, monkeypatch):
