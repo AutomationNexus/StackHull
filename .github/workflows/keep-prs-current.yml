@@ -1,7 +1,7 @@
 name: Keep PRs current
 
-# main requires a pull request's branch to be up to date before it merges. When main
-# moves, merge main into every ready same-repository PR that
+# dev requires a pull request's branch to be up to date before it merges. When dev
+# moves, merge dev into every ready same-repository PR that
 # auto-merge would take, so its checks run again on the current base and auto-merge.yml
 # can finish. Drafts, forks, Dependabot majors and Dependabot GitHub Actions updates
 # are left alone, and so is a PR whose CI already failed on its current head (updating
@@ -9,11 +9,13 @@ name: Keep PRs current
 # commenting "@dependabot recreate" on the PR. The update is pushed
 # with the CI-Bot token, which (unlike GITHUB_TOKEN) starts the PR's workflows again.
 # No pull request code is checked out or run here.
+# Promote PRs into main are built from a fresh main snapshot by promote-dev-to-main.yml
+# and always satisfy main's up-to-date requirement, so only dev is handled here.
 on:
   push:
-    branches: [main]
+    branches: [dev]
   # pull_request_target is blocked on public repositories by default; a PR opened
-  # behind main is updated on the next push to main, or by the author.
+  # behind dev is updated on the next push to dev, or by the author.
 
 permissions: {}
 
@@ -37,17 +39,17 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-          # update-branch makes a merge commit; when main changed a workflow file, GitHub
+          # update-branch makes a merge commit; when dev changed a workflow file, GitHub
           # only accepts that commit from a token that may write workflows.
           permission-workflows: write
 
-      - name: Merge main into behind pull requests
+      - name: Merge dev into behind pull requests
         env:
           GH_TOKEN: ${{ steps.bot-token.outputs.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh pr list --repo "$REPO" --base main --state open --limit 100 \
+          gh pr list --repo "$REPO" --base dev --state open --limit 100 \
             --json number,isDraft,isCrossRepository,headRefName,headRefOid \
             --jq '.[] | select(.isDraft == false and .isCrossRepository == false)
                       | select((.headRefName | startswith("dependabot/") | not)
@@ -55,8 +57,8 @@ jobs:
                                    and (.headRefName | startswith("dependabot/github_actions/") | not)))
                       | "\(.number) \(.headRefOid)"' |
           while read -r pr sha; do
-            behind=$(gh api "repos/${REPO}/compare/main...${sha}" --jq '.behind_by') || {
-              echo "::warning::PR #${pr}: could not compare with main; skipped."; continue; }
+            behind=$(gh api "repos/${REPO}/compare/dev...${sha}" --jq '.behind_by') || {
+              echo "::warning::PR #${pr}: could not compare with dev; skipped."; continue; }
             failed=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=1" \
                        --jq '.workflow_runs[0].conclusion // ""') || failed=""
             if [ "${failed}" = "failure" ]; then
@@ -65,7 +67,7 @@ jobs:
             if [ "${behind}" -gt 0 ]; then
               if err=$(gh api -X PUT "repos/${REPO}/pulls/${pr}/update-branch" \
                    -f expected_head_sha="${sha}" 2>&1 >/dev/null); then
-                echo "PR #${pr}: was ${behind} commit(s) behind main; updated."
+                echo "PR #${pr}: was ${behind} commit(s) behind dev; updated."
               else
                 echo "::warning::PR #${pr}: could not update the branch: ${err} (a conflict needs a manual rebase; Dependabot: comment @dependabot recreate)."
               fi

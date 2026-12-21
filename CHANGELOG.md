@@ -6,6 +6,12 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-21
+
+### Changed
+
+- Release tooling only: StackHull is now released from the `dev` branch through `main`, and the promote workflow runs on GitHub-hosted runners. No user-facing changes since 2.1.0.
+
 ## [2.1.0] - 2026-12-20
 
 ### Added
