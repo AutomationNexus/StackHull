@@ -19,7 +19,7 @@ classifiers = [
     "Environment :: Console",
     "Topic :: System :: Installation/Setup",
 ]
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
     "fastapi>=0.168.1,<1",
     # 1.46.0 changed get_logger(), which broke fastapi 0.165.x telemetry; fastapi>=0.168.1 works with 1.46.1 (suite passes)
