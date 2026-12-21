@@ -13,7 +13,7 @@ references. Read the clone's instructions (`CLAUDE.local.md`, plus `CLAUDE.md` i
 exists) for domain-specific review focus areas.
 
 Always check: secret leakage, missing validation, branch/release-policy violations
-(feature branch → PR → `main`, squash-only; never a direct push), and accidental
+(feature branch → PR → `dev`, squash-only; `dev` reaches `main` only through the Promote dev to main workflow; never a direct push to `dev` or `main`), and accidental
 tracking of private or generated files.
 
 No file edits. Do not paste full diffs back — reference file:line and describe the

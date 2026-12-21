@@ -1,12 +1,13 @@
 name: Auto-merge
 
-# CI-Bot squash-merges a ready (non-draft) pull request into main once every gate
-# workflow is green, using the organisation's shared single-shot workflow in its
-# main-only mode. It runs on workflow_run only: each time a gate workflow finishes
-# for a pull request, the PR is evaluated once, so nothing polls. (GitHub blocks
-# pull_request_target on public repositories by default, and workflow_run never runs
-# pull request code.) A draft marked ready after its checks finished is merged by
-# hand, or picks up on its next push.
+# CI-Bot squash-merges a ready (non-draft) pull request into dev once every gate
+# workflow is green, using the organisation's shared single-shot workflow. It runs on
+# workflow_run only: each time a gate workflow finishes for a pull request, the PR is
+# evaluated once, so nothing polls. (GitHub blocks pull_request_target on public
+# repositories by default, and workflow_run never runs pull request code.) A draft
+# marked ready after its checks finished is merged by hand, or picks up on its next
+# push. Promote PRs (dev -> main) are opened, gated and merged by
+# promote-dev-to-main.yml itself and are left alone here.
 #
 # What is never merged automatically:
 #   - draft pull requests (open security-sensitive changes as draft until reviewed);
@@ -18,8 +19,8 @@ name: Auto-merge
 #   - a head commit with a failing CodeQL code-scanning result (new alerts);
 #   - a PR that changes anything under .github/ (workflows, Dependabot, templates);
 #   - a PR with any commit whose author or committer is not a GitHub noreply address.
-# Branch protection still applies: the seven required checks and an up-to-date branch.
-# keep-prs-current.yml brings a behind branch up to date so this can finish.
+# Branch protection on dev still applies: the seven required checks and an up-to-date
+# branch. keep-prs-current.yml brings a behind branch up to date so this can finish.
 on:
   workflow_run:
     workflows: ["CI", "CodeQL", "Dependency review", "Docs"]
@@ -60,9 +61,9 @@ jobs:
           pr="$WR_NUMBER"; sha="$WR_SHA"
           if [ -z "$pr" ] && [ -n "$sha" ]; then
             # workflow_run can arrive without pull_requests even for a same-repository PR;
-            # look it up by commit, keeping only an open same-repository PR into main.
+            # look it up by commit, keeping only an open same-repository PR into dev.
             pr=$(gh api "repos/${REPO}/commits/${sha}/pulls" \
-              --jq "[.[] | select(.state == \"open\" and .base.ref == \"main\" and .head.repo.full_name == \"${REPO}\" and .head.sha == \"${sha}\")] | first | .number // \"\"")
+              --jq "[.[] | select(.state == \"open\" and .base.ref == \"dev\" and .head.repo.full_name == \"${REPO}\" and .head.sha == \"${sha}\")] | first | .number // \"\"")
           fi
           if [ -z "$pr" ] || [ -z "$sha" ]; then
             echo "::notice::No same-repository pull request for this event; nothing to do."; exit 0
@@ -77,8 +78,8 @@ jobs:
           if [ "$(jq -r '.state' <<<"$meta")" != "open" ] || [ "$(jq -r '.draft' <<<"$meta")" = "true" ]; then
             echo "::notice::PR #${pr} is closed or a draft; not auto-merged."; exit 0
           fi
-          if [ "$head_repo" != "$REPO" ] || [ "$base_ref" != "main" ]; then
-            echo "::notice::PR #${pr} is not a same-repository PR into main; not auto-merged."; exit 0
+          if [ "$head_repo" != "$REPO" ] || [ "$base_ref" != "dev" ]; then
+            echo "::notice::PR #${pr} is not a same-repository PR into dev; not auto-merged."; exit 0
           fi
           if [ "$head_sha" != "$sha" ]; then
             echo "::notice::PR #${pr} moved to ${head_sha}; a newer event will evaluate it."; exit 0
@@ -157,9 +158,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: AutomationNexus/.github/.github/workflows/auto-merge.yml@5ea858891b2ed02cb0f0d35abaab0e2286f528e7 # v1
+    uses: AutomationNexus/.github/.github/workflows/auto-merge.yml@v1
     with:
-      main-only: true
       runner-labels: '["ubuntu-latest"]'
       # explicit PR and SHA: the shared workflow never has to look a PR up by commit
       pr-number: ${{ needs.qualify.outputs.pr }}

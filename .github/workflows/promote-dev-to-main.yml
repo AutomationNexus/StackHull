@@ -1,0 +1,30 @@
+name: Promote dev to main
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump-type:
+        description: Version bump to apply on promote
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: promote-dev-to-main
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    uses: automationnexus/.github/.github/workflows/promote-dev-to-main.yml@v1
+    with:
+      runner-labels: '["linux","x64","k3s","ubuntu-latest"]'
+      strip-dev-only-paths: true
+      bump-type: ${{ inputs.bump-type }}
+    secrets:
+      ci-bot-app-id: ${{ secrets.CI_BOT_APP_ID }}
+      ci-bot-app-private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}
