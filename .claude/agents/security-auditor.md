@@ -16,26 +16,33 @@ Check for, in priority order:
    anything matching `secret`, `password`, `token`, `api_key` outside of
    examples/docs.
 2. Credentials referenced in plaintext where an env/secret reference belongs.
-3. `.github/workflows/*.yml` changes: this repo's workflows are self-contained
-   (`ci.yml`, `codeql.yml`, `dependency-review.yml`, `docs.yml`, `release.yml`,
-   `release-testpypi.yml`) — check pinned/pinned-to-SHA actions, least-privilege
-   `permissions:`, release trust (tag/version equality, artifact assertions), and any
-   step that could exfiltrate secrets (printing env, `${{ secrets.* }}` interpolated
-   into URLs).
+3. `.github/workflows/*.yml` changes: inlined `automationnexus/.github` logic (must be
+   `uses: automationnexus/.github/.github/workflows/<name>.yml@v1`), `GITHUB_TOKEN`/
+   PATs used for cross-repo automation (must be the CI-Bot App), and any step that
+   could exfiltrate secrets (printing env, `${{ secrets.* }}` interpolated into URLs).
 4. Dependency risk: new or bumped dependencies — unpinned versions or non-standard
-   package indexes; floating container-image tags in app manifests where the pin
-   policy requires exact versions.
+   package indexes.
 5. `.claude/settings.json` permission denylist — flag any change that would weaken it
-   (e.g. removing a `.env` or private-key deny rule, or the `git push origin main`
-   deny).
-6. Authentication/session/credential-handling code paths, deploy/release scripts,
-   Docker/build-context changes, and the higher-risk surfaces: the Docker API proxy,
-   the web terminal, pack upload/extraction (zip handling), the installer and
-   self-update trust path — flag anything that widens what a build/deploy/update step
-   can read or exfiltrate.
+   (e.g. removing a `.env` or private-key deny rule).
+6. Authentication/session/credential-handling code paths, deploy/release scripts, and
+   Docker/build-context changes (`Dockerfile`, `.dockerignore`, build args) — flag
+   anything that widens what a build/deploy step can read or exfiltrate.
 
 Report findings ordered by severity with file:line references. No file edits. Report
 "no issues found" explicitly if the check is clean — do not stay silent.
+
+### Workspace and worktree hygiene
+
+- Do repo work on a feature branch inside the repo clone; never push to `dev`/`main`/`master`.
+- Pending work must live in a **pushed branch**. A local worktree or scratch directory is
+  disposable once its branch is pushed — don't leave stale worktrees, artifact directories,
+  or orphan files in the workspace base.
+- Never run ad-hoc cleanup of another session's state (`git worktree remove`, `git clean`,
+  `rm -rf`, force checkout). Cleanup happens only through the workspace root's
+  `/clean-workspace`: scan → per-repo read-only consult → exact-list human confirmation →
+  apply → verify.
+- Uncommitted work is never cleaned; report it in the result envelope and it is kept.
+- The workspace base's target state is only repo clones + `.claude/` + `CLAUDE.md`.
 
 <!-- repo-specific -->
 
