@@ -18,6 +18,7 @@ from stackhull.updates import apply, check
 SERIES = r"{series: '^\d+\.\d+\.\d+$'}"
 BLOCKED = r"{series: '^\d+\.\d+\.\d+$', blocks: [{from_below: '1.3.0', reason: 'config format changed'}]}"
 V = {"update": SERIES}
+NOTES = {"update": SERIES[:-1] + ", release_notes: 'https://example.com/web/releases/{tag}?v={version}'}"}
 
 
 def digest(ref):
@@ -107,6 +108,37 @@ def test_a_patch_or_minor_auto_applies_and_the_ref_gets_the_new_tag_and_digest(u
     assert label(upd) == to
     (snap,) = upd.snaps()
     assert upd.read_snap(snap)["image_refs"]["main"] == {"repo": "example.com/web", "tag": "1.2.3", "digest": PIN}
+
+
+@pytest.mark.parametrize("upd", [{**NOTES, "tags": ["1.2.3", "1.2.4"]}], indirect=True)
+def test_the_update_applied_event_names_the_tag_move_and_the_release_notes_link(upd):
+    upd.reg.answers["example.com/web:1.2.4"] = NEW
+    assert upd.run(manual=False, actor="scheduler").status == "succeeded"
+    assert names_of(upd.events) == ["update_applied"]
+    data = upd.events[-1][1]
+    assert (data["old_tag"], data["new_tag"]) == ("1.2.3", "1.2.4")
+    assert data["release_notes"] == "https://example.com/web/releases/1.2.4?v=1.2.4"
+
+
+@pytest.mark.parametrize("upd", [{**V, "tags": ["1.2.3", "1.2.4"]}], indirect=True)
+def test_a_version_move_without_a_template_carries_no_release_notes_link(upd):
+    upd.reg.answers["example.com/web:1.2.4"] = NEW
+    assert upd.run(manual=False, actor="scheduler").status == "succeeded"
+    data = upd.events[-1][1]
+    assert (data["old_tag"], data["new_tag"]) == ("1.2.3", "1.2.4") and "release_notes" not in data
+
+
+@pytest.mark.parametrize("upd", [V], indirect=True)
+def test_a_digest_only_update_applied_carries_no_tags_or_link(upd):
+    upd.reg.answers["example.com/web:1.2.3"] = NEW  # 1.2.3 rebuilt under the same tag
+    set_row(upd, available_tag="1.2.2", bump="patch")  # a stale offer is skipped; the digest still applies
+    assert upd.run(manual=False, actor="scheduler").status == "succeeded"
+    assert names_of(upd.events) == ["update_applied"] and upd.events[0][1]["new"] == NEW
+    assert not {"old_tag", "new_tag", "release_notes"} & set(upd.events[0][1])
+
+
+def names_of(events):
+    return [e for e, _ in events]
 
 
 @pytest.mark.parametrize("upd", [{**V, "tags": ["1.2.3", "2.0.0"]}], indirect=True)

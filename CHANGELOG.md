@@ -6,6 +6,18 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-21
+
+### Added
+
+- Every notification now starts with a plain-language sentence built from the event's own fields (with a generic fallback when a field is missing) and lists below it only the fields the sentence does not already name. Internal bookkeeping counters (`state`, `episode`, `break_id`) are no longer shown.
+- The update applied notification names the version move in its title and first line (for example `Update applied: sonarr v4.0.14 -> v4.0.15` and "sonarr (main) was updated from v4.0.14 to v4.0.15."), next to the old and new image digests and the job id; a digest-only update says "a new image build." and carries no version move.
+- `update_applied`, `update_available` and the Updates API carry the app's release-notes link when its manifest sets `update.release_notes` (`{tag}` / `{version}` filled, kept whole up to 200 characters, `https://` only).
+
+### Changed
+
+- `vpn_self_heal` and `vpn_self_heal_gave_up` list the stuck apps comma-separated; `update_failed` names the error class in its first line.
+
 ## [2.1.1] - 2026-12-21
 
 ### Changed

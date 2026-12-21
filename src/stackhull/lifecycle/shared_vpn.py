@@ -1166,7 +1166,7 @@ def _heal_step(rt: Any) -> None:
             wrote.append(m)
     finally:
         if wrote:  # one notice per tick naming every member that gave up
-            events.emit("vpn_self_heal_gave_up", tunnel=vpn.SHARED_CONTAINER, stuck=",".join(wrote))
+            events.emit("vpn_self_heal_gave_up", tunnel=vpn.SHARED_CONTAINER, stuck=", ".join(wrote))
     if not todo:
         return
     try:
@@ -1178,7 +1178,7 @@ def _heal_step(rt: Any) -> None:
         for m in todo:
             _heal["counts"][m] = _heal["counts"].get(m, 0) + 1
     activity.record(rt.db, actor="system", action=HEAL_NAME, detail={"stuck": todo, "job_id": job_id})
-    events.emit("vpn_self_heal", tunnel=vpn.SHARED_CONTAINER, stuck=",".join(todo), job_id=job_id)
+    events.emit("vpn_self_heal", tunnel=vpn.SHARED_CONTAINER, stuck=", ".join(todo), job_id=job_id)
 
 
 FORWARD_LOCK_S = 5  # how long the tick waits for qBittorrent's lock; a busy app is simply tried again next tick
