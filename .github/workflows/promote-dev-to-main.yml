@@ -4,9 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       bump-type:
-        description: Version bump to apply on promote
+        description: >-
+          Version bump applied on promote. patch/minor/major bump pyproject.toml
+          from the latest vX.Y.Z tag; choose none when the version and its release
+          notes were already prepared on dev (see CONTRIBUTING, Releases).
         type: choice
-        options: [patch, minor, major]
+        options: [patch, minor, major, none]
         default: patch
 
 permissions:
