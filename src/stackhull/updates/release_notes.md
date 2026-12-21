@@ -4,6 +4,13 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.2.0
+
+- New: every notification StackHull sends now leads with a plain-language sentence built from the event's own fields (with a generic fallback when a field is missing), and lists below it only the fields the sentence does not already name. Internal bookkeeping counters (`state`, `episode`, `break_id`) are no longer shown.
+- New: the update applied notification names the version move — title `Update applied: <app> v4.0.14 -> v4.0.15`, first line "<app> (main) was updated from v4.0.14 to v4.0.15." — next to the old and new image digests and the job id. A digest-only update says "a new image build." and carries no version move.
+- New: an app whose manifest sets `update.release_notes` gets its release-notes link in the update applied and update available messages (and the Updates API), filled from `{tag}` / `{version}`; the link is kept whole up to 200 characters and must be a plain `https://` URL.
+- Changed: `vpn_self_heal` and `vpn_self_heal_gave_up` list the stuck apps comma-separated, and `update_failed` names the error class in its first line.
+
 ## 2.1.1
 
 - Changed: release tooling only — StackHull is now released from the `dev` branch through `main`, and the promote workflow runs on GitHub-hosted runners. There are no user-facing changes since 2.1.0.
