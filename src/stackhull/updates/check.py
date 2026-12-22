@@ -21,7 +21,7 @@ from stackhull.core.settings import Settings, interval_minutes
 from stackhull.docker.registry_client import RegistryClient, RegistryError, parse_image_ref
 from stackhull.lifecycle import records
 from stackhull.notify import emit
-from stackhull.updates import series, versions
+from stackhull.updates import notes_link, series, versions
 from stackhull.updates.policy import ANNOUNCING, follows_release, profile_of, update_source
 
 log = logging.getLogger(__name__)
@@ -237,18 +237,29 @@ def check_app(rt: Any, app_id: str, *, client: Any = None, limited: set[str] | N
     if profile_of(rt, app_id) in ANNOUNCING:  # a manual or pinned app's offers never announce
         for r in fresh:  # once per new digest, after the commit
             try:
-                emit("update_available", app=app_id, container=r.container, image=r.image,
-                     tag=r.tag, digest=r.available_digest)  # fmt: skip
+                emit("update_available", app=app_id, container=r.container, image=r.image, tag=r.tag,
+                     digest=r.available_digest, **_offer_link(rt, app_id, r.container, r.tag, None))  # fmt: skip
             except Exception:
                 log.exception("update_available sink failed")
         images = {r.container: r for r in results}
         for container, offer in versions_fresh:  # once per new version, bump class in the text
             try:
                 emit("update_available", app=app_id, container=container, image=images[container].image,
-                     tag=offer.tag, version=offer.version, bump=offer.bump)  # fmt: skip
+                     tag=offer.tag, version=offer.version, bump=offer.bump,
+                     **_offer_link(rt, app_id, container, offer.tag, offer.version))  # fmt: skip
             except Exception:
                 log.exception("update_available sink failed")
     return results
+
+
+def _offer_link(rt: Any, app_id: str, container: str, tag: str | None, version: str | None) -> dict[str, str]:
+    """Return the container's release-notes link as an ``update_available`` field, or nothing when it has none."""
+    try:
+        update = manifest_for(rt, app_id).all_containers[container].update
+    except (ValueError, KeyError, AttributeError):
+        return {}
+    link = notes_link.fill(update.release_notes, tag, version) if update is not None else None
+    return {"release_notes": link} if link else {}
 
 
 def _prune_uninstalled(rt: Any) -> None:

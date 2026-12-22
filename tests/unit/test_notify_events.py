@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import string
 import time
 
 import pytest
@@ -56,7 +57,11 @@ def test_payload_keeps_allowlisted_fields_only():
             "job_id": 7, "message": "pull denied for registry.example.com/x", "digests": {"main": "x"},
             "secret": "TEST-secret-not-real", "token": "TEST-token-not-real", "served": "abc"}  # fmt: skip
     out = events.payload("update_applied", data)
-    assert set(out) == {"app", "container", "old", "new", "job_id"}
+    assert set(out) == {"app", "container", "old", "new", "job_id"}  # the extra keys are not allowlisted
+    move = events.payload("update_applied", {**data, "old_tag": "v1.2.3", "new_tag": "v1.2.4",
+                                             "release_notes": "https://example.com/notes/{tag}"})
+    assert (move["old_tag"], move["new_tag"]) == ("v1.2.3", "v1.2.4")
+    assert move["release_notes"] == "https://example.com/notes/{tag}"
     assert out["old"] == "sha256:" + "ab" * 6 and out["job_id"] == "7"
     assert events.payload("update_failed", {"app": "a", "error": "pull", "message": "boom"}) == {
         "app": "a", "error": "pull"}  # the message field is not allowlisted
@@ -76,6 +81,80 @@ def test_build_redacts_and_cannot_be_given_a_url(state_dir):
     msg = events.build("cert_failed", {"name": "TEST-registered-secret-value", "job_id": 3}, "https://cs.example.com/")
     assert "TEST-registered-secret-value" not in msg.title + msg.body
     assert msg.severity == "error" and msg.url == "https://cs.example.com/"
+
+
+# -- how a message reads: a title, a lead sentence, then only the fields worth printing -----------
+
+
+def test_a_release_notes_link_must_be_a_plain_https_url_within_the_cap():
+    ok = "https://example.com/releases/" + "a" * 150  # longer than the 120-char field cap: kept whole
+    assert events.payload("update_applied", {"release_notes": ok})["release_notes"] == ok
+    at_cap = "https://example.com/" + "a" * (events.URL_CAP - len("https://example.com/"))
+    assert len(at_cap) == events.URL_CAP
+    assert events.payload("update_applied", {"release_notes": at_cap})["release_notes"] == at_cap
+    for bad in ("http://example.com/r/v1", "javascript:alert(1)", "https://example.com/a b",
+                "https://example.com/caf\u00e9", at_cap + "a", "  "):
+        assert "release_notes" not in events.payload("update_applied", {"release_notes": bad}), bad
+
+
+def test_update_applied_names_the_version_move_and_the_link():
+    link = "https://github.com/example/sonarr/releases/tag/v4.0.15"
+    msg = events.build("update_applied", {"app": "sonarr", "container": "main", "old": "sha256:" + "a" * 64,
+                                          "new": "sha256:" + "b" * 64, "old_tag": "v4.0.14", "new_tag": "v4.0.15",
+                                          "release_notes": link, "job_id": 31068}, "https://panel.example.com/")  # fmt: skip
+    assert msg.title == "Update applied: sonarr v4.0.14 -> v4.0.15"
+    assert msg.body == "sonarr (main) was updated from v4.0.14 to v4.0.15.\n\n" + "\n".join([
+        "old: sha256:" + "a" * 12, "new: sha256:" + "b" * 12, f"release_notes: {link}", "job_id: 31068"])
+    assert msg.url == "https://panel.example.com/" and msg.severity == "info"
+
+
+def test_a_digest_only_update_applied_does_not_claim_a_version_move():
+    msg = events.build("update_applied", {"app": "sonarr", "container": "main", "old": "sha256:" + "a" * 64,
+                                          "new": "sha256:" + "b" * 64, "job_id": 7})
+    assert msg.title == "Update applied: sonarr"
+    assert msg.body == "sonarr (main) was updated to a new image build.\n\n" + "\n".join([
+        "old: sha256:" + "a" * 12, "new: sha256:" + "b" * 12, "job_id: 7"])
+
+
+def test_an_update_available_message_names_the_version_or_the_new_build():
+    link = "https://github.com/example/sonarr/releases/tag/v4.0.15"
+    versioned = events.build("update_available", {"app": "sonarr", "container": "main", "image": "ghcr.io/example/sonarr",
+                                                   "tag": "4.0.15", "version": "4.0.15", "bump": "patch",
+                                                   "release_notes": link})
+    assert versioned.title == "Update available: sonarr"
+    assert versioned.body == ("sonarr (main) has a new version available: 4.0.15 (patch update).\n\n"
+                              "image: ghcr.io/example/sonarr\ntag: 4.0.15\nrelease_notes: " + link)
+    digest = events.build("update_available", {"app": "sonarr", "container": "main", "image": "ghcr.io/example/sonarr",
+                                               "tag": "latest", "digest": "sha256:" + "c" * 64})
+    assert digest.body.startswith("sonarr (main) has a new image build available.\n\nimage: ghcr.io/example/sonarr")
+    assert "digest: sha256:" + "c" * 12 in digest.body
+
+
+def test_a_field_the_lead_names_is_not_repeated_below_it():
+    msg = events.build("cert_renewed", {"name": "edge.example.com", "version": 7, "job_id": 3})
+    assert msg.body == "The certificate for edge.example.com was renewed (certificate version 7).\n\njob_id: 3"
+    failed = events.build("update_failed", {"app": "sonarr", "error": "health", "job_id": 4})
+    assert failed.body == "Updating sonarr failed (health).\n\njob_id: 4"
+
+
+def test_internal_counters_stay_out_of_the_body():
+    unreachable = events.build("docker_unreachable", {"state": "unreachable", "episode": 4})
+    assert unreachable.body.startswith("StackHull cannot reach the Docker daemon")
+    assert "episode" not in unreachable.body and "state" not in unreachable.body
+    broken = events.build("forward_broken", {"app": "sonarr", "port": 8999, "proto": "tcp", "break_id": 88})
+    assert broken.body == "The port forward for sonarr (8999/tcp) stopped working."
+
+
+def test_every_event_leads_with_a_sentence_built_only_from_its_allowlisted_fields():
+    for name, spec in events.EVENTS.items():
+        assert spec.leads and spec.leads[-1][0] == (), name  # a fallback sentence with no fields needed
+        for need, text in spec.leads:
+            names = {f for _, f, _, _ in string.Formatter().parse(text) if f}
+            assert names == set(need), (name, text)  # the sentence needs exactly what it names
+            assert names <= set(spec.fields), (name, text)
+        msg = events.build(name, {})
+        assert msg.body and msg.body[0].isupper() and msg.body.endswith("."), name
+        assert "{" not in msg.body and "}" not in msg.body, name
 
 
 def test_emit_drops_unknown_events_and_never_raises(sunk, monkeypatch):
