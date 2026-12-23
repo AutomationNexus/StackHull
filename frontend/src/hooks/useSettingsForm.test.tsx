@@ -103,9 +103,14 @@ test('a failure stops the run, keeps the edits, names both sides and shows the f
   // the reader is taken there
   expect(document.querySelector('details')).toHaveAttribute('open')
   expect(document.getElementById('port')).toHaveFocus()
-  // editing the field takes its message away; discarding takes everything away
+  // editing the field takes its message away and leaves the focus where the reader is; discarding takes everything away
+  document.getElementById('other')!.focus()
   act(() => result.current.set('port', 82))
   expect(result.current.row('port').error).toBeUndefined()
+  expect(document.getElementById('other')).toHaveFocus()
+  // a second refusal of the same section takes the reader there again
+  await act(async () => { await result.current.save() })
+  expect(document.getElementById('port')).toHaveFocus()
   act(() => result.current.discard())
   expect(result.current).toMatchObject({ status: 'idle', message: '', failed: null })
   document.body.innerHTML = ''

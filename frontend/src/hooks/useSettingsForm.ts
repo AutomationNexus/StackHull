@@ -65,6 +65,9 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
   const [status, setStatus] = useState<SettingsStatus>('idle')
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState<Failure<T> | null>(null)
+  // Counts the saves that stopped. Correcting a field changes `failure` too, and must not take the reader away again.
+  const [stops, setStops] = useState(0)
+  const stoppedAt = useRef('')
   const running = useRef(false)
 
   if (server !== saved) {
@@ -79,7 +82,7 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
   const dirtySections = sections.filter((s) => changedIn(s).length > 0)
   const count = sections.reduce((n, s) => n + changedIn(s).length, 0)
 
-  useEffect(() => { if (failure) reveal(failure.section) }, [failure])
+  useEffect(() => { if (stops > 0) reveal(stoppedAt.current) }, [stops])
 
   function set<K extends Key<T>>(key: K, value: T[K]) {
     setEdits((e) => ({ ...e, [key]: value }))
@@ -98,6 +101,8 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
     setStatus(kind)
     setMessage(line)
     setFailure({ section: at.id, text, fields })
+    stoppedAt.current = at.id
+    setStops((n) => n + 1)
   }
 
   /** True when everything that was changed is saved. */
