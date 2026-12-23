@@ -14,8 +14,6 @@ crossseed once after a sync that changed it (LINKS rule 11).
 
 from __future__ import annotations
 
-import os
-
 from stackhull.lifecycle.hooks import AdoptResult, ChecklistPending, LinkFailed, ManagedRef
 import stackhull.links.crossseed as cfg
 from stackhull.links.formats import quote_userinfo
@@ -52,10 +50,9 @@ def pre_install(ctx):
     text = _text(ctx)
     if text is None:
         return _render(ctx)
-    if (cfg.parse(text) or {}).get("linkDirs") == [cfg.LINK_DIR]:
-        root = ctx.paths.data_dir
-        if root is None or not os.path.islink(os.path.join(root, cfg.LINK_SUBDIR)):
-            _link_dir(ctx)
+    named = (cfg.parse(text) or {}).get("linkDirs") == [cfg.LINK_DIR]
+    if named and not cfg.link_dir_is_link(ctx.paths.data_dir):
+        _link_dir(ctx)
 
 
 def configure(ctx):
