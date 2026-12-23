@@ -127,12 +127,28 @@ def test_a_reinstall_on_an_own_data_source_makes_the_link_dir_the_kept_config_na
     assert (own / cfg.LINK_SUBDIR).is_dir() and env.text() == before
 
 
-def test_a_reinstall_on_the_data_root_creates_nothing(env):
+def test_a_reinstall_back_on_the_data_root_makes_the_link_dir_the_kept_config_names(env, tmp_path):
+    shutil.rmtree(env.data / cfg.LINK_SUBDIR)  # an adopted v1 data root never had it
+    own = tmp_path / "own"
+    own.mkdir()
+    default = env.rt.settings
+    own_data_source(env, "crossseed", own)
     configure(env, V1_NO_LINK)
     assert qbit(env).status == "ok"
-    shutil.rmtree(env.data / cfg.LINK_SUBDIR)
+    before = env.text()
+    env.rt.settings = default
     assert hookctx.run_phase(LinkCtx(env.rt), "crossseed", "pre_install", mode="install").ok
-    assert not (env.data / cfg.LINK_SUBDIR).exists()
+    assert (env.data / cfg.LINK_SUBDIR).is_dir() and env.text() == before
+
+
+@pytest.mark.parametrize("kept", [None, V1_NO_LINK, V1], ids=["fresh", "no link dir", "v1's own link dir"])
+def test_an_install_whose_config_does_not_name_the_link_dir_creates_nothing(env, kept):
+    shutil.rmtree(env.data / cfg.LINK_SUBDIR)
+    if kept:
+        configure(env, kept)
+    before = sorted(p.relative_to(env.data) for p in env.data.rglob("*"))
+    assert hookctx.run_phase(LinkCtx(env.rt), "crossseed", "pre_install", mode="install").ok
+    assert sorted(p.relative_to(env.data) for p in env.data.rglob("*")) == before
 
 
 def test_a_fresh_install_has_no_season_key(env):

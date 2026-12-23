@@ -43,13 +43,13 @@ def _render(ctx, user=None, v1=None):
 def pre_install(ctx):
     """Write the file with an empty ``user`` object, only while it is absent.
 
-    A kept file (a reinstall) may already name ``LINK_DIR``. The app may have moved to its own data source in
-    between, where nothing made that directory yet, and the daemon would crash-loop on it before any link runs.
+    A kept file (a reinstall) may already name ``LINK_DIR``. The app's data source may have changed in between,
+    to its own or back to ``data_root``, and the daemon would crash-loop on an absent directory before any link runs.
     """
     text = _text(ctx)
     if text is None:
         return _render(ctx)
-    if ctx.paths.data_dir != ctx.settings.data_root and (cfg.parse(text) or {}).get("linkDirs") == [cfg.LINK_DIR]:
+    if (cfg.parse(text) or {}).get("linkDirs") == [cfg.LINK_DIR]:
         _link_dir(ctx)
 
 

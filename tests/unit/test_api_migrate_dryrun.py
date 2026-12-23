@@ -64,6 +64,14 @@ def test_latest_and_get_are_404_before_any_report(api):
         assert r.status_code == 404 and r.json()["code"] == "not_found"
 
 
+def test_the_job_hands_over_the_managers_paths(api, v1, monkeypatch):
+    seen = {}
+    real = migrate_jobs.run_dry_run
+    monkeypatch.setattr(migrate_jobs, "run_dry_run", lambda *a, **kw: seen.update(kw) or real(*a, **kw))
+    assert api.rt.runner.run_inline("migrate.dryrun", {}, actor="operator").status == "succeeded"
+    assert seen["paths"] == api.rt.settings.paths
+
+
 def test_the_job_stores_a_report_the_routes_return(api, v1):
     job = api.rt.runner.run_inline("migrate.dryrun", {}, actor="operator")
     assert job.status == "succeeded"
