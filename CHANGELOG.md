@@ -6,21 +6,29 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
-## [2.3.0] - 2026-12-23
-
 ### Added
 
-- An app's Settings tab has a Folders panel: the host folders the app uses, where each one appears in its containers, and where they can be changed. It replaces the line that showed migrated mounts only.
-- The storage guide says which folders can be changed and when, and how to move one app's data or a whole root.
 - Colours, in the account menu: nine palettes, each dark and light, with Match device, Dark or Light, and a Calm motion switch that turns decorative movement off. The choice is kept per browser, and the sign-in page and the setup wizard use it too.
 - A Settings page that lists every settings page by topic, with a search over the single settings. The command palette (Ctrl+K) finds single settings as well.
 
 ### Changed
 
 - The panel has a new look: a floating top bar with a short menu instead of the sidebar, larger controls and clearer cards. On a phone the menu opens from a button. Pages that belong together are tabs (Jobs, Logs and Audit log under Activity; Doctor, Stats and Cleanup under Health), and all addresses stay the same.
+- "Domain & certs" is now three pages in the menu: Domain, Certificates and Remote access.
 - Log out is now in the account menu, behind the button with your initial at the end of the top bar.
 - A confirmation can no longer be closed while its action runs, so its result is always shown.
 - "Self-update" is now called "StackHull updates" in the menu, and "Auth" is "Sign-in & security".
+
+### Fixed
+
+- Signing in returns to the exact address you opened, including the part after `#`.
+
+## [2.3.0] - 2026-12-23
+
+### Added
+
+- An app's Settings tab has a Folders panel: the host folders the app uses, where each one appears in its containers, and where they can be changed. It replaces the line that showed migrated mounts only.
+- The storage guide says which folders can be changed and when, and how to move one app's data or a whole root.
 
 ### Changed
 
@@ -28,7 +36,6 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
-- Signing in returns to the exact address you opened, including the part after `#`.
 - The install dialog shows the folders the app will really use. It always named the shared data root, even for an app with its own data source or with no data folder at all.
 - SABnzbd and CrossSeed get their folders (`usenet/complete`, `usenet/incomplete` and `cross-seeds`) in their own data source when they have one. StackHull always made them in the shared data root, where the app could not see them.
 - `hull doctor` checks CrossSeed's data and link directories in its own data source, and the SFTPGo migration check compares SFTPGo's own data source with the v1 folder; both looked at the shared data root only.
