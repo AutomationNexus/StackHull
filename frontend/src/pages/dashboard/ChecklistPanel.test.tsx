@@ -21,7 +21,7 @@ test('with 2FA missing it offers the one item and its page', async () => {
   stubFetch({ 'GET /api/auth/session': session(false), 'GET /api/backups/encryption': encryption() })
   render(<MemoryRouter><ChecklistPanel /></MemoryRouter>)
   expect(await screen.findByText(/Turn on two-factor sign-in\./)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Open Auth' })).toHaveAttribute('href', '/settings/auth')
+  expect(screen.getByRole('link', { name: 'Open Sign-in & security' })).toHaveAttribute('href', '/settings/auth')
   expect(screen.queryByText(/Save your backup recovery key/)).toBeNull()
 })
 

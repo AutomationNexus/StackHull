@@ -351,7 +351,7 @@ test('the checklist shows only the undone item', async () => {
   expect(await screen.findByRole('heading', { name: 'Setup checklist' })).toBeInTheDocument()
   expect(screen.getByText(/Turn on two-factor sign-in/)).toBeInTheDocument()
   expect(screen.queryByText(/Save your backup recovery key/)).toBeNull()
-  expect(screen.getByRole('link', { name: 'Open Auth' })).toHaveAttribute('href', '/settings/auth')
+  expect(screen.getByRole('link', { name: 'Open Sign-in & security' })).toHaveAttribute('href', '/settings/auth')
 })
 
 test('an unsaved recovery key is offered in the checklist', async () => {

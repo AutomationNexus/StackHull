@@ -118,19 +118,19 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 
 /* Setup checklist: one strip, only while something is open. */
 .dash-setup {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 24px; padding: 14px 26px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 20px; padding: 14px 26px;
   border-radius: 28px; background: var(--bg-solid); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--edge);
 }
 .dashboard .dash-setup h2 { margin: 0; font-size: var(--fs-md); }
 .dashboard .dash-setup .checks { flex: 1; display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
 .dashboard .dash-setup .checks li { padding: 0; border: 0; background: none; }
 .dash-setup a { color: var(--accent-text); font-weight: var(--fw-medium); text-decoration: underline; text-underline-offset: 2px; }
-.dashboard > .panel { margin-top: 24px; }
+.dashboard > .panel { margin-top: 20px; }
 /* Open port forwards side by side where two fit. */
 .dashboard > .panel .checks { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; margin-top: 0; }
 
 /* Apps. */
-.dash-apps { margin-top: 34px; }
+.dash-apps { margin-top: 20px; }
 .dash-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 16px; }
 .dashboard .dash-head h2 { margin: 0; }
 .dash-head > a { margin-left: auto; color: var(--accent-text); font-weight: var(--fw-medium); }
@@ -141,7 +141,7 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 }
 .dashboard .dash-tiles > .dash-tile {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0;
-  padding: 24px 12px 18px; border: 0; border-radius: var(--r-card); text-align: center;
+  padding: 20px 12px 16px; border: 0; border-radius: var(--r-card); text-align: center;
   background: var(--bg-solid); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--edge); transition: transform var(--motion), box-shadow var(--motion);
 }
 .dashboard .dash-tiles > .dash-tile:not([data-open]):hover { transform: translateY(-7px); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--edge); }
@@ -171,8 +171,8 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-all { margin-top: 16px; }
 
 /* Host on the left, what comes next and what happened on the right. */
-.dash-lower { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 34px; }
-.dash-side { display: grid; gap: 24px; min-width: 0; }
+.dash-lower { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 20px; }
+.dash-side { display: grid; gap: 20px; min-width: 0; }
 .dashboard .dash-lower .panel { margin: 0; }
 .dash-host-side { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: var(--fs-sm); }
 .dashboard ul.dash-rings {
@@ -195,18 +195,18 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 
 /* Coming up: a line of brass dots. */
 .dashboard ul.dash-line { margin: 4px 0 14px; padding: 0; list-style: none; }
-.dashboard ul.dash-line > li { position: relative; display: flex; flex-wrap: wrap; gap: 0 14px; padding: 8px 0 8px 30px; border: 0; }
+.dashboard ul.dash-line > li { position: relative; display: flex; flex-wrap: wrap; gap: 0 14px; padding: 6px 0 6px 30px; border: 0; }
 .dash-line > li::before {
-  content: ""; position: absolute; left: 4px; top: 14px; width: 11px; height: 11px; border-radius: 50%; background: var(--b1);
+  content: ""; position: absolute; left: 4px; top: 12px; width: 11px; height: 11px; border-radius: 50%; background: var(--b1);
 }
-.dash-line > li + li::after { content: ""; position: absolute; left: 9px; top: -12px; width: 1px; height: 23px; background: var(--edge-strong); }
+.dash-line > li + li::after { content: ""; position: absolute; left: 9px; top: -10px; width: 1px; height: 19px; background: var(--edge-strong); }
 .dash-line-when { flex: 0 0 9.5rem; color: var(--fg-muted); }
 .dash-line a { font-weight: var(--fw-medium); }
 .dashboard .dash-last { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
 .dash-last a { color: var(--accent-text); }
 
 .dashboard ul.dash-feed { margin: 0; padding: 0; list-style: none; }
-.dashboard ul.dash-feed > li { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border: 0; }
+.dashboard ul.dash-feed > li { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; border: 0; }
 .dash-feed > li + li { box-shadow: 0 -1px var(--edge); }
 .dash-feed .dot { transform: translateY(-1px); }
 .dash-feed span:not(.dot) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -242,6 +242,8 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
   .dash-setup { padding: 14px 22px; }
   .dashboard ul.dash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .dash-tile .app-icon { width: 52px; height: 52px; }
+  /* In the left of the two columns the menu opens to the right: opened to the left it would leave the screen. */
+  .dashboard .dash-tiles > .dash-tile:nth-child(odd) .dash-menu { right: auto; left: 0; }
   .dashboard ul.dash-rings { grid-template-columns: minmax(0, 1fr); }
   .dash-line-when { flex-basis: 100%; }
 }

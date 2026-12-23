@@ -32,7 +32,7 @@ export function ChecklistPanel() {
         <ul className="checks">
           {!twoFactor && (
             <li data-status="warn">
-              Turn on two-factor sign-in. <Link to="/settings/auth">Open Auth</Link>
+              Turn on two-factor sign-in. <Link to="/settings/auth">Open Sign-in &amp; security</Link>
             </li>
           )}
           {needsKey && (
