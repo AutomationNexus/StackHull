@@ -643,6 +643,31 @@ test('one save sends updates, options and network, the network last because it r
   expect(screen.queryByRole('button', { name: 'Apply now' })).toBeNull() // that job applies the options too
 })
 
+test('turning the VPN on while clearing the extra networks saves the network first, because the server refuses the VPN with them', async () => {
+  const f = stubFetch({ ...routes(), 'GET /api/vpn': tunnel, 'GET /api/apps/qbit/options/network': res({ attach: ['media'] }),
+    'PUT /api/apps/qbit/options': savedOk, 'PUT /api/apps/qbit/options/network': res({ app: 'qbit', job_id: 9 }, 202) })
+  show()
+  await userEvent.clear(await screen.findByDisplayValue('media'))
+  await userEvent.click(screen.getByLabelText(/Route through the VPN container/))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' }))
+  await waitFor(() => expect(parts(f)).toEqual(['/api/apps/qbit/options/network', '/api/apps/qbit/options']))
+  // the network's redeploy was queued before the VPN was stored, so applying the VPN is still offered
+  expect(await screen.findByRole('button', { name: 'Apply now' })).toBeInTheDocument()
+})
+
+test('turning the VPN off while adding an extra network saves the VPN first', async () => {
+  const f = stubFetch({ ...routes(), 'GET /api/vpn': tunnel, 'GET /api/apps/qbit/options': withVpn({ enabled: true }),
+    'PUT /api/apps/qbit/options': savedOk, 'PUT /api/apps/qbit/options/network': res({ app: 'qbit', job_id: 9 }, 202) })
+  const onJob = show()
+  await userEvent.click(await screen.findByLabelText(/Route through the VPN container/))
+  await userEvent.type(screen.getByLabelText('Extra networks'), 'media')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' }))
+  await waitFor(() => expect(onJob).toHaveBeenCalledWith(9))
+  expect(parts(f)).toEqual(['/api/apps/qbit/options', '/api/apps/qbit/options/network'])
+})
+
 test('a part that fails stays unsaved and is named; what came before it is saved, what comes after is not tried', async () => {
   const f = stubFetch({ ...routes(), 'GET /api/vpn': tunnel,
     'PUT /api/updates/policy/qbit': res({ app: 'qbit', auto_update: false, profile: 'notify' }),
