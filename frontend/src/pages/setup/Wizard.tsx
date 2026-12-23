@@ -65,7 +65,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
       </header>
       <div className="setup-grid">
         <div className="setup-rail glass">
-          {/* below 640 px the list is visually collapsed to this line; it stays in the DOM for assistive tech */}
+          {/* below 760 px the list is visually collapsed to this line; it stays in the DOM for assistive tech */}
           <p className="setup-now" aria-hidden="true">
             <span className="muted">{`Step ${at + 1} of ${steps.length}`}</span>
             <strong>{step.title}</strong>

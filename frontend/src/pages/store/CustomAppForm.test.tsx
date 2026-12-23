@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { res, sent, stubFetch } from '../../test/helpers'
+import { renderInDataRouter } from '../../test/dataRouter'
 import { renderAt } from '../../test/render'
 import { CustomAppForm } from './CustomAppForm'
 
@@ -242,6 +243,20 @@ test('a file the API cannot read shows its message and fills nothing', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Import' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('this does not look like a compose file')
   expect(screen.getByLabelText('Slug')).toHaveValue('')
+})
+
+test('leaving with typed values asks first; a saved app goes to its own page without asking', async () => {
+  stubFetch({ 'POST /api/custom-apps/preview': res(prev), 'POST /api/custom-apps': res(out(), 201) })
+  const { router } = renderInDataRouter(<CustomAppForm />, '/store/custom/new')
+  await type('Slug', 'demo')
+  await type('Image', 'example.com/app')
+  await userEvent.click(screen.getByRole('link', { name: 'Back to the store' }))
+  const ask = await screen.findByRole('dialog', { name: 'Leave without saving?' })
+  await userEvent.click(within(ask).getByRole('button', { name: 'Stay here' }))
+  expect(screen.getByLabelText('Slug')).toHaveValue('demo')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe('/store/custom/custom-demo'))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 test('the import panel is only offered on a new app', async () => {

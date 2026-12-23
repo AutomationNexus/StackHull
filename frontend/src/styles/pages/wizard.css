@@ -34,9 +34,10 @@
 .setup-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 0 var(--sp-3); align-items: end; }
 .setup-row > .btn { margin: var(--sp-3) 0; }
 .setup-options { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0; }
-.setup-choice label { margin: var(--sp-2) 0; }
-.setup-choice details { margin-top: var(--sp-2); }
-.role-diagram { margin: 2px 0 var(--sp-2); padding-left: 22px; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--fg-muted); }
+/* The choices of a step are ChoiceCards under the fieldset's legend. */
+.setup-choice > legend { margin-bottom: var(--sp-2); }
+.setup-choice > details { margin-top: var(--sp-3); }
+.role-diagram { display: block; margin-top: var(--sp-2); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--fg-muted); }
 .setup-step .actions:not(.row) {
   position: sticky; bottom: 0; z-index: 1; margin: var(--sp-4) calc(-1 * var(--sp-6)) calc(-1 * var(--sp-5)); padding: var(--sp-3) var(--sp-6);
   border-top: 1px solid var(--edge); border-radius: 0 0 var(--r-card) var(--r-card);
@@ -54,9 +55,9 @@
 .setup-plan .row-name { font-weight: var(--fw-medium); }
 .setup-plan .row-detail { flex-basis: 100%; font-size: var(--fs-xs); padding-bottom: var(--sp-1); }
 
-/* Below 640 px: one column; the rail collapses to "Step n of 8" and the current title, the list stays
+/* Below 760 px: one column; the rail collapses to "Step n of 8" and the current title, the list stays
    in the DOM (visually hidden) for assistive tech. */
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .setup { padding: var(--sp-3); }
   .setup-head { margin-bottom: var(--sp-3); }
   .setup-head .brand .label { display: none; }
