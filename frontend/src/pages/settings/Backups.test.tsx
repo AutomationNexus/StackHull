@@ -51,18 +51,73 @@ test('the nav has Backups and Registries entries', () => {
   expect(NAV).toContainEqual({ path: '/settings/registries', label: 'Registries', section: 'Settings' })
 })
 
-test('sets are listed, the encrypt box is read-only with its reason, and the policy saves', async () => {
+test('sets are listed, encryption stays out of the policy form, and the policy saves', async () => {
   const f = stubFetch(base(false, { 'PUT /api/settings/backups': res({}) }))
   open()
   expect(await row()).toHaveTextContent('sonarr, radarr')
-  expect(screen.getByRole('checkbox', { name: 'Encrypt backups' })).toBeDisabled()
-  expect(screen.getByText(/Change it with the encryption switch/)).toBeInTheDocument()
+  // the switch has its own route: the policy form neither shows nor sends it
+  expect(screen.getByRole('form', { name: 'Backup policy' })).not.toHaveTextContent(/encrypt/i)
+  expect(screen.getByRole('button', { name: 'Turn encryption on' })).toBeEnabled()
   const daily = screen.getByLabelText('Keep daily')
   await userEvent.clear(daily)
   await userEvent.type(daily, '9')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(body(f, 'PUT /api/settings/backups')).toEqual({ schedule: '03:00', include_manager_db: true, retention: { daily: 9, weekly: 4, monthly: 6 } })
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
+})
+
+test('sizes and times are readable, and the backup of StackHull itself can be left out', async () => {
+  const f = stubFetch(base(false, {
+    'GET /api/backups': res([set({ size: 5 * 1024 * 1024, finished_at: null })]),
+    'PUT /api/settings/backups': res({}),
+  }))
+  open()
+  const cells = within(await row())
+  expect(cells.getByText('5.0 MiB')).toBeInTheDocument()
+  expect(cells.getByText('never')).toBeInTheDocument()
+  expect(cells.getByText((_, el) => el?.tagName === 'TIME' && el.getAttribute('datetime') === '2026-10-18T03:00:00Z')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('checkbox', { name: "Include StackHull's own database" }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(body(f, 'PUT /api/settings/backups')).toMatchObject({ include_manager_db: false, schedule: '03:00' })
+})
+
+test('a bad time is refused before it is sent', async () => {
+  const f = stubFetch(base())
+  open()
+  await userEvent.clear(await screen.findByLabelText('Daily time'))
+  await userEvent.type(screen.getByLabelText('Daily time'), '25:00')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Enter a time such as 03:30, or leave it empty.')).toBeInTheDocument()
+  expect(sent(f, 'PUT /api/settings/backups')).toBeUndefined()
+})
+
+test('Choose apps backs up only the ticked ones', async () => {
+  const f = stubFetch(base(false, {
+    'GET /api/apps': res({ apps: [{ id: 'sonarr', installed: true }, { id: 'radarr', installed: true }, { id: 'lidarr', installed: false }] }),
+    'POST /api/backups/run': res({ job_id: 5 }, 202),
+  }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Choose apps…' }))
+  const d = within(await screen.findByRole('dialog', { name: 'Back up chosen apps' }))
+  await userEvent.click(await d.findByRole('checkbox', { name: 'sonarr' }))
+  await userEvent.click(d.getByRole('button', { name: 'Back up' }))
+  expect(body(f, 'POST /api/backups/run')).toEqual({ apps: ['sonarr'], pinned: false })
+  expect(await screen.findByLabelText('Job 5')).toBeInTheDocument()
+})
+
+test('Verify asks for the recovery key only when the set needs one', async () => {
+  let n = 0
+  const f = stubFetch(base(true, {
+    [`POST /api/backups/${SET}/verify`]: () => (++n === 1 ? conflict('key_required') : res({ job_id: 6 }, 202)),
+  }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: `Verify ${SET}` }))
+  const d = within(await screen.findByRole('dialog', { name: `Verify ${SET}` }))
+  await userEvent.type(d.getByLabelText('Recovery key'), 'RIGHT-KEY')
+  await userEvent.click(d.getByRole('button', { name: 'Verify' }))
+  expect(await screen.findByLabelText('Job 6')).toBeInTheDocument()
+  expect(JSON.parse(f.mock.calls.filter((c) => c[1]?.method === 'POST').at(-1)![1]!.body as string)).toEqual({ recovery_key: 'RIGHT-KEY' })
+  expect(document.body).not.toHaveTextContent('RIGHT-KEY')
 })
 
 test('a plain set carries the unencrypted badge; an encrypted one does not', async () => {
@@ -354,5 +409,5 @@ test('Save on the policy form is busy while the request is out, so a double clic
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await put.answer()
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy')
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 })

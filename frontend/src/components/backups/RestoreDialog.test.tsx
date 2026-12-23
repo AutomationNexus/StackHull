@@ -22,7 +22,7 @@ test('Preview sends the chosen app, and Apply stays disabled until a good checks
   expect(screen.getByRole('heading', { name: 'Restore from daily' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
   expect(await screen.findByRole('region', { name: 'Restore preview' })).toBeInTheDocument()
-  expect(screen.getByText('Archive sonarr.tar.zst: checksum ok, 2048 bytes, 4096 bytes free.')).toBeInTheDocument()
+  expect(screen.getByText('Archive sonarr.tar.zst: checksum ok, 2.0 KiB, 4.0 KiB free.')).toBeInTheDocument()
   expect(screen.getByText('Stored unencrypted; no recovery key is needed.')).toBeInTheDocument()
   const body = JSON.parse(String(sent(f, 'POST /api/backups/daily/restore/preview')?.body))
   expect(body).toEqual({ app: 'sonarr', recovery_key: null })

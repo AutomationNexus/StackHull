@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
-import { Button } from '../ui/Button'
+import { FormDialog } from '../settings/FormDialog'
 import { Field, Input, Select, Toggle } from '../ui/Field'
 
 type Channel = Schemas['ChannelOut']
@@ -11,6 +11,8 @@ interface FieldSpec {
   label: string
   options?: string[]
 }
+
+const KIND_LABEL: Record<string, string> = { ntfy: 'ntfy', discord: 'Discord', telegram: 'Telegram', smtp: 'Email (SMTP)' }
 
 /** Per kind: the public config fields and the write-only secret fields (mirrors `notify.channels.KINDS`). */
 const KINDS: Record<string, { config: FieldSpec[]; secrets: FieldSpec[] }> = {
@@ -38,6 +40,7 @@ interface Props {
   onCancel: () => void
 }
 
+/** Add or edit one channel, in a dialog. Only the fields of the chosen kind are there. */
 export function ChannelForm({ channel, events, onSaved, onCancel }: Props) {
   const [id, setId] = useState(channel?.id ?? '')
   const [kind, setKind] = useState(channel?.kind ?? 'ntfy')
@@ -49,16 +52,17 @@ export function ChannelForm({ channel, events, onSaved, onCancel }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // write-only: read from the inputs at save time and cleared right after, never held in state
-  const form = useRef<HTMLFormElement>(null)
+  const fields = useRef<HTMLDivElement>(null)
   const spec = KINDS[kind]
   const stored = (name: string) => channel?.kind === kind && channel.secrets[name]?.set === true
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
+  const secretInput = (name: string) => fields.current?.querySelector<HTMLInputElement>(`input[name="secret-${name}"]`)
+
+  async function submit() {
     setError(null)
     const secrets: Record<string, string> = {}
     for (const f of spec.secrets) {
-      const v = (form.current?.elements.namedItem(`secret-${f.name}`) as HTMLInputElement | null)?.value ?? ''
+      const v = secretInput(f.name)?.value ?? ''
       if (v) secrets[f.name] = v
     }
     const cfg: Record<string, unknown> = {}
@@ -71,7 +75,10 @@ export function ChannelForm({ channel, events, onSaved, onCancel }: Props) {
     try {
       if (channel) await api(`/api/notifications/channels/${channel.id}`, { method: 'PUT', body })
       else await api('/api/notifications/channels', { method: 'POST', body: { ...body, id: id.trim() } })
-      form.current?.reset()
+      for (const f of spec.secrets) {
+        const input = secretInput(f.name)
+        if (input) input.value = ''
+      }
       onSaved()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Request failed')
@@ -84,14 +91,15 @@ export function ChannelForm({ channel, events, onSaved, onCancel }: Props) {
     setChosen((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]))
 
   return (
-    <form ref={form} className="nu-form" onSubmit={(e) => void submit(e)} aria-label={channel ? `Edit ${channel.id}` : 'Add channel'}>
-      <div className="nu-grid">
+    <FormDialog title={channel ? `Edit ${channel.id}` : 'Add channel'} submitLabel="Save" busy={busy} error={error} wide
+      onSubmit={() => void submit()} onCancel={onCancel}>
+      <div className="nu-grid" ref={fields}>
         <Field label="Channel ID" id="nu-channel-id" help={channel ? undefined : 'Fixed once saved.'}>
           <Input value={id} onChange={(e) => setId(e.target.value)} disabled={channel !== null} required />
         </Field>
         <Field label="Kind" id="nu-channel-kind">
           <Select value={kind} onChange={(e) => setKind(e.target.value)}
-            options={Object.keys(KINDS).map((k) => ({ value: k, label: k }))} />
+            options={Object.keys(KINDS).map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
         </Field>
         {spec.config.map((f) => (
           <Field key={`${kind}-${f.name}`} label={f.label} id={`nu-config-${f.name}`}>
@@ -121,11 +129,6 @@ export function ChannelForm({ channel, events, onSaved, onCancel }: Props) {
           </label>
         ))}
       </fieldset>
-      <div className="save-bar">
-        {error && <p role="alert">{error}</p>}
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" busy={busy}>Save</Button>
-      </div>
-    </form>
+    </FormDialog>
   )
 }

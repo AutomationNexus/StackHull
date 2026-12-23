@@ -199,13 +199,13 @@ test('a 422 on the sessions form shows its message at the field it names and mar
   open()
   const idle = await screen.findByLabelText('Idle timeout (hours)')
   await userEvent.clear(idle)
-  await userEvent.type(idle, '9999')
+  await userEvent.type(idle, '100')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('must not be longer than the session lifetime')).toBeInTheDocument()
   expect(idle).toHaveAttribute('aria-invalid', 'true')
   expect(idle).toHaveAccessibleDescription(/must not be longer than the session lifetime/)
   expect(screen.getByLabelText('Session lifetime (hours)')).not.toHaveAttribute('aria-invalid')
-  expect(screen.getByText('invalid auth settings')).toBeInTheDocument()
+  expect(screen.getAllByText(/invalid auth settings/).length).toBeGreaterThan(0)
 })
 
 test('Save on the sessions form is busy while the request is out, so a double click saves once', async () => {
@@ -220,5 +220,34 @@ test('Save on the sessions form is busy while the request is out, so a double cl
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await put.answer()
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy')
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+})
+
+test('the session limits are shown, and a value over one is refused before anything is sent', async () => {
+  const f = stubFetch(routes(null, { 'PUT /api/settings/auth': group({}) }))
+  open()
+  const idle = await screen.findByLabelText('Idle timeout (hours)')
+  expect(idle).toHaveAccessibleDescription(/At most 168 hours \(7 days\)/)
+  expect(screen.getByLabelText('Session lifetime (hours)')).toHaveAccessibleDescription(/At most 2160 hours \(90 days\)/)
+  expect(screen.getByLabelText('Re-auth window (minutes)')).toHaveAccessibleDescription(/At most 60 minutes/)
+  await userEvent.clear(idle)
+  await userEvent.type(idle, '169')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Enter a number above 0, up to 168.')).toBeInTheDocument()
+  expect(sentCount(f, 'PUT /api/settings/auth')).toBe(0)
+})
+
+test('a session value the environment sets is text with its reason, and is never sent', async () => {
+  const f = stubFetch(routes(null, {
+    'GET /api/settings/auth': group({ session_ttl: 604800, session_idle: 86400, reauth_window: 300, shell_enabled: false }, { session_ttl: 'Set by the environment.' }),
+    'PUT /api/settings/auth': group({}),
+  }))
+  open()
+  expect(await screen.findByText('Set by the environment.')).toBeInTheDocument()
+  expect(screen.queryByRole('spinbutton', { name: 'Session lifetime (hours)' })).not.toBeInTheDocument()
+  await userEvent.clear(screen.getByLabelText('Re-auth window (minutes)'))
+  await userEvent.type(screen.getByLabelText('Re-auth window (minutes)'), '10')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'PUT /api/settings/auth')!.body as string)).toEqual({ session_idle: 86400, reauth_window: 600 })
 })

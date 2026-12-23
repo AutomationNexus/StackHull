@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { ApiError, post, type Schemas } from '../../api/client'
+import { bytes } from '../../pages/system/format'
+import { Button } from '../ui/Button'
+import { Field, Input, Select } from '../ui/Field'
 import { fieldErrors } from '../updates/digest'
 import { useModal } from '../useModal'
+import { keyProblem } from './keyProblem'
 
 type Preview = Schemas['RestorePreview']
 
@@ -27,8 +31,8 @@ export function RestoreDialog({ set, onClose, onStarted }: {
     try {
       return await post<T>(`/api/backups/${set.id}/restore/${path}`, { app, recovery_key: sent || null })
     } catch (e) {
-      const why = e instanceof ApiError && e.code === 'conflict' ? e.detail?.encrypted : undefined
-      if (why === 'key_required' || why === 'wrong_key') {
+      const why = keyProblem(e)
+      if (why) {
         setNeedKey(true)
         setMessage(why === 'wrong_key' ? 'That recovery key does not match this set.' : 'This set is encrypted: enter its recovery key.')
         setKey('')
@@ -50,24 +54,24 @@ export function RestoreDialog({ set, onClose, onStarted }: {
   }
   const changeApp = (x: string) => { setApp(x); setPreview(null) }
 
+  const needsKey = needKey && !key.trim()
   return (
-    <dialog ref={ref} className="wide" aria-label={`Restore from ${set.id}`} onCancel={onClose}>
+    <dialog ref={ref} className="wide app-dialog" aria-label={`Restore from ${set.id}`} onCancel={onClose}>
       <h2>{`Restore from ${set.id}`}</h2>
-      <label>App
-        <select value={app} onChange={(e) => changeApp(e.target.value)}>
-          {apps.map((a) => <option key={a}>{a}</option>)}
-        </select>
-      </label>
+      <p>Preview first: it checks the archive and shows what would change. Nothing is touched until you apply.</p>
+      <Field label="App" id="restore-app">
+        <Select value={app} options={apps.map((a) => ({ value: a, label: a }))} onChange={(e) => changeApp(e.target.value)} />
+      </Field>
       {needKey && (
-        <label>Recovery key
-          <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-        </label>
+        <Field label="Recovery key" id="restore-key">
+          <Input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+        </Field>
       )}
       {message && <p role="alert">{message}</p>}
       {busy && <p role="status" data-tone="neutral">Working...</p>}
       {preview && (
         <section aria-label="Restore preview">
-          <p>{`Archive ${preview.archive}: checksum ${preview.sha256_ok ? 'ok' : 'FAILED'}, ${preview.size} bytes, ${preview.free} bytes free.`}</p>
+          <p>{`Archive ${preview.archive}: checksum ${preview.sha256_ok ? 'ok' : 'FAILED'}, ${bytes(preview.size)}, ${bytes(preview.free)} free.`}</p>
           {/* The set's own flag and key id; a differing live key is the API's warning below. */}
           <p>{preview.encrypted
             ? `Encrypted with backup key ${preview.key_id ?? 'unknown'}.`
@@ -83,10 +87,10 @@ export function RestoreDialog({ set, onClose, onStarted }: {
           {preview.warnings.map((w) => <p key={w} role="note">{w}</p>)}
         </section>
       )}
-      <div className="actions row">
-        <button type="button" onClick={onClose}>Cancel</button>
-        <button type="button" disabled={busy || !app || (needKey && !key.trim())} onClick={() => void runPreview()}>Preview</button>
-        <button type="button" disabled={busy || !preview?.sha256_ok || (needKey && !key.trim())} onClick={() => void apply()}>Apply restore</button>
+      <div className="actions">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button disabled={busy || !app || needsKey} onClick={() => void runPreview()}>Preview</Button>
+        <Button variant="primary" disabled={busy || !preview?.sha256_ok || needsKey} onClick={() => void apply()}>Apply restore</Button>
       </div>
     </dialog>
   )

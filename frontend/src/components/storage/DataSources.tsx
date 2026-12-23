@@ -1,9 +1,16 @@
-import { useId, useState } from 'react'
+import { useState, type InputHTMLAttributes } from 'react'
 import { api, fieldMessage, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
-import { Setting } from '../settings/Setting'
+import { useApi } from '../../api/useApi'
+import { FormDialog } from '../settings/FormDialog'
+import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
-import { Field, Select } from '../ui/Field'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { Disclosure } from '../ui/Disclosure'
+import { EmptyState } from '../ui/EmptyState'
+import { Field, Input, Select } from '../ui/Field'
+import { LockedValue } from '../ui/LockedValue'
+import { Panel } from '../ui/Panel'
 
 type Paths = Schemas['PathsSettingsResponse']
 type Requirement = Schemas['MountRequirement']
@@ -28,8 +35,8 @@ function asBind(key: string, requirement: Requirement): Bind | null {
 const POLICY_LABEL: Record<string, string> = { required_external: 'required', optional_external: 'optional' }
 
 const policyOptions = [
-  { value: 'required_external', label: 'required_external - must be present and identity-matching' },
-  { value: 'optional_external', label: 'optional_external - may be absent' },
+  { value: 'required_external', label: 'Required: must be there and match its identity' },
+  { value: 'optional_external', label: 'Optional: may be missing' },
 ]
 
 /** `fstype ext4, major:minor 8:1, source /dev/sdX, root /` — only the identity fields that are set. */
@@ -52,8 +59,8 @@ function present<T extends Record<string, string>>(values: T): Partial<T> {
 
 /**
  * App data sources: the `app:<app>:<container>:<target>` binds that send one container a host directory
- * instead of the data root. A bind is read-only once its app is installed (the server refuses it), so the
- * panel lets the operator add, edit and remove declarations and lets the API decide.
+ * instead of the data root. The API refuses a change while the app is installed, so those rows have no
+ * Edit or Remove; when the app list can't be read the buttons stay and the API decides.
  */
 export function DataSources({ paths, onSaved }: { paths: Paths; onSaved: () => void }) {
   const mounts = paths.values.mounts ?? {}
@@ -61,71 +68,79 @@ export function DataSources({ paths, onSaved }: { paths: Paths; onSaved: () => v
     .map(([key, requirement]) => asBind(key, requirement))
     .filter((b): b is Bind => b !== null)
     .sort((a, b) => a.key.localeCompare(b.key))
-  const [confirm, setConfirm] = useState<string | null>(null)
+  const apps = useApi<Schemas['AppList']>('/api/apps')
+  const installed = new Set((apps.data?.apps ?? []).filter((a) => a.installed).map((a) => a.id))
+  const [removing, setRemoving] = useState<Bind | null>(null)
   const [editing, setEditing] = useState<Bind | 'new' | null>(null)
-  const { error, run } = useAction()
 
   // Removing a key is the same PUT as an edit: the whole merged map, with this one key left out.
-  const remove = (key: string) =>
-    run(async () => {
-      const next = { ...mounts }
-      delete next[key]
-      await api('/api/settings/paths', { method: 'PUT', body: { mounts: next } })
-      setConfirm(null)
-      onSaved()
-    })
+  const remove = async (key: string) => {
+    const next = { ...mounts }
+    delete next[key]
+    await api('/api/settings/paths', { method: 'PUT', body: { mounts: next } })
+    setRemoving(null)
+    onSaved()
+  }
 
   return (
-    <div className="stack">
-      {editing === null && (
-        <div className="actions row">
-          <Button variant="primary" onClick={() => setEditing('new')}>Add data source</Button>
-        </div>
-      )}
-      <ul className="compact-rows" aria-label="App data sources">
-        {binds.map((b) => {
-          const identity = identityText(b.requirement)
-          return (
-            <li key={b.key}>
-              <span className="row-name">{b.app}</span>
-              <span className="row-detail">{b.container}</span>
-              <span className="row-detail">{b.target}</span>
-              {b.requirement.path && <span className="row-detail">{b.requirement.path}</span>}
-              <span className="muted">{POLICY_LABEL[b.requirement.policy] ?? b.requirement.policy}</span>
-              {identity && <span className="row-detail">{identity}</span>}
-              {b.requirement.sentinel && <span className="row-detail">{`sentinel ${b.requirement.sentinel}`}</span>}
-              <span className="row-actions">
-                <Button size="sm" aria-label={`Edit ${b.app} ${b.target}`} onClick={() => setEditing(b)}>Edit</Button>
-                <Button size="sm" variant="danger" aria-label={`Remove ${b.app} ${b.target}`}
-                  onClick={() => setConfirm(b.key)}>Remove</Button>
-              </span>
-              {confirm === b.key && (
-                <div className="nu-confirm" role="alertdialog" aria-label={`Remove ${b.app} ${b.target}?`}>
-                  <p>{`Remove the data source for ${b.app} ${b.container} at ${b.target}? The container goes back to the data root.`}</p>
-                  <div className="actions row">
-                    <Button size="sm" variant="danger" onClick={() => void remove(b.key)}>Confirm remove</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>Keep</Button>
+    <Panel id="app-data-sources" title="App data sources"
+      description="Give one app container a folder of this host instead of the data root. This can't change while the app is installed; remove the app first."
+      actions={<Button onClick={() => setEditing('new')}>Add data source</Button>}>
+      {binds.length === 0
+        ? <EmptyState title="No app data sources yet.">Every app uses the data root.</EmptyState>
+        : (
+          <ul className="nu-list" aria-label="App data sources">
+            {binds.map((b) => {
+              const identity = identityText(b.requirement)
+              return (
+                <li key={b.key} className="nu-row">
+                  <div className="nu-head">
+                    <strong className="nu-name">{b.app}</strong>
+                    <span className="muted">{b.container}</span>
+                    <Badge>{POLICY_LABEL[b.requirement.policy] ?? b.requirement.policy}</Badge>
+                    {installed.has(b.app)
+                      ? <span className="nu-end muted"><LockedValue>App is installed</LockedValue></span>
+                      : (
+                        <span className="nu-end row-actions">
+                          <Button size="sm" aria-label={`Edit ${b.app} ${b.target}`} onClick={() => setEditing(b)}>Edit</Button>
+                          <Button size="sm" variant="danger" aria-label={`Remove ${b.app} ${b.target}`} onClick={() => setRemoving(b)}>Remove</Button>
+                        </span>
+                      )}
                   </div>
-                </div>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      {binds.length === 0 && <p className="muted">No app data sources yet.</p>}
-      {error && <p role="alert">{error}</p>}
-      <p className="muted">These binds are read-only once their app is installed; remove the app first.</p>
-      <p className="muted">A new data source needs a source path; a bind without one is a config bind and takes none.</p>
+                  <p className="nu-digest">{b.requirement.path ? `${b.requirement.path} → ${b.target}` : b.target}</p>
+                  {identity && <p className="nu-meta muted">{identity}</p>}
+                  {b.requirement.sentinel && <p className="nu-meta muted">{`must contain ${b.requirement.sentinel}`}</p>}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      {removing && (
+        <ConfirmDialog title={`Remove ${removing.app} ${removing.target}?`} confirmLabel="Remove data source" cancelLabel="Keep"
+          onConfirm={() => remove(removing.key)} onCancel={() => setRemoving(null)}>
+          {`${removing.app} ${removing.container} goes back to the data root at ${removing.target}. No files are deleted.`}
+        </ConfirmDialog>
+      )}
       {editing !== null && (
-        <DataSourceForm key={editing === 'new' ? 'new' : editing.key} entry={editing === 'new' ? null : editing}
-          mounts={mounts}
+        <DataSourceDialog entry={editing === 'new' ? null : editing} mounts={mounts}
           onSaved={() => { setEditing(null); onSaved() }} onCancel={() => setEditing(null)} />
       )}
-    </div>
+    </Panel>
   )
 }
 
-function DataSourceForm({ entry, mounts, onSaved, onCancel }: {
+/** A labelled input of the dialog. */
+function Text({ id, label, help, value, onChange, ...input }: Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
+  id: string; label: string; help?: string; value: string; onChange: (value: string) => void
+}) {
+  return (
+    <Field label={label} id={`source-${id}`} help={help}>
+      <Input {...input} value={value} autoCapitalize="off" spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+    </Field>
+  )
+}
+
+function DataSourceDialog({ entry, mounts, onSaved, onCancel }: {
   entry: Bind | null
   mounts: Record<string, Requirement>
   onSaved: () => void
@@ -143,7 +158,6 @@ function DataSourceForm({ entry, mounts, onSaved, onCancel }: {
   const [majorMinor, setMajorMinor] = useState(identity?.major_minor ?? '')
   const [source, setSource] = useState(identity?.source ?? '')
   const [root, setRoot] = useState(identity?.root ?? '')
-  const policyId = useId()
   const { error, failure, pending, run } = useAction()
   const mountsError = fieldMessage(failure, 'mounts')
   // a new bind is a data source; an existing bind without a path is a config bind, which takes none
@@ -165,37 +179,30 @@ function DataSourceForm({ entry, mounts, onSaved, onCancel }: {
     })
 
   return (
-    <form className="stack" aria-label={entry ? 'Edit data source' : 'Add data source'}
-      onSubmit={(e) => { e.preventDefault(); void save() }}>
-      <Setting label="App" value={app} placeholder="immich" required help="Lowercase app id." onChange={setApp} />
-      <Setting label="Container" value={container} placeholder="main" required onChange={setContainer} />
-      <Setting label="Target directory" value={target} placeholder="/homeserver/data" required
-        help="The path inside the container, e.g. /homeserver/data." onChange={setTarget} />
-      <Setting label="Source path on this host" value={path} placeholder="/mnt/immich" required={pathRequired}
+    <FormDialog title={entry ? 'Edit data source' : 'Add data source'} submitLabel="Save data source" wide busy={pending}
+      error={mountsError ?? error} onSubmit={() => void save()} onCancel={onCancel}>
+      <Text id="app" label="App" value={app} placeholder="immich" required help="The app's id, in lower case." onChange={setApp} />
+      <Text id="container" label="Container" value={container} placeholder="main" required onChange={setContainer} />
+      <Text id="target" label="Target directory" value={target} placeholder="/homeserver/data" required
+        help="The path inside the container, for example /homeserver/data." onChange={setTarget} />
+      <Text id="path" label="Source path on this host" value={path} placeholder="/mnt/immich" required={pathRequired}
         help={pathRequired
-          ? 'An absolute directory on this host; it is bound at the target instead of the data root.'
+          ? 'A full path on this host; the container gets it at the target instead of the data root.'
           : 'A bind without a source path is a config bind; leave it empty unless the target is a data mount.'}
         onChange={setPath} />
-      <Field label="Policy" id={policyId} help="An app bind is required_external or optional_external.">
-        <Select id={policyId} options={policyOptions} value={policy}
-          onChange={(e) => setPolicy(e.target.value as Policy)} />
+      <Field label="Policy" id="source-policy" help="A required source must be mounted and match its identity; an optional one may be missing.">
+        <Select options={policyOptions} value={policy} onChange={(e) => setPolicy(e.target.value as Policy)} />
       </Field>
-      <Setting label="Sentinel" value={sentinel} placeholder="optional"
-        help="A directory that must exist inside the mount; optional." onChange={setSentinel} />
-      <fieldset>
-        <legend>Mount identity (optional)</legend>
-        <Setting label="fstype" value={fstype} placeholder="nfs4" onChange={setFstype} />
-        <Setting label="major:minor" value={majorMinor} placeholder="8:1"
-          help="The device numbers of the mounted source, from `findmnt -no MAJ:MIN <path>`." onChange={setMajorMinor} />
-        <Setting label="source" value={source} placeholder="nas.example.com:/export" onChange={setSource} />
-        <Setting label="root" value={root} placeholder="/" onChange={setRoot} />
-        <p className="muted">required_external needs at least one identity field.</p>
-      </fieldset>
-      {mountsError ? <p role="alert">{mountsError}</p> : error && <p role="alert">{error}</p>}
-      <div className="save-bar">
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" busy={pending}>Save data source</Button>
-      </div>
-    </form>
+      <Text id="sentinel" label="Sentinel" value={sentinel} placeholder="optional"
+        help="A folder that must exist inside the mount; optional." onChange={setSentinel} />
+      <Disclosure title="Mount identity" summary={policy === 'required_external' ? 'fill in at least one' : 'optional'}
+        open={identity !== undefined && identity !== null}>
+        <Text id="fstype" label="Filesystem type" value={fstype} placeholder="nfs4" onChange={setFstype} />
+        <Text id="majmin" label="Device numbers" value={majorMinor} placeholder="8:1"
+          help="From `findmnt -no MAJ:MIN <path>`." onChange={setMajorMinor} />
+        <Text id="source" label="Mounted source" value={source} placeholder="nas.example.com:/export" onChange={setSource} />
+        <Text id="root" label="Root inside the source" value={root} placeholder="/" onChange={setRoot} />
+      </Disclosure>
+    </FormDialog>
   )
 }

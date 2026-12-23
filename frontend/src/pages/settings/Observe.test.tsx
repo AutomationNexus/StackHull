@@ -48,18 +48,26 @@ const open = (rows: T[], extra: Record<string, ReturnType<typeof res>> = {}, rol
     'GET /api/settings/federation': federation(role, fed),
     'GET /api/observe/push': pushOf(role, fed.hub_url ? { hub_url: fed.hub_url } : {}),
     'GET /api/observe/agents': res(rows),
+    'GET /api/observe/legacy': res({ names: [] }),
     ...extra,
   })
   renderAt(<Observe />, '/settings/observe')
   return f
 }
 const AGENTS = 'GET /api/observe/agents'
+/** Opens the add dialog from the Agents panel; the page button and the dialog's own have the same name. */
+const addDialog = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Add agent' }))
+  return screen.findByRole('dialog', { name: 'Add an agent' })
+}
+const save = () => userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-test('a hub with no agents says so and offers the add form', async () => {
+test('a hub with no agents says so and offers the add dialog', async () => {
   open([])
   expect(await screen.findByText('No agents yet')).toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 2, name: 'Add an agent' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Add agent' })).toBeInTheDocument()
+  const dialog = await addDialog()
+  expect(within(dialog).getByRole('heading', { level: 2, name: 'Add an agent' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Add agent' })).toBeInTheDocument()
 })
 
 test('each agent shows its kind, site, live tokens and last push, and silence is never healthy', async () => {
@@ -99,7 +107,8 @@ test('each agent shows its kind, site, live tokens and last push, and silence is
 test('adding an agent validates, posts the agent and reloads the list', async () => {
   const f = open([], { 'POST /api/observe/agents': res(row(agent()), 201) })
   await screen.findByText('No agents yet')
-  await userEvent.click(screen.getByRole('button', { name: 'Add agent' }))
+  const dialog = await addDialog()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Add agent' }))
   expect(await screen.findAllByText('Use 1-32 lowercase letters, digits or interior hyphens.')).toHaveLength(2) // id and site
   expect(screen.getByText('An agent needs a name.')).toBeInTheDocument()
   expect(sent(f, 'POST /api/observe/agents')).toBeUndefined()
@@ -108,7 +117,7 @@ test('adding an agent validates, posts the agent and reloads the list', async ()
   await userEvent.type(screen.getByLabelText('Name'), 'Proxmox A')
   await userEvent.selectOptions(screen.getByLabelText('Kind'), 'site')
   await userEvent.type(screen.getByLabelText('Ingest URL'), 'https://hub.example.com')
-  await userEvent.click(screen.getByRole('button', { name: 'Add agent' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Add agent' }))
   await waitFor(() => expect(sent(f, 'POST /api/observe/agents')).toBeDefined())
   expect(body(f, 'POST /api/observe/agents')).toEqual({
     id: 'pve-a', name: 'Proxmox A', kind: 'site', site: 'pve-a', expected: true, ingest_url: 'https://hub.example.com',
@@ -119,10 +128,10 @@ test('adding an agent validates, posts the agent and reloads the list', async ()
 
 test('a taken id is refused before anything is sent', async () => {
   const f = open([row(agent())])
-  await screen.findByRole('list', { name: 'Observe agents' })
+  const dialog = await addDialog()
   await userEvent.type(screen.getByLabelText('Agent id'), 'pve-a')
   await userEvent.type(screen.getByLabelText('Name'), 'Again')
-  await userEvent.click(screen.getByRole('button', { name: 'Add agent' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Add agent' }))
   expect(await screen.findByText('An agent with this id already exists.')).toBeInTheDocument()
   expect(sent(f, 'POST /api/observe/agents')).toBeUndefined()
 })
@@ -149,7 +158,7 @@ test('editing keeps the id, patches the form fields and clears an emptied ingest
 test('removing an agent asks first, then deletes it', async () => {
   const f = open([row(agent(), { live_count: 2 })], { 'DELETE /api/observe/agents/pve-a': res({ id: 'pve-a', removed: true, revoked_count: 2 }) })
   await userEvent.click(await screen.findByRole('button', { name: 'Remove Proxmox A' }))
-  const confirm = screen.getByRole('alertdialog', { name: 'Remove Proxmox A?' })
+  const confirm = screen.getByRole('dialog', { name: 'Remove Proxmox A?' })
   expect(confirm).toHaveTextContent('2 live tokens are revoked at once')
   expect(sent(f, 'DELETE /api/observe/agents/pve-a')).toBeUndefined()
   await userEvent.click(within(confirm).getByRole('button', { name: 'Confirm remove' }))
@@ -171,7 +180,7 @@ test('the page notice region is mounted before it speaks, and only its text chan
   const notice = screen.getAllByRole('status')[0]
   expect(notice).toBeEmptyDOMElement()
   await userEvent.click(screen.getByRole('button', { name: 'Remove Proxmox A' }))
-  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm remove' }))
   expect(await screen.findByText('Removed Proxmox A.')).toBe(notice)
 })
 
@@ -180,7 +189,7 @@ test('removing an agent drops the record of its cut-off mint', async () => {
   open([row(agent())], { 'DELETE /api/observe/agents/pve-a': res({ id: 'pve-a', removed: true, revoked_count: 1 }) })
   expect(await screen.findByText(/while it was being minted, or before you had copied it/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Remove Proxmox A' }))
-  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm remove' }))
   expect(await screen.findByText('Removed Proxmox A.')).toBeInTheDocument()
   expect(mintsCutOff()).toEqual([])
   expect(screen.queryByText(/while it was being minted, or before you had copied it/)).not.toBeInTheDocument()
@@ -282,7 +291,6 @@ test('before the push receiver ships: a calm notice, Mint token disabled, and no
   expect(mint).toHaveAttribute('title', 'Push tokens become available when the push receiver ships.')
   expect(mint).toHaveAccessibleDescription(NOT_READY)
   expect(screen.queryByText(/A token is shown once/)).not.toBeInTheDocument()
-  expect(screen.getByText(/A new agent has no token yet/)).toBeInTheDocument()
   await userEvent.click(mint)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(sentCount(f, MINT)).toBe(0)
@@ -290,6 +298,8 @@ test('before the push receiver ships: a calm notice, Mint token disabled, and no
   expect(screen.getByRole('button', { name: 'Add agent' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Edit Bare' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Remove Bare' })).toBeEnabled()
+  await addDialog()
+  expect(screen.getByText(/A new agent has no token yet/)).toBeInTheDocument()
 })
 
 test('the notice does not show once the receiver is ready', async () => {
@@ -297,6 +307,8 @@ test('the notice does not show once the receiver is ready', async () => {
   await screen.findByRole('button', { name: 'Mint token for Proxmox A' })
   expect(screen.queryByText(NOT_READY)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Mint token for Proxmox A' })).toBeEnabled()
+  await addDialog()
+  expect(screen.getByLabelText('Name')).toBeEnabled()
 })
 
 test('a spoke is not told to store a token before the receiver ships', async () => {
@@ -450,7 +462,7 @@ test('a hub URL that the browser would repair but the server refuses is stopped 
   for (const bad of ['https:\\\\hub.example.com', 'https:/hub.example.com', 'https://hub .example.com', 'hub.example.com']) {
     await userEvent.clear(url)
     await userEvent.type(url, bad)
-    await userEvent.click(screen.getByRole('button', { name: 'Save role' }))
+    await save()
     expect(await screen.findByText(/Remove the spaces and backslashes|Start with https:\/\//)).toBeInTheDocument()
   }
   expect(sent(f, 'PUT /api/settings/federation')).toBeUndefined()
@@ -464,7 +476,7 @@ test('when the agent list cannot be refreshed, the last list stays but its statu
   })
   expect(await screen.findByText('pushing')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Remove Proxmox A' })) // the list is read again after it
-  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm remove' }))
   expect(await screen.findByText('status unknown')).toBeInTheDocument()
   expect(screen.queryByText('pushing')).not.toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent(/boom.*last one received/)
@@ -479,7 +491,7 @@ test('a disabled agent keeps its neutral look when the list cannot be refreshed,
   })
   expect(await screen.findByText('pushing')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Remove Off' })) // the list is read again after it, and fails
-  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm remove' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm remove' }))
   expect(await screen.findByText('status unknown')).toBeInTheDocument()
   const items = within(screen.getByRole('list', { name: 'Observe agents' })).getAllByRole('listitem')
   expect(within(items[0]).getByText('status unknown')).toBeInTheDocument()
@@ -507,12 +519,14 @@ test('a spoke names its hub, saves the role, and sees whether its push token is 
   expect(await screen.findByText('no push token')).toBeInTheDocument()
   expect(screen.getByText('hull federation push-token set')).toBeInTheDocument()
   await userEvent.clear(screen.getByLabelText('Hub URL'))
-  await userEvent.click(screen.getByRole('button', { name: 'Save role' }))
+  await save()
   expect(await screen.findByText('A spoke needs a base URL.')).toBeInTheDocument()
   expect(sent(f, 'PUT /api/settings/federation')).toBeUndefined()
-  await userEvent.type(screen.getByLabelText('Hub URL'), 'https://hub2.example.com')
+  // Pasted, not typed: useSettingsForm moves the focus away at the first change of a field it has just refused.
+  await userEvent.click(screen.getByLabelText('Hub URL'))
+  await userEvent.paste('https://hub2.example.com')
   await userEvent.click(screen.getByLabelText('Push logs as well as metrics'))
-  await userEvent.click(screen.getByRole('button', { name: 'Save role' }))
+  await save()
   await waitFor(() => expect(body(f, 'PUT /api/settings/federation')).toEqual({
     role: 'spoke', hub_url: 'https://hub2.example.com', push_logs: false,
   }))
@@ -522,6 +536,7 @@ test('a spoke with its token stored says so', async () => {
   stubFetch({
     'GET /api/settings/observe': settings(), 'GET /api/settings/federation': federation('spoke', { hub_url: 'https://hub.example.com' }),
     'GET /api/observe/push': pushOf('spoke', { hub_url: 'https://hub.example.com', token_present: true }), [AGENTS]: res([]),
+    'GET /api/observe/legacy': res({ names: [] }),
   })
   renderAt(<Observe />, '/settings/observe')
   expect(await screen.findByText('push token stored')).toBeInTheDocument()
@@ -530,8 +545,8 @@ test('a spoke with its token stored says so', async () => {
 
 test('changing the role to hub sends only the role', async () => {
   const f = open([], { 'PUT /api/settings/federation': res({}) }, 'off')
-  await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Role' }), 'hub')
-  await userEvent.click(screen.getByRole('button', { name: 'Save role' }))
+  await userEvent.click(await screen.findByRole('radio', { name: 'Hub' }))
+  await save()
   await waitFor(() => expect(body(f, 'PUT /api/settings/federation')).toEqual({ role: 'hub' }))
 })
 
@@ -541,17 +556,89 @@ test('retention empty keeps the role default, a value is saved, a bad one is ref
   const metrics = screen.getByLabelText('Keep metrics (days)')
   expect(metrics).toHaveAttribute('placeholder', '90')
   expect(screen.getByLabelText('Keep logs (days)')).toHaveAttribute('placeholder', '30')
-  await userEvent.click(screen.getByRole('button', { name: 'Save retention' }))
-  await waitFor(() => expect(body(f, 'PUT /api/settings/observe')).toEqual({ retention_metrics_days: null, retention_logs_days: null }))
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument() // nothing to save yet
 
   await userEvent.type(metrics, '0')
-  await userEvent.click(screen.getByRole('button', { name: 'Save retention' }))
+  await save()
   expect(await screen.findByText('A whole number of days, 1 to 3650.')).toBeInTheDocument()
   await userEvent.clear(metrics)
   await userEvent.type(metrics, '45')
   await userEvent.type(screen.getByLabelText('Keep logs (days)'), '7')
-  await userEvent.click(screen.getByRole('button', { name: 'Save retention' }))
+  await save()
   await waitFor(() => expect(lastBody(f, 'PUT /api/settings/observe')).toEqual({ retention_metrics_days: 45, retention_logs_days: 7 }))
+})
+
+test('emptying a stored retention sends null, and leaves the other one out', async () => {
+  const f = open([], { 'GET /api/settings/observe': settings({ retention_metrics_days: 45, retention_logs_days: 7 }), 'PUT /api/settings/observe': res({}) })
+  await userEvent.clear(await screen.findByLabelText('Keep metrics (days)'))
+  await save()
+  await waitFor(() => expect(body(f, 'PUT /api/settings/observe')).toEqual({ retention_metrics_days: null }))
+})
+
+test('a hub sets its ingest host names and its silent time; bad ones are refused', async () => {
+  const f = open([], { 'GET /api/settings/observe': settings({ ingest_hosts: ['ingest.example.com'] }), 'PUT /api/settings/observe': res({}) })
+  const hosts = await screen.findByLabelText('Ingest host names')
+  expect(hosts).toHaveValue('ingest.example.com')
+  const silent = screen.getByLabelText('Silent after')
+  await userEvent.clear(silent)
+  await userEvent.type(silent, '30')
+  await userEvent.clear(hosts)
+  await userEvent.type(hosts, 'https://a.example.com')
+  expect(screen.getByText(/can no longer push/)).toBeInTheDocument()
+  await save()
+  expect(await screen.findByText('A whole number of seconds, 60 to 86400.')).toBeInTheDocument()
+  expect(screen.getByText(/https:\/\/a\.example\.com is not a host name/)).toBeInTheDocument()
+  expect(sent(f, 'PUT /api/settings/observe')).toBeUndefined()
+  await userEvent.clear(silent)
+  await userEvent.type(silent, '300')
+  await userEvent.clear(hosts)
+  await userEvent.type(hosts, 'A.example.com, b.example.com')
+  await save()
+  await waitFor(() => expect(body(f, 'PUT /api/settings/observe')).toEqual({ agent_silent_s: 300, ingest_hosts: ['a.example.com', 'b.example.com'] }))
+})
+
+test('fields show only for the role that uses them', async () => {
+  open([], {}, 'off')
+  const spoke = await screen.findByRole('radio', { name: 'Spoke' })
+  expect(screen.queryByLabelText('Hub URL')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Ingest host names')).not.toBeInTheDocument()
+  await userEvent.click(spoke)
+  expect(screen.getByLabelText('Hub URL')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: 'Hub' }))
+  expect(screen.queryByLabelText('Hub URL')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Silent after')).toBeInTheDocument()
+})
+
+test('a locked role and a locked retention are text with the reason, and are never sent', async () => {
+  const f = open([], {
+    'GET /api/settings/observe': settings({ retention_metrics_days: 45 }, ['retention_metrics_days']),
+    'GET /api/settings/federation': res({
+      values: { role: 'hub', hub_url: null, push_logs: true }, read_only: ['role'], read_only_reasons: { role: 'set in the environment' }, own_route: {},
+    }),
+    'PUT /api/settings/observe': res({}),
+  })
+  expect(await screen.findByText('set in the environment')).toBeInTheDocument()
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: 'Keep metrics (days)' })).not.toBeInTheDocument()
+  expect(screen.getByText('locked by the operator')).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('Keep logs (days)'), '7')
+  await save()
+  await waitFor(() => expect(body(f, 'PUT /api/settings/observe')).toEqual({ retention_logs_days: 7 }))
+  expect(sent(f, 'PUT /api/settings/federation')).toBeUndefined()
+})
+
+test('when the role is saved and the retention is refused, the page says so and keeps the retention unsaved', async () => {
+  const f = open([], {
+    'PUT /api/settings/federation': res({}), 'PUT /api/settings/observe': res({ code: 'internal', message: 'disk full' }, 500),
+  }, 'off')
+  await userEvent.click(await screen.findByRole('radio', { name: 'Hub' }))
+  await userEvent.type(screen.getByLabelText('Keep logs (days)'), '7')
+  await save()
+  expect((await screen.findAllByText(/disk full/)).length).toBeGreaterThan(0)
+  expect(sentCount(f, 'PUT /api/settings/federation')).toBe(1)
+  expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Keep logs (days)')).toHaveValue('7')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
 })
 
 test('a host that is not a hub shows its own retention defaults', async () => {
@@ -571,7 +658,6 @@ test('the agent list is managed on this page: own-route is not read-only, so Add
   await screen.findByRole('list', { name: 'Observe agents' })
   expect(screen.queryByText(OWN_AGENTS)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Add agent' })).toBeEnabled()
-  expect(screen.getByLabelText('Name')).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Edit Proxmox A' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Remove Proxmox A' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Mint token for Proxmox A' })).toBeEnabled()
