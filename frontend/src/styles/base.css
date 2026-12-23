@@ -5,16 +5,22 @@ body {
   position: relative; margin: 0; min-height: 100vh; background: var(--bg-page); color: var(--fg);
   font-size: var(--fs-base); line-height: 1.5; -webkit-font-smoothing: antialiased;
 }
-/* v1.5: the page is one flat colour. A [data-theme] scope inside the page (the style
-   guide's previews) paints its own page colour. */
+/* The page colour carries two soft glows of the palette. They sit on a layer of their own, so nothing scrolls or
+   repaints with the page. A [data-theme] scope inside the page (the style guide's previews) paints its own colour. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 50% 46% at 12% 0, var(--accent-tint), transparent),
+    radial-gradient(ellipse 44% 40% at 92% 14%, color-mix(in srgb, var(--flare) 12%, transparent), transparent);
+}
 [data-theme]:not(html) { background-color: var(--bg-page); color: var(--fg); }
 
-h1, h2, h3 { line-height: 1.3; margin: 0 0 var(--sp-3); font-weight: var(--fw-semibold); }
-h1 { font-size: var(--fs-xl); letter-spacing: -0.01em; }
-h2 { font-size: var(--fs-md); margin-top: var(--sp-6); }
-h3 { font-size: var(--fs-base); }
+h1, h2, h3 { line-height: 1.25; margin: 0 0 var(--sp-3); font-weight: var(--fw-semibold); }
+h1, h2 { font-stretch: var(--condensed); font-weight: var(--fw-bold); letter-spacing: -0.005em; }
+h1 { font-size: var(--fs-title); line-height: 1.05; }
+h2 { font-size: var(--fs-section); margin-top: var(--sp-6); }
+h3 { font-size: var(--fs-md); }
 p { margin: var(--sp-2) 0; }
-/* v1.5: the accent is rationed, so a link takes the text colour; a resting underline
+/* The accent is rationed, so a link takes the text colour; a resting underline
    marks it where it sits in running text, hover underlines it anywhere else. */
 a { color: inherit; text-decoration: none; }
 a:hover { text-decoration: underline; text-decoration-color: var(--fg-muted); }
@@ -35,25 +41,38 @@ code { font-family: var(--font-mono); font-size: var(--fs-sm); padding: 1px var(
   outline: 2px solid var(--accent-text); outline-offset: 2px;
 }
 
-/* Glass surface, level 1 (panels and tiles at rest): one flat translucent layer, no blur, no sheen. */
+/* A card (panels, tiles): solid card colour, a hairline ring and a soft shadow. */
 .glass, .tile, .panel {
-  background: var(--glass-1); border: 1px solid var(--edge); border-radius: var(--r-lg);
-  box-shadow: var(--shadow-1);
+  background: var(--bg-solid); border: 1px solid transparent; border-radius: var(--r-card);
+  box-shadow: var(--shadow-1), var(--ring);
 }
 
-/* Forms: 12 px labels, 28 px controls. */
+/* Forms: 13 px labels, 42 px controls. */
 label { display: block; margin: var(--sp-3) 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
   display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; font-size: var(--fs-base);
   font-weight: var(--fw-normal); cursor: pointer;
 }
 input:not([type="checkbox"]):not([type="radio"]), select, textarea {
-  display: block; width: 100%; min-height: var(--h-ctl); margin-top: var(--sp-1); padding: 5px var(--sp-2);
-  font: inherit; font-size: var(--fs-base); line-height: 16px; color: var(--fg); background: var(--bg-inset);
-  border: 1px solid var(--edge-strong); border-radius: var(--r-sm);
+  display: block; width: 100%; min-height: var(--h-ctl); margin-top: var(--sp-1); padding: 9px var(--sp-4);
+  font: inherit; font-size: var(--fs-base); line-height: 22px; color: var(--fg); background-color: var(--bg-inset);
+  border: 1px solid var(--edge-strong); border-radius: var(--r-md);
   transition: border-color var(--motion), box-shadow var(--motion);
 }
 textarea { line-height: 1.5; }
+/* One look for every closed select: the arrow is drawn here, the open list stays the browser's own. */
+select:not([multiple], [size]) {
+  appearance: none; -webkit-appearance: none; padding-right: 38px; text-overflow: ellipsis; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--fg-muted) 50%), linear-gradient(135deg, var(--fg-muted) 50%, transparent 50%);
+  background-position: calc(100% - 21px) 55%, calc(100% - 16px) 55%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+option, optgroup { color: var(--fg); background: var(--bg-solid); }
+:is(input, select, textarea):hover:not(:disabled, :focus-visible, [aria-invalid="true"], [type="checkbox"], [type="radio"]) { border-color: var(--fg-muted); }
+:is(input, select, textarea):disabled { opacity: 0.6; cursor: not-allowed; }
+input[type="file"]::file-selector-button {
+  margin: -4px var(--sp-3) -4px -8px; padding: 4px var(--sp-3); font: inherit; font-size: var(--fs-sm); color: var(--fg);
+  background: var(--glass-2); border: 0; border-radius: var(--r-pill); cursor: pointer;
+}
 ::placeholder { color: var(--fg-muted); opacity: 1; }
 input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible {
   outline: none; border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-tint);
@@ -61,46 +80,59 @@ input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-vis
 input[aria-invalid="true"]:not([type="checkbox"]):not([type="radio"]), select[aria-invalid="true"], textarea[aria-invalid="true"] {
   border-color: var(--status-fail);
 }
-input[type="checkbox"], input[type="radio"] { width: 14px; height: 14px; margin: 0; accent-color: var(--accent-fill); flex: none; }
-fieldset { border: 1px solid var(--edge); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-4) var(--sp-3); margin: var(--sp-4) 0; min-width: 0; }
+input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-fill); flex: none; }
+fieldset { border: 1px solid var(--edge); border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-5) var(--sp-4); margin: var(--sp-4) 0; min-width: 0; }
 legend {
-  padding: 0 var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: 0.06em;
-  text-transform: uppercase; color: var(--fg-muted);
+  padding: 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--fg-muted);
 }
 details { margin: var(--sp-2) 0; }
 summary { cursor: pointer; font-weight: var(--fw-medium); padding: var(--sp-1) 0; }
 
-/* Buttons: outlined secondary by default; submit buttons and .btn-primary carry the accent. */
-button {
+/* Buttons: outlined secondary by default; submit buttons and .btn-primary carry the palette's gradient. A link that
+   acts as a button takes the same classes (`<a class="btn">`). */
+button, a.btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
-  min-height: var(--h-ctl); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-base);
+  min-height: var(--h-ctl); padding: 0 22px; font: inherit; font-size: var(--fs-base);
   font-weight: var(--fw-medium); line-height: 1; cursor: pointer; color: var(--fg); white-space: nowrap;
-  background: var(--glass-1); border: 1px solid var(--edge-strong); border-radius: var(--r-sm);
-  transition: background var(--motion), border-color var(--motion);
+  background: var(--glass-1); border: 1px solid var(--edge-strong); border-radius: var(--r-pill);
+  transition: background var(--motion), border-color var(--motion), transform var(--motion), box-shadow var(--motion);
 }
-button:hover:not(:disabled) { background: var(--glass-2); }
+a.btn, a.btn:hover { text-decoration: none; }
+:is(button, a.btn):hover:not(:disabled) { background: var(--glass-2); }
+:is(.btn, button[type="submit"]):active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
-button[type="submit"], .btn-primary { color: var(--accent-on); background: var(--accent-fill); border-color: transparent; }
-/* Hover DARKENS the fill. Mixing toward --fg (the old rule) lightened it in the dark theme to
-   #328a9c, where white --accent-on text is 3.99:1 — below WCAG AA's 4.5:1. Darkening works in
-   both themes: dark theme #157a8e -> #12697a (6.31:1), light theme #0e7490 -> #0c647c (6.71:1).
-   The e2e visual gate checks this state directly (visual.spec.ts hoverContrast). */
-button[type="submit"]:hover:not(:disabled), .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-fill) 86%, #000);
+/* The gradient lies on the solid fill: the fill is its first colour, so a browser that drops the gradient, and the
+   contrast check of the visual tests, still see a real button colour. Both ends of the gradient clear 4.5:1 with
+   --accent-on (palettes.test.ts), so moving it on hover never costs contrast. */
+button[type="submit"], .btn-primary, a.btn-primary {
+  color: var(--accent-on); background: var(--accent-fill) var(--brass) 0 0 / 170% 100%; border-color: transparent;
+  background-origin: border-box; box-shadow: 0 12px 22px -12px var(--lift);
 }
-.btn-danger { color: var(--status-fail-text); background: var(--status-fail-tint); border-color: color-mix(in srgb, var(--status-fail) 40%, transparent); }
-.btn-danger:hover:not(:disabled) { background: var(--status-fail-tint); border-color: var(--status-fail); }
+:is(button[type="submit"], .btn-primary, a.btn-primary):hover:not(:disabled) {
+  background: var(--accent-fill) var(--brass) 80% 0 / 170% 100%; background-origin: border-box;
+  transform: translateY(-2px); box-shadow: 0 18px 30px -12px var(--lift);
+}
+:is(button[type="submit"], .btn-primary):disabled { box-shadow: none; }
+.btn-danger, button[type="submit"].btn-danger {
+  color: var(--status-fail-text); background: var(--status-fail-tint);
+  border-color: color-mix(in srgb, var(--status-fail) 40%, transparent); box-shadow: none;
+}
+:is(.btn-danger, button[type="submit"].btn-danger):hover:not(:disabled) { background: var(--status-fail-tint); border-color: var(--status-fail); box-shadow: none; }
+/* In a dialog the dangerous choice is the main one, so it is filled. */
+dialog .btn-danger, dialog button[type="submit"].btn-danger { color: #ffffff; background: var(--danger-fill); border-color: transparent; }
+dialog :is(.btn-danger, button[type="submit"].btn-danger):hover:not(:disabled) { background: var(--danger-fill-hi); border-color: transparent; }
 .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--fg-muted); }
 .btn-ghost:hover:not(:disabled) { color: var(--fg); }
-.btn-sm { min-height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.btn-sm, a.btn-sm { min-height: var(--h-ctl-sm); padding: 0 var(--sp-4); font-size: var(--fs-sm); }
 .btn-icon { width: var(--h-ctl); padding: 0; }
-.btn-block { width: 100%; min-height: var(--h-row); margin-top: var(--sp-4); }
+.btn-icon.btn-sm { width: var(--h-ctl-sm); padding: 0; }
+.btn-block { width: 100%; min-height: var(--h-ctl); margin-top: var(--sp-4); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-4); }
 .actions > :first-child:not(:only-child) { margin-right: auto; }
 
 /* Alerts and status badges: tinted, with the status text colour. */
 p[role="alert"], p[role="status"] {
-  padding: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0; border-radius: var(--r-sm); border: 1px solid;
+  padding: var(--sp-3) var(--sp-4); margin: var(--sp-3) 0; border-radius: var(--r-md); border: 1px solid;
 }
 [role="alert"], p[role="status"]:is([data-status="failed"], [data-status="cancelled"], [data-status="interrupted"]) {
   color: var(--status-fail-text); border-color: color-mix(in srgb, var(--status-fail) 35%, transparent); background: var(--status-fail-tint);
@@ -128,7 +160,7 @@ p[role="alert"], p[role="status"] {
 }
 span[role="alert"] { border: 0; background: none; padding: 0; }
 .pill, .badge {
-  display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-2);
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
   border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: var(--fw-medium); white-space: nowrap;
   color: var(--fg-muted); background: var(--glass-2); border: 1px solid var(--edge);
 }
@@ -156,7 +188,7 @@ span[role="alert"] { border: 0; background: none; padding: 0; }
 .dot[data-tone="info"] { background: var(--status-info); }
 .checks { list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); }
 .checks li {
-  display: flex; gap: var(--sp-2); align-items: baseline; padding: 6px var(--sp-3); border-radius: var(--r-sm);
+  display: flex; gap: var(--sp-2); align-items: baseline; padding: 10px var(--sp-4); border-radius: var(--r-md);
   background: var(--glass-1); border: 1px solid var(--edge); overflow-wrap: anywhere;
 }
 .checks li::before { content: ""; transform: translateY(-1px); }

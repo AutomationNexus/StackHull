@@ -4,7 +4,7 @@
 
 .setup { min-height: 100vh; width: 100%; max-width: 1040px; margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
 .setup-head { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-5); }
-.setup-head h1 { margin: 0; font-size: var(--fs-lg); }
+.setup-head h1 { margin: 0; font-size: var(--fs-xl); }
 .setup-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
 
 /* The rail: one row per step; a number (CSS counter, never item text) or the done icon, then the title. */
@@ -38,8 +38,8 @@
 .setup-choice details { margin-top: var(--sp-2); }
 .role-diagram { margin: 2px 0 var(--sp-2); padding-left: 22px; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--fg-muted); }
 .setup-step .actions:not(.row) {
-  position: sticky; bottom: 0; z-index: 1; margin: var(--sp-4) calc(-1 * var(--sp-4)) 0; padding: var(--sp-3) var(--sp-4);
-  border-top: 1px solid var(--edge); border-radius: 0 0 var(--r-lg) var(--r-lg);
+  position: sticky; bottom: 0; z-index: 1; margin: var(--sp-4) calc(-1 * var(--sp-6)) calc(-1 * var(--sp-5)); padding: var(--sp-3) var(--sp-6);
+  border-top: 1px solid var(--edge); border-radius: 0 0 var(--r-card) var(--r-card);
   background: var(--glass-3);
 }
 
@@ -66,5 +66,6 @@
   .setup-steps { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .setup-row { grid-template-columns: minmax(0, 1fr); }
   .setup-row > .btn { justify-self: start; margin-top: 0; }
+  .setup-step .actions:not(.row) { margin: var(--sp-4) calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)); padding-inline: var(--sp-4); }
   .setup-step .actions:not(.row) > .btn { flex: 1 1 auto; }
 }

@@ -22,7 +22,7 @@
    sees the page below jump when the answer lands. The head never wraps: the title and the notes link keep their
    size and the quiet line gives way with an ellipsis (its full text is its title), so a narrow viewport cannot
    make the quiet head taller than the loading one. */
-.attention-panel { min-height: calc(var(--h-row) + var(--sp-2) + 2px); }
+.attention-panel { min-height: 60px; }
 .attention-panel:is([data-state="loading"], [data-state="quiet"]) > .panel-head { border-bottom: 0; }
 .attention-panel .panel-head h2, .attention-panel .panel-head > a { flex: none; white-space: nowrap; }
 .attention-panel .panel-head .attention-quiet {

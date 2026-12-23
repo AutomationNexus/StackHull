@@ -43,7 +43,7 @@
 .app-detail .app-links > li { min-height: var(--h-row); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--edge); }
 .app-detail .app-links > li:hover { background: var(--glass-2); }
 .app-detail .app-links .actions.row { flex-wrap: wrap; gap: var(--sp-1); }
-.app-detail .app-links select { width: auto; min-height: 24px; margin: 0; }
+.app-detail .app-links select { width: auto; min-height: var(--h-ctl-sm); padding-block: 5px; margin: 0; }
 .app-detail .app-link-note { grid-column: 1 / -1; margin: 0; font-size: var(--fs-sm); }
 @media (max-width: 1024px) {
   .app-detail .app-links-head { display: none; }
@@ -59,7 +59,7 @@
 .app-detail .app-creds .app-cred-note.muted { color: var(--fg-muted); }
 /* the value box and the toggle keep one size whether the value is hidden or shown, so nothing moves. */
 .app-detail .app-cred-reveal { display: flex; align-items: center; gap: var(--sp-1); max-width: 100%; }
-.app-detail .app-cred-value { box-sizing: border-box; flex: 0 1 200px; width: 200px; min-width: 0; max-width: 100%; height: 28px;
+.app-detail .app-cred-value { box-sizing: border-box; flex: 0 1 200px; width: 200px; min-width: 0; max-width: 100%; height: var(--h-ctl-sm); min-height: 0;
   margin: 0; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-detail .app-cred-masked { display: inline-flex; align-items: center; padding: 0 var(--sp-1); border: 1px solid var(--edge);
   border-radius: var(--r-sm); color: var(--fg-muted); user-select: none; }

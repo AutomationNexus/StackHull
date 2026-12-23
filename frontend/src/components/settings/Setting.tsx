@@ -1,5 +1,6 @@
-import { useId, type InputHTMLAttributes } from 'react'
-import { Field, Input } from '../ui/Field'
+import type { InputHTMLAttributes } from 'react'
+import { Input } from '../ui/Field'
+import { SettingRow } from '../ui/SettingRow'
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
   label: string
@@ -13,17 +14,14 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
 }
 
 /**
- * One settings row: the label and its help on the left, the control on the right, on the
- * Field and Input. A read-only field is disabled and shows the API's own reason as its help,
- * which the input also announces as its description. Props and the accessible name are unchanged.
+ * A text setting in one tag: a SettingRow with an Input. A read-only field is disabled and shows the API's own
+ * reason as its help, which the input also announces as its description.
  */
 export function Setting({ label, reason, help, error, onChange, id, ...input }: Props) {
-  const auto = useId()
+  const locked = reason !== undefined
   return (
-    <div className="setting-row" data-locked={reason !== undefined || undefined}>
-      <Field label={label} id={id ?? auto} help={reason ?? help} error={error}>
-        <Input {...input} disabled={reason !== undefined || input.disabled} onChange={(e) => onChange(e.target.value)} />
-      </Field>
-    </div>
+    <SettingRow label={label} id={id} help={reason ?? help} error={error} locked={locked}>
+      <Input {...input} disabled={locked || input.disabled} onChange={(e) => onChange(e.target.value)} />
+    </SettingRow>
   )
 }

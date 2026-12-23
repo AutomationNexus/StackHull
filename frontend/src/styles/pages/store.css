@@ -21,20 +21,11 @@
 .store-card-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-left: auto; }
 .store-card .actions { gap: var(--sp-1); margin-top: auto; padding-top: var(--sp-2); }
 
-/* A router link that reads as a small secondary button (Custom app, Edit). */
-:is(.store, .custom-app) a.btn {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0 var(--sp-2);
-  font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1; white-space: nowrap; color: var(--fg);
-  background: var(--glass-1); border: 1px solid var(--edge-strong); border-radius: var(--r-sm);
-  transition: background var(--motion);
-}
-:is(.store, .custom-app) a.btn:hover { background: var(--glass-2); text-decoration: none; }
-
 /* Custom app form: preview under the form, beside it from 1440 px. */
 .custom-app-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
 @media (min-width: 1440px) {
   .custom-app-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
-  .custom-app-preview { position: sticky; top: calc(var(--topbar-h) + var(--sp-4)); }
+  .custom-app-preview { position: sticky; top: calc(var(--deck-h) + var(--sp-4)); }
 }
 .ca-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--sp-4); }
 .ca-fields > .field-error { grid-column: 1 / -1; }

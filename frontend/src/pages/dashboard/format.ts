@@ -4,26 +4,7 @@ import type { Schemas } from '../../api/client'
 import { bytes } from '../system/format'
 
 export { bytes }
-
-/** A UTC stamp with minute precision; an absent one reads `never`, never a locale's guess. */
-export function when(iso: string | null | undefined): string {
-  if (!iso) return 'never'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`
-}
-
-/** A moment as a short relative reading ("just now", "5 min ago", "3 h ago", "2 d ago"); unparsable input reads as nothing.
-    Shared by the topbar's recent events and the "Needs attention" rows. */
-export function ago(ts: string): string {
-  const t = Date.parse(ts)
-  if (Number.isNaN(t)) return ''
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000))
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`
-  return `${Math.floor(s / 86_400)} d ago`
-}
+export { ago, when } from '../../lib/time'
 
 /** One decimal, or an em dash when the sampler has no figure. */
 export function pct(n: number | null | undefined): string {

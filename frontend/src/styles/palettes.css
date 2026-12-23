@@ -1,0 +1,165 @@
+/* The nine colour palettes, dark and light, plus the look values that differ per theme (docs/design-system.md).
+   Loaded after tokens.css: StackHull has its own palettes, a registered exception to the shared one.
+
+   Skyway is the default and the fallback: it sits on `:root` and on a bare `[data-theme]`, so a page with no (or an
+   unknown) palette name still has every colour. The other palettes need `data-pal` on the SAME element as
+   `data-theme`. Both can sit on an element inside the page too (the style guide, the colour picker's swatches).
+
+   Per palette: --bg-page, --bg-solid (cards), --bg-log, --fg, --fg-muted; --b1/--b2 the two ends of the main button;
+   --accent-*; --flare the second glow of the page. The deck (top bar, page header, save bar) is dark in both themes:
+   --s1/--s2/--s3 its gradient, --n1/--n2 the bright pair on it, --n0 the text on that pair.
+   palettes.test.ts holds every pair to its contrast; add a palette here, in lib/palettes.ts and nowhere else. */
+
+/* Dark look, Skyway. */
+:root, [data-theme="dark"] {
+  --s1: #2450c8; --s2: #18328a; --s3: #0c1640; --n1: #7df0e2; --n2: #46b4ff; --n0: #04203a;
+  --bg-page: #070b1b; --bg-solid: #111930; --bg-log: #050816; --fg: #edf2ff; --fg-muted: #b0bbd8;
+  --b1: #7df0e2; --b2: #46b4ff; --accent-fill: #7df0e2; --accent-on: #04203a; --accent-text: #74dcf2; --flare: #ff8fc4;
+  --accent-tint: rgba(70, 180, 255, 0.14); --accent-edge: rgba(70, 180, 255, 0.45); --lift: rgba(70, 180, 255, 0.4);
+
+  --bg-inset: rgba(0, 0, 0, 0.28); --glass-1: rgba(255, 255, 255, 0.04); --glass-2: rgba(255, 255, 255, 0.085);
+  --glass-3: var(--bg-solid); --edge: rgba(255, 255, 255, 0.09); --edge-strong: rgba(255, 255, 255, 0.2);
+  --status-ok: #4fd69a; --status-warn: #f0bd5b; --status-fail: #ff7d84;
+  --status-ok-text: #97e8c0; --status-warn-text: #ffd68a; --status-fail-text: #ffb4b8;
+  --status-ok-tint: rgba(79, 214, 154, 0.14); --status-warn-tint: rgba(240, 189, 91, 0.14); --status-fail-tint: rgba(255, 125, 132, 0.13);
+  --shadow-1: 0 2px 4px rgba(0, 0, 0, 0.3), 0 18px 36px -22px rgba(0, 0, 0, 0.85);
+  --shadow-2: 0 4px 8px rgba(0, 0, 0, 0.35), 0 32px 60px -26px #000;
+}
+
+/* Light look, Skyway. */
+[data-theme="light"] {
+  --s1: #2450c8; --s2: #18328a; --s3: #0c1640; --n1: #7df0e2; --n2: #46b4ff; --n0: #04203a;
+  --bg-page: #edf2fc; --bg-solid: #ffffff; --bg-log: #f8faff; --fg: #101a38; --fg-muted: #485475;
+  --b1: #1667d9; --b2: #0b7699; --accent-fill: #1667d9; --accent-on: #ffffff; --accent-text: #0b57b0; --flare: #e7559f;
+  --accent-tint: rgba(22, 103, 217, 0.09); --accent-edge: rgba(22, 103, 217, 0.4); --lift: rgba(22, 103, 217, 0.35);
+
+  --bg-inset: #ffffff; --glass-1: rgba(20, 30, 70, 0.035); --glass-2: rgba(20, 30, 70, 0.07);
+  --glass-3: var(--bg-solid); --edge: rgba(20, 30, 70, 0.11); --edge-strong: rgba(20, 30, 70, 0.24);
+  --status-ok: #14784b; --status-warn: #94590a; --status-fail: #bd3a40;
+  --status-ok-text: #0b5a34; --status-warn-text: #6d4505; --status-fail-text: #8c1f28;
+  --status-ok-tint: rgba(20, 120, 75, 0.1); --status-warn-tint: rgba(148, 89, 10, 0.1); --status-fail-tint: rgba(189, 58, 64, 0.08);
+  --shadow-1: 0 2px 4px rgba(20, 30, 70, 0.05), 0 18px 36px -22px rgba(20, 30, 70, 0.3);
+  --shadow-2: 0 4px 8px rgba(20, 30, 70, 0.07), 0 32px 60px -26px rgba(20, 30, 70, 0.4);
+}
+
+/* Nebula: violet and pink. */
+[data-theme="dark"][data-pal="nebula"] {
+  --s1: #7333c2; --s2: #46208a; --s3: #1d1040; --n1: #ffb0e2; --n2: #c49bff; --n0: #2b0b42;
+  --bg-page: #0e0818; --bg-solid: #1b122b; --bg-log: #090511; --fg: #f8efff; --fg-muted: #c6b3d8;
+  --b1: #ffb0e2; --b2: #c49bff; --accent-fill: #ffb0e2; --accent-on: #2b0b42; --accent-text: #deb5ff; --flare: #7adcff;
+  --accent-tint: rgba(214, 130, 255, 0.14); --accent-edge: rgba(214, 130, 255, 0.45); --lift: rgba(214, 130, 255, 0.4);
+}
+[data-theme="light"][data-pal="nebula"] {
+  --s1: #7333c2; --s2: #46208a; --s3: #1d1040; --n1: #ffb0e2; --n2: #c49bff; --n0: #2b0b42;
+  --bg-page: #f7f1fc; --bg-solid: #ffffff; --bg-log: #fdfaff; --fg: #27123b; --fg-muted: #604c74;
+  --b1: #8b30cc; --b2: #ad2a86; --accent-fill: #8b30cc; --accent-on: #ffffff; --accent-text: #7726ac; --flare: #2f93c9;
+  --accent-tint: rgba(139, 48, 204, 0.09); --accent-edge: rgba(139, 48, 204, 0.4); --lift: rgba(139, 48, 204, 0.35);
+}
+
+/* Harbour: teal and gold. */
+[data-theme="dark"][data-pal="harbour"] {
+  --s1: #0c665f; --s2: #0a4a4a; --s3: #07201f; --n1: #ffdca0; --n2: #f5a25c; --n0: #301704;
+  --bg-page: #061211; --bg-solid: #0f2221; --bg-log: #040c0b; --fg: #ecf9f5; --fg-muted: #a9c6bf;
+  --b1: #ffdca0; --b2: #f5a25c; --accent-fill: #ffdca0; --accent-on: #301704; --accent-text: #86e6d3; --flare: #ffb870;
+  --accent-tint: rgba(245, 162, 92, 0.14); --accent-edge: rgba(245, 162, 92, 0.45); --lift: rgba(245, 162, 92, 0.4);
+}
+[data-theme="light"][data-pal="harbour"] {
+  --s1: #0c665f; --s2: #0a4a4a; --s3: #07201f; --n1: #ffdca0; --n2: #f5a25c; --n0: #301704;
+  --bg-page: #eef6f3; --bg-solid: #ffffff; --bg-log: #f8fcfb; --fg: #0d2a27; --fg-muted: #43605b;
+  --b1: #0a7268; --b2: #0a5f73; --accent-fill: #0a7268; --accent-on: #ffffff; --accent-text: #0a5f56; --flare: #e08a3c;
+  --accent-tint: rgba(10, 114, 104, 0.09); --accent-edge: rgba(10, 114, 104, 0.4); --lift: rgba(10, 114, 104, 0.35);
+}
+
+/* Glacier: icy cyan. */
+[data-theme="dark"][data-pal="glacier"] {
+  --s1: #1f6379; --s2: #174458; --s3: #0b1c29; --n1: #a5ecf5; --n2: #62bfd6; --n0: #04252e;
+  --bg-page: #0b0f17; --bg-solid: #121b27; --bg-log: #070a10; --fg: #e8eef5; --fg-muted: #adb9c7;
+  --b1: #a5ecf5; --b2: #62bfd6; --accent-fill: #a5ecf5; --accent-on: #04252e; --accent-text: #7fd8e8; --flare: #a9c8ff;
+  --accent-tint: rgba(95, 196, 214, 0.14); --accent-edge: rgba(95, 196, 214, 0.45); --lift: rgba(95, 196, 214, 0.4);
+}
+[data-theme="light"][data-pal="glacier"] {
+  --s1: #1f6379; --s2: #174458; --s3: #0b1c29; --n1: #a5ecf5; --n2: #62bfd6; --n0: #04252e;
+  --bg-page: #f2f6f9; --bg-solid: #ffffff; --bg-log: #fafcfd; --fg: #111827; --fg-muted: #4b5565;
+  --b1: #0e7490; --b2: #2b5f86; --accent-fill: #0e7490; --accent-on: #ffffff; --accent-text: #0a5f73; --flare: #5b8fc9;
+  --accent-tint: rgba(14, 116, 144, 0.09); --accent-edge: rgba(14, 116, 144, 0.4); --lift: rgba(14, 116, 144, 0.35);
+}
+
+/* Ember: orange and coral. */
+[data-theme="dark"][data-pal="ember"] {
+  --s1: #a83a1c; --s2: #6e2018; --s3: #2a0d0b; --n1: #ffc48a; --n2: #ff8364; --n0: #380f05;
+  --bg-page: #140a08; --bg-solid: #231512; --bg-log: #0c0504; --fg: #fff0ea; --fg-muted: #d6b5aa;
+  --b1: #ffc48a; --b2: #ff8364; --accent-fill: #ffc48a; --accent-on: #380f05; --accent-text: #ffb08c; --flare: #ff8fb0;
+  --accent-tint: rgba(255, 131, 100, 0.14); --accent-edge: rgba(255, 131, 100, 0.45); --lift: rgba(255, 131, 100, 0.4);
+}
+[data-theme="light"][data-pal="ember"] {
+  --s1: #a83a1c; --s2: #6e2018; --s3: #2a0d0b; --n1: #ffc48a; --n2: #ff8364; --n0: #380f05;
+  --bg-page: #fdf2ec; --bg-solid: #ffffff; --bg-log: #fffaf7; --fg: #35140c; --fg-muted: #6e4a40;
+  --b1: #c23a12; --b2: #a32a3c; --accent-fill: #c23a12; --accent-on: #ffffff; --accent-text: #a8300e; --flare: #d9477a;
+  --accent-tint: rgba(194, 58, 18, 0.09); --accent-edge: rgba(194, 58, 18, 0.4); --lift: rgba(194, 58, 18, 0.35);
+}
+
+/* Evergreen: forest and lime. */
+[data-theme="dark"][data-pal="evergreen"] {
+  --s1: #2c6b34; --s2: #1b4a2b; --s3: #0b1f13; --n1: #e2f58a; --n2: #7fd98a; --n0: #15300a;
+  --bg-page: #080f0a; --bg-solid: #132018; --bg-log: #040805; --fg: #eff8ef; --fg-muted: #b0c8b4;
+  --b1: #e2f58a; --b2: #7fd98a; --accent-fill: #e2f58a; --accent-on: #15300a; --accent-text: #c9ee85; --flare: #f2d675;
+  --accent-tint: rgba(150, 220, 120, 0.14); --accent-edge: rgba(150, 220, 120, 0.45); --lift: rgba(150, 220, 120, 0.4);
+}
+[data-theme="light"][data-pal="evergreen"] {
+  --s1: #2c6b34; --s2: #1b4a2b; --s3: #0b1f13; --n1: #e2f58a; --n2: #7fd98a; --n0: #15300a;
+  --bg-page: #f1f7ee; --bg-solid: #ffffff; --bg-log: #fafdf8; --fg: #142a1a; --fg-muted: #465f4b;
+  --b1: #3f7212; --b2: #17704c; --accent-fill: #3f7212; --accent-on: #ffffff; --accent-text: #35610e; --flare: #b0902a;
+  --accent-tint: rgba(63, 114, 18, 0.09); --accent-edge: rgba(63, 114, 18, 0.4); --lift: rgba(63, 114, 18, 0.35);
+}
+
+/* Rosewood: berry and rose. */
+[data-theme="dark"][data-pal="rosewood"] {
+  --s1: #a02a5a; --s2: #681b44; --s3: #280c1c; --n1: #ffc9d6; --n2: #ff8bb0; --n0: #420a22;
+  --bg-page: #13080d; --bg-solid: #221119; --bg-log: #0b0408; --fg: #ffeff4; --fg-muted: #d8b3c0;
+  --b1: #ffc9d6; --b2: #ff8bb0; --accent-fill: #ffc9d6; --accent-on: #420a22; --accent-text: #ffabc4; --flare: #ffcf95;
+  --accent-tint: rgba(255, 139, 176, 0.14); --accent-edge: rgba(255, 139, 176, 0.45); --lift: rgba(255, 139, 176, 0.4);
+}
+[data-theme="light"][data-pal="rosewood"] {
+  --s1: #a02a5a; --s2: #681b44; --s3: #280c1c; --n1: #ffc9d6; --n2: #ff8bb0; --n0: #420a22;
+  --bg-page: #fcf1f4; --bg-solid: #ffffff; --bg-log: #fffafb; --fg: #371020; --fg-muted: #704a58;
+  --b1: #b8285e; --b2: #8d2f86; --accent-fill: #b8285e; --accent-on: #ffffff; --accent-text: #a01d50; --flare: #c8883a;
+  --accent-tint: rgba(184, 40, 94, 0.09); --accent-edge: rgba(184, 40, 94, 0.4); --lift: rgba(184, 40, 94, 0.35);
+}
+
+/* Midnight: indigo and gold. */
+[data-theme="dark"][data-pal="midnight"] {
+  --s1: #34389c; --s2: #20236a; --s3: #0d0e30; --n1: #ffe39a; --n2: #f0b84a; --n0: #2b1c02;
+  --bg-page: #05060f; --bg-solid: #10122a; --bg-log: #03040a; --fg: #eeefff; --fg-muted: #b5b8dc;
+  --b1: #ffe39a; --b2: #f0b84a; --accent-fill: #ffe39a; --accent-on: #2b1c02; --accent-text: #f7d37f; --flare: #a3a8ff;
+  --accent-tint: rgba(240, 184, 74, 0.14); --accent-edge: rgba(240, 184, 74, 0.45); --lift: rgba(240, 184, 74, 0.4);
+}
+[data-theme="light"][data-pal="midnight"] {
+  --s1: #34389c; --s2: #20236a; --s3: #0d0e30; --n1: #ffe39a; --n2: #f0b84a; --n0: #2b1c02;
+  --bg-page: #f1f2fb; --bg-solid: #ffffff; --bg-log: #fafaff; --fg: #14163a; --fg-muted: #4d5078;
+  --b1: #4646c8; --b2: #2f3a9c; --accent-fill: #4646c8; --accent-on: #ffffff; --accent-text: #3c3cb0; --flare: #6f74e0;
+  --accent-tint: rgba(70, 70, 200, 0.09); --accent-edge: rgba(70, 70, 200, 0.4); --lift: rgba(70, 70, 200, 0.35);
+}
+
+/* Graphite: silver and slate. */
+[data-theme="dark"][data-pal="graphite"] {
+  --s1: #3d4552; --s2: #262b34; --s3: #111317; --n1: #f6f8fb; --n2: #b9c2d0; --n0: #14171c;
+  --bg-page: #0b0c0e; --bg-solid: #17191d; --bg-log: #060708; --fg: #f1f3f6; --fg-muted: #b3b9c4;
+  --b1: #f6f8fb; --b2: #b9c2d0; --accent-fill: #f6f8fb; --accent-on: #14171c; --accent-text: #d5dce7; --flare: #9db7e0;
+  --accent-tint: rgba(185, 194, 208, 0.14); --accent-edge: rgba(185, 194, 208, 0.45); --lift: rgba(185, 194, 208, 0.4);
+}
+[data-theme="light"][data-pal="graphite"] {
+  --s1: #3d4552; --s2: #262b34; --s3: #111317; --n1: #f6f8fb; --n2: #b9c2d0; --n0: #14171c;
+  --bg-page: #f3f4f6; --bg-solid: #ffffff; --bg-log: #fbfbfc; --fg: #16181d; --fg-muted: #50555f;
+  --b1: #2f3540; --b2: #4b5563; --accent-fill: #2f3540; --accent-on: #ffffff; --accent-text: #374151; --flare: #6b84ad;
+  --accent-tint: rgba(47, 53, 64, 0.09); --accent-edge: rgba(47, 53, 64, 0.4); --lift: rgba(47, 53, 64, 0.35);
+}
+
+/* Built from the palette, so they are declared on every theme scope: a value made of other variables is worked out
+   where it is declared, and one that sat only on `:root` would keep the page's palette inside a nested scope. */
+:root, [data-theme] {
+  --brass: linear-gradient(120deg, var(--b1), var(--b2));
+  --deck: linear-gradient(180deg, var(--s1), var(--s2));
+  --band: radial-gradient(230px 115px at calc(100% - 190px) calc(100% + 15px), color-mix(in srgb, var(--n2) 34%, transparent), transparent),
+    linear-gradient(100deg, var(--s1), var(--s2) 55%, var(--s3));
+  --ring: inset 0 0 0 1px var(--edge);
+}
