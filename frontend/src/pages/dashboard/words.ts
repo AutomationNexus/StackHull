@@ -65,6 +65,9 @@ const job = (done: string, doing: string, topic?: string, tone?: Tone): JobWords
 
 // `{s}` is the target: the app's own name where it is known, else the word the server sent.
 const JOBS: ReadonlyMap<string, JobWords> = new Map([
+  ['auth.login_policy', job('Sign-in rules checked', 'Checking the sign-in rules')],
+  ['mounts.reconcile', job('Mounted folders checked', 'Checking the mounted folders')],
+  ['net.stack_reconcile', job('Stack networks checked', 'Checking the stack networks')],
   ['app.close_ports', job('Ports of {s} closed', 'Closing the ports of {s}')],
   ['app.generation_upgrade', job('Setup of {s} brought up to date', 'Bringing the setup of {s} up to date')],
   ['app.install', job('{s} installed', 'Installing {s}')],
@@ -146,6 +149,10 @@ const ACTIONS: ReadonlyMap<string, ActionWords> = new Map([
   ['custom_app.delete', act('Custom app {s} deleted')],
   ['custom_app.update', act('Custom app {s} changed')],
   ['edge.applied', act('Web addresses updated', 'ok', 'edge')],
+  ['forward.broken', act('Port forward {s} does not work', 'warn')],
+  ['forward.done', act('Port forward {s} ticked off by hand')],
+  ['forward.undone', act('Tick of port forward {s} removed')],
+  ['forward.verified', act('Port forward {s} works', 'ok')],
   ['net.segment.done', act('Network move completed', 'ok', 'net.segment')],
   ['net.segment.partial', act('Network move only partly done', 'warn', 'net.segment')],
   ['notify.failed', act('A notification could not be sent', 'warn')],
@@ -175,8 +182,12 @@ const ACTIONS: ReadonlyMap<string, ActionWords> = new Map([
   ['vpn.self_heal_gave_up', act('VPN connection could not be repaired', 'fail')],
 ])
 
-/** Rows that only say something else was recorded: the job they queue has its own row. */
-const SILENT: ReadonlySet<string> = new Set(['schedule.run', 'notify.managed'])
+/** Rows that only say something else was recorded: the job behind them has its own row. */
+const SILENT: ReadonlySet<string> = new Set(['schedule.run', 'notify.managed', 'forward.checked'])
+
+/** The same routine checks the scheduler runs, started by StackHull itself after a restart: news only when they fail. */
+const isRoutine = (actor: string, kind: string, phase: string, status: unknown): boolean =>
+  actor === 'system' && (TASKS.has(kind) || kind === 'cert.safety_net') && (phase === 'start' || status === 'succeeded')
 
 /** A start with no end after this long is not "running" any more; the interrupted job has its own warning. */
 const RUNNING_MS = 3_600_000
@@ -223,7 +234,10 @@ export function eventOf(item: Schemas['ActivityItem'], names: ReadonlyMap<string
 
   const jobId = number(field(item.detail, 'job_id')) ?? number(field(item.detail, 'job'))
   const match = JOB_ACTION.exec(item.action)
-  if (match) return done(jobEvent(match[1], match[2], field(item.detail, 'status')), jobId, 1)
+  if (match) {
+    const status = field(item.detail, 'status')
+    return isRoutine(item.actor, match[1], match[2], status) ? null : done(jobEvent(match[1], match[2], status), jobId, 1)
+  }
   if (item.action === 'backup.run') return done({ ...backupWords(String(field(item.detail, 'status') ?? 'ok')), topic: 'backup' }, jobId, 2)
 
   const known = ACTIONS.get(item.action)

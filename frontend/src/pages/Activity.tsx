@@ -10,7 +10,7 @@ import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
 import { RelativeTime } from '../components/ui/RelativeTime'
 import { Table, type Column } from '../components/ui/Table'
-import { eventOf, plainName } from './dashboard/words'
+import { auditWords } from './jobWords'
 
 type List = Schemas['ActivityList']
 type Item = List['items'][number]
@@ -30,13 +30,11 @@ const HINT: Record<Filter, [short: string, full: string]> = {
   until: ['ISO-8601, before', 'ISO-8601; exclusive, UTC when no zone is given'],
 }
 
-const NO_NAMES: ReadonlyMap<string, string> = new Map()
-
 // The sentence is the activity feed's; the exact action stays under it, because the Action filter asks for it.
 const COLUMNS: Column<Item>[] = [
   { key: 'ts', label: 'Time', render: (i) => <RelativeTime at={i.ts} /> },
   { key: 'actor', label: 'Actor' },
-  { key: 'action', label: 'Action', render: (i) => <span className="audit-what">{eventOf(i, NO_NAMES)?.text ?? plainName(i.action)}<code>{i.action}</code></span> },
+  { key: 'action', label: 'Action', render: (i) => <span className="audit-what">{auditWords(i)}<code>{i.action}</code></span> },
   { key: 'target', label: 'Target', render: (i) => i.target ?? '' },
 ]
 
