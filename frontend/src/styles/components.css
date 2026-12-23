@@ -10,6 +10,7 @@ button svg { width: 16px; height: 16px; flex: none; }
   border-radius: 28px; box-shadow: var(--shadow-1);
   background: var(--band); background-color: var(--s2); /* two declarations: --band has two layers, and a colour before it would void both */
 }
+.stack > .page-header { margin-bottom: 6px; } /* the stack's own gap does the rest */
 .page-header > div:first-child { flex: 1 1 300px; min-width: 0; }
 .page-header h1 { margin: 0; overflow-wrap: anywhere; }
 .page-header p { margin: 6px 0 0; max-width: 75ch; }
@@ -96,7 +97,7 @@ button svg { width: 16px; height: 16px; flex: none; }
 .toggle:has(input:disabled) { cursor: not-allowed; }
 .toggle input[type="checkbox"]:disabled { opacity: 0.55; cursor: not-allowed; }
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: var(--sp-2) var(--sp-6); align-items: center; padding: var(--sp-4) 0; border-top: 1px solid var(--edge); }
-.setting:first-child { border-top: 0; }
+.setting:first-child { border-top: 0; padding-top: var(--sp-2); }
 .setting > div > :is(label, h3) { margin: 0; font-size: var(--fs-base); }
 .setting :is(input, select) { margin: 0; }
 .field { margin: var(--sp-4) 0; }
@@ -185,7 +186,7 @@ dialog.wide { width: min(92vw, 640px); max-height: 88vh; overflow: auto; }
 
 .content { min-width: 0; max-width: var(--content-max); padding: var(--sp-6); }
 .content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs) { list-style: none; padding: 0; margin: var(--sp-2) 0; }
-.content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs, .folder-list) > li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge); }
+.content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs, .folder-list, .job-steps *) > li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge); }
 .content form { padding: var(--sp-4) var(--sp-6) var(--sp-5); margin: var(--sp-2) 0 var(--sp-6); border-radius: var(--r-card); background: var(--bg-solid); box-shadow: var(--shadow-1), var(--ring); }
 /* A form inside a Panel, or one wrapping Panels, is not a second card. */
 .content :is(.panel form, form:has(> .panel), .form-page) { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }

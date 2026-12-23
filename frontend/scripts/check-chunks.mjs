@@ -25,10 +25,11 @@ import { gzipSync } from 'node:zlib'
  *
  * Raised a second time, for the data router (createBrowserRouter in src/main.tsx): only a data router can hold a
  * navigation back, which is how a page asks before unsaved edits are lost. The same sources measured 315,503 B with
- * BrowserRouter and 375,235 B with it: react-router's data router and its helpers, no page. The budget is that
- * measurement + 10 %, rounded up.
+ * BrowserRouter and 375,235 B with it: react-router's data router and its helpers, no page. The top bar, the settings
+ * menu and the Colours dialog are on every page too and add 9,677 B (384,912 B). The budget is that measurement
+ * + 10 %, rounded up.
  */
-export const FIRST_LOAD_BUDGET_BYTES = 413_000
+export const FIRST_LOAD_BUDGET_BYTES = 424_000
 
 const kb = (n) => `${(n / 1000).toFixed(2)} kB`
 
