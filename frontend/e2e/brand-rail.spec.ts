@@ -114,3 +114,33 @@ test('the 390 px menu closes on Escape, on a click outside and on navigation', a
   await expect(page).toHaveURL(/\/apps$/)
   await expect(drawer).toBeHidden()
 })
+
+test('on a wide window the menu and the actions never overlap, with jobs of both kinds and Fleet in the menu', async ({ page }) => {
+  await page.route('**/api/system/info', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), jobs_running: 12, jobs_interrupted: 3 } })
+  })
+  await page.route('**/api/settings/federation', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, values: { ...body.values, role: 'hub' } } })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const bar = page.locator('.deck')
+  const menu = bar.getByRole('navigation', { name: 'StackHull main' })
+  await expect(menu.getByRole('link', { name: 'Fleet' })).toBeVisible()
+  await expect(bar.getByRole('link', { name: 'Jobs: 12 running, 3 interrupted' })).toBeVisible()
+
+  for (const width of [961, 1024, 1240, 1241, 1280, 1366, 1439, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await settle(page)
+    const gaps = await bar.evaluate((deck) => {
+      const box = (el: Element) => el.getBoundingClientRect()
+      const parts = [deck.querySelector('.brand')!, ...deck.querySelectorAll(':scope > .mainmenu a'), ...deck.querySelectorAll('.deck-actions > *')]
+        .map(box)
+      return [parts[0].left - box(deck).left, ...parts.slice(1).map((p, i) => p.left - parts[i].right), box(deck).right - parts.at(-1)!.right]
+    })
+    expect(Math.min(...gaps), `smallest gap in the bar at ${width} px (${gaps.map(Math.round).join(' ')})`).toBeGreaterThanOrEqual(0)
+  }
+})

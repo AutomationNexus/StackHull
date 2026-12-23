@@ -18,12 +18,12 @@ test('the menu gives way to the menu button at the width the shell listens to', 
   expect(block).toMatch(/\.deck > \.mainmenu\s*\{\s*display:\s*none/)
   expect(block).toMatch(/\.deck \.menu-button[^{]*\{\s*display:\s*inline-flex/)
   // and only there: on a wide window the button is gone, so no control is left that opens nothing
-  expect(css.slice(0, css.indexOf('@media (max-width: 1240px)'))).toMatch(/\.deck \.menu-button[^{]*\{\s*display:\s*none/)
+  expect(css.slice(0, css.indexOf('@media (max-width: 1439px)'))).toMatch(/\.deck \.menu-button[^{]*\{\s*display:\s*none/)
 })
 
 test('no width hides the brand; a tight bar clips the name and keeps the mark', () => {
   expect(css).not.toMatch(/\.brand(-mark)?[^{,]*\{[^}]*display:\s*none/)
-  for (const width of [1240, 760]) expect(upTo(width), String(width)).toMatch(/\.deck \.brand \.label\s*\{[^}]*clip-path:\s*inset\(50%\)/)
+  for (const width of [1439, 760]) expect(upTo(width), String(width)).toMatch(/\.deck \.brand \.label\s*\{[^}]*clip-path:\s*inset\(50%\)/)
 })
 
 test('the mark in the bar keeps a size of its own beside the glyphs', () => {
