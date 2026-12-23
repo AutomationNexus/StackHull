@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-23
+
 ### Added
 
 - An app's Settings tab has a Folders panel: the host folders the app uses, where each one appears in its containers, and where they can be changed. It replaces the line that showed migrated mounts only.
