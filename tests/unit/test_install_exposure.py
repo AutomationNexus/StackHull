@@ -81,7 +81,7 @@ def test_with_a_domain_the_manifest_default_is_stored(build):
 def test_an_app_that_needs_a_domain_is_refused_before_anything_is_written(build, life, kind):
     rt = build(web=kind, domain=False)
     ctx = StubCtx(rt)
-    with pytest.raises(LifecycleError, match=r"Web needs a domain: set one in Settings → Domain & certs, or choose an exposure"):
+    with pytest.raises(LifecycleError, match=r"Web needs a domain: set one in Settings → Domain, or choose an exposure"):
         install_app(ctx, "web")
     assert stored(rt, "web") is None  # no apps row, so no options, secrets or exposure either
     assert not (rt.paths.stacks / "web").exists()

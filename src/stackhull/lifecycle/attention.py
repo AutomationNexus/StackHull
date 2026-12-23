@@ -498,7 +498,7 @@ def _cert_expiring(ctx: Ctx) -> list[Item]:
             detail += f" Last renewal error: {_first_line(row['last_error'])}"
         out.append(Item(f"cert.expiring:{row['name']}", "cert.expiring", "critical" if crit else "warning",
                         f"Certificate {row['name']} is expiring", detail, None, row.get("not_after"),
-                        ("Open domain settings", "/settings/domain")))  # fmt: skip
+                        ("Open certificates", "/settings/certificates")))  # fmt: skip
     return out
 
 

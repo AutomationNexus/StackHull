@@ -515,7 +515,7 @@ def test_the_acme_settings_follow_the_managers_current_settings_and_a_failure_on
     s5 = section(go(fx, tmp_path, certs=mine), 5)
     assert "challenge" not in s5.data["acme"]["derived"] and "email" not in s5.data["acme"]["derived"]
     assert "challenge=kept (dns01_cloudflare), email=kept (already set)" in " ".join(s5.lines)
-    assert not [w for w in s5.warnings if "Settings → Domain & certs" in w]
+    assert not [w for w in s5.warnings if "Settings → Certificates" in w]
 
     def boom(*a, **k):
         raise KeyError("x")

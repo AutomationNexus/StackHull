@@ -208,8 +208,11 @@ def run_checks(
 _FIX_LINKS = (
     ("edge.external_routes", "/settings/external-routes"),
     ("edge.running", "/settings/domain"),
+    ("edge.raw_tcp", "/settings/domain"),
+    ("edge.panel_proxy_refused", "/settings/domain"),
+    ("edge.remote_access", "/settings/remote-access"),
     ("edge.", "/settings/auth"),
-    ("certs.", "/settings/domain"),
+    ("certs.", "/settings/certificates"),
     ("storage.", "/settings/storage"),
     ("backups.", "/settings/backups"),
     ("updates.", "/settings/updates"),

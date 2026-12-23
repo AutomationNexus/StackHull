@@ -192,7 +192,7 @@ def test_a_stack_plan_that_picks_stalwart_with_no_domain_is_a_422(no_domain):
     r = start_stack(no_domain, "mail", ["stalwart"])
     assert r.status_code == 422 and r.json()["code"] == "validation_error", r.text
     assert r.json()["detail"] == {"apps": ["stalwart"]} and "Stalwart" in r.json()["message"]
-    assert "needs a domain" in r.json()["message"] and "Networking" in r.json()["message"]
+    assert "needs a domain" in r.json()["message"] and "Settings → Domain" in r.json()["message"]
     assert si.rows(no_domain.rt.db) == [] and jobs(no_domain) == 0
     assert no_domain.client().get("/api/stacks/plan").json() == {"rows": [], "job_id": None, "stack": None}
 
