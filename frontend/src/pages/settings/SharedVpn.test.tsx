@@ -301,3 +301,24 @@ test('Check for leaks queues the check and shows its log', async () => {
   expect(await screen.findByRole('log', { name: 'Log of job 21' })).toBeInTheDocument()
   expect(sent(f, 'POST /api/vpn/verify')).toBeDefined()
 })
+
+test('after a save nothing counts as unsaved, also when the server trimmed what was typed; a typed key does count', async () => {
+  const f = stubFetch({ 'GET /api/vpn': res(tunnel()), 'PUT /api/vpn': res({ ...tunnel(), changed: [] }) })
+  /** Whether the browser would ask before the tab closes. */
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  open()
+  const lan = await screen.findByLabelText(/LAN subnets/)
+  expect(asks()).toBe(false)
+  await userEvent.type(lan, ' ') // a space at the end is no change
+  expect(asks()).toBe(false)
+  await userEvent.clear(lan)
+  await userEvent.type(lan, '192.168.2.0/24 ')
+  await userEvent.type(screen.getByLabelText(/WireGuard private key/), 'k-fake-private')
+  expect(asks()).toBe(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save tunnel' }))
+  expect(await screen.findByText('Nothing changed.')).toBeInTheDocument()
+  expect(body(f)).toMatchObject({ lan_subnets: ['192.168.2.0/24'], wireguard_private_key: 'k-fake-private' })
+  expect(asks()).toBe(false)
+  await userEvent.type(screen.getByLabelText(/WireGuard private key/), 'x')
+  expect(asks()).toBe(true)
+})
