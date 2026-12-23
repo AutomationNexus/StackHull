@@ -15,9 +15,12 @@ export const adminPassword = () => process.env.HULL_E2E_ADMIN_PASSWORD ?? stateF
 /** The shell is there, with somebody signed in: the account button carries the name, and "Log out" is in its menu. */
 export const signedIn = (page: Page) => expect(page.getByRole('button', { name: /^Account: / })).toBeVisible()
 
+/** Returns when the login form is there: a page change right after the click would cancel the request, and the session
+ *  would stay. */
 export async function logOut(page: Page) {
   await page.getByRole('button', { name: /^Account: / }).click()
   await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page.getByLabel('Username')).toBeVisible()
 }
 
 /** A new login in its own context: its re-auth window is empty, and logging out leaves the shared session alone. */
