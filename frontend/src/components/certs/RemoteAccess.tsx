@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { api, type Schemas } from '../../api/client'
 import { useApi } from '../../api/useApi'
@@ -29,11 +29,14 @@ export function RemoteAccess() {
   const status = useApi<Status>('/api/edge/remote-access', { focusRefresh: true })
   const edge = useApi<Edge>('/api/settings/edge')
   if (!status.data) return status.error ? <p role="alert">{status.error}</p> : <Panel title="Status" loading>{null}</Panel>
-  const locked = (edge.data?.read_only ?? []).includes('remote_access')
-  const reason = edge.data?.read_only_reasons?.remote_access ?? 'This setting cannot change now.'
+  // Whether it may change is known only from the edge settings: until they are there the form stays locked.
+  const reason = !edge.data ? 'These settings could not be read, so nothing can change here. Press Check again.'
+    : (edge.data.read_only ?? []).includes('remote_access') ? edge.data.read_only_reasons?.remote_access ?? 'This setting cannot change now.'
+      : undefined
   return (
     <>
-      <Panel title="Status" id="remote-status" actions={<Button size="sm" busy={status.fetching} onClick={status.reload}>Check again</Button>}>
+      <Panel title="Status" id="remote-status" actions={<Button size="sm" busy={status.fetching}
+        onClick={() => { status.reload(); if (!edge.data) edge.reload() }}>Check again</Button>}>
         <span className="remote-state" aria-live="polite">
           {!status.data.enabled && <Badge dot>Off</Badge>}
           {status.data.enabled && status.data.bound && <Badge tone="ok" dot>{`Listening on ${status.data.bind}:${status.data.port}`}</Badge>}
@@ -42,7 +45,10 @@ export function RemoteAccess() {
         </span>
         {status.error && <p role="alert">{status.error}</p>}
       </Panel>
-      <Editor status={status.data} reason={locked ? reason : undefined} onSaved={status.reload} />
+      {edge.error && <p role="alert">{edge.error}</p>}
+      {edge.data || edge.error
+        ? <Editor status={status.data} reason={reason} onSaved={status.reload} />
+        : <Panel title="Listener" loading>{null}</Panel>}
       <EdgeSite status={status.data} />
     </>
   )
@@ -51,6 +57,7 @@ export function RemoteAccess() {
 function Editor({ status, reason, onSaved }: { status: Status; reason?: string; onSaved: () => void }) {
   const saved = useMemo(() => formOf(status, status.suggested_bind), [status])
   const draft = useRef<string | null>(null) // why the typed edge address can't join the list
+  const [round, setRound] = useState(0) // Discard starts the list anew, so a typed address goes too
   const locked = reason !== undefined
   const form = useSettingsForm<RemoteForm>({
     saved,
@@ -70,9 +77,10 @@ function Editor({ status, reason, onSaved }: { status: Status; reason?: string; 
       fieldErrors: (e) => byField(refused(e)),
     }],
   })
+  const discard = () => { form.discard(); draft.current = null; setRound((n) => n + 1) }
   const v = form.values
   return (
-    <SettingsForm form={form} label="Remote access settings">
+    <SettingsForm form={{ ...form, discard }} label="Remote access settings">
       <Panel title="Listener" {...form.section('remote-access')}
         description="Lets another site's edge reach this panel over your network, for a site that has no domain of its own.">
         {locked && <p className="muted" role="note">{reason}</p>}
@@ -91,7 +99,7 @@ function Editor({ status, reason, onSaved }: { status: Status; reason?: string; 
           help="Use 1024 or higher. It cannot be the panel's own port or an edge port.">
           <Input value={v.port} inputMode="numeric" disabled={locked} autoComplete="off" onChange={(e) => form.set('port', e.target.value)} />
         </SettingRow>
-        <EntryList label="Allowed edge addresses" id="edge-addresses" noun="edge address" placeholder="192.168.1.1" values={v.allow}
+        <EntryList key={round} label="Allowed edge addresses" id="edge-addresses" noun="edge address" placeholder="192.168.1.1" values={v.allow}
           check={checkUnicastV4} locked={locked} {...form.row('allow')} onChange={(x) => form.set('allow', x)}
           onProblem={(p) => { draft.current = p }}
           help="The machines allowed to connect. Anything on one of them is trusted as the edge proxy, so list dedicated edge hosts only. Every other address is dropped." />

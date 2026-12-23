@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { focusAfterRemove } from '../../lib/focusAfterRemove'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Field'
 import { SettingRow } from '../ui/SettingRow'
@@ -10,7 +11,8 @@ export const MAX_ENTRIES = 16
 /**
  * A setting that is a list of addresses or host names, edited in place and saved by the page's save bar. A typed entry
  * joins the list with Add, with Enter, or when the field is left, so it can't be forgotten on the way to Save. One
- * that can't join is reported through `onProblem`, which the page uses to hold the save back.
+ * that can't join is reported through `onProblem`, which the page uses to hold the save back; an empty field never is.
+ * To forget a typed entry (Discard), give the list a new `key`.
  */
 export function EntryList({ label, id, noun, empty, placeholder, help, values, check, locked, error, changed, onChange, onProblem }: {
   label: string
@@ -30,19 +32,37 @@ export function EntryList({ label, id, noun, empty, placeholder, help, values, c
 }) {
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const field = useRef<HTMLInputElement>(null)
   const report = (p: string | null) => {
     setProblem(p)
     onProblem?.(p)
   }
+  /** The typed entry as it would join `list`, or why it can't. */
+  const fit = (list: string[]): Checked => {
+    const r = check(draft)
+    if ('error' in r) return r
+    if (list.includes(r.value)) return { error: `${r.value} is already in the list.` }
+    if (list.length >= MAX_ENTRIES) return { error: `At most ${MAX_ENTRIES} entries.` }
+    return r
+  }
 
   function add() {
-    const r = check(draft) // nothing typed gets the same "what to enter" message as a wrong entry
-    if ('error' in r) return report(r.error)
-    if (values.includes(r.value)) return report(`${r.value} is already in the list.`)
-    if (values.length >= MAX_ENTRIES) return report(`At most ${MAX_ENTRIES} entries.`)
+    const r = fit(values)
+    // nothing typed gets the same "what to enter" message as a wrong entry, but there is nothing to lose by saving
+    if ('error' in r) return draft.trim() ? report(r.error) : setProblem(r.error)
     onChange([...values, r.value])
     setDraft('')
     report(null)
+  }
+
+  function remove(entry: string, button: HTMLElement) {
+    const left = values.filter((i) => i !== entry)
+    focusAfterRemove(button, field.current)
+    onChange(left)
+    if (!draft.trim()) return report(null)
+    // what is still typed is not in the list, so a save would go out without it
+    const r = fit(left)
+    report('error' in r ? r.error : `${r.value} is not in the list yet. Add it, or clear the field.`)
   }
 
   const shown = problem ?? error
@@ -55,7 +75,7 @@ export function EntryList({ label, id, noun, empty, placeholder, help, values, c
             <li key={x}>
               <span className="row-name row-detail">{x}</span>
               <Button size="sm" variant="ghost" aria-label={`Remove ${x}`} disabled={locked}
-                onClick={() => { onChange(values.filter((i) => i !== x)); report(null) }}>
+                onClick={(e) => remove(x, e.currentTarget)}>
                 Remove
               </Button>
             </li>
@@ -63,7 +83,7 @@ export function EntryList({ label, id, noun, empty, placeholder, help, values, c
         </ul>
         <div className="add-row">
           <label htmlFor={`${id}-new`}>{`New ${noun}`}</label>
-          <Input id={`${id}-new`} value={draft} placeholder={placeholder} disabled={locked} invalid={Boolean(shown)}
+          <Input ref={field} id={`${id}-new`} value={draft} placeholder={placeholder} disabled={locked} invalid={Boolean(shown)}
             autoComplete="off" spellCheck={false} aria-describedby={shown ? `${id}-help ${id}-error` : `${id}-help`}
             onChange={(e) => { setDraft(e.target.value); report(null) }}
             onBlur={() => { if (draft.trim()) add() }}

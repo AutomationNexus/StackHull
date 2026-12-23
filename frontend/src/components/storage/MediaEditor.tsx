@@ -1,4 +1,5 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { focusAfterRemove } from '../../lib/focusAfterRemove'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Field'
 
@@ -15,6 +16,7 @@ export function MediaEditor({ title, noun, items, onChange }: {
 }) {
   const [draft, setDraft] = useState('')
   const id = useId()
+  const field = useRef<HTMLInputElement>(null)
   const add = () => {
     const name = draft.trim()
     if (name && !items.includes(name)) onChange([...items, name])
@@ -27,13 +29,14 @@ export function MediaEditor({ title, noun, items, onChange }: {
         {items.map((x) => (
           <li key={x}>
             <span className="row-name">{x}</span>
-            <Button size="sm" variant="ghost" aria-label={`Remove ${x}`} onClick={() => onChange(items.filter((i) => i !== x))}>Remove</Button>
+            <Button size="sm" variant="ghost" aria-label={`Remove ${x}`}
+              onClick={(e) => { focusAfterRemove(e.currentTarget, field.current); onChange(items.filter((i) => i !== x)) }}>Remove</Button>
           </li>
         ))}
       </ul>
       <div className="add-row">
         <label htmlFor={id}>{`New ${noun}`}</label>
-        <Input id={id} value={draft} autoCapitalize="off" spellCheck={false} onChange={(e) => setDraft(e.target.value)}
+        <Input ref={field} id={id} value={draft} autoCapitalize="off" spellCheck={false} onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
         <Button aria-label={`Add ${noun}`} onClick={add}>Add</Button>
       </div>

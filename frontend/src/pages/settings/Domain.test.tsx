@@ -206,3 +206,43 @@ test('a failed load is an alert', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('the settings are unreadable')
   expect(screen.queryByLabelText('Domain')).toBeNull()
 })
+
+// The server refuses these switches only without a domain, so one that is on must still go off.
+test.each([['Raw TCP routes', 'raw_tcp'], ['Traefik dashboard', 'traefik_dashboard']])('without a domain a switch that is on can still be turned off: %s', async (label, key) => {
+  const f = open({ 'GET /api/settings/edge': edge({ domain: null, domain_skipped: true, [key]: true }) })
+  const box = await screen.findByRole('checkbox', { name: label })
+  expect(box).toBeChecked()
+  expect(box).toBeEnabled()
+  await userEvent.click(box)
+  expect(box).toBeDisabled() // and not on again
+  await save()
+  await screen.findByText('Saved.')
+  expect(body(f)).toEqual({ [key]: false })
+})
+
+test('Add on an empty list field does not hold the save back', async () => {
+  const f = open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add panel proxy' }))
+  expect(screen.getByRole('alert')).toHaveTextContent(/Enter an IPv4 address/)
+  await userEvent.type(screen.getByLabelText('Panel host'), 'x')
+  await save()
+  await screen.findByText('Saved.')
+  expect(body(f)).toEqual({ panel_host: 'hullx' })
+})
+
+test('a wrong entry holds the save back also after another entry is removed; Discard clears it', async () => {
+  const f = open()
+  await userEvent.type(await screen.findByLabelText('New panel proxy'), 'nope')
+  await userEvent.click(screen.getByRole('button', { name: 'Remove 192.168.1.20' }))
+  await save()
+  expect(sentCount(f, PUT)).toBe(0)
+  expect(screen.getByText(/Enter an IPv4 address/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(screen.getByLabelText('New panel proxy')).toHaveValue('')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Remove 192.168.1.20' })).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('Panel host'), 'x')
+  await save()
+  await screen.findByText('Saved.')
+  expect(body(f)).toEqual({ panel_host: 'hullx' })
+})

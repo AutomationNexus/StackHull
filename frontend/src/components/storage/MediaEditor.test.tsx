@@ -41,3 +41,11 @@ test('a duplicate add is ignored, and a blank add does nothing', async () => {
   expect(screen.getAllByText('tv')).toHaveLength(1)
   expect(spy).not.toHaveBeenCalled()
 })
+
+test('after Remove the focus is on the next Remove button, and on the field when none is left', async () => {
+  render(<Host start={['tv', 'movies']} spy={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Remove tv' }))
+  expect(screen.getByRole('button', { name: 'Remove movies' })).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  expect(screen.getByLabelText('New category')).toHaveFocus()
+})
