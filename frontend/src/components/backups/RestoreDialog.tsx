@@ -5,7 +5,7 @@ import { Button } from '../ui/Button'
 import { Field, Input, Select } from '../ui/Field'
 import { fieldErrors } from '../updates/digest'
 import { useModal } from '../useModal'
-import { keyProblem } from './VerifyKeyDialog'
+import { keyProblem } from './keyProblem'
 
 type Preview = Schemas['RestorePreview']
 

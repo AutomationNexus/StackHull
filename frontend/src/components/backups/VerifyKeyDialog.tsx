@@ -1,14 +1,9 @@
 import { useState } from 'react'
-import { ApiError, describeError, post, type Schemas } from '../../api/client'
+import { describeError, post, type Schemas } from '../../api/client'
 import { FormDialog } from '../settings/FormDialog'
 import { Field, Input } from '../ui/Field'
+import { keyProblem } from './keyProblem'
 import { fieldErrors } from '../updates/digest'
-
-/** Why an encrypted set was refused (`detail.encrypted` of the 409), or `undefined` for any other error. */
-export function keyProblem(e: unknown): 'key_required' | 'wrong_key' | undefined {
-  const why = e instanceof ApiError && e.code === 'conflict' ? e.detail?.encrypted : undefined
-  return why === 'key_required' || why === 'wrong_key' ? why : undefined
-}
 
 /** Verify a set this host has no key for. The recovery key lives in this dialog's state only and is cleared after each try. */
 export function VerifyKeyDialog({ setId, onStarted, onCancel }: {
