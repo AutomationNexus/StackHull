@@ -1,66 +1,178 @@
-/* Shell pieces: only what the shared layout classes in components.css do not already cover —
-   the page column, the sidebar head with its rail toggle, and the topbar's jobs link, events popover
-   and user menu. Tokens only; no new colour or spacing values. See docs/design-system.md. */
+/* The shell: the floating top bar (the deck) with the main menu, the drawer that holds the menu on a narrow window, the
+   way to the page (tabs, breadcrumb, settings menu), the settings hub and the Colours dialog. The deck and the drawer
+   are dark in both themes: --s1/--s2/--s3 behind white text, --n1/--n2 for what is lit. */
 
-/* The grid child: `min-width: 0` so a wide table can still scroll inside the page column. */
-.app-main { min-width: 0; }
+.app { min-height: 100vh; }
+.skip { position: fixed; top: -80px; left: 16px; z-index: 12; color: var(--accent-on); background: var(--accent-fill); }
+.skip:hover:not(:disabled) { background: var(--accent-fill); }
+.skip:focus { top: 16px; }
 
-/* Sidebar head: brand and the rail toggle. In the rail the mark stays (the container query in components.css has
-   clipped its label visually; the text is still in the accessibility tree) and the toggle sits under it, so both
-   fit the 56 px rail. */
-.sidenav-head { display: flex; align-items: center; gap: var(--sp-1); }
-.sidenav-head .brand { flex: 1; min-width: 0; margin-bottom: 0; }
-.rail-toggle { flex: none; }
-@container (max-width: 120px) {
-  .sidenav-head { flex-direction: column; justify-content: center; gap: 0; }
-  .sidenav-head .brand { flex: none; width: 100%; }
+/* The deck. The strip above it stays clear, so the page scrolls past behind a bar that floats. */
+.deck {
+  position: sticky; top: var(--deck-gap); z-index: 8; display: flex; align-items: center; gap: 18px; height: var(--deck-bar);
+  max-width: calc(var(--shell-max) - 2 * var(--shell-pad)); margin: var(--deck-gap) auto 0; padding: 0 16px 0 22px;
+  border-radius: 24px; color: #ffffff; background: var(--s2) linear-gradient(180deg, var(--s1), var(--s2)); box-shadow: 0 14px 26px rgba(4, 8, 26, 0.3);
 }
+@media (max-width: 1456px) { .deck { margin-inline: var(--shell-pad); } }
+:is(.deck, .drawer) .brand { flex: none; font-size: 24px; color: #ffffff; }
+:is(.deck, .drawer) .brand-mark { width: 30px; height: 30px; fill: var(--n1); }
+:is(.deck, .drawer-head, .mainmenu) :is(a, button):not(.popover *, dialog:not(.drawer) *):focus-visible { outline-color: #ffffff; }
 
-/* Topbar: the jobs indicator is a link to the activity page, not a button that acts. */
-.jobs {
-  display: inline-flex; align-items: center; gap: 6px; height: var(--h-ctl); padding: 0 var(--sp-2);
-  border-radius: var(--r-sm); color: var(--fg-muted); font-size: var(--fs-sm); white-space: nowrap;
+.mainmenu ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; }
+.mainmenu a {
+  position: relative; display: flex; align-items: center; color: rgba(255, 255, 255, 0.88); font-weight: 550; white-space: nowrap;
   transition: background var(--motion), color var(--motion);
 }
-.jobs:hover { background: var(--glass-2); color: var(--fg); text-decoration: none; }
+.mainmenu a:hover { color: #ffffff; background: rgba(255, 255, 255, 0.13); text-decoration: none; }
+.mainmenu a[aria-current] { color: #ffffff; background: rgba(5, 8, 24, 0.42); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
+.mainmenu svg { flex: none; width: 20px; height: 20px; transition: transform var(--motion); }
+.mainmenu a[aria-current] svg { color: var(--n1); }
+.mainmenu a:hover svg { transform: translateY(-2px); }
+.nav-badge {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill);
+  color: #ffffff; background: #c42f3b; font-size: 11px; font-weight: var(--fw-bold); line-height: 1; font-variant-numeric: tabular-nums;
+}
+.deck > .mainmenu { flex: 1; min-width: 0; }
+.deck > .mainmenu a { flex-direction: column; justify-content: center; gap: 4px; min-width: 62px; height: 58px; padding: 0 9px; border-radius: 16px; font-size: 12px; line-height: 1.2; }
+.deck > .mainmenu .nav-badge, .menu-button .nav-badge { position: absolute; top: 2px; left: calc(50% + 6px); }
 
-/* The recent-events disclosure: anchored under its toggle, solid surface so page content never shows
-   through, and it closes on Escape or its own link. */
+.deck-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.deck :is(.btn-icon, .jobs):not(.popover *, dialog *) {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 42px; width: auto; height: 42px; min-height: 42px;
+  padding: 0; border: 0; border-radius: 14px; color: #ffffff; background: rgba(255, 255, 255, 0.13); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap;
+  transition: background var(--motion);
+}
+.deck :is(.btn-icon, .jobs):not(.popover *, dialog *):hover:not(:disabled) { color: #ffffff; background: rgba(255, 255, 255, 0.24); text-decoration: none; }
+.deck :is(.btn-icon, .jobs) svg { width: 19px; height: 19px; flex: none; }
+.deck .jobs:has(> span) { padding: 0 14px; }
+.jobs-stopped { padding: 2px 8px; border-radius: var(--r-pill); color: #ffffff; background: #c42f3b; font-size: 11px; font-weight: var(--fw-bold); }
+.avatar {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; color: var(--n0); background: var(--n1) linear-gradient(120deg, var(--n1), var(--n2));
+  font-size: var(--fs-md); font-weight: 800; text-transform: uppercase;
+}
+.deck .menu-button:not(.popover *) { display: none; }
+
+/* A panel under its button in the deck: solid, in the page's own colours. */
 .popover-wrap { position: relative; display: inline-flex; }
 .popover {
-  position: absolute; top: calc(100% + var(--sp-2)); right: 0; z-index: 3;
-  width: min(340px, calc(100vw - 2 * var(--sp-4))); padding: var(--sp-2);
-  background: var(--bg-solid); border: 1px solid var(--edge-strong); border-radius: var(--r-md);
-  box-shadow: var(--shadow-2);
+  position: absolute; top: calc(100% + 14px); right: 0; z-index: 3; width: min(340px, calc(100vw - 2 * var(--shell-pad))); padding: 14px;
+  color: var(--fg); background: var(--bg-solid); border: 1px solid var(--edge-strong); border-radius: 18px; box-shadow: var(--shadow-2);
 }
 .popover p { margin: var(--sp-2) var(--sp-1); font-size: var(--fs-sm); }
 .events { list-style: none; margin: 0; padding: 0; }
 .events li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px var(--sp-2);
-  padding: 6px var(--sp-1); font-size: var(--fs-sm); border-top: 1px solid var(--edge);
+  padding: 8px var(--sp-1); font-size: var(--fs-sm); border-top: 1px solid var(--edge);
 }
 .events li:first-child { border-top: 0; }
 .event-action { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-target { grid-column: 1; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .events time { grid-column: 2; grid-row: 1; font-size: var(--fs-xs); white-space: nowrap; }
-.popover-all {
-  display: block; margin-top: var(--sp-2); padding-top: var(--sp-2); font-size: var(--fs-sm);
-  border-top: 1px solid var(--edge);
+.popover-all { display: block; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-1) 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); border-top: 1px solid var(--edge); }
+#account { width: 256px; }
+.popover .account-who { display: grid; margin: 2px 12px 10px; font-size: var(--fs-base); overflow-wrap: anywhere; }
+.account-who .muted { font-size: var(--fs-sm); }
+.account-menu { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--edge); }
+.account-menu :is(a, button) {
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 42px; padding: 0 12px; border: 0; border-radius: 12px;
+  color: var(--fg); background: none; font-size: var(--fs-base); font-weight: var(--fw-medium);
 }
+.account-menu :is(a, button):hover:not(:disabled) { background: var(--glass-2); text-decoration: none; }
+.account-menu svg { width: 18px; height: 18px; flex: none; color: var(--fg-muted); }
 
-/* User menu: name, avatar and the one visible log-out button (the e2e fixtures click it on sight). */
-.user-menu {
-  display: flex; align-items: center; gap: var(--sp-2); margin-left: var(--sp-1);
-  padding-left: var(--sp-2); border-left: 1px solid var(--edge);
+/* The page column. Beside a settings page stands the settings menu, on a wide window only. */
+.app-main { max-width: var(--shell-max); margin: 0 auto; padding: 28px var(--shell-pad) 110px; }
+.app-page { min-width: 0; }
+.app .content { width: 100%; max-width: none; margin: 0; padding: 0; }
+.content:focus-visible { outline: none; }
+.app-main.has-menu { display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: 28px; align-items: start; }
+.settings-menu {
+  position: sticky; top: calc(var(--deck-h) + 16px); max-height: calc(100vh - var(--deck-h) - 32px); overflow-y: auto; padding: 18px 12px;
+  border-radius: var(--r-card); background: var(--bg-solid); box-shadow: var(--shadow-1), var(--ring);
 }
-.user-name {
-  max-width: 140px; font-size: var(--fs-sm); font-weight: var(--fw-medium);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.settings-menu p { margin: 0; padding: 0 14px 4px; font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--fg-muted); }
+.settings-menu div + div { margin-top: 16px; }
+.settings-menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.settings-menu a { display: block; padding: 7px 14px; border-radius: 18px; font-weight: var(--fw-medium); line-height: 1.35; }
+.settings-menu a:hover { background: var(--glass-2); text-decoration: none; }
+.settings-menu a[aria-current], .settings-menu a[aria-current]:hover { color: var(--accent-on); background: var(--accent-fill) linear-gradient(120deg, var(--b1), var(--b2)); font-weight: 650; }
+
+.area-tabs { display: flex; gap: 4px; width: fit-content; max-width: 100%; margin: 0 0 20px; padding: 5px; overflow-x: auto; border-radius: var(--r-pill); background: var(--bg-solid); box-shadow: var(--shadow-1), var(--ring); }
+.area-tabs a { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: var(--r-pill); color: var(--fg-muted); font-weight: var(--fw-medium); white-space: nowrap; }
+.area-tabs a:hover { color: var(--fg); background: var(--glass-2); text-decoration: none; }
+.area-tabs a[aria-current], .area-tabs a[aria-current]:hover { color: var(--accent-on); background: var(--accent-fill) linear-gradient(120deg, var(--b1), var(--b2)); font-weight: 650; }
+.area-tabs a:focus-visible { outline-offset: -3px; }
+.area-tabs svg { flex: none; width: 16px; height: 16px; }
+
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); min-width: 0; margin: 0 0 14px; padding: 0 4px; list-style: none; font-size: var(--fs-sm); color: var(--fg-muted); }
+.crumbs li { min-width: 0; overflow-wrap: anywhere; }
+.crumbs li + li::before { content: "/"; margin-right: var(--sp-2); opacity: 0.6; }
+.crumbs a { text-decoration: underline; text-decoration-color: var(--edge-strong); text-underline-offset: 3px; }
+.crumbs [aria-current] { color: var(--fg); font-weight: var(--fw-medium); }
+
+/* Settings hub. */
+.hub-group { margin-bottom: 28px; }
+.hub-group h2 { margin: 0 0 12px; }
+.page-header .hub-search { width: 340px; max-width: 100%; margin: 0; }
+.tiles:is(.hub-tiles, .hub-hits) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 14px; margin: 0 0 14px; }
+:is(.hub-tiles, .hub-hits) a {
+  display: flex; align-items: center; gap: 14px; height: 100%; padding: 18px; border-radius: 20px; background: var(--bg-solid);
+  box-shadow: var(--shadow-1), var(--ring); text-decoration: none; transition: transform var(--motion), box-shadow var(--motion);
 }
-@media (max-width: 760px) { .user-name { display: none; } }
-/* A phone keeps the crumb readable: the jobs count and the log-out word give way to their icons; both
-   keep their aria-label, so the names do not change. */
-@media (max-width: 640px) {
-  .jobs > span:not([class]) { display: none; }
-  .logout { gap: 0; font-size: 0; }
+:is(.hub-tiles, .hub-hits) a:hover { transform: translateY(-3px); box-shadow: var(--shadow-2), var(--ring); }
+.hub-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; color: var(--accent-on); background: var(--accent-fill) linear-gradient(120deg, var(--b1), var(--b2)); }
+:is(.hub-tiles, .hub-hits) b { display: block; font-weight: var(--fw-semibold); }
+:is(.hub-tiles, .hub-hits) small { display: block; font-size: var(--fs-sm); color: var(--fg-muted); }
+.hub-hits a { display: block; padding: 14px 18px; }
+
+/* Colours dialog. A swatch carries its own data-theme and data-pal, so it shows that palette's real colours. */
+.pals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0; }
+.pals button { display: block; height: auto; min-width: 0; padding: 10px 10px 12px; border-radius: 18px; text-align: left; line-height: 1.35; white-space: normal; }
+.pals button[aria-pressed="true"] { border-color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
+.pals i { position: relative; display: block; height: 56px; margin-bottom: 10px; border-radius: 12px; background: var(--s2) linear-gradient(120deg, var(--s1), var(--s3)); }
+.pals i::after { content: ""; position: absolute; right: 9px; bottom: 9px; width: 42%; height: 15px; border-radius: 8px; background: linear-gradient(120deg, var(--n1), var(--n2)); }
+.pals b { display: block; font-weight: var(--fw-semibold); }
+.pals small { display: block; font-size: var(--fs-xs); color: var(--fg-muted); }
+
+/* The drawer: the main menu on a narrow window. The width is the one in shell/storage.ts (watchNarrow). */
+dialog.drawer {
+  inset: 0 auto 0 0; width: min(300px, 86vw); height: 100%; max-width: none; max-height: none; margin: 0; padding: 18px 14px 22px; overflow-y: auto;
+  border: 0; border-radius: 0 28px 28px 0; color: #ffffff; background: var(--s2) linear-gradient(180deg, var(--s1), var(--s2) 50%, var(--s3)); box-shadow: var(--shadow-2);
+}
+.drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; padding-left: 14px; }
+.drawer-head .btn-icon, .drawer-head .btn-icon:hover:not(:disabled) { border-radius: 14px; color: #ffffff; background: rgba(255, 255, 255, 0.13); }
+.drawer .mainmenu ul { display: grid; }
+.drawer .mainmenu a { gap: 14px; min-height: 46px; padding: 0 14px; border-radius: 15px; font-size: 15px; }
+.drawer .nav-badge { margin-left: auto; }
+
+@media (max-width: 1240px) {
+  .deck { gap: 10px; padding-left: 16px; }
+  .deck .brand .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .deck > .mainmenu ul { gap: 2px; }
+  .deck > .mainmenu a { min-width: 0; padding: 0 7px; font-size: 11px; }
+  .deck-actions { gap: 6px; }
+  .deck .jobs > span:not([class]) { display: none; }
+  .deck .jobs:not(:has(> .jobs-stopped)) { padding: 0; }
+}
+@media (max-width: 960px) {
+  .deck > .mainmenu { display: none; }
+  .deck .menu-button:not(.popover *) { display: inline-flex; }
+  .deck .brand .label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .deck .brand { font-size: 20px; }
+  .app-main.has-menu { display: block; }
+  .settings-menu { display: none; }
+}
+@media (max-width: 760px) {
+  .deck { gap: 8px; padding: 0 8px; border-radius: 20px; }
+  .deck .brand .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .deck-actions { gap: 4px; }
+  .deck :is(.jobs, .btn-icon):not(.popover *, dialog *) { min-width: 40px; }
+  /* A phone has no room for the word; the link's name still says it. */
+  .deck .jobs-stopped { width: 10px; height: 10px; padding: 0; overflow: hidden; text-indent: 20px; position: absolute; top: 4px; right: 4px; }
+  .deck .jobs:has(> span) { padding: 0; }
+  .popover { position: fixed; top: calc(var(--deck-h) + 8px); right: var(--shell-pad); }
+  .app-main { padding: 16px var(--shell-pad) 96px; }
+  .area-tabs { width: auto; }
+  .area-tabs a { flex: 1 0 auto; justify-content: center; padding: 9px 14px; }
+  .pals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

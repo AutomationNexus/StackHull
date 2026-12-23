@@ -1,5 +1,5 @@
 /* "Needs attention": everything the host is asking for, grouped Critical, Warning, Info.
-   It reads the one shell-wide `useAttention` answer (the dashboard panel and the sidebar badge read the same),
+   It reads the one shell-wide `useAttention` answer (the dashboard panel and the menu badge read the same),
    so it sends no request of its own; "Refresh" is the shared reload. Read-only: each row links to the page that
    fixes it, and nothing here changes anything. */
 import { Alert } from '../components/ui/Alert'

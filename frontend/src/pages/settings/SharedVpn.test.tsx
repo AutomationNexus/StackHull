@@ -18,7 +18,7 @@ const open = () => renderAt(<SharedVpn />, '/settings/vpn')
 const body = (f: ReturnType<typeof stubFetch>) => JSON.parse(String(sent(f, 'PUT /api/vpn')?.body))
 
 test('the screen is in the nav under Networking', () => {
-  expect(NAV).toContainEqual({ path: '/settings/vpn', label: 'Shared VPN', section: 'Networking' })
+  expect(NAV).toContainEqual({ path: '/settings/vpn', label: 'Shared VPN', section: 'Settings' })
 })
 
 test('shows the tunnel state and each member, with a joiner and a leaver named', async () => {

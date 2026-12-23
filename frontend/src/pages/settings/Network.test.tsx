@@ -36,7 +36,7 @@ const routes = (rest = {}) => ({
 const open = () => renderAt(<Network />, '/settings/network')
 
 test('the nav has a Networks & ports entry under Networking', () => {
-  expect(NAV).toContainEqual({ path: '/settings/network', label: 'Networks & ports', section: 'Networking' })
+  expect(NAV).toContainEqual({ path: '/settings/network', label: 'Networks & ports', section: 'Settings' })
 })
 
 test('fixed fields are disabled with the API reason; the derived ranges and allocations show', async () => {

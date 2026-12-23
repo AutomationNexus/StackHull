@@ -15,7 +15,7 @@ type Net = Schemas['NetworkSettingsResponse']
 type Mode = Net['values']['v6_mode']
 
 /**
- * Networking → Networks & ports (formerly Settings → Network): the default network with its save bar, the static addresses and host
+ * Settings → Networks & ports: the default network with its save bar, the static addresses and host
  * ports in use, the extra networks and the doctor's network checks, each in its own Panel.
  */
 export function Network() {

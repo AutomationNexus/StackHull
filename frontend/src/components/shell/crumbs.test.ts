@@ -1,56 +1,35 @@
 import { expect, test } from 'vitest'
+import { MAIN_NAV } from '../../nav'
 import { crumbsFor } from './crumbs'
 
-test('a nav page reads section then page, and the section crumb links to its first page', () => {
-  expect(crumbsFor('/store')).toEqual([{ label: 'Apps', to: '/apps' }, { label: 'Store' }])
-  expect(crumbsFor('/settings/domain')).toEqual([{ label: 'Networking', to: '/settings/network' }, { label: 'Domain & certs' }])
+test('a page of the main menu has no breadcrumb: the lit entry and the tabs already say where it is', () => {
+  for (const area of MAIN_NAV) for (const p of area.pages) expect(crumbsFor(p.path), p.path).toEqual([])
 })
 
-test('the renamed pages read under their new sections', () => {
-  expect(crumbsFor('/links')).toEqual([{ label: 'Apps', to: '/apps' }, { label: 'App links' }])
-  expect(crumbsFor('/audit')).toEqual([{ label: 'Operations', to: '/jobs' }, { label: 'Audit log' }])
-  expect(crumbsFor('/settings/dns')).toEqual([{ label: 'Networking', to: '/settings/network' }, { label: 'DNS' }])
-  expect(crumbsFor('/system/v1-import')).toEqual([{ label: 'System', to: '/system/self-update' }, { label: 'v1 import' }])
-})
-
-test('the dashboard is Overview and its section crumb is the dashboard itself', () => {
-  expect(crumbsFor('/')).toEqual([{ label: 'Overview', to: '/' }, { label: 'Dashboard' }])
-})
-
-test('the section crumbs land on Operations and Networking first pages', () => {
-  expect(crumbsFor('/jobs')[0]).toEqual({ label: 'Operations', to: '/jobs' })
-  expect(crumbsFor('/settings/network')[0]).toEqual({ label: 'Networking', to: '/settings/network' })
+test('a settings page leads back to the hub', () => {
+  expect(crumbsFor('/settings/dns')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'DNS' }])
+  expect(crumbsFor('/settings/domain')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'Domain & certs' }])
+  expect(crumbsFor('/system/v1-import')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'v1 import' }])
+  expect(crumbsFor('/fleet')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'Fleet' }])
 })
 
 test('a trailing slash is the same page', () => {
-  expect(crumbsFor('/system/stats/')).toEqual(crumbsFor('/system/stats'))
+  expect(crumbsFor('/system/stats/')).toEqual([])
+  expect(crumbsFor('/settings/dns/')).toEqual(crumbsFor('/settings/dns'))
 })
 
-test('an app detail page names the app', () => {
-  expect(crumbsFor('/apps/qbittorrent')).toEqual([
-    { label: 'Apps', to: '/apps' }, { label: 'App detail' }, { label: 'Qbittorrent' },
-  ])
+test('an app detail page names the app and leads back to the list', () => {
+  expect(crumbsFor('/apps/qbittorrent')).toEqual([{ label: 'Apps', to: '/apps' }, { label: 'Qbittorrent' }])
+})
+
+test('a job page leads back to the list of jobs', () => {
+  expect(crumbsFor('/jobs/12')).toEqual([{ label: 'Activity', to: '/jobs' }, { label: '12' }])
 })
 
 test('a deeper path keeps its parent page and humanises the rest', () => {
-  expect(crumbsFor('/store/custom/foo-bar')).toEqual([
-    { label: 'Apps', to: '/apps' }, { label: 'Store' }, { label: 'Custom' }, { label: 'Foo bar' },
-  ])
-})
-
-test('a job page reads Operations / Jobs / <id>, and the list is a nav page', () => {
-  expect(crumbsFor('/jobs')).toEqual([{ label: 'Operations', to: '/jobs' }, { label: 'Jobs' }])
-  expect(crumbsFor('/jobs/12')).toEqual([{ label: 'Operations', to: '/jobs' }, { label: 'Jobs' }, { label: '12' }])
+  expect(crumbsFor('/store/custom/foo-bar')).toEqual([{ label: 'Store', to: '/store' }, { label: 'Custom' }, { label: 'Foo bar' }])
 })
 
 test('an unknown path still yields crumbs', () => {
-  expect(crumbsFor('/nowhere')).toEqual([{ label: 'Overview', to: '/' }, { label: 'Nowhere' }])
-})
-
-test('the network map sits in Networking, after Networks & ports', () => {
-  expect(crumbsFor('/network/map')).toEqual([{ label: 'Networking', to: '/settings/network' }, { label: 'Network map' }])
-})
-
-test('the logs page reads Operations / Logs, straight after Jobs', () => {
-  expect(crumbsFor('/logs')).toEqual([{ label: 'Operations', to: '/jobs' }, { label: 'Logs' }])
+  expect(crumbsFor('/nowhere')).toEqual([{ label: 'Dashboard', to: '/' }, { label: 'Nowhere' }])
 })

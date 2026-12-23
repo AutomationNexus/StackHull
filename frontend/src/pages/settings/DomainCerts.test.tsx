@@ -65,7 +65,7 @@ test('the Remote access card follows Panel hosts and shows the listener status',
 })
 
 test('the nav has a Domain & certs entry', () => {
-  expect(NAV).toContainEqual({ path: '/settings/domain', label: 'Domain & certs', section: 'Networking' })
+  expect(NAV).toContainEqual({ path: '/settings/domain', label: 'Domain & certs', section: 'Settings' })
 })
 
 test('the page lists a certificate with a Staging badge, expiry and days left', async () => {

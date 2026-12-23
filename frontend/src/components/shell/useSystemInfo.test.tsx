@@ -12,15 +12,13 @@ import { SYSTEM_INFO_INTERVAL_MS, SystemInfoProvider, useSystemInfo } from '../.
 import { Dashboard } from '../../pages/Dashboard'
 import { auth } from '../../test/render'
 import { res, stubFetch } from '../../test/helpers'
+import { themeControl } from '../../test/theme'
 import { Topbar } from './Topbar'
-import type { ThemeControl } from './useTheme'
 
 const info = (version: string) => ({
   apps_installed: 1, jobs_interrupted: 0, jobs_running: 0,
   listeners: {}, network: {}, state_dir: '/var/lib/hull', version,
 })
-
-const theme: ThemeControl = { theme: 'dark', setTheme: vi.fn(), toggle: vi.fn() }
 
 function Mounted({ status = 'authed', children }: { status?: AuthStatus; children: ReactNode }) {
   return (
@@ -184,7 +182,7 @@ describe('useSystemInfo', () => {
       <Mounted>
         <AttentionProvider>
           <MemoryRouter>
-            <Topbar username="admin" onLogout={vi.fn()} theme={theme} onOpenPalette={vi.fn()} />
+            <Topbar look={themeControl()} fleet={false} menuOpen={false} onOpenMenu={vi.fn()} onOpenPalette={vi.fn()} />
             <Dashboard />
           </MemoryRouter>
         </AttentionProvider>

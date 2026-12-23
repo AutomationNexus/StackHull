@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { api, type Schemas } from '../../api/client'
 import { useAuth } from '../../auth/context'
 import { Brand } from '../../components/Brand'
+import { useTheme } from '../../components/shell/useTheme'
 import { ServerUnreachable } from '../../components/ServerUnreachable'
 import { CircleCheck } from '../../components/ui/icons'
 import { PRODUCT_NAME } from '../../lib/brand'
@@ -14,6 +15,7 @@ import { newShared, STEPS, type SetupStatus, type WizardStep } from './steps'
  * after a reload. The rail's items are exactly the step titles; the done state is an icon with a label.
  */
 export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
+  useTheme() // the look saved in this browser; the wizard has no shell to set it
   const { status, error } = useAuth()
   const navigate = useNavigate()
   const [shared] = useState(newShared)

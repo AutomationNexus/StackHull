@@ -57,7 +57,8 @@ def test_the_panel_and_the_package_share_every_name():
     assert consts["DNS_OWNER"] == naming.DNS_OWNER
 
     storage = _storage(text, consts)
-    assert set(storage) == {"theme", "nav", "appsView"}
+    assert set(storage) == {"theme", "palette", "motion", "appsView"}
     assert storage["theme"] == f"{naming.TAG}.theme"
-    assert storage["nav"] == f"{naming.TAG}.nav"
+    assert storage["palette"] == f"{naming.TAG}.palette"
+    assert storage["motion"] == f"{naming.TAG}.motion"
     assert storage["appsView"] == f"{naming.TAG}.dashboard.apps-view"

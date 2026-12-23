@@ -249,8 +249,8 @@ test('an app that needs a domain cannot be confirmed: the button is off, with th
   showRouted(noDomain({ mode: 'domain', allowed: ['domain'], needs_domain: true }))
   expect(confirmInstall()).toBeDisabled()
   // the description is computed with spaces around the inline link, hence the pattern
-  expect(confirmInstall()).toHaveAccessibleDescription(/^Needs a domain: set a domain in Networking, Domain & certs ?\.$/)
-  const link = screen.getByRole('link', { name: 'set a domain in Networking, Domain & certs' })
+  expect(confirmInstall()).toHaveAccessibleDescription(/^Needs a domain: set a domain in Settings, Domain & certs ?\.$/)
+  const link = screen.getByRole('link', { name: 'set a domain in Settings, Domain & certs' })
   expect(link).toHaveAttribute('href', '/settings/domain')
   await userEvent.click(confirmInstall())
   expect(sent(f, 'POST /api/apps/plex/install')).toBeUndefined()
@@ -262,7 +262,7 @@ test('when another exposure is allowed the reason points at Advanced, and choosi
   const f = stubFetch({ 'POST /api/apps/plex/install': res({ job_id: 2 }, 202) })
   const { onStarted } = showRouted(noDomain({ mode: 'domain', allowed: ['domain', 'internal'], needs_domain: true }))
   expect(confirmInstall()).toHaveAccessibleDescription(
-    /^Needs a domain: set a domain in Networking, Domain & certs ?, or choose another exposure under Advanced\.$/)
+    /^Needs a domain: set a domain in Settings, Domain & certs ?, or choose another exposure under Advanced\.$/)
   await userEvent.click(screen.getByText('Advanced'))
   expect(screen.getByLabelText('Exposure')).toHaveValue('domain')
   await userEvent.selectOptions(screen.getByLabelText('Exposure'), 'internal')
