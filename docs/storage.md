@@ -114,8 +114,10 @@ The app sees the new folder as its whole `/homeserver/data`, so keep the same la
 
 - **Hardlinks do not work across two folders.** An app with its own data source cannot hardlink to
   files in `data_root`. Do not split a download client and its Arr apps this way.
-- **Leave SABnzbd and cross-seed on `data_root`.** StackHull prepares their folders there, whatever
-  their data source says.
+- **Keep SABnzbd and cross-seed with the apps they work with.** StackHull creates their folders
+  (`usenet/complete` and `usenet/incomplete`, `cross-seeds`) in their own data source when they have
+  one. But the Arr apps look for SABnzbd's finished downloads in their own folder, and cross-seed can
+  only hardlink to torrents in its own, so a split stops imports and hardlinks.
 
 ### Move a root
 

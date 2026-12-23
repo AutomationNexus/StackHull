@@ -74,7 +74,7 @@ def test_without_images_the_g1_render_would_keep_0155(rt):
     assert (ref["tag"], ref["digest"]) == ("v0.15.5", D015)
 
 
-def test_the_cutover_renders_the_pinned_1_2_4_and_the_rollback_the_recorded_0155(rt, monkeypatch):
+def test_the_cutover_renders_the_pinned_1_3_2_and_the_rollback_the_recorded_0155(rt, monkeypatch):
     ctx = StubCtx(rt)
     ctx.job_id, ctx.locked = 7, lambda *names: __import__("contextlib").nullcontext()
     recorded = steps.running_images(rt)
@@ -85,7 +85,7 @@ def test_the_cutover_renders_the_pinned_1_2_4_and_the_rollback_the_recorded_0155
     assert kw["installing"] is True
     ref, compose = render(rt, kw["images"])  # the arguments P4 passed, through the real _prepare
     want = digest(REPO, rt.registry.get_generation("stalwart", 1).containers.main.tag)
-    assert ref["tag"] == "v1.2.4" and ref["digest"] == want and ref["repo"] == REPO
+    assert ref["tag"] == "v1.3.2" and ref["digest"] == want and ref["repo"] == REPO
     assert f"{REPO}@{want}" in compose and D015 not in compose
 
     seen.clear()

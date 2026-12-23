@@ -237,8 +237,8 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 
 ## Stalwart Exchange and role permissions
 
-- **`hull doctor` says `apps.stalwart_exchange` warns.** Stalwart 1.2 runs with stale role permissions (the step never
-  ran, failed, or last ran for an older 1.2.x release than the one now running): run `hull redeploy stalwart`; if it keeps failing, add the permissions by hand (see
+- **`hull doctor` says `apps.stalwart_exchange` warns.** Stalwart runs with stale role permissions (the step never
+  ran, failed, or last ran for an older release than the one now running): run `hull redeploy stalwart`; if it keeps failing, add the permissions by hand (see
   `docs/operator/mail-exchange.md`). The activity log row `hook.stalwart.role_migration_failed` has the attempt count
   and reason; a reconcile does not retry for an hour (up to a day after repeated failures).
 - **`hull stalwart exchange enable` fails with the role text.** The roles are old and Stalwart refused the read: nothing

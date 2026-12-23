@@ -18,7 +18,7 @@ from stackhull.core.paths import StatePaths
 from stackhull.core.settings import Settings
 from stackhull.lifecycle.alloc import desired_binds
 from stackhull.lifecycle.redeploy import LifecycleError, app_declared_mounts, mount_consumers
-from stackhull.render.compose import RenderContext, RenderError, app_folders, render_app
+from stackhull.render.compose import RenderContext, RenderError, app_folders, data_dir, render_app
 from stackhull.render.files import load_templates
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
@@ -206,6 +206,22 @@ def test_the_folders_are_the_binds_the_render_makes(app):
     borrowed = {mf.target for spec in m.all_containers.values() for mf in spec.mounts_from}
     roots = ("/srv/stackhull/config", NAS_ROOT)
     assert {b for b in bound if b[1].startswith(roots) and b[0] not in borrowed} == got
+
+
+@pytest.mark.parametrize("own", [False, True])
+@pytest.mark.parametrize("app", sorted(p.parent.name for p in BUNDLED.glob("*/app.yml")))
+def test_a_hooks_data_dir_is_the_bind_the_render_makes(app, own):
+    m = load_manifest(BUNDLED / app / "app.yml")
+    data = [mo.target for mo in m.containers.main.mounts if mo.kind == "data"]
+    mounts = {f"app:{app}:main:{t}": requirement(path=LOCAL_VOLUME) for t in data} if own else None
+    _m, compose = render(app, mounts)
+    bound = [v["source"] for v in compose["services"][app].get("volumes", []) if v["target"] in data]
+    assert data_dir(m, settings(mounts).paths) == (bound[0] if bound else None)
+
+
+def test_a_hooks_data_dir_never_falls_back_when_the_declaration_names_no_path():
+    m = load_manifest(BUNDLED / "immich" / "app.yml")
+    assert data_dir(m, settings({IMMICH_DATA: requirement()}).paths) is None
 
 
 def test_a_declared_source_is_the_folder_shown_and_marked():

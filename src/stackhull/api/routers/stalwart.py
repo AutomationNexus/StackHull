@@ -1,4 +1,4 @@
-"""``/api/stalwart/upgrade``: the 0.15.5 -> 1.2.x upgrade.
+"""``/api/stalwart/upgrade``: the 0.15.5 -> 1.3.x upgrade.
 
 Deprecated aliases of ``/api/apps/stalwart/generation-upgrade*`` (``generation_upgrade``): they share
 its code and keep their response shapes, so the current frontend works unchanged.

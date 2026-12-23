@@ -5,8 +5,9 @@ Notes
 Expected, unverified (not yet proven on the pinned image; sources: the SFTPGo ``sqlite`` provider schema
 in ``internal/dataprovider/sqlcommon.go``): ``users.username`` / ``users.home_dir`` and ``folders.name`` /
 ``folders.path`` hold the stored paths. v1 mounted the whole storage root at ``/homeserver``; StackHull mounts only
-``data_root`` at ``/homeserver/data``, so a stored path resolves only under ``/homeserver/data`` and only when
-the adopted ``data_root`` is v1's ``<storage_root>/data``. The hook is read-only and never prints a path's contents.
+the app's data source (``data_root`` unless it declares its own) at ``/homeserver/data``, so a stored path resolves
+only under ``/homeserver/data`` and only when that source is v1's ``<storage_root>/data``. The hook is read-only and
+never prints a path's contents.
 """
 
 from __future__ import annotations
@@ -30,14 +31,16 @@ def _ok(path):
 
 
 def adopt(ctx, v1):
-    """Read-only: fail when a stored home or folder path is outside ``/homeserver/data`` or ``data_root`` moved."""
+    """Read-only: fail when a stored home or folder path is outside ``/homeserver/data`` or its host folder moved."""
     try:
         rows = [*ctx.files.sqlite_query("config", DB, _USERS), *ctx.files.sqlite_query("config", DB, _FOLDERS)]
     except Exception as exc:  # an unreadable store must stop the cutover, not pass it
         raise LinkFailed(f"SFTPGo's {DB} cannot be read ({type(exc).__name__}); the stored paths are unchecked") from None
     home = next((m.get("Source") for m in v1.inspect.get("Mounts") or [] if m.get("Destination") == "/homeserver"), None)
-    if home and ctx.settings.data_root.rstrip("/") != f"{home}/data".rstrip("/"):
-        raise LinkFailed(f"data_root {ctx.settings.data_root} is not v1's {home}/data: every stored path would stop resolving")
+    source = ctx.paths.data_dir or ""
+    if home and source.rstrip("/") != f"{home}/data".rstrip("/"):
+        what = "data_root" if source == ctx.settings.data_root else "sftpgo's own data source"
+        raise LinkFailed(f"{what} {source} is not v1's {home}/data: every stored path would stop resolving")
     bad = sorted({f"{name}: {path}" for name, path in rows if path and not _ok(str(path))})
     if bad:
         raise LinkFailed(f"{len(bad)} stored path(s) would stop resolving ({'; '.join(bad[:5])}). {HINT}")

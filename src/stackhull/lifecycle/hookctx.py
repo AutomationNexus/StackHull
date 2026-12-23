@@ -42,6 +42,7 @@ from stackhull.links import kept
 from stackhull.links.capabilities import alias_of, parse_provides
 from stackhull.render.compose import adopted as adopted_refs
 from stackhull.render.compose import config_dir as render_config_dir
+from stackhull.render.compose import data_dir as render_data_dir
 from stackhull.render.files import load_templates, open_network, render_text, template_context
 
 READ_ONLY_MODES = ("adopt", "check")
@@ -110,10 +111,15 @@ class InstalledView:
 
 @dataclass(frozen=True)
 class PathsView:
-    """``config_dir`` is the host source of the main container's first ``config`` mount."""
+    """``config_dir`` is the host source of the main container's first ``config`` mount, ``data_dir`` of its ``data`` mount.
+
+    ``data_dir`` is the app's own data source when one is declared, else ``data_root``; a hook that makes or checks
+    a folder of the data tree uses it, not ``settings.data_root``.
+    """
 
     stack_files: Path
     config_dir: Path | None
+    data_dir: str | None = None
 
 
 @dataclass(frozen=True)
@@ -997,7 +1003,8 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     live = running(rt, m)  # the ports its main listens on now
     m = vpn.effective(m, options)  # as rendered: the shared VPN's fixed alternate ports
     cfg = render_config_dir(m, s.paths.config_root, dict(options))
-    paths = PathsView(rt.paths.stacks / app_id / "files", Path(cfg) if cfg else None)
+    paths = PathsView(rt.paths.stacks / app_id / "files", Path(cfg) if cfg else None,
+                      render_data_dir(m, s.paths))  # fmt: skip
     from stackhull.lifecycle.edge import app_fqdn, route_domain  # edge imports the lifecycle
 
     dep = records.active_deployment(rt.db, app_id)
