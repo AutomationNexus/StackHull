@@ -28,6 +28,8 @@ test('@fake-only the install dialog offers no LAN port for an app with no login 
   await page.getByRole('button', { name: /^Install maintainerr$/i }).click()
   const dialog = page.getByRole('dialog', { name: 'Install summary' })
   await expect(dialog.getByRole('button', { name: 'Confirm install' })).toBeEnabled()
+  await expect(dialog.getByText('Behind the StackHull sign-in', { exact: true })).toBeVisible()
+  await dialog.getByText('Details', { exact: true }).click()
   await expect(dialog.getByText('Mode: sso')).toBeVisible() // no login note: there is no own login to move to
   await expect(dialog.getByText(NO_LOGIN)).toHaveCount(0)
   await dialog.getByText('Advanced').click()

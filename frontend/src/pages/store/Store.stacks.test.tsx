@@ -38,15 +38,15 @@ test('the panels carry the stack titles and blurbs in the order /api/stacks give
   const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
   expect(titles.filter((t) => t === 'Media servers' || t === 'Management')).toEqual(['Media servers', 'Management'])
   expect(within(screen.getByRole('region', { name: 'Management' })).getByText('Management blurb.')).toBeInTheDocument()
-  const picker = screen.getByRole('combobox', { name: 'Filter by stack' })
-  expect([...picker.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['All stacks', 'Media servers', 'Management', 'Custom'])
+  const picker = screen.getByRole('group', { name: 'Filter by stack' })
+  expect(within(picker).getAllByRole('button').map((o) => o.textContent)).toEqual(['All stacks', 'Media servers', 'Management', 'Custom'])
 })
 
 test('the stack filter narrows the panels by stack title', async () => {
   withStacks()
   renderAt(<Store />, '/store')
   await screen.findByRole('region', { name: 'Management' })
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by stack' }), 'Management')
+  await userEvent.click(within(screen.getByRole('group', { name: 'Filter by stack' })).getByRole('button', { name: 'Management' }))
   expect(screen.getByRole('region', { name: 'Management' })).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Media servers' })).toBeNull()
   expect(screen.getByText('2 of 4 apps')).toBeInTheDocument()
@@ -58,7 +58,7 @@ test('a failed /api/stacks falls back to the group id and offers no Install stac
   expect(await screen.findByRole('region', { name: 'manage' })).toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'media' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Install stack/ })).toBeNull()
-  expect(screen.getByRole('combobox', { name: 'Filter by stack' })).toHaveDisplayValue('All stacks')
+  expect(within(screen.getByRole('group', { name: 'Filter by stack' })).getByRole('button', { pressed: true })).toHaveTextContent('All stacks')
   expect(screen.getByRole('button', { name: 'Install heimdall' })).toBeInTheDocument()
 })
 

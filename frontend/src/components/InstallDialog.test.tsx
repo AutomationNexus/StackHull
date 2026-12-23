@@ -52,6 +52,33 @@ test('renders the five sections from the preview', () => {
     'src', '/api/apps/plex/icon')
 })
 
+test('the exact lists are folded; what must be read or answered before the click is not', () => {
+  show({
+    exposure: { mode: 'lan', allowed: ['lan'], url: 'http://host:32400', lan_risks: ['no_login'], lan_risk_messages: { no_login: 'Anyone can open it.' } },
+    route_takeovers: ['plex'],
+    port_conflicts: [{ container: 'main', container_port: 1, host_port: 1, proto: 'tcp', family: 'v4', host_ip: '0.0.0.0', kind: 'app', holder: 'x',
+      message: '1/tcp is taken', resolution: 'moved', move_to: 2, next_free: null }],
+  })
+  const folded = (el: Element) => el.closest('details') !== null
+  expect(folded(screen.getByRole('heading', { name: 'Requires' }))).toBe(true)
+  expect(folded(screen.getByText('Anyone can open it.'))).toBe(false)
+  expect(folded(screen.getByRole('list', { name: 'Port clashes' }))).toBe(false)
+  expect(folded(screen.getByLabelText(/Replace external route/))).toBe(false)
+  expect(folded(screen.getByLabelText('Plex claim token'))).toBe(false)
+  // the button is outside the part that scrolls, so it is always in view
+  expect(screen.getByRole('button', { name: 'Confirm install' }).closest('.dlg-body')).toBeNull()
+})
+
+test('on a LAN port an app with its own login is not said to be behind the StackHull sign-in', () => {
+  show({
+    exposure: { mode: 'lan', allowed: ['lan'], url: 'http://host:32400', own_login: true },
+    auth: { mode: 'sso', allowed: ['sso'], bypass_paths: [] },
+  })
+  const facts = screen.getByRole('list', { name: 'At a glance' })
+  expect(facts).toHaveTextContent('Uses its own login')
+  expect(facts).not.toHaveTextContent(/behind (the )?StackHull sign-in/i)
+})
+
 test('a manifest install note is shown as an advisory line', () => {
   show({ install_note: 'Immich needs about 2 GB of RAM.' })
   expect(screen.getByRole('note')).toHaveTextContent('Immich needs about 2 GB of RAM.')
