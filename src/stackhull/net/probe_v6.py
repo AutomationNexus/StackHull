@@ -62,12 +62,18 @@ print(json.dumps(out))
 _KEYS = {"libc": str, "v6_addrs": int, "v4_addrs": int, "egress": bool, "egress_v4": bool}
 _ERROR = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,59}")
 _TARGET = re.compile(r"[A-Za-z0-9.-]{1,253}:\d{1,5}")
+_V4_LABEL = re.compile(r"\d*|0[xX][0-9a-fA-F]*")  # a last label like this makes the name an IPv4 address to inet_aton
 
 
 def target_error(value: str) -> str | None:
-    """Return why ``value`` cannot be saved as ``network.probe_target``, or ``None`` when a probe can use it."""
-    if _TARGET.fullmatch(value) is None or not 1 <= int(value.rpartition(":")[2]) <= 65535:
-        return "must be host:port (a name or an IPv4 address, and a port from 1 to 65535)"
+    """Return why ``value`` cannot be saved as ``network.probe_target``, or ``None`` when a probe can use it.
+
+    An IPv4 address, in any spelling, is refused: it has no AAAA record, so the IPv6 check could never pass.
+    """
+    host, _, port = value.rpartition(":")
+    if (_TARGET.fullmatch(value) is None or not 1 <= int(port) <= 65535
+            or _V4_LABEL.fullmatch(host.removesuffix(".").rpartition(".")[2])):  # fmt: skip
+        return "must be host:port (a host name with an IPv6 address, not an IPv4 address, and a port from 1 to 65535)"
     return None
 
 

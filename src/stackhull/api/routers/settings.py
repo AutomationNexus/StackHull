@@ -24,6 +24,8 @@ from stackhull.core.settings import AUTH_CAPS, GROUPS, RemoteAccessSettings
 from stackhull.docker.controller import DockerUnavailable
 from stackhull.lifecycle import media_needs, records
 from stackhull.lifecycle.edge import edge_apps
+from stackhull.net.ipam import gateway_for
+from stackhull.net.network import _live_pools
 from stackhull.net.probe_v6 import target_error
 from stackhull.render.traefik import EdgeRenderError, check_raw_route_ports
 from stackhull.storage import layout_job as _layout_job  # noqa: F401  (registers the kind)
@@ -80,6 +82,23 @@ def own_route_reasons(group: str) -> dict[str, str]:
 def read_only_fields(rt: Any, group: str) -> list[str]:
     """Fields of ``group`` the generic PUT can't change right now: the read-only ones and the own-route ones."""
     return [*read_only_reasons(rt, group), *own_route_reasons(group)]
+
+
+def _gateway_corrections(rt: Any, patch: dict[str, Any], net: Any) -> set[str]:
+    """Return the gateway fields whose new value is the live network's own gateway (null means the default one).
+
+    A wrong value stored before the fields were locked can be put right this way; nothing else unlocks. Without an
+    answer from Docker, or without a live pool for the stored subnet, the fields stay locked.
+    """
+    asked = [(f, s) for f, s in (("v4_gateway", net.v4_subnet), ("v6_gateway", net.v6_subnet)) if f in patch and s]
+    if not asked:
+        return set()
+    try:
+        live = rt.docker.network_inspect(net.name)
+    except DockerUnavailable:
+        return set()
+    gateways = {str(subnet): str(gateway) for subnet, gateway, _ in _live_pools(live or {})}
+    return {f for f, subnet in asked if gateways.get(str(subnet)) == str(patch[f] or gateway_for(subnet))}
 
 
 def _mounts_patch_is_safe(rt: Any, patch: dict[str, Any]) -> bool:
@@ -314,6 +333,8 @@ def _routes(group: str) -> None:
         locked = set(read_only_fields(rt, group))
         if group == "paths" and "mounts" in patch and _mounts_patch_is_safe(rt, patch):
             locked.discard("mounts")  # an app bind for a not-installed app is not a root change
+        if group == "network":
+            locked -= _gateway_corrections(rt, patch, current)
         blocked = sorted(k for k, v in patch.items() if k in locked and v != now[k])
         if blocked:
             elsewhere = [why for k, why in own_route_reasons(group).items() if k in blocked]
