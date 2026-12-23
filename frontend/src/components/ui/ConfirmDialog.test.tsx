@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { ApiError } from '../../api/client'
@@ -34,4 +34,24 @@ test('with a phrase the action waits for the typed word', async () => {
   await userEvent.type(screen.getByRole('textbox'), 'erase')
   await userEvent.click(screen.getByRole('button', { name: 'Erase' }))
   expect(onConfirm).toHaveBeenCalledTimes(1)
+})
+
+test.each([undefined, 'erase'])('while the action runs it can not be closed, so the outcome is seen (phrase: %s)', async (phrase) => {
+  let fail: (e: Error) => void = () => undefined
+  const onCancel = vi.fn()
+  render(<ConfirmDialog title="Erase?" confirmLabel="Erase" phrase={phrase} onCancel={onCancel}
+    onConfirm={() => new Promise<void>((_, reject) => { fail = reject })} />)
+  if (phrase) await userEvent.type(screen.getByRole('textbox'), phrase)
+  await userEvent.click(screen.getByRole('button', { name: 'Erase' }))
+  const box = screen.getByRole<HTMLDialogElement>('dialog')
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  expect(fireEvent(box, new Event('cancel', { cancelable: true }))).toBe(false) // Escape is refused
+  box.removeAttribute('open') // a second Escape closes it whatever the page says
+  fireEvent(box, new Event('close'))
+  expect(box.open).toBe(true)
+  expect(onCancel).not.toHaveBeenCalled()
+  fail(new ApiError(409, 'conflict', 'A job is running.'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('A job is running.')
+  fireEvent(box, new Event('cancel', { cancelable: true }))
+  expect(onCancel).toHaveBeenCalledTimes(1)
 })
