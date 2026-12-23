@@ -49,10 +49,20 @@ def test_a_1_2_marker_on_a_1_2_4_host_warns_until_the_1_2_4_step_ran(pilot, monk
     assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
 
 
-@pytest.mark.parametrize("tag", ["v1.2.4", "v1.2.5", "v1.3.0"])
-def test_a_1_2_4_marker_is_current_on_that_release_and_later_ones(pilot, monkeypatch, tag):
+@pytest.mark.parametrize("old", ["1.2", "1.2.4"])
+def test_an_older_marker_on_a_1_3_2_host_warns_until_the_1_3_0_step_ran(pilot, monkeypatch, old):
     env = pilot("stalwart")
-    existing(env, monkeypatch, tag=tag, marker="1.2.4")
+    existing(env, monkeypatch, tag="v1.3.2", marker=old)
+    res = chk.check_stalwart_exchange(ctx(env))
+    assert res.status == "warn" and res.data == {"marker": old, "needs": "1.3.0"}
+    seed_marker(env, "1.3.0")
+    assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
+
+
+@pytest.mark.parametrize(("tag", "mark"), [("v1.2.4", "1.2.4"), ("v1.2.5", "1.2.4"), ("v1.3.2", "1.3.0")])
+def test_a_marker_is_current_on_its_release_and_later_ones_that_add_nothing(pilot, monkeypatch, tag, mark):
+    env = pilot("stalwart")
+    existing(env, monkeypatch, tag=tag, marker=mark)
     assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
 
 
@@ -62,8 +72,8 @@ def test_a_host_whose_tag_cannot_be_read_says_the_needed_step_is_unknown(pilot, 
     existing(env, monkeypatch, tag="not-a-release", marker="1.2")
     res = chk.check_stalwart_exchange(ctx(env))
     assert res.status == "warn" and res.data == {"marker": "1.2", "needs": "unknown"}
-    assert "unknown" in res.summary and "1.2.4" not in res.summary and "hull redeploy stalwart" in res.hint
-    seed_marker(env, "1.2.4")  # the newest known step: current whatever release runs
+    assert "unknown" in res.summary and "1.3.0" not in res.summary and "hull redeploy stalwart" in res.hint
+    seed_marker(env, "1.3.0")  # the newest known step: current whatever release runs
     assert chk.check_stalwart_exchange(ctx(env)).status == "ok"
 
 

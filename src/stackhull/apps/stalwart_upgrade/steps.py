@@ -250,7 +250,7 @@ def guard_macros(mod: Any, opt: Path, refusals: list[str], log: Any = None) -> N
 
     ``%{env:...}%`` refuses. ``%{file:PATH}%`` reads only a PATH under ``/opt/stalwart``, from the work copy ``opt``,
     and only when its real path stays inside that copy. A certificate file under ``/opt/certs`` (the two StackHull-managed
-    ones or a leftover from v1) is skipped: the 1.2.x ``configure`` installs the StackHull certificate itself. Every refusal is appended to ``refusals``; the
+    ones or a leftover from v1) is skipped: the 1.3.x ``configure`` installs the StackHull certificate itself. Every refusal is appended to ``refusals``; the
     upstream code then skips that value, and ``p2_convert`` fails before the cutover.
     """
     base = opt.resolve()
@@ -278,8 +278,8 @@ def guard_macros(mod: Any, opt: Path, refusals: list[str], log: Any = None) -> N
                 return nested or ""
             verdict = classify_macro(kind, arg)
             if verdict == "skip":
-                errors.append("a certificate file in the StackHull certificate mount; the 1.2.x configure replaces it")
-                log(f"skipped a certificate macro ({PurePosixPath(arg).name}): the 1.2.x configure installs the "
+                errors.append("a certificate file in the StackHull certificate mount; the 1.3.x configure replaces it")
+                log(f"skipped a certificate macro ({PurePosixPath(arg).name}): the 1.3.x configure installs the "
                     "StackHull certificate")  # fmt: skip
                 return ""
             if verdict != "ok":
@@ -538,7 +538,7 @@ def log_tail(ctx: Any, tool: str, res: Any) -> None:
 
 
 def p3_migrate(ctx: Any, d: Dirs) -> None:
-    """Run ``stalwart-migrate`` from the 0.16 copy into ``g1/etc`` and ``g1/data``; fix the store path for 1.2.x."""
+    """Run ``stalwart-migrate`` from the 0.16 copy into ``g1/etc`` and ``g1/data``; fix the store path for 1.3.x."""
     rt = ctx.runtime
     shutil.rmtree(d.g1, ignore_errors=True)
     shutil.rmtree(d.state, ignore_errors=True)
@@ -566,7 +566,7 @@ def p3_migrate(ctx: Any, d: Dirs) -> None:
     if not target.is_file():
         raise UpgradeError("stalwart-migrate wrote no config.json")
     text = target.read_text(encoding="utf-8").replace("/var/lib/stalwart-v1", "/var/lib/stalwart")
-    target.write_text(text, encoding="utf-8")  # the 1.2.x container mounts g1/data at /var/lib/stalwart
+    target.write_text(text, encoding="utf-8")  # the 1.3.x container mounts g1/data at /var/lib/stalwart
 
 
 def running_images(rt: Any) -> dict[str, dict[str, Any]]:
@@ -584,7 +584,7 @@ def cutover_images(rt: Any) -> dict[str, dict[str, str]]:
     """Return the generation-1 manifest's pinned refs (repo, tag, the digest of that tag) for every container.
 
     P4 passes them as ``images=``: without them ``_pin_or_running`` keeps the running 0.15.5 tag and digest of a
-    container with an ``update:`` block in the same repository, so the 1.2.x manifest would render 0.15.5.
+    container with an ``update:`` block in the same repository, so the 1.3.x manifest would render 0.15.5.
     """
     m = rt.registry.get_generation(APP, 1)
     return {key: {"repo": spec.image, "tag": spec.tag, "digest": rt.images.resolve(spec.image, spec.tag).digest}
@@ -592,7 +592,7 @@ def cutover_images(rt: Any) -> dict[str, dict[str, str]]:
 
 
 def p4_cutover(ctx: Any, images: dict[str, dict[str, str]]) -> None:
-    """Record generation 1 and deploy the 1.2.x manifest: its ``configure`` and the StackHull admin."""
+    """Record generation 1 and deploy the 1.3.x manifest: its ``configure`` and the StackHull admin."""
     from stackhull.lifecycle import redeploy
 
     generations.set_generation(ctx.runtime.db, APP, 1, job_id=str(ctx.job_id))
@@ -602,7 +602,7 @@ def p4_cutover(ctx: Any, images: dict[str, dict[str, str]]) -> None:
 
 
 def _cert_expected(rt: Any) -> bool:
-    """Whether a StackHull certificate exists for the app, so a 1.2.x render carries the ``/opt/certs`` mount.
+    """Whether a StackHull certificate exists for the app, so a 1.3.x render carries the ``/opt/certs`` mount.
 
     A host that never issued a certificate has no mount to require: its mail TLS is not managed here, and the
     upgrade must not roll back over it (the gate's fresh host, 2026-12-07).
@@ -629,10 +629,10 @@ def p5_verify(ctx: Any, password: str, expect: dict[str, Any]) -> list[str]:
     mounts = (rt.docker.inspect_container(MAIN) or {}).get("Mounts") or []
     src = next((m.get("Source") for m in mounts if m.get("Destination") == "/opt/certs"), None)
     cert = _cert_expected(rt)
-    problems = [] if src or not cert else ["the 1.2.x container has no /opt/certs mount: the StackHull certificate is not served"]  # fmt: skip
+    problems = [] if src or not cert else ["the 1.3.x container has no /opt/certs mount: the StackHull certificate is not served"]  # fmt: skip
     pem = Path(src) / "current" / "fullchain.pem" if src else None
     if src and cert and (pem is None or not pem.is_file()):
-        problems.append("the 1.2.x container mounts /opt/certs but its fullchain.pem is missing")
+        problems.append("the 1.3.x container mounts /opt/certs but its fullchain.pem is missing")
     problems += _verify_g1(rt, f"http://{ip}:8080", mail_domain(rt), password, expect,
                            pem if cert else None, ctx.log)  # fmt: skip
     rep = reconcile.sync(ctx, {"provider": APP}, lock=False)
@@ -691,7 +691,7 @@ def rollback_after(ctx: Any, d: Dirs, set_id: str, locks: tuple[str, ...], image
     """Rollback after the cutover, only through ``backup.restore`` of the P1 snapshot, then 0.15.5 again.
 
     ``images`` are the 0.15.5 refs recorded at P1: the redeploy pins them (as the switch restore does), never the
-    running 1.2.x digest over the restored 0.15 store.
+    running 1.3.x digest over the restored 0.15 store.
     """
     from stackhull.backups import restore
     from stackhull.lifecycle import redeploy
@@ -707,7 +707,7 @@ def rollback_after(ctx: Any, d: Dirs, set_id: str, locks: tuple[str, ...], image
     _restore(ctx, restore, set_id)
     with ctx.locked(*locks):
         # the restore ran unlocked, so an update or redeploy may have landed since the first block. Only the
-        # generation part of the recheck applies: the 1.2.x tag is still the active one until the redeploy below.
+        # generation part of the recheck applies: the 1.3.x tag is still the active one until the redeploy below.
         from stackhull.apps.stalwart_upgrade import preflight as pf
 
         late = [r for r in pf.recheck(rt) if r.code == "generation"]

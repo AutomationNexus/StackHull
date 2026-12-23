@@ -8,7 +8,8 @@ StackHull runs that start once per release that adds permissions and records it 
 makes the step due again, and the doctor can tell a marker that is merely present from one that is current.
 
 ``STEPS`` lists those releases, oldest first: 1.2.0 added the mail-rule, Exchange and calendar permissions, 1.2.4 added
-the Administrator role's branding and messaging-gateway permissions. Append a release here when it adds permissions.
+the Administrator role's branding and messaging-gateway permissions, 1.3.0 added the booking-page, meeting-poll and
+video-provider permissions. Append a release here when it adds permissions.
 A marker written by an older StackHull holds ``1.2`` and reads as the 1.2.0 step.
 
 The module is pure (no I/O) and importable from a hook (``stackhull.links.*``) and from the doctor check.
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 Step = tuple[int, int, int]
 
-STEPS: tuple[Step, ...] = ((1, 2, 0), (1, 2, 4))
+STEPS: tuple[Step, ...] = ((1, 2, 0), (1, 2, 4), (1, 3, 0))
 FIRST: Step = STEPS[0]  # below this release there is no role step at all
 
 

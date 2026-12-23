@@ -122,7 +122,7 @@ def _upgrade(ctx: JobContext) -> None:
                                                     "0.15.5 was not stopped yet and nothing was written to its dir"))  # fmt: skip
             raise
         try:
-            ctx.step("P4 cutover to 1.2.x")
+            ctx.step("P4 cutover to 1.3.x")
             su.update(rt.db, row, phase="cutover")
             steps.p4_cutover(ctx, g1_images)
             ctx.step("P5 verify")
@@ -139,9 +139,9 @@ def _upgrade(ctx: JobContext) -> None:
         raise failure
     steps.drop_work(d)
     su.update(rt.db, row, state="done",
-              verdict=f"Stalwart 1.2.x: {len(expect['accounts'])} account(s) and {len(expect['dkim'])} DKIM "
+              verdict=f"Stalwart 1.3.x: {len(expect['accounts'])} account(s) and {len(expect['dkim'])} DKIM "
                       f"selector(s) as on 0.15; snapshot {set_id} kept (pinned) for a rollback{roles_note}")  # fmt: skip
-    ctx.log("upgraded to Stalwart 1.2.x")
+    ctx.log("upgraded to Stalwart 1.3.x")
 
 
 def _roles(ctx: JobContext) -> str:

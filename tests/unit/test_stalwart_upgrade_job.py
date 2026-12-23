@@ -312,7 +312,7 @@ def test_the_happy_path_runs_every_phase_in_order_and_records_the_row(env):
     assert "2 account(s)" in row["verdict"] and "2 DKIM" in row["verdict"]
     assert "alice" not in json.dumps(row) and "rsa-2026" not in json.dumps(row)  # counts, not names
     assert row["images"]["main"]["tag"] == "v0.15.5"  # the refs the rollback pins
-    assert env.kw[-1][1]["images"]["main"]["tag"] == "v1.2.4" and env.kw[-1][1]["installing"] is True
+    assert env.kw[-1][1]["images"]["main"]["tag"] == "v1.3.2" and env.kw[-1][1]["installing"] is True
     assert ctx.held == [job.LOCKS]
     # the 0.15 dir is untouched apart from the new g1 store next to it; the work dir (secrets) is gone
     g1 = env.live / "g1"

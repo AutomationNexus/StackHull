@@ -69,7 +69,7 @@ def test_stalwart_ships_generations_zero_and_one(bundled):
     assert bundled.generations_of("stalwart") == (0, 1)
     g0, g1 = bundled.get_generation("stalwart", 0), bundled.get_generation("stalwart", 1)
     assert (g0.generation, g0.containers.main.tag) == (0, "v0.15.5")
-    assert (g1.generation, g1.containers.main.tag) == (1, "v1.2.4")
+    assert (g1.generation, g1.containers.main.tag) == (1, "v1.3.2")
     assert bundled.get("stalwart") is g0  # every existing caller keeps seeing generation 0
     assert bundled.generations_of("plex") == (0,)
     with pytest.raises(RegistryError):
@@ -161,9 +161,10 @@ def test_update_apply_refuses_only_2_0_0_on_generation_1(bundled):
     for running in ("v1.1.1", "v1.2.0", "v1.2.3"):
         cls, msg = refused(running, "v2.0.0")
         assert cls == "blocked" and "reviewed upgrade path" in msg, running
-    for offer in ("v1.1.2", "v1.2.0", "v1.2.3", "v1.2.4"):
+    for offer in ("v1.1.2", "v1.2.0", "v1.2.3", "v1.2.4", "v1.3.2"):
         assert refused("v1.1.1", offer) is None, offer
     assert refused("v1.2.3", "v1.2.4") is None
+    assert refused("v1.2.3", "v1.3.2") is None
 
 
 def test_a_generation_file_must_agree_with_its_name(tmp_path):

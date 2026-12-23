@@ -11,7 +11,7 @@
 #   G8  only on a host seeded on 1.1.x and only when asked: `hull update stalwart`, then the job is judged from
 #       hull.db read-only (never a log grep for status), the role step ran once, Exchange off, enable, G2/G4/G5,
 #       the HULL hooks and a mail round trip still pass; the rollback drill is printed as MANUAL steps
-#   G10 only when asked: delegate to stalwart_upgrade_gate.sh, then the tag is 1.2.3 and Exchange is off
+#   G10 only when asked: delegate to stalwart_upgrade_gate.sh, then the tag is 1.3.2 and Exchange is off
 #   G8g, G9, G11, G12, G-W, G-H are printed as MANUAL steps with what to record (see the 348 spec)
 # Environment (no defaults for a host or a secret; nothing secret is passed on argv):
 #   HULL_GATE_SANDBOX=1      required: confirms this is the test VM
@@ -41,7 +41,7 @@ USER_EMAIL="${HULL_GATE_USER:-}"
 USER_PWFILE="${HULL_GATE_USER_PWFILE:-}"
 ADMIN_PWFILE="${HULL_GATE_ADMIN_PWFILE:-}"
 STEPS="${HULL_GATE_STEPS:-G1,G2,G2b,G3,G4,G5,G6a}"
-WANT_TAG="1.2.3"
+WANT_TAG="1.3.2"
 NET="${HULL_GATE_NET:-stackhull}"
 PASSED=0 TOTAL=0 FAILED=0
 
@@ -309,7 +309,7 @@ if wanted G8; then
     fi
 fi
 
-# --- G10: the 0.15.5 -> 1.2.3 hop, delegated to the upgrade gate --------------------------------------------------
+# --- G10: the 0.15.5 -> 1.3.2 hop, delegated to the upgrade gate --------------------------------------------------
 if wanted G10; then
     if HULL_GATE_SANDBOX=1 HULL_GATE_DOMAIN="$DOMAIN" HULL_GATE_MAIL_HOST="$MAIL_HOST" HULL_GATE_BIN="$HULL" \
         HULL_STATE_DIR="$STATE_DIR" HULL_GATE_HULL_TOML="$HULL_TOML" \
