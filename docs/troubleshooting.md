@@ -42,7 +42,7 @@ one warning. Set it in a unit drop-in (`systemctl edit stackhull`, then
 for short troubleshooting sessions only and set it back afterwards. It never includes web-shell or WebSocket
 traffic (the frame loggers stay at `INFO`).
 
-The same journal is in the panel under **Operations > Logs** (see "Reading logs in the panel" below); use
+The same journal is in the panel under **Activity > Logs** (see "Reading logs in the panel" below); use
 `journalctl` on the host for anything older than the panel's tail or its 24-hour **Since** window (the log API
 itself accepts a window of up to 30 days; the page's control stops at 24 hours).
 
@@ -53,7 +53,7 @@ its arguments.
 
 ### Reading logs in the panel
 
-Open **Operations > Logs** in the panel to read these streams without SSH: Source Daemon is the journal below, Source
+Open **Activity > Logs** in the panel to read these streams without SSH: Source Daemon is the journal below, Source
 App is any installed app's container, and both take Tail, Since (Off up to 24 hours) and a server filter.
 
 The log API streams a container's log (`GET /api/apps/{app_id}/logs`) and the daemon's own journal
