@@ -25,6 +25,7 @@ import { RelativeTime } from '../../components/ui/RelativeTime'
 import { SettingsForm } from '../../components/ui/SaveBar'
 import { SettingRow } from '../../components/ui/SettingRow'
 import { useSettingsForm } from '../../hooks/useSettingsForm'
+import { useSettledPair } from '../../hooks/useSettledPair'
 import {
   DEFAULT_SILENT_S, FLEET_POLL_MS, KIND_LABEL, STATUS_CHIP, agentPath, awaitsFirstPush, baseUrlError, healthChip, shownStatus,
   toggleOf, type AgentRow,
@@ -68,6 +69,7 @@ const REFRESH_ON_FOCUS = { focusRefresh: true } as const
 export function Observe() {
   const settings = useApi<Group>('/api/settings/observe')
   const federation = useApi<Federation>('/api/settings/federation')
+  const [formSettings, formFederation] = useSettledPair(settings, federation)
   const push = useApi<Push>('/api/observe/push')
   // Status and health are the hub's measurement of the last minutes, so the list is read again, as Fleet's is.
   const agents = useApi<AgentRow[]>('/api/observe/agents', REFRESH_ON_FOCUS)
@@ -159,8 +161,8 @@ export function Observe() {
             </Panel>
         </>
       )}
-      {settled && (settings.data || federation.data) ? (
-        <ObserveForm settings={settings.data} federation={federation.data} push={push.data} receiverReady={receiverReady} onSaved={settingsSaved} />
+      {formSettings || formFederation ? (
+        <ObserveForm settings={formSettings} federation={formFederation} push={push.data} receiverReady={receiverReady} onSaved={settingsSaved} />
       ) : !settled && <Panel title="Role" loading>{null}</Panel>}
       {settings.data && (
         <>
@@ -198,6 +200,8 @@ type Values = {
 const DEFAULTS: Partial<Values> = {
   push_logs: true, retention_metrics_days: '', retention_logs_days: '', agent_silent_s: String(DEFAULT_SILENT_S),
 }
+/** Only a hub shows these. */
+const HUB_KEYS = ['ingest_hosts', 'agent_silent_s'] as const
 const HOST = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*$/
 const hostList = (text: string) => text.toLowerCase().split(/[\s,]+/).filter(Boolean)
 const wholeIn = (text: string, min: number, max: number) => /^\d+$/.test(text.trim()) && Number(text) >= min && Number(text) <= max
@@ -277,6 +281,8 @@ function ObserveForm({ settings, federation, push, receiverReady, onSaved }: {
     ],
   })
   const v = form.values
+  // an edit of a field that is not on the page would hold the save back, or go out, unseen
+  if (v.role !== 'hub') for (const k of HUB_KEYS) if (form.changed(k)) form.undo(k)
   const kept = RETENTION_DEFAULT[v.role === 'hub' ? 'hub' : 'other']
   const text = (key: 'hub_url' | 'agent_silent_s' | 'ingest_hosts' | 'retention_metrics_days' | 'retention_logs_days') =>
     ({ ...form.row(key), value: v[key], onChange: (x: string) => form.set(key, x) })

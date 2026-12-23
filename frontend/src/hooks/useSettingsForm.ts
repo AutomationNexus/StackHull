@@ -104,6 +104,11 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
     if (failure?.fields[key] !== undefined) setFailure({ ...failure, fields: without(failure.fields, (k) => k === key) })
   }
 
+  /** Drops the edit of one key, for a field that is not on the page any more. */
+  function undo(key: Key<T>) {
+    setEdits((e) => without(e, (k) => k === key))
+  }
+
   function discard() {
     setEdits({})
     setFailure(null)
@@ -172,6 +177,7 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
     /** What the fields show: the saved values with the edits on top. */
     values,
     set,
+    undo,
     /** Back to the default (not to the saved value: that is `discard`). */
     reset: (key: Key<T>) => { if (defaults && key in defaults) set(key, defaults[key] as T[Key<T>]) },
     changed,

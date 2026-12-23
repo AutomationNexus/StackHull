@@ -210,3 +210,11 @@ test('saved values built on every render do not loop', async () => {
   await act(async () => { await result.current.save() })
   expect(result.current).toMatchObject({ count: 0, status: 'saved' })
 })
+
+test('undo drops the edit of one key and leaves the others', () => {
+  const { result } = form()
+  act(() => { result.current.set('zone', 'Europe/Berlin'); result.current.set('port', 81) })
+  act(() => result.current.undo('port'))
+  expect(result.current.values).toEqual({ ...SAVED, zone: 'Europe/Berlin' })
+  expect(result.current.count).toBe(1)
+})

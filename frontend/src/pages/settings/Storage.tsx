@@ -17,6 +17,7 @@ import { SettingsForm } from '../../components/ui/SaveBar'
 import { SettingRow } from '../../components/ui/SettingRow'
 import { fieldErrors } from '../../components/updates/digest'
 import { useSettingsForm } from '../../hooks/useSettingsForm'
+import { useSettledPair } from '../../hooks/useSettledPair'
 
 type Paths = Schemas['PathsSettingsResponse']
 type Media = Schemas['MediaSettingsResponse']
@@ -30,6 +31,7 @@ type MediaAnswer = Schemas['MediaSettingsPutResponse']
 export function Storage() {
   const paths = useApi<Paths>('/api/settings/paths')
   const media = useApi<Media>('/api/settings/media')
+  const [formPaths, formMedia] = useSettledPair(paths, media)
   const [jobId, setJobId] = useState<number | null>(null)
   const [running, setRunning] = useState(false)
   const error = paths.error ?? media.error
@@ -38,9 +40,9 @@ export function Storage() {
     <div className="stack">
       <PageHeader title="Storage" summary="Where the apps keep their config and data, who owns it, and the media folders." />
       {error && <p role="alert">{error}</p>}
-      {paths.data && media.data ? (
+      {paths.data && media.data && formPaths && formMedia ? (
         <>
-          <StorageForm paths={paths.data} media={media.data} onSaved={() => { paths.reload(); media.reload() }} />
+          <StorageForm paths={formPaths} media={formMedia} onSaved={() => { paths.reload(); media.reload() }} />
           <DataSources paths={paths.data} onSaved={paths.reload} />
           <Health busy={running} onJob={start} paths={paths.data} media={media.data} />
         </>
