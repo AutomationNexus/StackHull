@@ -3,7 +3,7 @@
    table, the log and shell toolbars, the terminal frame, the job meter, and the install, remove,
    guardrail and phrase dialog bodies. Tokens only; no new colour or spacing values. See docs/design-system.md. */
 
-/* Settings: the form is a column of Panels, so it drops the legacy `.content form` card. */
+/* Settings: a column of Panels with an index beside it. */
 .app-settings { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .app-settings-index { position: sticky; top: var(--sp-4); }
 .app-settings-index ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -20,10 +20,7 @@
 .app-vpn > .field-group { margin-block: 0 var(--sp-3); }
 .app-logs .grep-field { flex: 1 1 16rem; }
 .app-logs .grep-field input { flex: 1; width: auto; min-width: 8rem; }
-.content form.app-settings-form, .app-dialog form {
-  display: grid; gap: var(--sp-4); padding: 0; margin: 0; background: none; border: 0; border-radius: 0;
-}
-.app-settings-form > .actions { margin: 0; }
+.app-dialog form { display: grid; gap: var(--sp-4); }
 .pending-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 
 .field-group { display: grid; gap: var(--sp-2); margin: 0; padding: var(--sp-3); border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset); }

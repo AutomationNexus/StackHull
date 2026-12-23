@@ -358,7 +358,7 @@ function RouteForm({ route, onSaved, onCancel }: { route: Route | null; onSaved:
   return (
     <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onCancel}>
       <h2 id={id}>{title}</h2>
-      <form className="nu-form" aria-label={title} onSubmit={(e) => { e.preventDefault(); void save() }}>
+      <form aria-label={title} onSubmit={(e) => { e.preventDefault(); void save() }}>
         <Field label="Host label" id="route-host" help="The part before your domain: nas serves nas.example.com" error={fields.host}>
           <Input value={host} disabled={route !== null} required onChange={(e) => setHost(e.target.value)} />
         </Field>

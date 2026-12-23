@@ -1,19 +1,5 @@
-/* Settings, Storage and Network, plus the shared settings row every settings page places:
-   label and help on the left, the control on the right, stacked on a narrow screen. Also the compact
-   list rows, the check rows and the save bar. Tokens only; no new colour or spacing values. See UI.md. */
-
-/* A Field laid out like a setting row (components/ui/SettingRow.tsx, `.set` in blocks.css), for pages that build it by hand. */
-.setting-row { padding: var(--sp-4) 0; border-top: 1px solid var(--edge); }
-.setting-row:first-child { border-top: 0; }
-.setting-row > .field {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); grid-template-areas: "label control" "help control";
-  gap: 2px var(--sp-8); align-items: center; margin: 0;
-}
-.setting-row > .field > label { grid-area: label; font-size: var(--fs-base); }
-.setting-row > .field > :is(input, select) { grid-area: control; margin: 0; }
-.setting-row > .field > .field-help { grid-area: help; }
-.setting-row > .field > .field-error { grid-column: 1 / -1; }
-.setting-row[data-locked] > .field > label { color: var(--fg-muted); }
+/* Settings, Storage and Network: the compact list rows, the check rows and the save row of a form that is not on
+   the shared SaveBar. Tokens only; no new colour or spacing values. See UI.md. */
 
 /* One save bar per form: the outcome on the left, the button on the right. */
 .save-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-3); }
@@ -51,10 +37,6 @@
 /* Network: the change preview below the form. */
 .change-preview pre { margin: 0 0 var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .change-preview .actions { margin-top: var(--sp-2); }
-
-@media (max-width: 640px) {
-  .setting-row > .field { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "control" "help"; }
-}
 
 /* Remote access page: the live status line and the route command for the edge site. */
 .remote-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }

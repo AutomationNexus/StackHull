@@ -48,7 +48,7 @@
 
 /* Setting row: label and help left, the control right. */
 .set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); gap: var(--sp-2) var(--sp-8); align-items: center; padding: var(--sp-4) 0; }
-.set + .set, .set + .setting-row, .setting-row + .set { border-top: 1px solid var(--edge); }
+.set + .set { border-top: 1px solid var(--edge); }
 .set-text { min-width: 0; }
 .set-label { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-2); }
 .set-label > :first-child { margin: 0; font-size: var(--fs-base); font-weight: var(--fw-medium); }

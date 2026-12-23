@@ -119,7 +119,7 @@ function ManualForm({ row, hostV6, onSaved, onCancel }: { row: Manual | null; ho
   return (
     <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onCancel}>
     <h2 id={id}>{title}</h2>
-    <form className="nu-form" aria-label={title} onSubmit={(e) => { e.preventDefault(); void save() }}>
+    <form aria-label={title} onSubmit={(e) => { e.preventDefault(); void save() }}>
       <Field label="Name" id="dns-name" help="@ is the apex" error={fields.name}>
         <Input value={name} required onChange={(e) => setName(e.target.value)} />
       </Field>
