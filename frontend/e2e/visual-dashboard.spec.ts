@@ -49,17 +49,25 @@ const many = (n: number) => (apps: App[]) => Array.from({ length: n }, (_, i) =>
   }
 })
 const GIB = 1024 ** 3
-/** The host's own figures: the PC or runner that serves the fake backend has other ones, or none. */
-const pinHost = (page: Page) => page.route('**/api/system/stats', async (route) => {
-  const response = await route.fetch()
-  const disk = (name: string, path: string, percent: number, total: number) =>
-    ({ name, path, percent, total: total * GIB, used: total * GIB * percent / 100, free: total * GIB * (1 - percent / 100) })
-  await route.fulfill({ response, json: { ...await response.json(), host: {
-    available: true, cpu_percent: 18, cpu_count: 8, uptime_seconds: 41 * 86_400, load: null,
-    memory: { percent: 35, total: 32 * GIB, used: 11.2 * GIB, available: 20.8 * GIB },
-    disks: [disk('System', '/', 34, 250), disk('Data', '/srv/data', 83, 16_000)],
-  } } })
-})
+/** The host's own figures: the PC or runner that serves the fake backend has other ones, or none, and no Docker
+    network whose address it could listen on. */
+const pinHost = async (page: Page) => {
+  await page.route('**/api/system/info', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json() as { network: object; listeners: object }
+    await route.fulfill({ response, json: { ...body, network: { ...body.network, exists: true }, listeners: { ...body.listeners, bridge_up: true } } })
+  })
+  await page.route('**/api/system/stats', async (route) => {
+    const response = await route.fetch()
+    const disk = (name: string, path: string, percent: number, total: number) =>
+      ({ name, path, percent, total: total * GIB, used: total * GIB * percent / 100, free: total * GIB * (1 - percent / 100) })
+    await route.fulfill({ response, json: { ...await response.json(), host: {
+      available: true, cpu_percent: 18, cpu_count: 8, uptime_seconds: 41 * 86_400, load: null,
+      memory: { percent: 35, total: 32 * GIB, used: 11.2 * GIB, available: 20.8 * GIB },
+      disks: [disk('System', '/', 34, 250), disk('Data', '/srv/data', 83, 16_000)],
+    } } })
+  })
+}
 /** Every port forward ticked off: a finished install. */
 const pinForwards = (page: Page) => page.route('**/api/system/forwards', async (route) => {
   const response = await route.fetch()

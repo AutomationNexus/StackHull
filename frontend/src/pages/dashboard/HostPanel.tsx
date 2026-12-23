@@ -31,6 +31,8 @@ export function HostPanel({ stats, info, updates, certs }: {
   const data = stats.data
   const h = data?.host
   const { history } = stats
+  const network = info.data?.network
+  const listeners = info.data?.listeners
   const lines: [string, number[]][] = h?.available
     ? [['CPU', history.cpu], ['Memory', history.memory], ...h.disks.map((d): [string, number[]] => [`Disk ${d.name}`, history.disks[d.name] ?? []])]
     : []
@@ -43,6 +45,12 @@ export function HostPanel({ stats, info, updates, certs }: {
         </span>
       )}>
       {stats.error && <p role="alert">{stats.error}</p>}
+      {network && !network.exists && (
+        <p role="status" data-tone="warn">{`The StackHull network ${network.name} is missing. Apps may not reach each other.`}</p>
+      )}
+      {listeners?.bridge && !listeners.bridge_up && (
+        <p role="status" data-tone="warn">{`StackHull does not answer on ${listeners.bridge}, the address the apps use to reach it.`}</p>
+      )}
       {h && !h.available && (
         <p role="status" data-tone="warn">
           Host figures are not available: this manager is not running on Linux, or /proc cannot be read.

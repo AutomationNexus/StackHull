@@ -23,9 +23,11 @@ import type { Tile } from '../dashboard/appLink'
 import { inStackOrder, stackTitle } from '../store/groups'
 import { AppRow } from './AppRow'
 import { BulkActions } from './BulkActions'
+import { JobLines } from './JobLines'
 import { readFavourites, readLayout, writeFavourites, writeLayout, type Layout } from './listPrefs'
 import { SwitchBanner } from './SwitchBanner'
 import { PENDING } from './switchRules'
+import { CHECKING, useJobLines, waiting, type JobLine } from './useJobLines'
 
 const isOther = (a: Tile) => a.group === 'builtin' || a.group === 'custom'
 /** The page's reads refresh when the operator comes back to it. */
@@ -62,11 +64,21 @@ export function InstalledApps() {
   const [layout, setLayout] = useState<Layout>(readLayout)
   const [favourites, setFavourites] = useState<string[]>(readFavourites)
   const [picked, setPicked] = useState<readonly string[]>([])
-  const [jobId, setJobId] = useState<number | null>(null)
+  // The newest job is shown with its log; the ones started before it keep a line each until they are cleared.
+  const [job, setJob] = useState<{ id: number; name: string } | null>(null)
+  const [earlier, setEarlier] = useState<JobLine[]>([])
   const [adding, setAdding] = useState<string | null>(null)
   const [removal, setRemoval] = useState<{ preview: Schemas['RemovePreview']; name: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const reloadAll = () => { apps.reload(); switches.reload(); stacks.reload(); updates.reload() }
+  useJobLines(earlier, (next) => setEarlier((l) => l.map((x) => ({ ...x, ...next.get(x.id) }))), reloadAll)
+  const follow = (id: number, name: string) => {
+    setEarlier((l) => [
+      ...l.filter((x) => x.jobId !== id),
+      ...(job && job.id !== id ? [{ id: String(job.id), name: job.name, jobId: job.id, status: CHECKING, misses: 0 }] : []),
+    ])
+    setJob({ id, name })
+  }
   const open = (switches.data?.switches ?? []).filter((s) => PENDING.includes(s.state))
 
   const stackList = stacks.data?.stacks
@@ -103,7 +115,7 @@ export function InstalledApps() {
       {items.map((a) => (
         <AppRow key={a.id} app={a} automatic={automatic.has(a.id)} favourite={favourites.includes(a.id)} selected={picked.includes(a.id)}
           onFavourite={() => star(a.id)} onSelect={(on) => pick([a.id], on)} onRemove={() => void askRemove(a)}
-          onJob={setJobId} onError={setError} />
+          onJob={(id) => follow(id, a.name)} onError={setError} />
       ))}
     </ul>
   )
@@ -114,16 +126,23 @@ export function InstalledApps() {
       <PageHeader title="Installed apps"
         summary={all.length > 0 ? `${all.length} installed. Open one to change it, or select several to act on them together.` : 'The apps installed on this host.'}
         actions={<Link to="/store" className="btn btn-primary">Add app</Link>} />
-      {open.map((s) => <SwitchBanner key={s.id} sw={s} link onJob={setJobId} />)}
+      {open.map((s) => <SwitchBanner key={s.id} sw={s} link onJob={(id) => follow(id, `Switch to ${s.to_app}`)} />)}
       <StackPlanBanner state={plan} stacks={stackList} onJobEnd={reloadAll} />
-      {jobId !== null && <JobView jobId={jobId} onEnd={reloadAll} />}
+      {job && <JobView key={job.id} jobId={job.id} onEnd={reloadAll} />}
+      {earlier.length > 0 && (
+        <Panel title="Earlier jobs" actions={(
+          <Button size="sm" disabled={earlier.every(waiting)} onClick={() => setEarlier((l) => l.filter(waiting))}>Clear ended jobs</Button>
+        )}>
+          <JobLines label="Earlier jobs" lines={earlier} />
+        </Panel>
+      )}
       {adder && (
         <StackInstallDialog key={adder.id} stack={adder} onClose={() => setAdding(null)}
           onStarted={() => { setAdding(null); plan.follow() }} onConflict={plan.follow} />
       )}
       {removal && (
         <RemoveDialog preview={removal.preview} name={removal.name} onClose={() => setRemoval(null)}
-          onStarted={(id) => { setRemoval(null); setJobId(id) }} />
+          onStarted={(id) => { setRemoval(null); follow(id, removal.name) }} />
       )}
       <FilterBar label="Filter apps" search={{ label: 'Filter installed apps', value: filter, onChange: setFilter }}
         count={apps.data ? `${rows.length} of ${all.length} apps` : undefined}
@@ -135,6 +154,7 @@ export function InstalledApps() {
         <Segmented label="Layout" value={layout} options={LAYOUTS} onChange={(v) => { setLayout(v); writeLayout(v) }} />
       </FilterBar>
       {error && <p role="alert">{error}</p>}
+      {apps.error && rows.length > 0 && <p role="alert">{`This list may be out of date: ${apps.error}`}</p>}
       {(!apps.data || rows.length === 0) && (
         <Panel title="Installed apps" loading={!apps.data && !apps.error}>
           {apps.error && <p role="alert">{apps.error}</p>}

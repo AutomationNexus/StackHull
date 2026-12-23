@@ -196,8 +196,8 @@ test('the four facts are words, each label a link to the page that answers it', 
     updates: offers({ app: 'a', available_digest: 'sha256:a', held_digest: 'sha256:b' }, { app: 'b' }, { app: 'c', available_digest: 'same', held_digest: 'same' }),
     certs: certs({ days_left: 1 }),
     backups: q([
-      { id: 'old', started_at: '2026-01-01T00:00:00Z', finished_at: '2026-01-01T00:10:00Z' },
-      { id: 'new', started_at: '2026-01-02T03:00:00Z', finished_at: '2026-01-02T03:05:00Z' },
+      { id: 'old', status: 'ok', started_at: '2026-01-01T00:00:00Z', finished_at: '2026-01-01T00:10:00Z' },
+      { id: 'new', status: 'ok', started_at: '2026-01-02T03:00:00Z', finished_at: '2026-01-02T03:05:00Z' },
     ] as unknown as Schemas['BackupOut'][]),
   })
   expect(fact('Apps running')).toHaveTextContent('2 of 4')
@@ -259,4 +259,27 @@ test('"Back up now" queues one backup and links to its job; a refusal is an aler
   await flush()
   expect(screen.getByRole('alert')).toHaveTextContent('A backup is running')
   expect(screen.queryByRole('link', { name: 'Follow job 42' })).toBeNull() // the old answer is gone
+})
+
+test('after a failed refresh the last figures are marked as such, and the sentence does not say that all is well', () => {
+  const region = hero({
+    apps: { ...list({}, {}), error: 'apps down' }, updates: { ...offers({ app: 'a', available_tag: '2' }), error: 'updates down' },
+    certs: { ...certs({}), error: 'certs down' },
+  })
+  expect(within(region).getByRole('heading', { name: 'Could not refresh your apps' })).toBeInTheDocument()
+  expect(region).not.toHaveTextContent('Everything is running')
+  expect(region).not.toHaveTextContent('All good')
+  expect(region).toHaveTextContent('Last known: All 2 apps are running.')
+  const note = (name: string) => fact(name).parentElement
+  for (const name of ['Apps running', 'Certificate', 'Updates']) expect(note(name)).toHaveTextContent('Last known, could not refresh')
+  expect(fact('Updates')).toHaveTextContent('1 available')
+  expect(note('Last backup')).not.toHaveTextContent('Last known') // its own read was fine
+})
+
+test.each([['failed', 'Failed', 'fail'], ['partial', 'Partial', 'warn']])('a last backup that is %s says so beside its time', (status, word, tone) => {
+  const set = { id: 's', status, started_at: '2026-01-02T09:00:00Z', finished_at: '2026-01-02T10:00:00Z' }
+  hero({ backups: q([set] as unknown as Schemas['BackupOut'][]) })
+  expect(fact('Last backup')).toHaveTextContent(word)
+  expect(fact('Last backup').querySelector(`[data-tone="${tone}"]`)).not.toBeNull()
+  expect(fact('Last backup').parentElement!.querySelector('time')).toHaveAttribute('datetime', '2026-01-02T10:00:00Z')
 })

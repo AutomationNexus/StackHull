@@ -190,7 +190,7 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
         return { extra: v.extra.map((e) => (e.secret ? { name: e.name, secret: true } : e)) } // a typed secret is not kept; not `writeOnly`, which would hide the saved names too
       },
     },
-    { // last: it redeploys the app, which then also takes the options saved above
+    { // last: it redeploys the app, which then also takes the options saved above (see `networkFirst` for the one exception)
       id: 'app-network', label: 'Network', keys: NETWORK_KEYS, consequence: 'Network changes redeploy the app right away.',
       fieldErrors: (e) => { setNetErrors(fieldErrors(e)); return {} },
       save: async (v) => {
@@ -202,8 +202,16 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
       },
     },
   ]
-  const form = useSettingsForm<Values>({ saved, sections, onSaved: reload })
+  // The server refuses the VPN while the app still has a static address or extra networks, so a save that turns the VPN
+  // on and clears one of them sends Network first. The other way round (VPN off, then an address) needs the VPN first.
+  const [networkFirst, setNetworkFirst] = useState(false)
+  const isNetwork = (s: SettingsSection<Values>) => s.id === 'app-network'
+  const ordered = networkFirst ? [...sections.filter(isNetwork), ...sections.filter((s) => !isNetwork(s))] : sections
+  const form = useSettingsForm<Values>({ saved, sections: ordered, onSaved: reload })
   const { values, dirty } = form
+  const clears = (['v4', 'v6', 'attach'] as const).some((k) => form.changed(k) && values[k].trim() === '')
+  const wanted = storedVpn?.enabled !== true && values.vpn.enabled && clears
+  if (networkFirst !== wanted) setNetworkFirst(wanted)
   useEffect(() => {
     onDirty?.(dirty)
     return () => onDirty?.(false)

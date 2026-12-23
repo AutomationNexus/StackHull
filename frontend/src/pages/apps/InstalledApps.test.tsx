@@ -1,13 +1,14 @@
-import { screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { MainMenu } from '../../components/shell/MainMenu'
 import { MAIN_NAV } from '../../nav'
-import { res, stubFetch } from '../../test/helpers'
+import { res, sentCount, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { InstalledApps } from './InstalledApps'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   window.localStorage.clear()
 })
@@ -201,4 +202,56 @@ test('Select all shown picks what the filter shows, and the bar says when a filt
   expect(bar).toHaveTextContent('2 selected (2 hidden by the filter)')
   await userEvent.click(within(bar).getByRole('button', { name: 'Clear' }))
   expect(screen.queryByRole('region', { name: 'Selected apps' })).toBeNull()
+})
+
+test('a failed refresh is said above the old rows', async () => {
+  let answer = res(LIST)
+  stubFetch({ 'GET /api/apps?installed=true': () => answer })
+  vi.useFakeTimers()
+  renderAt(<InstalledApps />, '/apps')
+  await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+  expect(screen.queryByRole('alert')).toBeNull()
+  answer = res({ code: 'internal', message: 'The database is locked' }, 500)
+  fireEvent.focus(window)
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+  expect(screen.getByRole('alert')).toHaveTextContent('This list may be out of date: The database is locked')
+  expect(screen.getByRole('link', { name: 'Plex details' })).toBeInTheDocument()
+})
+
+test('a second action keeps a line for the first job, and the list is read again when that one ends', async () => {
+  document.cookie = 'hull_csrf=tok'
+  stubEventSource()
+  let first = res({ id: 5, status: 'running', error: null })
+  const f = stubFetch({
+    'GET /api/apps?installed=true': res({ apps: [app('plex', 'Plex', 'stopped'), app('radarr', 'Radarr', 'stopped')] }),
+    'POST /api/apps/plex/start': res({ job_id: 5 }, 202), 'POST /api/apps/radarr/start': res({ job_id: 6 }, 202),
+    'GET /api/jobs/5': () => first,
+  })
+  vi.useFakeTimers()
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  const start = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }))
+    fireEvent.click(screen.getByRole('button', { name: `Start ${name}` }))
+    await tick(0)
+  }
+  renderAt(<InstalledApps />, '/apps')
+  await tick(0)
+  await start('Plex')
+  expect(screen.getByRole('region', { name: 'Job 5' })).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Earlier jobs' })).toBeNull()
+  await start('Radarr')
+  expect(screen.getByRole('region', { name: 'Job 6' })).toBeInTheDocument()
+  const line = within(screen.getByRole('list', { name: 'Earlier jobs' })).getByRole('listitem')
+  expect(line).toHaveTextContent('Plex')
+  await tick(2000)
+  expect(line).toHaveTextContent('running')
+  expect(screen.getByRole('button', { name: 'Clear ended jobs' })).toBeDisabled()
+  const reads = sentCount(f, 'GET /api/apps?installed=true')
+  first = res({ id: 5, status: 'failed', error: 'The port is in use' })
+  await tick(2000)
+  expect(line).toHaveTextContent('failed')
+  expect(line).toHaveTextContent('The port is in use')
+  expect(sentCount(f, 'GET /api/apps?installed=true')).toBe(reads + 1)
+  fireEvent.click(screen.getByRole('button', { name: 'Clear ended jobs' }))
+  expect(screen.queryByRole('list', { name: 'Earlier jobs' })).toBeNull()
 })

@@ -2,17 +2,31 @@
    the same routes as its own page. The plan is read before the question is asked, so the question can carry the same
    warnings the single actions show. */
 import { api, describeError, post, type Schemas } from '../../api/client'
-import { applyBody, confirmKind, hasPending, MAJOR_NOTE, UNVERIFIED_NOTE } from '../../components/updates/versions'
+import { shortDigest } from '../../components/updates/digest'
+import { applyBody, BLOCKED_HINT, confirmKind, hasPending, MAJOR_NOTE, noticeText, RISK_LABEL, UNVERIFIED_NOTE } from '../../components/updates/versions'
 import type { Tile } from '../dashboard/appLink'
 
 export type BulkVerb = 'restart' | 'stop' | 'update'
+
+/** One container's update, with the same facts the app's own page shows (OfferSummary). */
+export interface BulkOffer {
+  container: string
+  /** "1.0 → 2.0" */
+  move: string
+  /** A known breaking change or a required migration. */
+  risk?: { label: string; note: string }
+  /** Why it is blocked, held or in quarantine, and what happened to it last. */
+  notes: string[]
+  notesUrl?: string | null
+}
 
 export interface BulkItem {
   id: string
   name: string
   /** What to know before saying yes. */
   warnings: string[]
-  notesUrl?: string | null
+  /** For an update: what each container moves to. */
+  offers?: BulkOffer[]
   /** Why this app is left alone; it then gets no request. */
   skip?: string
   send?: () => Promise<{ jobId: number | null; note?: string | null }>
@@ -20,6 +34,10 @@ export interface BulkItem {
 
 async function lifecycle(verb: 'restart' | 'stop', app: Tile): Promise<BulkItem> {
   const item = { id: app.id, name: app.name }
+  // The server's restart starts a stopped app without recording that it should run, so nothing would watch it.
+  if (app.state === 'stopped' || app.state === 'absent') {
+    return { ...item, warnings: [], skip: verb === 'restart' ? 'not running; use Start' : app.state === 'stopped' ? 'already stopped' : 'not running' }
+  }
   try {
     const d = await api<Schemas['AppDependents']>(`/api/apps/${app.id}/dependents`)
     return {
@@ -38,6 +56,22 @@ async function lifecycle(verb: 'restart' | 'stop', app: Tile): Promise<BulkItem>
   }
 }
 
+function offerOf(r: Schemas['UpdateOut']): BulkOffer {
+  const tag = r.available_tag
+  return {
+    container: r.container,
+    move: tag ? `${r.current_tag} → ${tag}` : `${r.current_tag} digest ${shortDigest(r.current_digest)} → ${shortDigest(r.available_digest)}`,
+    risk: tag && r.risk ? { label: RISK_LABEL[r.risk.kind], note: r.risk.note } : undefined,
+    notes: [
+      r.blocked_reason && `${tag ? 'Blocked' : 'A newer version exists but is blocked'}: ${r.blocked_reason} ${BLOCKED_HINT}`,
+      r.quarantined_until && `Quarantined until ${r.quarantined_until}.`,
+      r.held_tag && `Held at ${r.held_tag}.`,
+      r.notice && noticeText(r.notice),
+    ].filter((s): s is string => !!s),
+    notesUrl: r.release_notes_url,
+  }
+}
+
 function update(app: Tile, all: Schemas['UpdateOut'][]): BulkItem {
   const rows = all.filter((r) => r.app === app.id)
   const item = { id: app.id, name: app.name, warnings: [] }
@@ -48,7 +82,7 @@ function update(app: Tile, all: Schemas['UpdateOut'][]): BulkItem {
   return {
     ...item,
     warnings: [...(kind?.includes('major') ? [MAJOR_NOTE] : []), ...(kind?.includes('unverified') ? [UNVERIFIED_NOTE] : [])],
-    notesUrl: kind ? rows.find((r) => r.release_notes_url)?.release_notes_url : null,
+    offers: rows.filter((r) => r.available_tag || r.available_digest).map(offerOf),
     send: async () => {
       const out = await post<Schemas['ApplyAccepted']>('/api/updates/apply', applyBody(app.id, kind))
       return { jobId: out.job_ids[0] ?? null, note: out.warning }

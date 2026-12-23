@@ -44,7 +44,8 @@ export function fleetSentence(f: Fleet): string {
 
 export type HeroState = 'loading' | 'urgent' | 'error' | 'quiet'
 
-/** The hero's sentence and pill. `fleet` is undefined until the app list has answered once. */
+/** The hero's sentence and pill. `fleet` is undefined until the app list has answered once; after a failed refresh it is
+    the last answer, which proves nothing about now. */
 export function verdict({ state, urgent, fleet, appsFailed }: {
   state: HeroState
   urgent: number
@@ -55,6 +56,7 @@ export function verdict({ state, urgent, fleet, appsFailed }: {
   if (state === 'error') return { title: 'Could not check your server', pill: 'Not checked', tone: 'fail' }
   if (state === 'loading' || (!fleet && !appsFailed)) return { title: 'Checking your server', pill: 'Checking', tone: 'info' }
   if (!fleet) return { title: 'Could not read your apps', pill: 'Not checked', tone: 'fail' }
+  if (appsFailed) return { title: 'Could not refresh your apps', pill: 'Not checked', tone: 'warn' }
   if (fleet.total === 0) return { title: 'Ready for your first app', pill: 'All good', tone: 'ok' }
   if (fleet.unhealthy > 0 || fleet.missing > 0) return { title: 'Not everything is running', pill: 'Look at your apps', tone: 'warn' }
   if (fleet.running < fleet.total) return { title: 'Nothing needs you', pill: 'All good', tone: 'ok' }
@@ -104,6 +106,17 @@ export function moment(iso: string, now: Date = new Date()): string {
 /** The newest set by `started_at`, whatever order the API sends. */
 export const newestBackup = (sets: readonly Schemas['BackupOut'][] | undefined): Schemas['BackupOut'] | undefined =>
   [...(sets ?? [])].sort((a, b) => b.started_at.localeCompare(a.started_at))[0]
+
+const BACKUP_PROBLEMS: ReadonlyMap<string, { text: string; tone: Tone }> = new Map([
+  ['failed', { text: 'Failed', tone: 'fail' }],
+  ['partial', { text: 'Partial', tone: 'warn' }],
+  ['interrupted', { text: 'Interrupted', tone: 'warn' }],
+  ['incomplete', { text: 'Not finished', tone: 'warn' }], // also while the backup runs
+])
+
+/** What is wrong with a backup set, or `null` for a good one. A status this page does not know is shown as it is. */
+export const backupProblem = (set: Pick<Schemas['BackupOut'], 'status'>): { text: string; tone: Tone } | null =>
+  set.status === 'ok' ? null : BACKUP_PROBLEMS.get(set.status) ?? { text: set.status, tone: 'warn' }
 
 export interface Upcoming {
   name: string

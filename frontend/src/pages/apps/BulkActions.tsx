@@ -1,28 +1,20 @@
 /* The bar for the selected apps: Restart, Stop and Update, one question for all of them, then one job per app. The
    results list keeps a line per app, so one failure never hides what happened to the others. */
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
-import { api, describeError, type Schemas } from '../../api/client'
-import { Badge } from '../../components/ui/Badge'
+import { describeError } from '../../api/client'
+import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { LeaveGuard } from '../../components/ui/LeaveGuard'
 import { Panel } from '../../components/ui/Panel'
-import { isActive, JOB_TONES } from '../../lib/jobStatus'
 import { safeHref } from '../../lib/safeHref'
 import type { Tile } from '../dashboard/appLink'
-import { planBulk, type BulkItem, type BulkVerb } from './bulk'
-
-type Job = Schemas['JobOut']
+import { planBulk, type BulkItem, type BulkOffer, type BulkVerb } from './bulk'
+import { JobLines } from './JobLines'
+import { useJobLines, type JobLine } from './useJobLines'
 
 const VERB: Record<BulkVerb, string> = { restart: 'Restart', stop: 'Stop', update: 'Update' }
 const apps = (n: number) => `${n} ${n === 1 ? 'app' : 'apps'}`
-const POLL_MS = 2000
-/** After this many failed reads in a row the line stops asking and points at the job page. */
-const MAX_MISSES = 5
-
-interface Result { id: string; name: string; jobId: number | null; status: string; text?: string | null; misses: number }
-const waiting = (r: Result) => r.jobId !== null && isActive(r.status) && r.misses < MAX_MISSES
-const TONE = { sending: 'info', skipped: 'info', refused: 'fail', done: 'ok' } as const
 
 export function BulkActions({ selected, hidden, onClear, onEnd }: {
   selected: Tile[]
@@ -34,37 +26,15 @@ export function BulkActions({ selected, hidden, onClear, onEnd }: {
 }) {
   const [checking, setChecking] = useState<BulkVerb | null>(null)
   const [ask, setAsk] = useState<{ verb: BulkVerb; items: BulkItem[] } | null>(null)
-  const [results, setResults] = useState<{ verb: BulkVerb; rows: Result[] } | null>(null)
+  const [results, setResults] = useState<{ verb: BulkVerb; rows: JobLine[] } | null>(null)
   const [running, setRunning] = useState(false)
+  const [runs, setRuns] = useState(0) // counts the runs: the results of each one take the focus
   const box = useRef<HTMLDivElement>(null)
-  const endRef = useRef(onEnd)
-  useEffect(() => { endRef.current = onEnd })
 
-  const patch = (id: string, change: Partial<Result>) =>
+  const patch = (id: string, change: Partial<JobLine>) =>
     setResults((r) => r && { ...r, rows: r.rows.map((x) => (x.id === id ? { ...x, ...change } : x)) })
 
-  // Only jobs that have not ended are read again; the timer stops by itself with the last of them.
-  const rows = results?.rows
-  useEffect(() => {
-    const open = rows?.filter(waiting) ?? []
-    if (open.length === 0) return
-    const ctrl = new AbortController()
-    const timer = setTimeout(async () => {
-      // one state change for the whole round: a change re-runs this effect, which would drop the slower answers
-      const next = new Map(await Promise.all(open.map(async (r): Promise<[string, Partial<Result>]> => {
-        try {
-          const job = await api<Job>(`/api/jobs/${String(r.jobId)}`, { signal: ctrl.signal })
-          return [r.id, { status: job.status, text: job.error ?? r.text, misses: 0 }]
-        } catch {
-          return [r.id, { misses: r.misses + 1 }]
-        }
-      })))
-      if (ctrl.signal.aborted) return
-      setResults((r) => r && { ...r, rows: r.rows.map((x) => ({ ...x, ...next.get(x.id) })) })
-      if ([...next.values()].some((c) => c.status && !isActive(c.status))) endRef.current()
-    }, POLL_MS)
-    return () => { clearTimeout(timer); ctrl.abort() }
-  }, [rows])
+  useJobLines(results?.rows, (next) => setResults((r) => r && { ...r, rows: r.rows.map((x) => ({ ...x, ...next.get(x.id) })) }), onEnd)
 
   async function check(verb: BulkVerb) {
     setChecking(verb)
@@ -76,6 +46,7 @@ export function BulkActions({ selected, hidden, onClear, onEnd }: {
   async function run(verb: BulkVerb, items: BulkItem[]) {
     setAsk(null)
     setRunning(true)
+    setRuns((n) => n + 1)
     setResults({ verb, rows: items.map((i) => ({
       id: i.id, name: i.name, jobId: null, misses: 0, status: i.send ? 'sending' : 'skipped', text: i.skip,
     })) })
@@ -91,27 +62,17 @@ export function BulkActions({ selected, hidden, onClear, onEnd }: {
     }
     setRunning(false)
   }
-  const has = results !== null
-  useEffect(() => { if (has) box.current?.focus() }, [has])
+  useEffect(() => { if (runs > 0) box.current?.focus() }, [runs])
 
   const todo = ask?.items.filter((i) => i.send) ?? []
   return (
     <>
+      <LeaveGuard when={running} message="The action is still being sent to the apps. If you leave now, you will not see which apps refused it." />
       {results && (
         <div ref={box} tabIndex={-1} className="bulk-results">
           <Panel title={`${VERB[results.verb]}: ${apps(results.rows.length)}`}
             actions={<Button size="sm" disabled={running} onClick={() => setResults(null)}>Dismiss</Button>}>
-            <ul aria-label="Result per app">
-              {results.rows.map((r) => (
-                <li key={r.id}>
-                  <strong>{r.name}</strong>
-                  <Badge dot tone={TONE[r.status as keyof typeof TONE] ?? JOB_TONES[r.status] ?? 'info'}>{r.status}</Badge>
-                  {r.jobId !== null && <Link to={`/jobs/${r.jobId}`}>{`Job ${r.jobId}`}</Link>}
-                  {r.text && <span className="muted">{r.text}</span>}
-                  {r.misses >= MAX_MISSES && <span role="alert">Could not read how it ended. Open the job to see.</span>}
-                </li>
-              ))}
-            </ul>
+            <JobLines label="Result per app" lines={results.rows} />
           </Panel>
         </div>
       )}
@@ -152,17 +113,26 @@ export function BulkActions({ selected, hidden, onClear, onEnd }: {
 function Items({ items }: { items: BulkItem[] }) {
   return (
     <ul className="bulk-items">
-      {items.map((i) => {
-        const notes = safeHref(i.notesUrl)
-        return (
-          <li key={i.id}>
-            <strong>{i.name}</strong>
-            {i.skip && <span>{`Left out: ${i.skip}.`}</span>}
-            {i.warnings.map((w) => <span key={w}>{w}</span>)}
-            {notes && <a href={notes} target="_blank" rel="noopener noreferrer">{`Release notes of ${i.name}`}</a>}
-          </li>
-        )
-      })}
+      {items.map((i) => (
+        <li key={i.id}>
+          <strong>{i.name}</strong>
+          {i.skip && <span>{`Left out: ${i.skip}.`}</span>}
+          {i.warnings.map((w) => <span key={w}>{w}</span>)}
+          {i.offers?.map((o) => <Offer key={o.container} offer={o} name={i.offers!.length > 1 ? `${i.name} (${o.container})` : i.name} />)}
+        </li>
+      ))}
     </ul>
+  )
+}
+
+function Offer({ offer, name }: { offer: BulkOffer; name: string }) {
+  const notes = safeHref(offer.notesUrl)
+  return (
+    <div className="bulk-offer" role="group" aria-label={`Update of ${name}`}>
+      <span>{offer.move}</span>
+      {offer.risk && <Alert tone="fail" label={offer.risk.label}>{offer.risk.note}</Alert>}
+      {offer.notes.map((n) => <span key={n}>{n}</span>)}
+      {notes && <a href={notes} target="_blank" rel="noopener noreferrer">{`Release notes of ${name}`}</a>}
+    </div>
   )
 }
