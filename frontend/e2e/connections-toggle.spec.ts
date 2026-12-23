@@ -11,7 +11,7 @@ test('qbittorrent link: auto, manual, auto, then re-sync', async ({ page }) => {
   await expect(mode).toHaveValue('manual')
 
   await page.goto('/audit')
-  await expect(page.getByRole('cell', { name: /^link\./ }).first()).toBeVisible()
+  await expect(page.getByRole('cell', { name: /^Link mode: sonarr link\.mode$/ }).first()).toBeVisible()
 
   await openApp(page, 'sonarr', 'Connections')
   await mode.selectOption('auto')
