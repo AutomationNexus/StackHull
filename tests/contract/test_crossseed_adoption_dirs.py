@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from _links_helpers import LinkCtx
+from _links_helpers import LinkCtx, own_data_source
 
 from stackhull.lifecycle import hookctx
 from stackhull.links import crossseed as cfg
@@ -94,6 +94,45 @@ def test_a_link_dir_that_cannot_be_created_fails_the_link_naming_it(env):
     assert res.status == "error"
     assert cfg.LINK_SUBDIR in res.error and cfg.LINK_DIR in res.error
     assert env.block()["torrentClients"] == []  # the block was not changed
+
+
+def test_the_link_dir_is_made_in_the_apps_own_data_source(env, tmp_path):
+    shutil.rmtree(env.data / cfg.LINK_SUBDIR)
+    own = tmp_path / "own"
+    own.mkdir()
+    own_data_source(env, "crossseed", own)
+    configure(env, V1_NO_LINK)
+    res = qbit(env)
+    assert res.status == "ok", res.error
+    assert (own / cfg.LINK_SUBDIR).is_dir() and not (env.data / cfg.LINK_SUBDIR).exists()
+    assert env.block()["linkDirs"] == [cfg.LINK_DIR]  # the path in the container stays
+
+
+def test_an_absent_own_data_source_fails_the_link_naming_it(env, tmp_path):
+    own_data_source(env, "crossseed", tmp_path / "own")
+    configure(env, V1_NO_LINK)
+    res = qbit(env)
+    assert res.status == "error" and f"own/{cfg.LINK_SUBDIR}" in res.error
+    assert not (tmp_path / "own").exists() and env.block()["torrentClients"] == []
+
+
+def test_a_reinstall_on_an_own_data_source_makes_the_link_dir_the_kept_config_names(env, tmp_path):
+    configure(env, V1_NO_LINK)
+    assert qbit(env).status == "ok"
+    before = env.text()  # a removal keeps the file as it is, ``linkDirs`` included
+    own = tmp_path / "own"
+    own.mkdir()
+    own_data_source(env, "crossseed", own)
+    assert hookctx.run_phase(LinkCtx(env.rt), "crossseed", "pre_install", mode="install").ok
+    assert (own / cfg.LINK_SUBDIR).is_dir() and env.text() == before
+
+
+def test_a_reinstall_on_the_data_root_creates_nothing(env):
+    configure(env, V1_NO_LINK)
+    assert qbit(env).status == "ok"
+    shutil.rmtree(env.data / cfg.LINK_SUBDIR)
+    assert hookctx.run_phase(LinkCtx(env.rt), "crossseed", "pre_install", mode="install").ok
+    assert not (env.data / cfg.LINK_SUBDIR).exists()
 
 
 def test_a_fresh_install_has_no_season_key(env):

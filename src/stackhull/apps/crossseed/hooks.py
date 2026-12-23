@@ -8,7 +8,7 @@ the qBittorrent link exists) and reads ``/config/config.js`` as the manifest's u
 qBittorrent has none, so the qBittorrent link sets ``useClientTorrents: true`` with ``torrentDir: null``;
 the two are refused together. ``action: save`` with ``linkDirs`` logs an error, so ``linkDirs`` is set only with
 ``inject`` (which needs ``linkDirs`` unless ``matchMode`` is strict). The hooks write the file, and the qBittorrent
-link creates ``<data_root>/cross-seeds`` when it is the link dir and absent; the reconciler restarts
+link creates ``cross-seeds`` in the app's data source when it is the link dir and absent; the reconciler restarts
 crossseed once after a sync that changed it (LINKS rule 11).
 """
 
@@ -41,9 +41,16 @@ def _render(ctx, user=None, v1=None):
 
 
 def pre_install(ctx):
-    """Write the file with an empty ``user`` object, only while it is absent."""
-    if _text(ctx) is None:
-        _render(ctx)
+    """Write the file with an empty ``user`` object, only while it is absent.
+
+    A kept file (a reinstall) may already name ``LINK_DIR``. The app may have moved to its own data source in
+    between, where nothing made that directory yet, and the daemon would crash-loop on it before any link runs.
+    """
+    text = _text(ctx)
+    if text is None:
+        return _render(ctx)
+    if ctx.paths.data_dir != ctx.settings.data_root and (cfg.parse(text) or {}).get("linkDirs") == [cfg.LINK_DIR]:
+        _link_dir(ctx)
 
 
 def configure(ctx):
@@ -108,15 +115,18 @@ def link_torrent_client(ctx, provider):
 
 
 def _link_dir(ctx):
-    """Create ``LINK_DIR`` (``<data_root>/cross-seeds``) as the app's uid/gid when absent, or fail the link naming it.
+    """Create ``LINK_DIR`` (``cross-seeds`` in the app's data source) as its uid/gid when absent, or fail naming it.
 
     An adopted v1 data root may lack it (only a fresh layout creates it), and the daemon cannot make it itself
     under a ``root:root 0755`` data root: it would crash-loop on ``mkdir`` instead of failing this link.
     """
     ctx.writable("crossseed: create the link directory")
-    where = f"{ctx.settings.data_root.rstrip('/')}/{cfg.LINK_SUBDIR}"
+    root = ctx.paths.data_dir
+    if root is None:
+        raise LinkFailed("crossseed's data source names no path")
+    where = f"{root.rstrip('/')}/{cfg.LINK_SUBDIR}"
     try:
-        cfg.ensure_link_dir(ctx.settings.data_root, ctx.settings.puid, ctx.settings.pgid)
+        cfg.ensure_link_dir(root, ctx.settings.puid, ctx.settings.pgid)
     except (OSError, ValueError) as exc:
         reason = getattr(exc, "strerror", None) or str(exc)
         raise LinkFailed(f"crossseed's link directory {where} ({cfg.LINK_DIR} in the container) could not be "

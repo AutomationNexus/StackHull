@@ -18,6 +18,8 @@ All notable changes to StackHull are documented here. The format follows
 ### Fixed
 
 - The install dialog shows the folders the app will really use. It always named the shared data root, even for an app with its own data source or with no data folder at all.
+- SABnzbd and CrossSeed get their folders (`usenet/complete`, `usenet/incomplete` and `cross-seeds`) in their own data source when they have one. StackHull always made them in the shared data root, where the app could not see them.
+- `hull doctor` checks CrossSeed's data and link directories in its own data source, and the SFTPGo migration check compares SFTPGo's own data source with the v1 folder; both looked at the shared data root only.
 
 ## [2.2.0] - 2026-12-21
 

@@ -21,7 +21,7 @@ from typing import Any
 import stackhull.links.crossseed as cfg
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.lifecycle import records
-from stackhull.render.compose import config_dir, config_mount_source
+from stackhull.render.compose import config_dir, config_mount_source, data_mount_source
 
 CHECK = "apps.crossseed_dirs"
 APP = "crossseed"
@@ -36,7 +36,9 @@ def _binds(ctx: CheckContext, m: Any, options: dict[str, Any]) -> list[tuple[str
     out: list[tuple[str, str, bool]] = []
     for mnt in m.containers.main.mounts:
         if mnt.kind == "data":
-            out.append((mnt.target, paths.data_root, mnt.read_only))
+            source, _ = data_mount_source(m.id, "main", mnt.target, paths)
+            if source is not None:
+                out.append((mnt.target, source, mnt.read_only))
         elif mnt.kind == "config":
             out.append((mnt.target, config_mount_source(m, "main", mnt, paths.config_root, overrides), mnt.read_only))
         elif mnt.kind == "host":

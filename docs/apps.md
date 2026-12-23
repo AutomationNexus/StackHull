@@ -341,7 +341,7 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   8080). **You bring your own Usenet provider:** SABnzbd downloads nothing until you add one under Settings,
   Servers (host, port 563, SSL, your username and password, a number of connections); StackHull cannot do this for you, so
   it is a checklist item on the app's card. StackHull writes the API key and a login into `sabnzbd.ini` before the first
-  start, creates `usenet/incomplete` and `usenet/complete` under the data root (inside the same bind mount as
+  start, creates `usenet/incomplete` and `usenet/complete` under its data folder (by default the same bind mount as
   the media, so imports hardlink), makes one SABnzbd category per media category (`tv-sonarr`, `radarr`, `lidarr`,
   ...), and adds a `SABnzbd (StackHull)` download client to Sonarr, Radarr, Lidarr and Whisparr, and to Cleanuparr. Its API
   key belongs to SABnzbd: one you make under Config, General is picked up at the next configure and pushed to the
