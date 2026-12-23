@@ -18,9 +18,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [reauthOpen, setReauthOpen] = useState(false)
   const navigate = useNavigate()
   const loc = useLocation()
-  const here = useRef(loc.pathname + loc.search)
+  const here = useRef(loc)
   useEffect(() => {
-    here.current = loc.pathname + loc.search
+    here.current = loc
   }, [loc])
 
   const refresh = useCallback(async () => {
@@ -61,7 +61,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUsername(null)
         setError(null)
         setStatus('anon')
-        navigate(loginUrl(here.current), { replace: true })
+        const { pathname, search, hash } = here.current
+        navigate(loginUrl(pathname + search, hash), { replace: true })
       },
       requestReauth: () => new Promise<boolean>((resolve) => {
         waiting.current.push(resolve)

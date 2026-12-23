@@ -60,7 +60,7 @@ function RequireAuth() {
   if (status === 'setup') return <Navigate to="/setup" replace />
   if (status === 'error') return <ServerUnreachable problem={error} />
   if (status === 'unreachable') return <ServerUnreachable />
-  if (status === 'anon') return <Navigate to={loginUrl(loc.pathname + loc.search)} replace />
+  if (status === 'anon') return <Navigate to={loginUrl(loc.pathname + loc.search, loc.hash)} replace />
   return <AppShell />
 }
 
