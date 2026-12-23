@@ -1,25 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { api, fieldMessage, post, type Schemas } from '../../api/client'
+import { api, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { useReloadEvery } from '../../hooks/useReloadEvery'
 import { HealthBadge } from '../../components/observe/HealthBadge'
+import { AgentDialog } from '../../components/observe/AgentDialog'
+import { LegacyCredentials } from '../../components/observe/LegacyCredentials'
+import { TextSetting } from '../../components/settings/TextSetting'
 import { AgentConfigPanel } from '../../components/observe/AgentConfigPanel'
 import { MintTokenDialog } from '../../components/observe/MintTokenDialog'
 import { clearMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
 import { Alert } from '../../components/ui/Alert'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { ChoiceCards } from '../../components/ui/ChoiceCards'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { Field, Input, Select, Toggle } from '../../components/ui/Field'
+import { Toggle } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { LockedValue } from '../../components/ui/LockedValue'
 import { Panel } from '../../components/ui/Panel'
+import { RelativeTime } from '../../components/ui/RelativeTime'
+import { SettingsForm } from '../../components/ui/SaveBar'
+import { SettingRow } from '../../components/ui/SettingRow'
+import { useSettingsForm } from '../../hooks/useSettingsForm'
 import {
-  DEFAULT_SILENT_S, EMPTY_DRAFT, FLEET_POLL_MS, KIND_LABEL, STATUS_CHIP, agentOf, baseUrlError, draftErrors, draftOf, healthChip, patchOf,
-  awaitsFirstPush, shownStatus, toggleOf, type AgentRow, type Draft, type Kind,
+  DEFAULT_SILENT_S, FLEET_POLL_MS, KIND_LABEL, STATUS_CHIP, agentPath, awaitsFirstPush, baseUrlError, healthChip, shownStatus,
+  toggleOf, type AgentRow,
 } from '../../lib/observe'
-import { ago, when } from '../dashboard/format'
+import { when } from '../dashboard/format'
 
 type Group = Schemas['ObserveSettingsResponse']
 type Federation = Schemas['FederationSettingsResponse']
@@ -28,25 +38,20 @@ type Push = Schemas['PushStatus']
 type Token = Schemas['AgentToken']
 
 const NO_ROWS: AgentRow[] = []
-const KIND_HELP: Record<Kind, string> = {
-  node: 'A host outside StackHull, such as a Proxmox node, running its own Alloy.',
-  site: 'Another StackHull site: its Alloy pushes that site’s metrics and logs.',
-}
-const ROLE_OPTIONS: { value: Role; label: string }[] = [
-  { value: 'off', label: 'Standalone' },
-  { value: 'hub', label: 'Hub (agents push to this install)' },
-  { value: 'spoke', label: 'Spoke (this install pushes to a hub)' },
+const ROLES: { value: Role; label: string; help: string }[] = [
+  { value: 'off', label: 'Standalone', help: 'Nothing is pushed to or from other installs. Metrics stay on this host.' },
+  { value: 'hub', label: 'Hub', help: 'Agents push to this install. It keeps their metrics and logs for the Fleet view.' },
+  { value: 'spoke', label: 'Spoke', help: 'This install pushes its metrics and logs to one hub, with a push token that hub minted.' },
 ]
-const ROLE_HELP: Record<Role, string> = {
-  off: 'Nothing is pushed to or from other installs. Metrics stay on this host.',
-  hub: 'Accepts pushes from the agents listed below and keeps their metrics and logs for the Fleet view.',
-  spoke: 'Pushes this install’s metrics and logs to one hub, with a push token that hub minted.',
-}
 /** The retention a host keeps when nothing is set: a hub keeps longer than a host that only pushes. */
 const RETENTION_DEFAULT: Record<'hub' | 'other', { metrics: number; logs: number }> = {
   hub: { metrics: 90, logs: 30 }, other: { metrics: 15, logs: 14 },
 }
 const RETENTION_MAX = 3650
+// core/settings.py: ObserveSettings
+const SILENT_MIN = 60
+const SILENT_MAX = 86400
+const INGEST_HOSTS_MAX = 16
 
 /** Said wherever push tokens are held back, so every mention of one reads the same. */
 const NO_RECEIVER = 'Agents can be registered now; push tokens become available when the push receiver ships.'
@@ -54,7 +59,6 @@ const NO_RECEIVER_TIP = 'Push tokens become available when the push receiver shi
 
 const NOTICE_ID = 'observe-receiver-notice'
 const REFRESH_ON_FOCUS = { focusRefresh: true } as const
-const agentPath = (id: string) => `/api/observe/agents/${encodeURIComponent(id)}`
 
 /**
  * Settings → Observe: this install's role in push observability, and, on a hub, the agents that push to it. An
@@ -67,10 +71,11 @@ export function Observe() {
   const push = useApi<Push>('/api/observe/push')
   // Status and health are the hub's measurement of the last minutes, so the list is read again, as Fleet's is.
   const agents = useApi<AgentRow[]>('/api/observe/agents', REFRESH_ON_FOCUS)
-  const [editing, setEditing] = useState<string | null>(null)
+  // An agent's id, or 'new': no agent can have a dialog of its own while another is open.
+  const [editing, setEditing] = useState<AgentRow['agent'] | 'new' | null>(null)
   // The agent is copied in when the dialog opens: the dialog (and a token it may be showing) must not vanish with a row.
   const [minting, setMinting] = useState<{ id: string; name: string } | null>(null)
-  const [formKey, setFormKey] = useState(0)
+  const [removing, setRemoving] = useState<AgentRow | null>(null)
   const [version, setVersion] = useState(0)
   const [flash, setFlash] = useState<string | null>(null)
   // Agents whose token mint was cut off by leaving this page: the token may never have been shown. Read once on arrival.
@@ -83,24 +88,22 @@ export function Observe() {
   const receiverReady = push.data?.receiver_ready === true
   const known = !agents.error // a failed refresh leaves the last list on screen, but nobody can vouch for its status
   const silentS = settings.data?.values.agent_silent_s ?? DEFAULT_SILENT_S
-  const nameOf = (id: string) => rows.find((r) => r.agent.id === id)?.agent.name ?? id
-  const editingRow = editing ? rows.find((r) => r.agent.id === editing) : undefined
 
   useReloadEvery(agents.reload, agents.fetching, FLEET_POLL_MS)
 
   const refresh = () => { agents.reload(); push.reload(); setVersion((v) => v + 1) }
-  const openForm = (id: string | null) => { setEditing(id); setFormKey((k) => k + 1); setFlash(null) }
-  const saved = (message: string) => { refresh(); setEditing(null); setFormKey((k) => k + 1); setFlash(message) }
+  const openForm = (which: AgentRow['agent'] | 'new') => { setEditing(which); setFlash(null) }
+  const saved = (message: string) => { refresh(); setEditing(null); setFlash(message) }
   const dismissCutOff = (id: string) => { clearMintCutOff(id); setCutOff((c) => c.filter((x) => x !== id)) }
-  const remove = async (id: string) => {
-    const label = nameOf(id)
-    await api(agentPath(id), { method: 'DELETE' })
-    dismissCutOff(id) // its tokens are revoked with it: a notice about one it never shows would only linger
-    if (editing === id) openForm(null)
+  const remove = async (row: AgentRow) => {
+    await api(agentPath(row.agent.id), { method: 'DELETE' })
+    dismissCutOff(row.agent.id) // its tokens are revoked with it: a notice about one it never shows would only linger
+    setRemoving(null)
     refresh()
-    setFlash(`Removed ${label}.`)
+    setFlash(`Removed ${row.agent.name}.`)
   }
-  const roleSaved = () => { federation.reload(); push.reload(); agents.reload(); setFlash(null) }
+  const settingsSaved = () => { settings.reload(); federation.reload(); push.reload(); agents.reload(); setFlash(null) }
+  const settled = (settings.data || settings.error) && (federation.data || federation.error)
 
   return (
     <div className="stack nu-page observe-page">
@@ -109,17 +112,12 @@ export function Observe() {
       {settings.error && <p role="alert">{settings.error}</p>}
       {federation.error && <p role="alert">{federation.error}</p>}
       {push.error && <p role="alert">{push.error}</p>}
-      {federation.data ? (
-        <RolePanel federation={federation.data} push={push.data} receiverReady={receiverReady} onSaved={roleSaved} />
-      ) : !federation.error && <Panel title="Role" loading>{null}</Panel>}
-
-      {settings.data ? (
+      {settings.data && (isHub || rows.length > 0) && (
         <>
           {!receiverReady && !push.loading && (
             <Alert tone="info"><span id={NOTICE_ID}>{NO_RECEIVER}</span></Alert>
           )}
-          {(isHub || rows.length > 0) && (
-            <Panel title="Agents">
+            <Panel title="Agents" id="agents" actions={isHub && <Button variant="primary" onClick={() => openForm('new')}>Add agent</Button>}>
               {agents.error && (
                 <p role="alert">{`${agents.error} The list below is the last one received; its status is shown as unknown.`}</p>
               )}
@@ -141,16 +139,16 @@ export function Observe() {
               {rows.length === 0 ? (
                 <EmptyState title="No agents yet">
                   {receiverReady
-                    ? 'Add an agent below, then mint its push token. Nothing is received until an agent holds a token.'
-                    : 'Add an agent below. Nothing is received until the push receiver ships and an agent holds a token.'}
+                    ? 'Add an agent, then mint its push token. Nothing is received until an agent holds a token.'
+                    : 'Add an agent. Nothing is received until the push receiver ships and an agent holds a token.'}
                 </EmptyState>
               ) : (
                 <ul className="nu-list" aria-label="Observe agents">
                   {rows.map((r) => (
                     <AgentItem key={r.agent.id} row={r} known={known} receiverReady={receiverReady} isHub={isHub}
-                      version={version} onEdit={() => openForm(r.agent.id)}
+                      version={version} onEdit={() => openForm(r.agent)}
                       onMint={() => setMinting({ id: r.agent.id, name: r.agent.name })}
-                      onRemove={() => remove(r.agent.id)} onChanged={refresh} />
+                      onRemove={() => setRemoving(r)} onChanged={refresh} />
                   ))}
                 </ul>
               )}
@@ -159,19 +157,32 @@ export function Observe() {
                 {receiverReady && ' A token is shown once when it is minted; only its hash is kept.'}
               </p>
             </Panel>
-          )}
-          {isHub || editingRow ? (
-            <AgentForm key={formKey} rows={rows} initial={editingRow?.agent} receiverReady={receiverReady}
-              onSaved={saved} onCancel={() => openForm(null)} />
-          ) : (
+        </>
+      )}
+      {settled && (settings.data || federation.data) ? (
+        <ObserveForm settings={settings.data} federation={federation.data} push={push.data} receiverReady={receiverReady} onSaved={settingsSaved} />
+      ) : !settled && <Panel title="Role" loading>{null}</Panel>}
+      {settings.data && (
+        <>
+          {!isHub && !push.loading && (
             <Alert tone="info">
               Only a hub registers agents or mints push tokens. Set this install’s role to hub above to add one.
             </Alert>
           )}
-          <RetentionPanel settings={settings.data} role={role} onSaved={settings.reload} />
           <SyncPanel />
+          <LegacyCredentials />
         </>
-      ) : !settings.error && <Panel title="Agents" loading>{null}</Panel>}
+      )}
+      {editing !== null && (
+        <AgentDialog rows={rows} initial={editing === 'new' ? undefined : editing} receiverReady={receiverReady}
+          onSaved={saved} onCancel={() => setEditing(null)} />
+      )}
+      {removing && (
+        <ConfirmDialog title={`Remove ${removing.agent.name}?`} confirmLabel="Confirm remove" cancelLabel="Keep" tone="danger"
+          onConfirm={() => remove(removing)} onCancel={() => setRemoving(null)}>
+          {`Its ${removing.live_count} live ${removing.live_count === 1 ? 'token is' : 'tokens are'} revoked at once and it can no longer push.`}
+        </ConfirmDialog>
+      )}
       {minting && receiverReady && (
         <MintTokenDialog agent={minting} onClose={() => setMinting(null)}
           onMinted={() => { dismissCutOff(minting.id); refresh() }} />
@@ -180,90 +191,165 @@ export function Observe() {
   )
 }
 
-/** This install's role; a spoke also names its hub and says whether its push token is stored. */
-function RolePanel({ federation, push, receiverReady, onSaved }: {
-  federation: Federation
+type Values = {
+  role: Role; hub_url: string; push_logs: boolean
+  retention_metrics_days: string; retention_logs_days: string; agent_silent_s: string; ingest_hosts: string
+}
+const DEFAULTS: Partial<Values> = {
+  push_logs: true, retention_metrics_days: '', retention_logs_days: '', agent_silent_s: String(DEFAULT_SILENT_S),
+}
+const HOST = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*$/
+const hostList = (text: string) => text.toLowerCase().split(/[\s,]+/).filter(Boolean)
+const wholeIn = (text: string, min: number, max: number) => /^\d+$/.test(text.trim()) && Number(text) >= min && Number(text) <= max
+
+function hostsError(text: string): string | undefined {
+  const names = hostList(text)
+  const bad = names.find((n) => n.length > 253 || !HOST.test(n))
+  if (bad) return `${bad} is not a host name. Enter names such as ingest.example.com, without https://.`
+  if (new Set(names).size !== names.length) return 'Each name can be there only once.'
+  if (names.length > INGEST_HOSTS_MAX) return `At most ${INGEST_HOSTS_MAX} names.`
+  return undefined
+}
+
+/** The role, what a hub listens for and how long data is kept: two groups on the server, one save bar here. */
+function ObserveForm({ settings, federation, push, receiverReady, onSaved }: {
+  settings?: Group
+  federation?: Federation
   push?: Push
   receiverReady: boolean
   onSaved: () => void
 }) {
-  const current = federation.values
-  const locked = federation.read_only.includes('role')
-  const [role, setRole] = useState<Role>(current.role)
-  const [hubUrl, setHubUrl] = useState(current.hub_url ?? '')
-  const [pushLogs, setPushLogs] = useState(current.push_logs)
-  const [problem, setProblem] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-  const save = useAction()
-
-  const submit = () =>
-    save.run(async () => {
-      const bad = role === 'spoke' ? baseUrlError(hubUrl, 'A spoke') : undefined
-      setProblem(bad ?? null)
-      if (bad) return
-      await api('/api/settings/federation', {
-        method: 'PUT',
-        body: role === 'spoke' ? { role, hub_url: hubUrl.trim(), push_logs: pushLogs } : { role },
-      })
-      setDone(true)
-      onSaved()
-    })
-
-  const touch = () => { setDone(false); setProblem(null) }
+  const saved = useMemo<Values>(() => ({
+    role: federation?.values.role ?? 'off',
+    hub_url: federation?.values.hub_url ?? '',
+    push_logs: federation?.values.push_logs ?? true,
+    retention_metrics_days: settings?.values.retention_metrics_days?.toString() ?? '',
+    retention_logs_days: settings?.values.retention_logs_days?.toString() ?? '',
+    agent_silent_s: String(settings?.values.agent_silent_s ?? DEFAULT_SILENT_S),
+    ingest_hosts: (settings?.values.ingest_hosts ?? []).join(', '),
+  }), [settings, federation])
+  const fedWhy = federation?.read_only_reasons ?? {}
+  const why = settings?.read_only_reasons ?? {}
+  const form = useSettingsForm<Values>({
+    saved,
+    defaults: DEFAULTS,
+    onSaved,
+    validate: (v) => {
+      const out: Partial<Record<keyof Values, string>> = {}
+      const url = v.role === 'spoke' ? baseUrlError(v.hub_url, 'A spoke') : undefined
+      if (url) out.hub_url = url
+      for (const k of ['retention_metrics_days', 'retention_logs_days'] as const) {
+        if (v[k].trim() && !wholeIn(v[k], 1, RETENTION_MAX)) out[k] = `A whole number of days, 1 to ${RETENTION_MAX}.`
+      }
+      if (!wholeIn(v.agent_silent_s, SILENT_MIN, SILENT_MAX)) out.agent_silent_s = `A whole number of seconds, ${SILENT_MIN} to ${SILENT_MAX}.`
+      const hosts = hostsError(v.ingest_hosts)
+      if (hosts) out.ingest_hosts = hosts
+      return out
+    },
+    sections: [
+      {
+        id: 'role', label: 'Role', keys: ['role', 'hub_url', 'push_logs'],
+        consequence: 'Changing where data goes asks for your password.',
+        save: async (v) => {
+          const all = v.role === 'spoke' ? { role: v.role, hub_url: v.hub_url.trim(), push_logs: v.push_logs } : { role: v.role }
+          await api('/api/settings/federation', {
+            method: 'PUT', body: Object.fromEntries(Object.entries(all).filter(([k]) => !federation?.read_only.includes(k))),
+          })
+          return v.role === 'spoke' ? { hub_url: v.hub_url.trim() } : undefined
+        },
+      },
+      {
+        id: 'observe', label: 'Receiving and retention',
+        keys: ['agent_silent_s', 'ingest_hosts', 'retention_metrics_days', 'retention_logs_days'],
+        consequence: (changed) => (changed.includes('ingest_hosts') ? 'An agent that pushes to a name you remove can no longer push.' : undefined),
+        save: async (v, changed) => {
+          const all = {
+            agent_silent_s: Number(v.agent_silent_s), ingest_hosts: hostList(v.ingest_hosts),
+            retention_metrics_days: v.retention_metrics_days.trim() ? Number(v.retention_metrics_days) : null,
+            retention_logs_days: v.retention_logs_days.trim() ? Number(v.retention_logs_days) : null,
+          }
+          await api('/api/settings/observe', {
+            method: 'PUT', body: Object.fromEntries(Object.entries(all).filter(([k]) => (changed as string[]).includes(k))),
+          })
+          return { ingest_hosts: all.ingest_hosts.join(', '), agent_silent_s: String(all.agent_silent_s) }
+        },
+      },
+    ],
+  })
+  const v = form.values
+  const kept = RETENTION_DEFAULT[v.role === 'hub' ? 'hub' : 'other']
+  const text = (key: 'hub_url' | 'agent_silent_s' | 'ingest_hosts' | 'retention_metrics_days' | 'retention_logs_days') =>
+    ({ ...form.row(key), value: v[key], onChange: (x: string) => form.set(key, x) })
 
   return (
-    <Panel title="Role">
-      <form className="nu-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit() }}>
-        <div className="observe-grid">
-          <Field label="Role" id="observe-role-select" help={ROLE_HELP[role]}
-            error={fieldMessage(save.failure, 'role')}>
-            <Select value={role} disabled={locked} options={ROLE_OPTIONS}
-              onChange={(e) => { setRole(e.target.value as Role); touch() }} />
-          </Field>
-          {role === 'spoke' && (
-            <Field label="Hub URL" id="observe-hub-url"
-              help="The hub’s address as this install reaches it: https://host[:port], no path."
-              error={problem ?? fieldMessage(save.failure, 'hub_url')}>
-              <Input value={hubUrl} inputMode="url" placeholder="https://hub.example.com" disabled={locked}
-                onChange={(e) => { setHubUrl(e.target.value); touch() }} />
-            </Field>
+    <SettingsForm form={form} label="Observe settings">
+      {federation && (
+        <Panel title="Role" {...form.section('role')}>
+          <SettingRow id="observe-role" label="Role" group wide {...form.row('role')} help={fedWhy.role} locked={fedWhy.role !== undefined}>
+            {fedWhy.role !== undefined
+              ? <LockedValue>{ROLES.find((r) => r.value === v.role)?.label}</LockedValue>
+              : <ChoiceCards value={v.role} options={ROLES} onChange={(role) => form.set('role', role)} />}
+          </SettingRow>
+          {v.role === 'spoke' && (
+            <>
+              <TextSetting id="observe-hub-url" label="Hub URL" {...text('hub_url')} reason={fedWhy.hub_url} inputMode="url"
+                placeholder="https://hub.example.com" help="The hub’s address as this install reaches it: https://host[:port], no path." />
+              <SettingRow id="observe-push-logs" label="Push logs as well as metrics" {...form.row('push_logs')}
+                help={fedWhy.push_logs} locked={fedWhy.push_logs !== undefined}>
+                <Toggle checked={v.push_logs} disabled={fedWhy.push_logs !== undefined} onChange={(e) => form.set('push_logs', e.target.checked)} />
+              </SettingRow>
+            </>
           )}
-        </div>
-        {role === 'spoke' && (
-          <div className="observe-toggles">
-            <Toggle label="Push logs as well as metrics" id="observe-push-logs" checked={pushLogs} disabled={locked}
-              onChange={(e) => { setPushLogs(e.target.checked); touch() }} />
-          </div>
-        )}
-        <div className="save-bar">
-          {save.error && <p role="alert">{save.error}</p>}
-          {done && <p role="status">Saved.</p>}
-          <Button type="submit" variant="primary" busy={save.pending} disabled={locked}>Save role</Button>
-        </div>
-      </form>
-      {current.role === 'spoke' && push && (
-        <div className="observe-credential">
-          <p className="nu-meta">
-            {push.token_present
-              ? <Badge tone="ok" dot>push token stored</Badge>
-              : <Badge tone="warn" dot>no push token</Badge>}
-          </p>
-          {!push.token_present && receiverReady && (
-            <p className="observe-note">
-              On the hub, add this install as an agent in this page and mint its push token (or run{' '}
-              <code>hull observe agent token mint &lt;id&gt;</code> there). Store the value on this host with{' '}
-              <code>hull federation push-token set</code>; the panel cannot take it, and shows only whether it is stored.
-            </p>
+          {federation.values.role === 'spoke' && v.role === 'spoke' && push && <PushToken push={push} receiverReady={receiverReady} />}
+        </Panel>
+      )}
+      {settings && (
+        <div className="stack" {...(({ id }) => ({ id }))(form.section('observe'))}>
+          {form.section('observe').error && <Alert tone="fail">{form.section('observe').error}</Alert>}
+          {v.role === 'hub' && (
+            <Panel title="Receiving">
+              <TextSetting id="observe-ingest-hosts" label="Ingest host names" {...text('ingest_hosts')} reason={why.ingest_hosts} spellCheck={false}
+                placeholder="ingest.example.com" empty="none"
+                help={`The names agents push to, separated by commas, at most ${INGEST_HOSTS_MAX}. They answer pushes only, never the panel. New agent configs use the first one.`} />
+              <TextSetting id="observe-silent" label="Silent after" {...text('agent_silent_s')} reason={why.agent_silent_s} inputMode="numeric" unit="seconds"
+                help="An expected agent that has not pushed for this long reads as silent and raises an alert." />
+            </Panel>
           )}
-          {!push.token_present && !receiverReady && (
-            <p className="observe-note">
-              This install pushes nothing yet: push tokens become available when the push receiver ships, so there
-              is no token to store.
-            </p>
-          )}
+          <Panel title="Retention" description={`Empty keeps the default for this role: ${kept.metrics} days of metrics and ${kept.logs} of logs.`}>
+            <TextSetting id="observe-retention-metrics" label="Keep metrics (days)" {...text('retention_metrics_days')}
+              reason={why.retention_metrics_days} inputMode="numeric" placeholder={String(kept.metrics)} empty={`${kept.metrics} (the default)`} />
+            <TextSetting id="observe-retention-logs" label="Keep logs (days)" {...text('retention_logs_days')}
+              reason={why.retention_logs_days} inputMode="numeric" placeholder={String(kept.logs)} empty={`${kept.logs} (the default)`} />
+          </Panel>
         </div>
       )}
-    </Panel>
+    </SettingsForm>
+  )
+}
+
+/** Whether a spoke's push token is stored. The panel never takes or shows the value. */
+function PushToken({ push, receiverReady }: { push: Push; receiverReady: boolean }) {
+  return (
+    <div className="observe-credential">
+      <p className="nu-meta">
+        {push.token_present
+          ? <Badge tone="ok" dot>push token stored</Badge>
+          : <Badge tone="warn" dot>no push token</Badge>}
+      </p>
+      {!push.token_present && receiverReady && (
+        <p className="observe-note">
+          On the hub, add this install as an agent in this page and mint its push token (or run{' '}
+          <code>hull observe agent token mint &lt;id&gt;</code> there). Store the value on this host with{' '}
+          <code>hull federation push-token set</code>; the panel cannot take it, and shows only whether it is stored.
+        </p>
+      )}
+      {!push.token_present && !receiverReady && (
+        <p className="observe-note">
+          This install pushes nothing yet: push tokens become available when the push receiver ships, so there
+          is no token to store.
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -277,14 +363,12 @@ function AgentItem({ row, known, receiverReady, isHub, version, onEdit, onMint, 
   version: number
   onEdit: () => void
   onMint: () => void
-  onRemove: () => Promise<void>
+  onRemove: () => void
   onChanged: () => void
 }) {
   const a = row.agent
-  const [confirming, setConfirming] = useState(false)
   const [tokens, setTokens] = useState(false)
   const [config, setConfig] = useState(false)
-  const removal = useAction()
   const toggle = useAction()
   const expected = a.expected ?? true
   const toggleBody = toggleOf(a)
@@ -316,7 +400,7 @@ function AgentItem({ row, known, receiverReady, isHub, version, onEdit, onMint, 
       </p>
       <p className="nu-meta">
         {row.last_push_at
-          ? <>Last push <time dateTime={row.last_push_at} title={when(row.last_push_at)}>{ago(row.last_push_at) || when(row.last_push_at)}</time></>
+          ? <>Last push <RelativeTime at={row.last_push_at} /></>
           : 'Never pushed'}
       </p>
       {row.last_error && <p className="nu-meta" title={row.last_error}>{`Last rejection: ${row.last_error}`}</p>}
@@ -338,22 +422,11 @@ function AgentItem({ row, known, receiverReady, isHub, version, onEdit, onMint, 
             onChanged()
           })}>{toggleText}</Button>
         <Button size="sm" variant="danger" aria-label={`Remove ${a.name}`}
-          onClick={() => setConfirming(true)}>Remove</Button>
+          onClick={onRemove}>Remove</Button>
       </div>
       {toggle.error && <p role="alert">{toggle.error}</p>}
       {config && isHub && <AgentConfigPanel key={version} id={configId} agent={a} />}
       {tokens && <TokenList key={version} id={tokensId} agent={a} receiverReady={receiverReady} onChanged={onChanged} />}
-      {confirming && (
-        <div className="nu-confirm" role="alertdialog" aria-label={`Remove ${a.name}?`}>
-          <p>{`Remove ${a.name}? Its ${row.live_count} live ${row.live_count === 1 ? 'token is' : 'tokens are'} revoked at once and it can no longer push.`}</p>
-          {removal.error && <p role="alert">{removal.error}</p>}
-          <div className="actions row">
-            <Button size="sm" variant="danger" busy={removal.pending}
-              onClick={() => void removal.run(onRemove)}>Confirm remove</Button>
-            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Keep</Button>
-          </div>
-        </div>
-      )}
     </li>
   )
 }
@@ -405,154 +478,6 @@ function TokenList({ id, agent, receiverReady, onChanged }: {
   )
 }
 
-/** The add form, or the edit form of one agent. An agent keeps its id: the id is the `agent` label on its samples. */
-function AgentForm({ rows, initial, receiverReady, onSaved, onCancel }: {
-  rows: AgentRow[]
-  initial?: AgentRow['agent']
-  receiverReady: boolean
-  onSaved: (message: string) => void
-  onCancel: () => void
-}) {
-  const [draft, setDraft] = useState<Draft>(() => (initial ? draftOf(initial) : EMPTY_DRAFT))
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const { error, failure, pending, run } = useAction()
-  const first = useRef<HTMLInputElement>(null)
-
-  // Editing is the operator's own move from a row, so the form takes focus; a fresh page keeps it.
-  useEffect(() => { if (initial) first.current?.focus() }, [initial])
-
-  const set = (patch: Partial<Draft>) => { setDraft((d) => ({ ...d, ...patch })); setErrors({}) }
-  const message = (key: string, field: string) => errors[key] ?? fieldMessage(failure, field)
-
-  const submit = () =>
-    run(async () => {
-      const taken = new Set(rows.filter((r) => r.agent.id !== initial?.id).map((r) => r.agent.id))
-      const found = draftErrors(draft, taken)
-      setErrors(found)
-      if (Object.keys(found).length) return
-      if (initial) {
-        await api(agentPath(initial.id), { method: 'PATCH', body: patchOf(draft) })
-      } else {
-        await api('/api/observe/agents', { method: 'POST', body: agentOf(draft) })
-      }
-      onSaved(`${initial ? 'Saved' : 'Added'} ${draft.name.trim()}.`)
-    })
-
-  return (
-    <Panel title={initial ? `Edit ${initial.name}` : 'Add an agent'}>
-      <form className="nu-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit() }}>
-        <div className="observe-grid">
-          <Field label="Agent id" id="observe-agent-id"
-            help={initial ? 'The id labels every sample the agent pushes, so it cannot change.'
-              : '1-32 lowercase letters, digits or interior hyphens. It labels every sample the agent pushes.'}
-            error={message('id', 'id')}>
-            <Input value={draft.id} placeholder="pve-a" disabled={Boolean(initial)}
-              onChange={(e) => set({ id: e.target.value.toLowerCase() })} />
-          </Field>
-          <Field label="Name" id="observe-agent-name" help="What people read instead of the id." error={message('name', 'name')}>
-            <Input ref={first} value={draft.name} placeholder="Proxmox node A"
-              onChange={(e) => set({ name: e.target.value })} />
-          </Field>
-          <Field label="Kind" id="observe-agent-kind" help={KIND_HELP[draft.kind]} error={message('kind', 'kind')}>
-            <Select value={draft.kind}
-              options={[{ value: 'node', label: KIND_LABEL.node }, { value: 'site', label: KIND_LABEL.site }]}
-              onChange={(e) => set({ kind: e.target.value as Kind })} />
-          </Field>
-          <Field label="Site" id="observe-agent-site"
-            help="The site label on every sample from this agent. Empty uses the agent id."
-            error={message('site', 'site')}>
-            <Input value={draft.site} placeholder="home" onChange={(e) => set({ site: e.target.value.toLowerCase() })} />
-          </Field>
-          <Field label="Ingest URL" id="observe-agent-ingest"
-            help="Optional. The hub address this agent pushes to, when it is not the hub’s usual one."
-            error={message('ingestUrl', 'ingest_url')}>
-            <Input value={draft.ingestUrl} inputMode="url" placeholder="https://hub.example.com"
-              onChange={(e) => set({ ingestUrl: e.target.value })} />
-          </Field>
-        </div>
-        <div className="observe-toggles">
-          <Toggle label="Expected to push" id="observe-agent-expected" checked={draft.expected}
-            onChange={(e) => set({ expected: e.target.checked })} />
-        </div>
-        <p className="observe-note">
-          An agent that is not expected is disabled: it stays listed but is never alerted on, which suits a host that
-          is down on purpose. {initial ? 'Its scrapes and probes are left as they are.'
-            : `A new agent has no token${receiverReady ? ' until you mint one' : ' yet'}.`}
-        </p>
-        <div className="save-bar">
-          {error && <p role="alert">{error}</p>}
-          <Button type="submit" variant="primary" busy={pending}>
-            {initial ? 'Save agent' : 'Add agent'}
-          </Button>
-          {initial && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
-        </div>
-      </form>
-    </Panel>
-  )
-}
-
-/** How long this host keeps metrics and logs; empty keeps the role's default. */
-function RetentionPanel({ settings, role, onSaved }: { settings: Group; role: string; onSaved: () => void }) {
-  const kept = RETENTION_DEFAULT[role === 'hub' ? 'hub' : 'other']
-  const locked = settings.read_only.includes('retention_metrics_days') || settings.read_only.includes('retention_logs_days')
-  const [metrics, setMetrics] = useState(settings.values.retention_metrics_days?.toString() ?? '')
-  const [logs, setLogs] = useState(settings.values.retention_logs_days?.toString() ?? '')
-  const [problems, setProblems] = useState<Record<string, string>>({})
-  const [done, setDone] = useState(false)
-  const save = useAction()
-
-  const parse = (text: string): number | null | undefined => {
-    if (text.trim() === '') return null // empty = the role's default
-    const n = Number(text)
-    return Number.isInteger(n) && n >= 1 && n <= RETENTION_MAX ? n : undefined
-  }
-
-  const submit = () =>
-    save.run(async () => {
-      const m = parse(metrics)
-      const l = parse(logs)
-      const found: Record<string, string> = {}
-      if (m === undefined) found.metrics = `A whole number of days, 1 to ${RETENTION_MAX}.`
-      if (l === undefined) found.logs = `A whole number of days, 1 to ${RETENTION_MAX}.`
-      setProblems(found)
-      if (Object.keys(found).length) return
-      await api('/api/settings/observe', { method: 'PUT', body: { retention_metrics_days: m, retention_logs_days: l } })
-      setDone(true)
-      onSaved()
-    })
-
-  const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => { set(e.target.value); setDone(false); setProblems({}) }
-
-  return (
-    <Panel title="Retention">
-      <form className="nu-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit() }}>
-        <div className="observe-grid">
-          <Field label="Keep metrics (days)" id="observe-retention-metrics"
-            help={`Empty keeps the default for this role: ${kept.metrics} days.`}
-            error={problems.metrics ?? fieldMessage(save.failure, 'retention_metrics_days')}>
-            <Input type="number" min={1} max={RETENTION_MAX} inputMode="numeric" value={metrics} disabled={locked}
-              placeholder={String(kept.metrics)} onChange={edit(setMetrics)} />
-          </Field>
-          <Field label="Keep logs (days)" id="observe-retention-logs"
-            help={`Empty keeps the default for this role: ${kept.logs} days.`}
-            error={problems.logs ?? fieldMessage(save.failure, 'retention_logs_days')}>
-            <Input type="number" min={1} max={RETENTION_MAX} inputMode="numeric" value={logs} disabled={locked}
-              placeholder={String(kept.logs)} onChange={edit(setLogs)} />
-          </Field>
-        </div>
-        <div className="save-bar">
-          {save.error && <p role="alert">{save.error}</p>}
-          {done && <p role="status">Saved.</p>}
-          <Button type="submit" variant="primary" busy={save.pending} disabled={locked}>Save retention</Button>
-        </div>
-      </form>
-      <p className="observe-note">
-        {`A hub keeps ${RETENTION_DEFAULT.hub.metrics} days of metrics and ${RETENTION_DEFAULT.hub.logs} of logs; any other host keeps ${RETENTION_DEFAULT.other.metrics} and ${RETENTION_DEFAULT.other.logs}. A value set here wins for any role.`}
-      </p>
-    </Panel>
-  )
-}
-
 /** Sync now: write the Observe stack's scrape files and alert rules at once instead of after the next change. */
 function SyncPanel() {
   const [synced, setSynced] = useState<Schemas['ObserveSyncQueued'] | null>(null)
@@ -562,10 +487,7 @@ function SyncPanel() {
     return sync.run(async () => { setSynced(await post<Schemas['ObserveSyncQueued']>('/api/observe/sync')) })
   }
   return (
-    <Panel title="Sync">
-      <p className="observe-note">
-        StackHull updates the Observe stack’s files after every change. Sync now does it again on demand.
-      </p>
+    <Panel title="Sync" id="observe-sync" description="StackHull updates the Observe stack’s files after every change. Sync now does it again on demand.">
       <div className="actions row">
         <Button busy={sync.pending} onClick={() => void syncNow()}>Sync now</Button>
         {sync.error && <p role="alert">{sync.error}</p>}
