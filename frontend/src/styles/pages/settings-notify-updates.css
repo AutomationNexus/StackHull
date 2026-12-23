@@ -4,6 +4,10 @@
 
 /* A form sits in a Panel here, so it drops the legacy `.content form` card. */
 .nu-page form.nu-form { margin: 0; padding: 0; border: 0; background: none; }
+/* The form of a dialog (components/settings/FormDialog.tsx): the dialog is the card, so no second edge inside it. */
+.content form.form-dialog { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* A notice region that is there before it speaks takes no room and shows no frame until then. */
+.nu-page p[role="status"]:empty { margin: 0; padding: 0; border: 0; background: none; }
 
 .nu-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .content .nu-list > li.nu-row {

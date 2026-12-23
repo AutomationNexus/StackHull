@@ -31,7 +31,7 @@ export function FormDialog({ title, description, submitLabel, submitDisabled, bu
     <dialog ref={ref} className={wide ? 'wide app-dialog' : 'app-dialog'} aria-labelledby={id} onCancel={onCancel}>
       <h2 id={id}>{title}</h2>
       {description != null && <p>{description}</p>}
-      <form aria-labelledby={id} onSubmit={submit}>
+      <form className="form-dialog" aria-labelledby={id} onSubmit={submit}>
         {children}
         {error && <p role="alert">{error}</p>}
         <div className="actions">
