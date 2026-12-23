@@ -1,12 +1,12 @@
 /* Scheduled tasks: what runs on its own, when, and next. Closed by default on the Jobs page, and read only once it is
    opened. Read-only by design: run-now stays an API and CLI action, so this table has no button that acts. */
-import { useState } from 'react'
 import type { Schemas } from '../../api/client'
 import { useApi } from '../../api/useApi'
 import { Disclosure } from '../../components/ui/Disclosure'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Table, type Column } from '../../components/ui/Table'
 import { trigger, when } from './format'
+import { useOpened } from './useOpened'
 import { taskName } from './words'
 
 const COLUMNS: Column<Schemas['ScheduleOut']>[] = [
@@ -29,10 +29,9 @@ function Tasks() {
 }
 
 export function ScheduledTasks() {
-  const [opened, setOpened] = useState(false)
+  const { ref, opened } = useOpened()
   return (
-    // `toggle` does not bubble, so the wrapper listens on the way down.
-    <div className="dash-tasks" onToggleCapture={() => setOpened(true)}>
+    <div className="dash-tasks" ref={ref}>
       <Disclosure title="Scheduled tasks" summary="What StackHull runs on its own, and when next">{opened && <Tasks />}</Disclosure>
     </div>
   )

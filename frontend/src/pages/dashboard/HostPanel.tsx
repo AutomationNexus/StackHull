@@ -1,6 +1,6 @@
 /* Host figures: dials from the page's one poller, then, closed, the last minutes as lines and the facts an operator
    quotes in a bug report. A host the sampler cannot read is a status line, not a row of zeroes. */
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Schemas } from '../../api/client'
 import type { SystemInfoState } from '../../hooks/useSystemInfo'
@@ -16,6 +16,7 @@ import { bytes } from './format'
 import { ForwardsPanel } from './ForwardsPanel'
 import type { Query } from './query'
 import { Ring } from './Ring'
+import { useOpened } from './useOpened'
 
 const CERT_TONE = { ok: 'ok', warn: 'warn', bad: 'fail' } as const
 const diskTone = (percent: number) => (percent >= 90 ? 'fail' : percent >= 80 ? 'warn' : undefined)
@@ -26,7 +27,7 @@ export function HostPanel({ stats, info, updates, certs }: {
   updates: Query<Schemas['UpdateOut'][]>
   certs: Query<Schemas['CertOut'][]>
 }) {
-  const [about, setAbout] = useState(false)
+  const about = useOpened()
   const data = stats.data
   const h = data?.host
   const { history } = stats
@@ -65,8 +66,7 @@ export function HostPanel({ stats, info, updates, certs }: {
           ))}
         </ul>
       )}
-      {/* `toggle` does not bubble, so the wrapper listens on the way down. */}
-      <div onToggleCapture={() => setAbout(true)}>
+      <div ref={about.ref}>
         <Disclosure title="About this host" summary="Version, network, the last minutes and every port forward">
           {lines.some(([, points]) => points.length > 1) && (
             <ul className="dash-trends" aria-label="The last five minutes">
@@ -74,7 +74,7 @@ export function HostPanel({ stats, info, updates, certs }: {
             </ul>
           )}
           <KeyValue label="System facts" items={facts(info, updates, certs)} />
-          {about && <ForwardsPanel all />}
+          {about.opened && <ForwardsPanel all />}
         </Disclosure>
       </div>
     </Panel>
