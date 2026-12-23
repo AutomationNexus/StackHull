@@ -522,9 +522,7 @@ test('a spoke names its hub, saves the role, and sees whether its push token is 
   await save()
   expect(await screen.findByText('A spoke needs a base URL.')).toBeInTheDocument()
   expect(sent(f, 'PUT /api/settings/federation')).toBeUndefined()
-  // Pasted, not typed: useSettingsForm moves the focus away at the first change of a field it has just refused.
-  await userEvent.click(screen.getByLabelText('Hub URL'))
-  await userEvent.paste('https://hub2.example.com')
+  await userEvent.type(screen.getByLabelText('Hub URL'), 'https://hub2.example.com')
   await userEvent.click(screen.getByLabelText('Push logs as well as metrics'))
   await save()
   await waitFor(() => expect(body(f, 'PUT /api/settings/federation')).toEqual({

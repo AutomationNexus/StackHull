@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient, type Schemas } from '../../../api/client'
-import { res, sent, stubFetch } from '../../../test/helpers'
+import { res, sent, sentCount, stubFetch } from '../../../test/helpers'
 import { Settings } from './Settings'
 
 beforeEach(() => { document.cookie = 'hull_csrf=tok' })
@@ -181,6 +181,42 @@ test('a pinned app has no row in the updates list and can be unpinned here', asy
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(JSON.parse(String(sent(f, 'PUT /api/updates/policy/qbit')?.body))).toEqual({ profile: 'notify' }))
   await waitFor(() => expect(screen.getByRole('radio', { name: 'Notify' })).toBeChecked())
+})
+
+test.each([
+  ['the app keeps its row', { app: 'qbit', auto_update_app: false, profile: 'notify' }],
+  ['the app has no row until the next check', null],
+])('a saved profile stays chosen after the page has read everything again: %s', async (_, row) => {
+  let puts = 0
+  const f = stubFetch({ ...routes(),
+    'GET /api/updates': () => res(puts === 0 ? [{ app: 'qbit', auto_update_app: true, profile: 'safe' }] : row ? [row] : []),
+    'PUT /api/updates/policy/qbit': () => { puts++; return res({ app: 'qbit', auto_update: false, profile: 'notify' }) } })
+  show()
+  await userEvent.click(await screen.findByRole('radio', { name: 'Notify' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(sentCount(f, 'GET /api/updates')).toBe(2))
+  await waitFor(() => expect(sentCount(f, 'GET /api/apps/qbit/options')).toBe(2))
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)) }) // both answers are on the page
+  expect(screen.getByRole('radio', { name: 'Notify' })).toBeChecked()
+  expect(screen.queryByText('Not known')).toBeNull()
+})
+
+test('a typed secret is not kept once it is saved, and the next save sends its name only', async () => {
+  const stored = await options.json() as Record<string, unknown> & { options: Record<string, unknown> }
+  const env = res({ ...stored, extra_env_enabled: true, options: { ...stored.options, extra_env: [{ name: 'TOKEN', secret: true, value: { set: true } }] } })
+  const f = stubFetch({ ...routes(), 'GET /api/apps/qbit/options': env, 'PUT /api/apps/qbit/options': savedOk })
+  show()
+  await userEvent.type(await screen.findByLabelText('Value'), 'typed-secret')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Saved.')
+  expect(JSON.parse(String(sent(f, 'PUT /api/apps/qbit/options')?.body))).toEqual({ extra_env: [{ name: 'TOKEN', secret: true, value: 'typed-secret' }] })
+  expect(screen.getByLabelText('Value')).toHaveValue('')
+  await userEvent.click(screen.getByRole('button', { name: 'Add variable' }))
+  await userEvent.type(screen.getAllByLabelText('Name')[1], 'MODE')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(sentCount(f, 'PUT /api/apps/qbit/options')).toBe(2))
+  const last = f.mock.calls.filter((c) => c[1]?.method === 'PUT').at(-1)
+  expect(JSON.parse(String(last?.[1]?.body))).toEqual({ extra_env: [{ name: 'TOKEN', secret: true }, { name: 'MODE', secret: false, value: '' }] })
 })
 
 test('a builtin app shows its update profile as text', async () => {

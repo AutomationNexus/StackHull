@@ -29,6 +29,17 @@ test('the switch waits for Save and then sends only itself, never the mode', asy
   expect(JSON.parse(String(sent(f, PUT)?.body))).toEqual({ lan_rewrites: true })
 })
 
+test('after a save the page shows what the server kept', async () => {
+  let puts = 0
+  stubFetch({ 'GET /api/settings/dns': () => res(puts === 0 ? saved : { ...saved, report_address: 'kept@example.com' }),
+    [PUT]: () => { puts++; return res({}) } } as Parameters<typeof stubFetch>[0])
+  renderInDataRouter(<DnsSettings />)
+  await screen.findByLabelText('Mail report address')
+  type('Mail report address', 'Typed@example.com')
+  save()
+  await vi.waitFor(() => expect(screen.getByLabelText('Mail report address')).toHaveValue('kept@example.com'))
+})
+
 test('the advanced settings go out in the types of the API', async () => {
   const f = open()
   await screen.findByLabelText('CAA records')

@@ -44,6 +44,9 @@ export function Settings({ app, busy, onJob, onChanged, ended = null, onDirty }:
   const options = useApi<Schemas['OptionsOut']>(`${url}/options`)
   const updates = useApi<Schemas['UpdateOut'][]>('/api/updates')
   const network = useApi<Row>(`${url}/options/network`)
+  // The profile this page saved. It counts until the updates list is read again, and after that while the list has no
+  // row for the app: pinning drops its row, and only the next update check brings one back.
+  const [policy, setPolicy] = useState<{ at: unknown; profile: Profile | null } | null>(null)
   const exposure = useApi<Schemas['ExposureOut']>(`${url}/exposure`) // where the app is and each move's plan
   // A job changes what the exposure view says (the server clears `publish_legacy` inside the close-ports job, and
   // a move or its rollback changes the exposure), so the views are read again when it ends. Not a `key` on the
@@ -62,12 +65,14 @@ export function Settings({ app, busy, onJob, onChanged, ended = null, onDirty }:
   const err = (!preview.data && preview.error) || (!options.data && options.error)
   if (err) return <p role="alert">{err}</p>
   const row = updates.data?.find((u) => u.app === app.id)
+  const own = policy && (policy.at === updates.data || !row) ? policy.profile : null
   if (!preview.data || !options.data || (!exposure.data && !exposure.error)) return <div aria-busy="true"><p className="muted">Loading settings...</p><Skeleton lines={4} /></div>
   return (
     <Form {...{ app, busy, onJob, onChanged, onDirty }} preview={preview.data}
-      options={options.data} profile={asProfile(row?.profile)} unchecked={updates.data !== undefined && !row}
+      options={options.data} profile={own ?? asProfile(row?.profile)} unchecked={updates.data !== undefined && !row && !own}
       network={network.data} networkError={network.error} exposure={exposure.data} settling={exposure.refreshing}
-      reload={() => { preview.reload(); options.reload(); exposure.reload(); network.reload() }} />
+      onPolicy={(p) => setPolicy({ at: updates.data, profile: p })}
+      reload={() => { preview.reload(); options.reload(); updates.reload(); exposure.reload(); network.reload() }} />
   )
 }
 
@@ -96,7 +101,7 @@ class NotConfirmed extends Error {}
 
 const later = 'App options take effect when the app is redeployed.'
 
-function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile, unchecked, network, networkError, exposure: view, settling, reload }: Omit<Props, 'ended'> & {
+function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile, unchecked, network, networkError, exposure: view, settling, onPolicy, reload }: Omit<Props, 'ended'> & {
   preview: Schemas['InstallPreview']
   options: Schemas['OptionsOut']
   profile: Profile | null
@@ -107,6 +112,7 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
   exposure: Schemas['ExposureOut'] | undefined
   /** The exposure view is being read again: its actions wait for the answer instead of acting on a stale one. */
   settling: boolean
+  onPolicy: (profile: Profile | null) => void
   reload: () => void
 }) {
   const url = `/api/apps/${app.id}`
@@ -159,7 +165,9 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
       id: 'app-updates', label: 'Updates', keys: ['profile'],
       save: async (v) => {
         const r = await api<Schemas['PolicyOut']>(`/api/updates/policy/${app.id}`, { method: 'PUT', body: { profile: v.profile } })
-        return { profile: asProfile(r.profile) ?? v.profile }
+        const profile = asProfile(r.profile) ?? v.profile
+        onPolicy(profile)
+        return { profile }
       },
     },
     {
@@ -179,7 +187,7 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
       id: 'app-advanced', label: 'Advanced', keys: ['gpu', 'extra'], consequence: later, fieldErrors: optionErrors,
       save: async (v, keys) => {
         await putOptions({ ...(keys.includes('gpu') && { gpu: v.gpu }), ...(keys.includes('extra') && { extra_env: extraOut(v.extra) }) })
-        return { extra: v.extra.map((e) => (e.secret ? { name: e.name, secret: true } : e)) } // a typed secret is not kept in the page
+        return { extra: v.extra.map((e) => (e.secret ? { name: e.name, secret: true } : e)) } // a typed secret is not kept; not `writeOnly`, which would hide the saved names too
       },
     },
     { // last: it redeploys the app, which then also takes the options saved above

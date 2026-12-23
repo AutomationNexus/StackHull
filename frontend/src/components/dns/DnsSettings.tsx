@@ -55,13 +55,14 @@ export function DnsSettings() {
       </Panel>
     )
   }
-  return <DnsForm settings={settings.data} />
+  return <DnsForm settings={settings.data} onSaved={settings.reload} />
 }
 
-function DnsForm({ settings }: { settings: Settings }) {
+function DnsForm({ settings, onSaved }: { settings: Settings; onSaved: () => void }) {
   const saved = useMemo(() => valuesOf(settings), [settings])
   const form = useSettingsForm<Values>({
     saved,
+    onSaved,
     defaults: DEFAULTS,
     validate,
     sections: [{
