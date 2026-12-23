@@ -76,7 +76,7 @@ test('opens the daemon journal by default, with the app tab controls and a headi
   expect(screen.getByRole('heading', { level: 1, name: 'Logs' })).toBeInTheDocument()
   expect(last().url).toBe(`${DAEMON}&tail=200&follow=true`)
   expect(ES.instances).toHaveLength(1)
-  expect(screen.getByRole('toolbar', { name: 'Log controls' })).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: 'Log controls' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Daemon' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('button', { name: 'App' })).toHaveAttribute('aria-pressed', 'false')
   expect(screen.getByLabelText('Tail')).toHaveValue('200')
