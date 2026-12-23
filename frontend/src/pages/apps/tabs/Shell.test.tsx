@@ -175,7 +175,7 @@ test('shell_disabled and an unknown container show their message and open nothin
 test.each([
   [4001, 'idle', 'Closed after 15 minutes without input.'],
   [4002, 'max', 'Closed at the 60-minute session limit.'],
-  [4003, 'disabled', 'Closed because shell access was turned off in Settings > Auth.'],
+  [4003, 'disabled', 'Closed because shell access was turned off in Settings > Sign-in & security.'],
   [4004, 'logout', 'Closed because your login ended or expired.'],
   [1013, 'busy', 'Too many shells are open (limit 4). Close one and reconnect.'],
   [1008, 'ticket', 'The ticket was refused or had expired. Reconnect to get a new one.'],

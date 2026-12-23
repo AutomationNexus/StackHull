@@ -1,75 +1,73 @@
-/* App shell: the `.app` grid, the collapsible sidebar, the topbar and the page column. The theme is owned here so
-   the topbar's switch and the root `data-theme` never disagree.
+/* App shell: the floating top bar, the way to the page (area tabs or breadcrumb), the settings menu beside a settings
+   page, and the page. The look (theme, palette, calm motion) is owned here, so the top bar and the root element never
+   disagree.
 
-   The sidebar has two modes. On a wide viewport it is part of the layout: expanded or the rail, and the operator's
-   choice is saved. On a narrow one (1024 px or less) it always starts as the rail, whatever was saved, because an
-   expanded sidebar there is an overlay drawer over the page. The drawer is opened for the page in view only: it
-   closes on navigation, on Escape, on a click outside it and when focus moves out of it, and opening or closing
-   it never touches the saved desktop choice. */
+   On a narrow window the main menu is a drawer, opened for the page in view only: it closes on any move to another
+   page, and when the window becomes wide. */
 import { useCallback, useEffect, useState } from 'react'
-import { Outlet, useLocation } from 'react-router'
-import { useAuth } from '../auth/context'
+import { Outlet, useLocation, useNavigationType } from 'react-router'
 import { AttentionProvider } from '../hooks/useAttention'
+import { useFleetHub } from '../hooks/useFleetHub'
+import { isSettingsPage } from '../nav'
 import { CommandPalette } from './CommandPalette'
-import { Sidebar } from './shell/Sidebar'
-import { Topbar } from './shell/Topbar'
-import { isNarrow, readRail, watchNarrow, writeRail } from './shell/storage'
+import { Drawer } from './shell/Drawer'
+import { PageNav } from './shell/PageNav'
+import { SettingsMenu } from './shell/SettingsMenu'
+import { MENU_BUTTON, Topbar } from './shell/Topbar'
+import { watchNarrow } from './shell/storage'
+import { useRevealHash } from './shell/useRevealHash'
 import { useTheme } from './shell/useTheme'
 
 export function AppShell() {
-  const { username, logout } = useAuth()
-  const theme = useTheme()
+  const look = useTheme()
+  const fleet = useFleetHub()
   const { pathname: page } = useLocation()
-  const [saved, setSaved] = useState(readRail) // the desktop choice: true rail, false expanded, null never chosen
-  const [narrow, setNarrow] = useState(isNarrow)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const move = useNavigationType()
+  const [drawer, setDrawer] = useState(false)
   const [palette, setPalette] = useState(false)
+  useRevealHash()
 
-  // Any move to another page closes the drawer: a sidebar link, the command palette, a link in the page,
-  // back/forward. It stays closed when the operator comes back to the page it was opened on. A page that only
-  // rewrites its query string keeps it open. The sidebar's own links also close it, which covers a click on the
-  // page already shown.
+  // Any move to another page closes the drawer: one of its links, the command palette, back/forward. It stays closed
+  // when the operator comes back. A page that only rewrites its query string keeps it open.
   const [shownPage, setShownPage] = useState(page)
   if (shownPage !== page) {
     setShownPage(page)
-    setDrawerOpen(false)
+    setDrawer(false)
   }
 
-  useEffect(() => watchNarrow(() => {
-    setNarrow(isNarrow())
-    setDrawerOpen(false) // crossing the breakpoint always lands on the mode's own start state
-  }), [])
+  useEffect(() => watchNarrow(() => setDrawer(false)), [])
 
-  const drawer = narrow && drawerOpen
-  const rail = narrow ? !drawer : saved === true
+  // A new page starts at its top; back and forward are left to the browser, which knows where the page was.
+  useEffect(() => {
+    if (move !== 'POP' && window.scrollY > 0) window.scrollTo(0, 0)
+  }, [page, move])
 
-  function toggleRail() {
-    if (narrow) {
-      setDrawerOpen(!drawer) // the drawer only: the saved desktop choice stays as it was
-      return
-    }
-    writeRail(!rail) // the operator's choice wins over the default from now on
-    setSaved(!rail)
-  }
-
-  const closeDrawer = useCallback(() => setDrawerOpen(false), [])
+  const openPalette = useCallback(() => { setDrawer(false); setPalette(true) }, [])
+  const closePalette = useCallback(() => setPalette(false), [])
+  const settings = isSettingsPage(page)
 
   // The attention provider lives here, inside the authed shell, so `/login` and `/setup` never poll it and the
-  // sidebar badge, the dashboard panel and the `/attention` page all read one answer.
+  // menu's count, the dashboard panel and the `/attention` page all read one answer.
   return (
     <AttentionProvider>
-      <div className="app" data-nav={rail ? 'rail' : 'full'}>
-        <Sidebar rail={rail} onToggleRail={toggleRail} onCloseDrawer={drawer ? closeDrawer : undefined} />
-        <div className="app-main">
-          <Topbar username={username} onLogout={() => void logout()} theme={theme}
-            onOpenPalette={() => setPalette(true)} />
-          {/* `.content` until the page bodies convert: the unconverted pages rely on its list and form rules, and
-              its padding and max width match `.page`. */}
-          <main className="content">
-            <Outlet />
-          </main>
+      <div className="app">
+        {/* A button, not a link: the address keeps its own hash. */}
+        <button type="button" className="skip" onClick={() => document.getElementById('content')?.focus()}>Skip to content</button>
+        <Topbar look={look} fleet={fleet} menuOpen={drawer} onOpenMenu={() => setDrawer(true)} onOpenPalette={openPalette} />
+        <div className={settings ? 'app-main has-menu' : 'app-main'}>
+          {settings && <SettingsMenu />}
+          <div className="app-page">
+            <PageNav />
+            <main className="content" id="content" tabIndex={-1}>
+              <Outlet />
+            </main>
+          </div>
         </div>
-        <CommandPalette open={palette} onOpen={() => setPalette(true)} onClose={() => setPalette(false)} />
+        {drawer && (
+          <Drawer fleet={fleet} onNavigate={() => setDrawer(false)}
+            onClose={() => { setDrawer(false); document.getElementById(MENU_BUTTON)?.focus() }} />
+        )}
+        <CommandPalette open={palette} onOpen={openPalette} onClose={closePalette} />
       </div>
     </AttentionProvider>
   )

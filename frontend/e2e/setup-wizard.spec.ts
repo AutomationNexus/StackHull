@@ -1,4 +1,4 @@
-import { expect, stateFile, tempRoot, test } from './fixtures'
+import { expect, stateFile, tempRoot, test, signedIn } from './fixtures'
 
 test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => {
   const password = `Wz-${Date.now()}-${Math.random().toString(36).slice(2)}-pw`
@@ -91,5 +91,5 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
 
   await expect(page.getByRole('status').filter({ hasText: 'Setup is complete.' })).toBeVisible({ timeout: 60_000 })
   await page.getByRole('button', { name: 'Go to dashboard' }).click()
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  await signedIn(page)
 })

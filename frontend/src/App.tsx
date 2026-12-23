@@ -20,6 +20,7 @@ const Fleet = lazyPage(() => import('./pages/Fleet'), 'Fleet')
 const Wizard = lazyPage(() => import('./pages/setup/Wizard'), 'Wizard')
 const InstalledApps = lazyPage(() => import('./pages/apps/InstalledApps'), 'InstalledApps')
 const AppDetail = lazyPage(() => import('./pages/apps/AppDetail'), 'AppDetail')
+const SettingsHub = lazyPage(() => import('./pages/settings/Hub'), 'Hub')
 const Auth = lazyPage(() => import('./pages/settings/Auth'), 'Auth')
 const Site = lazyPage(() => import('./pages/settings/Site'), 'Site')
 const Observe = lazyPage(() => import('./pages/settings/Observe'), 'Observe')
@@ -86,6 +87,7 @@ export function App() {
           <Route path="fleet" element={<Fleet />} />
           <Route path="store" element={<Store />} />
           <Route path="store/custom/:id" element={<CustomAppForm />} />
+          <Route path="settings" element={<SettingsHub />} />
           <Route path="settings/general" element={<General />} />
           <Route path="settings/storage" element={<Storage />} />
           <Route path="settings/network" element={<Network />} />

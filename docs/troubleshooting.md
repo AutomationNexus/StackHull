@@ -325,7 +325,7 @@ polling it is cheap; it writes nothing and never asks the network.
 **In the panel.** The panel asks that route once every 30 seconds (and when you return to its window) and shows the
 answer in three places. The first block of the Dashboard is a "Needs attention" panel listing the critical and
 warning items, six at most, with "Show all" when there are more; with nothing urgent it reads "Nothing needs
-attention" and links to any informational notes. The sidebar's "Needs attention" entry (right after Dashboard) opens
+attention" and links to any informational notes. The main menu's "Needs attention" entry (right after Dashboard) opens
 the full page, which groups every item under Critical, Warning and Info, and carries a count badge for the critical
 plus warning items (info never raises it; the link's name reads, for example, "Needs attention, 3 need attention").
 Each row names the app, says how long ago it began, and links to the page that fixes it; nothing on these pages

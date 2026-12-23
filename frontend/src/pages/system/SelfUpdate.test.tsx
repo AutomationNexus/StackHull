@@ -74,8 +74,8 @@ test('rolled back: the last result is an alert that says the old version was res
   expect(screen.getByRole('button', { name: 'Update to 1.1.0' })).toBeInTheDocument()
 })
 
-test('the page is in the System nav', () => {
-  expect(NAV).toContainEqual({ path: '/system/self-update', label: 'Self-update', section: 'System' })
+test('the page is in the settings nav', () => {
+  expect(NAV).toContainEqual({ path: '/system/self-update', label: 'StackHull updates', section: 'Settings' })
 })
 
 test('versions are a key-value list, and the last result is a badge beside its message', async () => {

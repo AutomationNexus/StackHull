@@ -12,6 +12,14 @@ export function stateFile(instance: 'fresh' | 'seeded' | 'visual-seeded', name: 
 export const ADMIN_USER = process.env.HULL_E2E_ADMIN_USER ?? 'e2e-admin'
 export const adminPassword = () => process.env.HULL_E2E_ADMIN_PASSWORD ?? stateFile('seeded', 'e2e-admin-password')
 
+/** The shell is there, with somebody signed in: the account button carries the name, and "Log out" is in its menu. */
+export const signedIn = (page: Page) => expect(page.getByRole('button', { name: /^Account: / })).toBeVisible()
+
+export async function logOut(page: Page) {
+  await page.getByRole('button', { name: /^Account: / }).click()
+  await page.getByRole('button', { name: 'Log out' }).click()
+}
+
 /** A new login in its own context: its re-auth window is empty, and logging out leaves the shared session alone. */
 export async function freshSession(browser: Browser, baseURL: string | undefined): Promise<Page> {
   const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } })
@@ -20,7 +28,7 @@ export async function freshSession(browser: Browser, baseURL: string | undefined
   await page.getByLabel('Username').fill(ADMIN_USER)
   await page.getByLabel('Password').fill(adminPassword())
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  await signedIn(page)
   await page.waitForTimeout(3500) // let the 3 s re-auth window of the seeded server lapse
   return page
 }

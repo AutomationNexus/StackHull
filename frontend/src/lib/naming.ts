@@ -20,7 +20,8 @@ export const DNS_OWNER = TAG
 /** The browser's remembered choices: one localStorage key each. */
 export const STORAGE = {
   theme: `${TAG}.theme`,
-  nav: `${TAG}.nav`,
+  palette: `${TAG}.palette`,
+  motion: `${TAG}.motion`,
   appsView: `${TAG}.dashboard.apps-view`,
 } as const
 

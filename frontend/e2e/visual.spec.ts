@@ -40,6 +40,7 @@ const ROUTES: [string, string][] = [
   ['jobs', '/jobs'],
   ['logs', '/logs'], // the daemon journal's fake lines (tests/e2e/server.py fake_journal)
   ['not-found', '/no-such-page'],
+  ['settings-hub', '/settings'],
 ]
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })

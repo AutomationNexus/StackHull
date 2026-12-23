@@ -21,8 +21,8 @@ const routes = (domain: string | null, rest = {}) => ({
 })
 const open = () => renderAt(<Auth />, '/settings/auth')
 
-test('the nav has an Auth entry', () => {
-  expect(NAV).toContainEqual({ path: '/settings/auth', label: 'Auth', section: 'Settings' })
+test('the nav has a Sign-in & security entry', () => {
+  expect(NAV).toContainEqual({ path: '/settings/auth', label: 'Sign-in & security', section: 'Settings' })
 })
 
 test('the password-only note shows exactly while a domain is set', async () => {

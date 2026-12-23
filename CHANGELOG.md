@@ -10,6 +10,14 @@ All notable changes to StackHull are documented here. The format follows
 
 - An app's Settings tab has a Folders panel: the host folders the app uses, where each one appears in its containers, and where they can be changed. It replaces the line that showed migrated mounts only.
 - The storage guide says which folders can be changed and when, and how to move one app's data or a whole root.
+- Colours, in the account menu: nine palettes, each dark and light, with Match device, Dark or Light, and a Calm motion switch that turns decorative movement off. The choice is kept per browser, and the sign-in page and the setup wizard use it too.
+- A Settings page that lists every settings page by topic, with a search over the single settings. The command palette (Ctrl+K) finds single settings as well.
+
+### Changed
+
+- The panel has a new look: a floating top bar with a short menu instead of the sidebar, larger controls and clearer cards. On a phone the menu opens from a button. Pages that belong together are tabs (Jobs, Logs and Audit log under Activity; Doctor, Stats and Cleanup under Health), and all addresses stay the same.
+- Log out is now in the account menu, behind the button with your initial at the end of the top bar.
+- "Self-update" is now called "StackHull updates" in the menu, and "Auth" is "Sign-in & security".
 
 ### Fixed
 

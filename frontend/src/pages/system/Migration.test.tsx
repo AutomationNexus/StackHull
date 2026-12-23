@@ -285,7 +285,7 @@ test('the page is the System nav entry "v1 import"', () => {
   stubFetch(ok())
   open()
   expect(screen.getByRole('heading', { level: 1, name: 'v1 import' })).toBeInTheDocument()
-  expect(NAV).toContainEqual({ path: '/system/v1-import', label: 'v1 import', section: 'System' })
+  expect(NAV).toContainEqual({ path: '/system/v1-import', label: 'v1 import', section: 'Settings' })
 })
 
 const V1 = 'GET /api/migrate/v1'

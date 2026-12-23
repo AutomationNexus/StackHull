@@ -47,7 +47,7 @@ const POST_ACK = 'POST /api/backups/encryption/recovery-key/ack'
 const hid = { hidden: true } as const
 
 test('the nav has Backups and Registries entries', () => {
-  expect(NAV).toContainEqual({ path: '/settings/backups', label: 'Backups', section: 'Settings' })
+  expect(NAV).toContainEqual({ path: '/settings/backups', label: 'Backups', section: 'Backups' })
   expect(NAV).toContainEqual({ path: '/settings/registries', label: 'Registries', section: 'Settings' })
 })
 

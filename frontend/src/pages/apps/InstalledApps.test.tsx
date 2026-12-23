@@ -1,8 +1,8 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { Sidebar } from '../../components/shell/Sidebar'
-import { NAV } from '../../nav'
+import { MainMenu } from '../../components/shell/MainMenu'
+import { MAIN_NAV } from '../../nav'
 import { res, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { InstalledApps } from './InstalledApps'
@@ -14,10 +14,9 @@ const app = (id: string, name: string, state: string, extra: Record<string, unkn
 })
 const LIST = { apps: [app('plex', 'Plex', 'running', { url: 'https://plex.example.com' }), app('radarr', 'Radarr', 'stopped')] }
 
-test('Apps is the first Apps-section entry, right after the Overview destinations', () => {
-  expect(NAV.slice(0, 4).map((n) => [n.path, n.label])).toEqual([
-    ['/', 'Dashboard'], ['/attention', 'Needs attention'], ['/fleet', 'Fleet'], ['/apps', 'Installed'],
-  ])
+test('Apps comes straight after the two overview pages and starts with the installed apps', () => {
+  expect(MAIN_NAV.slice(0, 3).map((n) => [n.path, n.label])).toEqual([['/', 'Dashboard'], ['/attention', 'Needs attention'], ['/apps', 'Apps']])
+  expect(MAIN_NAV[2].pages[0]).toMatchObject({ path: '/apps', label: 'Installed' })
 })
 
 test('the page lists installed apps with status, open link and detail link', async () => {
@@ -48,14 +47,14 @@ test('an empty host points at the store', async () => {
 })
 
 test('the Apps nav link is current on the list and on an app detail route, Dashboard is not', () => {
-  stubFetch({}) // the sidebar reads the shell's attention answer, which `renderAt` provides
-  const at = (p: string) => renderAt(<Sidebar rail={false} onToggleRail={() => {}} />, p)
+  stubFetch({}) // the menu reads the shell's attention answer, which `renderAt` provides
+  const at = (p: string) => renderAt(<MainMenu fleet={false} />, p)
   const first = at('/apps/plex')
-  expect(screen.getByRole('link', { name: 'Installed' })).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'true')
   expect(screen.getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current')
   first.unmount()
   at('/apps')
-  expect(screen.getByRole('link', { name: 'Installed' })).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('a pending update that only a manual apply takes reads manual only', async () => {

@@ -244,7 +244,7 @@ applied live: the join is added or dropped on a running container without re-ren
 | Roll back the stack-network migration | every app returns to the core network; the stack joins are removed | back to the flat core network | yes |
 
 `hull network show` lists the static addresses and host binds (`hull network ports` the latter); an app's
-Overview shows the live addresses and networks it is on, and Networking → Shared VPN shows the members.
+Overview shows the live addresses and networks it is on, and Settings → Shared VPN shows the members.
 `hull doctor` reports the result with `net.stack_networks`, `net.segmentation`, `net.grants`, `vpn.trust_zone`
 and `vpn.port_filter`.
 
@@ -616,7 +616,7 @@ namespace has one 8080, so it never runs behind the tunnel.
 
 Turn the VPN on or off in app detail, VPN (the panel); the CLI has `hull vpn verify` but no toggle.
 Turning it on is refused while the tunnel is not set up, when the app has a static address, or when its
-ports clash with another member's. Networking → Shared VPN lists the members, and an app's Overview shows
+ports clash with another member's. Settings → Shared VPN lists the members, and an app's Overview shows
 the networks and addresses it is on.
 
 ### Upgrading from a per-app tunnel

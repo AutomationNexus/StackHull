@@ -30,7 +30,7 @@ const open = () => renderAt(<Updates />, '/settings/updates')
 const body = (f: ReturnType<typeof stubFetch>, key: string) => JSON.parse(sent(f, key)!.body as string)
 
 test('the nav has an Updates entry', () => {
-  expect(NAV).toContainEqual({ path: '/settings/updates', label: 'Updates', section: 'Settings' })
+  expect(NAV).toContainEqual({ path: '/settings/updates', label: 'Updates', section: 'Updates' })
 })
 
 test('rows show shortened digests; a held row carries the hold note', async () => {

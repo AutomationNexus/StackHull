@@ -22,7 +22,7 @@ from stackhull.lifecycle import records
 CHECK = "certs.renewal"
 TOKEN_SECRET = "cloudflare.dns_token"  # noqa: S105 - the secret's name, not a value
 EDGE = "traefik"
-FIX = "set them under Networking → Domain & certs (the token also with `hull cert cloudflare-token`)"
+FIX = "set them under Settings → Domain & certs (the token also with `hull cert cloudflare-token`)"
 
 
 def _gaps(ctx: CheckContext, row: dict[str, Any]) -> list[str]:

@@ -190,7 +190,7 @@ export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Pr
         {blocked && (
           <p id={reason} role="status" data-tone="warn">
             {`${NEEDS_DOMAIN}: `}
-            <Link className="inline-link" to="/settings/domain">set a domain in Networking, Domain &amp; certs</Link>
+            <Link className="inline-link" to="/settings/domain">set a domain in Settings, Domain &amp; certs</Link>
             {otherChoice ? ', or choose another exposure under Advanced.' : '.'}
           </p>
         )}

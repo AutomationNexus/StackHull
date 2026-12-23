@@ -70,13 +70,13 @@ def do(env: Env) -> None:
     info = env.rt.docker.inspect_container((plan.get("edge") or {}).get("container") or "") or {}
     path = find_acme(info.get("Mounts") or [])
     if not domain or path is None:
-        env.ledger.add_checklist("certificates: no v1 acme.json found; issue a certificate under Networking → Domain & certs")
+        env.ledger.add_checklist("certificates: no v1 acme.json found; issue a certificate under Settings → Domain & certs")
         env.ledger.note("certs", {"imported": 0, "reason": "no_acme"})
         cert_settings.carry_safely(env, info, None, domain)
         return
     good, skipped = candidates(path, domain)
     if not good:
-        env.ledger.add_checklist("certificates: no usable v1 certificate; issue one under Networking → Domain & certs")
+        env.ledger.add_checklist("certificates: no usable v1 certificate; issue one under Settings → Domain & certs")
         env.ledger.note("certs", {"imported": 0, "reason": "none_usable", "skipped": skipped})
         cert_settings.carry_safely(env, info, None, domain)
         return
