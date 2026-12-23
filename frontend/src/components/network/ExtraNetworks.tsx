@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
+import { sameValue } from '../../hooks/useSettingsForm'
 import { JobView } from '../JobView'
 import { modalProps, useModal } from '../useModal'
 import { Badge } from '../ui/Badge'
@@ -91,7 +92,10 @@ function ChangePreview({ preview }: { preview: Preview }) {
 
 type DialogProps = { onApplied: (r: Preview) => void; onClose: () => void }
 
-/** The form for a new or changed network. An edit after the preview drops it: Apply only sends what was previewed. */
+/**
+ * The form for a new or changed network. The server's answer is kept with the network it is about (`asked`): it shows
+ * only while the form still says the same, also when it arrives after an edit, and Apply sends exactly that network.
+ */
 function NetworkDialog({ extra, onApplied, onClose }: DialogProps & { extra: Extra | null }) {
   const ref = useModal()
   const id = useId()
@@ -99,42 +103,54 @@ function NetworkDialog({ extra, onApplied, onClose }: DialogProps & { extra: Ext
   const [driver, setDriver] = useState<Extra['driver']>(extra?.driver ?? 'bridge')
   const [mode, setMode] = useState<Extra['ipvlan_mode']>(extra?.ipvlan_mode ?? 'l2')
   const [d, setD] = useState<Draft>(extra ? Object.fromEntries(FIELDS.map(([k]) => [k, extra[k] ?? ''])) as Draft : blank())
-  const [preview, setPreview] = useState<Preview | null>(null)
+  const [answer, setAnswer] = useState<Preview | null>(null)
   const { error, pending, run } = useAction()
-  const applying = pending && preview !== null // a preview can be left, an apply can't
-  const send = (apply: boolean) => {
-    // a bridge has no parent interface: the server refuses one, so a value typed for another driver is left out
-    const values = Object.entries(d).map(([k, v]) => [k, (k === 'parent' && driver === 'bridge') ? null : v.trim() || null])
-    const network = { name, driver, ipvlan_mode: driver === 'ipvlan' ? mode : 'l2', ...Object.fromEntries(values) }
-    return api<Preview>(extra ? `/api/network/extra/${extra.name}` : '/api/network/extra', { method: extra ? 'PUT' : 'POST', body: { network, apply } })
+  const [applying, setApplying] = useState(false) // a preview can be left, an apply can't
+  // a bridge has no parent interface: the server refuses one, so a value typed for another driver is left out
+  const values = Object.entries(d).map(([k, v]) => [k, (k === 'parent' && driver === 'bridge') ? null : v.trim() || null])
+  const network = { name, driver, ipvlan_mode: driver === 'ipvlan' ? mode : 'l2', ...Object.fromEntries(values) }
+  const [asked, setAsked] = useState<typeof network | null>(null)
+  const current = asked !== null && sameValue(asked, network)
+  const preview = current ? answer : null
+  const send = (body: typeof network, apply: boolean) =>
+    api<Preview>(extra ? `/api/network/extra/${extra.name}` : '/api/network/extra', { method: extra ? 'PUT' : 'POST', body: { network: body, apply } })
+  const look = () => run(async () => {
+    setAnswer(null)
+    setAsked(network)
+    setAnswer(await send(network, false))
+  })
+  const apply = async () => {
+    if (!asked) return
+    setApplying(true)
+    await run(async () => onApplied(await send(asked, true)))
+    setApplying(false)
   }
-  const edited = <A,>(apply: (value: A) => void) => (value: A) => { setPreview(null); apply(value) }
   return (
     <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(applying, onClose)}>
       <h2 id={id}>{extra ? `Change ${extra.name}` : 'New network'}</h2>
-      <form onSubmit={(ev) => { ev.preventDefault(); void run(async () => { setPreview(null); setPreview(await send(false)) }) }}>
+      <form onSubmit={(ev) => { ev.preventDefault(); void look() }}>
         <SettingRow label="Extra network name" id="extra-name" locked={extra !== null} help={extra ? 'A network cannot be renamed.' : undefined}>
-          <Input value={name} disabled={extra !== null} onChange={(ev) => edited(setName)(ev.target.value)} />
+          <Input value={name} disabled={applying || extra !== null} onChange={(ev) => setName(ev.target.value)} />
         </SettingRow>
         <SettingRow label="Driver" id="extra-driver" help="Bridge stays inside this host. Macvlan and ipvlan give apps an address on your LAN.">
-          <Select value={driver} options={DRIVERS} onChange={(ev) => edited(setDriver)(ev.target.value as Extra['driver'])} />
+          <Select value={driver} disabled={applying} options={DRIVERS} onChange={(ev) => setDriver(ev.target.value as Extra['driver'])} />
         </SettingRow>
         {driver === 'ipvlan' && (
           <SettingRow label="IPvlan mode" id="extra-mode">
-            <Select value={mode} options={MODES} onChange={(ev) => edited(setMode)(ev.target.value as Extra['ipvlan_mode'])} />
+            <Select value={mode} disabled={applying} options={MODES} onChange={(ev) => setMode(ev.target.value as Extra['ipvlan_mode'])} />
           </SettingRow>
         )}
         {FIELDS.filter(([k]) => k !== 'parent' || driver !== 'bridge').map(([k, label]) => (
           <SettingRow key={k} label={label} id={`extra-${k}`} help={k === 'parent' ? 'The network card of this host, or a VLAN of it.' : undefined}>
-            <Input value={d[k]} onChange={(ev) => edited(setD)({ ...d, [k]: ev.target.value })} />
+            <Input value={d[k]} disabled={applying} onChange={(ev) => setD({ ...d, [k]: ev.target.value })} />
           </SettingRow>
         ))}
-        {error && <p role="alert">{error}</p>}
+        {error && current && <p role="alert">{error}</p>}
         {preview && <ChangePreview preview={preview} />}
         <div className="actions">
           <Button onClick={onClose} disabled={applying}>Cancel</Button>
-          <Button type="submit" variant={preview ? 'secondary' : 'primary'} busy={pending && !preview} disabled={!name.trim()}>Preview</Button>
-          {preview && <Button variant="primary" busy={pending} onClick={() => void run(async () => onApplied(await send(true)))}>Apply</Button>}
+          <Button type="submit" variant={preview ? 'secondary' : 'primary'} busy={pending && !applying} disabled={applying || !name.trim()}>Preview</Button>
+          {preview && <Button variant="primary" busy={pending} onClick={() => void apply()}>Apply</Button>}
         </div>
       </form>
     </dialog>
