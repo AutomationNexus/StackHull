@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
@@ -75,8 +75,8 @@ function Fields({ edge, onSaved }: { edge: Edge; onSaved: () => void }) {
   const saved = useMemo(() => valuesOf(edge.values), [edge])
   const http = edge.values.http_port ?? 80
   // a typed entry that can't join its list holds the save back; the list itself shows why
-  const drafts = useRef<Partial<Record<Key, string>>>({})
-  const draft = (key: Key) => (problem: string | null) => { if (problem) drafts.current[key] = problem; else delete drafts.current[key] }
+  const [drafts, setDrafts] = useState<Partial<Record<Key, string | null>>>({})
+  const draft = (key: Key) => (problem: string | null) => setDrafts((d) => ({ ...d, [key]: problem }))
 
   const form = useSettingsForm<Values>({
     saved,
@@ -86,7 +86,7 @@ function Fields({ edge, onSaved }: { edge: Edge; onSaved: () => void }) {
       const port = portOf(v.https_port)
       const points = entryPointProblem(v.tcp_entrypoints, { http, https: v.https_port })
       return {
-        ...drafts.current,
+        ...Object.fromEntries(Object.entries(drafts).filter(([, problem]) => problem)),
         ...(saved.domain && !v.domain.trim() ? { domain: 'Enter a domain such as example.com.' } : {}),
         ...(!v.panel_host.trim() ? { panel_host: 'Enter a host name such as panel.' } : {}),
         ...(port === null ? { https_port: 'Enter a port from 1 to 65535.' } : port === http ? { https_port: `Port ${http} is the HTTP port.` } : {}),

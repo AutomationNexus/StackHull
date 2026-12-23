@@ -14,7 +14,6 @@
 .setting-row > .field > .field-help { grid-area: help; }
 .setting-row > .field > .field-error { grid-column: 1 / -1; }
 .setting-row[data-locked] > .field > label { color: var(--fg-muted); }
-.setting-note { margin: var(--sp-2) 0 0; padding-top: var(--sp-2); border-top: 1px solid var(--edge); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* One save bar per form: the outcome on the left, the button on the right. */
 .save-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-3); }
@@ -27,7 +26,6 @@
   min-height: var(--h-row); padding: var(--sp-1) 0; border-bottom: 1px solid var(--edge); overflow-wrap: anywhere;
 }
 .compact-rows > li:last-child { border-bottom: 0; }
-.compact-rows > li[data-editing] { border-left: 3px solid var(--accent-text); padding-left: var(--sp-2); }
 .compact-rows .row-name { font-weight: var(--fw-medium); }
 .compact-rows .row-detail { font-size: var(--fs-sm); font-family: var(--font-mono); }
 .compact-rows .row-warn { flex-basis: 100%; font-size: var(--fs-sm); color: var(--status-warn-text); }
@@ -56,7 +54,7 @@
   .setting-row > .field { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "control" "help"; }
 }
 
-/* Remote access (Settings → Domain & certs): the live status line and the route command for the edge site. */
+/* Remote access page: the live status line and the route command for the edge site. */
 .remote-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .remote-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .remote-commands { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }

@@ -20,6 +20,8 @@ const ROUTES: [string, string][] = [
   ['network-map', '/network/map'], // the seeded map (finished phase, stack networks, one moved app, one failed)
   ['settings-vpn', '/settings/vpn'],
   ['settings-domain', '/settings/domain'],
+  ['settings-certificates', '/settings/certificates'],
+  ['settings-remote-access', '/settings/remote-access'],
   ['settings-dns', '/settings/dns'], // the one nav route the table above had missed
   ['settings-external-routes', '/settings/external-routes'],
   ['settings-notifications', '/settings/notifications'],
