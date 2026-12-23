@@ -22,6 +22,8 @@ All notable changes to StackHull are documented here. The format follows
 ### Fixed
 
 - Signing in returns to the exact address you opened, including the part after `#`.
+- An app's update profile and the DNS settings show what was saved right after a save, instead of the old value.
+- A dialog stays open while its action runs, so its result or error is not lost.
 
 ## [2.3.0] - 2026-12-23
 
