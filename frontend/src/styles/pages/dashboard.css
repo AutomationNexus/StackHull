@@ -71,11 +71,24 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-rope { stroke: currentColor; stroke-width: 2.5; fill: none; }
 .dash-hang { transform-box: fill-box; transform-origin: 50% 0; animation: dash-hang 3.6s ease-in-out infinite alternate; }
 .dash-sea { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; pointer-events: none; }
-.dash-sea::after { content: ""; position: absolute; inset: auto 0 0; height: 63px; background: var(--s3); opacity: 0.72; }
+/* Under the waves: the same two layers of water, so no seam shows where the drawing ends. */
+.dash-sea::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 62px;
+  --deep: color-mix(in srgb, var(--s3) 72%, transparent); --far: color-mix(in srgb, var(--n2) 34%, transparent);
+  background: linear-gradient(var(--deep), var(--deep)), linear-gradient(var(--far), var(--far));
+}
 .dash-sea svg { position: absolute; left: 0; bottom: 62px; width: 2880px; height: 70px; animation: dash-drift 16s linear infinite; }
 .dash-sea svg + svg { animation: dash-drift 10s linear infinite reverse; }
 .dash-wave-back { fill: var(--n2); opacity: 0.34; }
 .dash-wave-front { fill: var(--s3); opacity: 0.72; }
+/* The deep water is there for the cards to lie on; with no card the band is shorter. */
+@media (min-width: 761px) {
+  .dash-hero:not(:has(+ .dash-needs)) { min-height: 452px; }
+  .dash-hero:not(:has(+ .dash-needs)) .dash-say { padding-bottom: 72px; }
+  .dash-hero:not(:has(+ .dash-needs)) .dash-ship { margin-bottom: 26px; }
+  .dash-hero:not(:has(+ .dash-needs)) .dash-sea svg { bottom: 14px; }
+  .dash-hero:not(:has(+ .dash-needs)) .dash-sea::after { height: 14px; }
+}
 @keyframes dash-swell { from { transform: translateY(3px) rotate(-0.7deg); } to { transform: translateY(-5px) rotate(0.8deg); } }
 @keyframes dash-hang { from { transform: rotate(-2.4deg); } to { transform: rotate(2.4deg); } }
 @keyframes dash-drift { to { transform: translateX(-480px); } }
@@ -113,6 +126,8 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dashboard .dash-setup .checks li { padding: 0; border: 0; background: none; }
 .dash-setup a { color: var(--accent-text); font-weight: var(--fw-medium); text-decoration: underline; text-underline-offset: 2px; }
 .dashboard > .panel { margin-top: 24px; }
+/* Open port forwards side by side where two fit. */
+.dashboard > .panel .checks { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; margin-top: 0; }
 
 /* Apps. */
 .dash-apps { margin-top: 34px; }
@@ -214,7 +229,7 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
   .dash-say { padding: 26px 22px 0; }
   .dash-ship { width: calc(100% - 28px); margin: 18px 14px 26px; }
   .dash-sea svg { bottom: 14px; }
-  .dash-sea::after { height: 15px; }
+  .dash-sea::after { height: 14px; }
   .dash-acts { align-self: stretch; }
   .dash-acts > .btn { flex: 1; padding: 0 12px; }
   .dash-facts { gap: 12px 26px; }

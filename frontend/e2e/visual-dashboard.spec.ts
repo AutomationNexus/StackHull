@@ -48,17 +48,39 @@ const many = (n: number) => (apps: App[]) => Array.from({ length: n }, (_, i) =>
     state: i === 3 || i === n - 1 ? 'stopped' : 'running', unhealthy: i === 5, update_available: i % 6 === 0,
   }
 })
+const GIB = 1024 ** 3
+/** The host's own figures: the PC or runner that serves the fake backend has other ones, or none. */
+const pinHost = (page: Page) => page.route('**/api/system/stats', async (route) => {
+  const response = await route.fetch()
+  const disk = (name: string, path: string, percent: number, total: number) =>
+    ({ name, path, percent, total: total * GIB, used: total * GIB * percent / 100, free: total * GIB * (1 - percent / 100) })
+  await route.fulfill({ response, json: { ...await response.json(), host: {
+    available: true, cpu_percent: 18, cpu_count: 8, uptime_seconds: 41 * 86_400, load: null,
+    memory: { percent: 35, total: 32 * GIB, used: 11.2 * GIB, available: 20.8 * GIB },
+    disks: [disk('System', '/', 34, 250), disk('Data', '/srv/data', 83, 16_000)],
+  } } })
+})
+/** Every port forward ticked off: a finished install. */
+const pinForwards = (page: Page) => page.route('**/api/system/forwards', async (route) => {
+  const response = await route.fetch()
+  const { forwards } = await response.json() as { forwards: object[] }
+  await route.fulfill({ response, json: { forwards: forwards.map((f) => ({ ...f, state: 'done', open: false })) } })
+})
 const hero = (page: Page) => page.getByRole('region', { name: 'Server status' })
 
 test('@fake-only visual: dashboard, everything is running', async ({ page }, info) => {
   test.setTimeout(120_000) // six axe scans per case at all three widths
   await pinAttention(page, quiet())
-  await pinApps(page, running)
+  await pinApps(page, (apps) => running(many(12)(apps)))
+  await pinHost(page)
+  await pinForwards(page)
   await page.goto('/')
   await settle(page)
   await expect(page.getByRole('heading', { name: 'Everything is running' })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Host figures' }).getByRole('listitem')).toHaveCount(4)
   await expect(page.getByRole('list', { name: 'Needs you' })).toHaveCount(0)
   const screens = await page.evaluate(() => document.documentElement.scrollHeight / 900)
+  info.annotations.push({ type: 'height', description: `${screens.toFixed(2)} screens` })
   const failures = await cases(page, info, 'dashboard-good')
   if (screens > 2) failures.push(`the page is ${screens.toFixed(2)} screens tall at 1440x900, the target is at most two`)
   expectNoFailures(failures)
@@ -91,6 +113,7 @@ test('@fake-only visual: dashboard, 28 apps', async ({ page }, info) => {
   test.setTimeout(240_000) // the short list and the whole one
   await pinAttention(page, quiet())
   await pinApps(page, many(28))
+  await pinHost(page)
   await page.goto('/')
   await settle(page)
   const tiles = page.getByRole('list', { name: 'Installed apps' }).locator(':scope > li')

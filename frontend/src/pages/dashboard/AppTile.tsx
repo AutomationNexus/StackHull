@@ -51,9 +51,9 @@ export function AppTile({ app, use, onStart, onQueued, onError }: { app: Tile; u
   return (
     <li className="dash-tile" data-state={app.state} data-open={open || undefined}>
       {direct
-        ? <a className="dash-cover" href={direct} target="_blank" rel="noreferrer" aria-label={`Open ${app.name}`}><AppIcon id={app.id} name={app.name} hasIcon={app.has_icon} /><span>{app.name}</span></a>
+        ? <a className="dash-cover" href={direct} target="_blank" rel="noreferrer"><AppIcon id={app.id} name={app.name} hasIcon={app.has_icon} /><span><span className="sr-only">Open</span>{' '}{app.name}</span></a>
         : <Link className="dash-cover" to={page}><AppIcon id={app.id} name={app.name} hasIcon={app.has_icon} /><span>{app.name}</span></Link>}
-      <p className="dash-tile-state"><StatusDot tone={status.tone} />{use && !canStart(app) ? `${status.text}, ${bytes(use.memory)}` : status.text}</p>
+      <p className="dash-tile-state"><StatusDot tone={status.tone} />{use && !canStart(app) ? `${status.text}, ${bytes(use.memory).replace(' ', '\u00a0')}` : status.text}</p>
       {app.update_available && <Badge tone={app.update_manual_only ? undefined : 'accent'}>{app.update_manual_only ? 'Update, manual only' : 'Update'}</Badge>}
       <div className="dash-corner" ref={corner}
         onKeyDown={(e) => {

@@ -34,6 +34,17 @@ test('a job row reads by its phase and its result, with the app by name', () => 
   expect(say('job.new.kind.end', { detail: { status: 'succeeded' } })).toEqual(['New kind finished', 'ok'])
 })
 
+test('a routine check StackHull starts itself is news only when it fails; the operator\'s own run always is', () => {
+  const end = (actor: string, status: string) => ({ actor, detail: { job_id: 1, status } })
+  expect(say('job.mounts.reconcile.start', { actor: 'system' })).toBeNull()
+  expect(say('job.mounts.reconcile.end', end('system', 'succeeded'))).toBeNull()
+  expect(say('job.cert.safety_net.end', end('system', 'succeeded'))).toBeNull()
+  expect(say('job.mounts.reconcile.end', end('system', 'failed'))).toEqual(['Checking the mounted folders failed', 'fail'])
+  expect(say('job.mounts.reconcile.end', end('operator', 'succeeded'))).toEqual(['Mounted folders checked', 'ok'])
+  expect(say('job.app.install.end', { ...end('system', 'succeeded'), target: 'sonarr' })).toEqual(['Sonarr installed', 'ok'])
+  expect(say('forward.checked')).toBeNull() // its job has its own row
+})
+
 test('a domain row reads as a sentence; an app without a known name keeps its id, a missing one is "an app"', () => {
   expect(say('auth.login_failed')).toEqual(['Sign-in failed', 'warn'])
   expect(say('app.options', { target: 'radarr' })).toEqual(['Options of radarr changed', 'info'])

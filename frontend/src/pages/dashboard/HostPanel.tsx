@@ -27,7 +27,7 @@ export function HostPanel({ stats, info, updates, certs }: {
   updates: Query<Schemas['UpdateOut'][]>
   certs: Query<Schemas['CertOut'][]>
 }) {
-  const about = useOpened()
+  const { ref, opened } = useOpened()
   const data = stats.data
   const h = data?.host
   const { history } = stats
@@ -66,7 +66,7 @@ export function HostPanel({ stats, info, updates, certs }: {
           ))}
         </ul>
       )}
-      <div ref={about.ref}>
+      <div ref={ref}>
         <Disclosure title="About this host" summary="Version, network, the last minutes and every port forward">
           {lines.some(([, points]) => points.length > 1) && (
             <ul className="dash-trends" aria-label="The last five minutes">
@@ -74,7 +74,7 @@ export function HostPanel({ stats, info, updates, certs }: {
             </ul>
           )}
           <KeyValue label="System facts" items={facts(info, updates, certs)} />
-          {about.opened && <ForwardsPanel all />}
+          {opened && <ForwardsPanel all />}
         </Disclosure>
       </div>
     </Panel>
