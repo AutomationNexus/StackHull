@@ -27,10 +27,6 @@ const TABS = ['Overview', 'Settings', 'Connections', 'Credentials', 'Logs', 'Act
 type Tab = (typeof TABS)[number] | 'Shell'
 const OPEN = ['queued', 'running']
 
-/** The API may add a link to an app, as the dashboard's tiles read it: a full `url` or a LAN `lan_port`. */
-type Linked = Schemas['AppDetail'] & { url?: string | null; lan_port?: number | null }
-const openLink = (app: Linked): string | null => tileLink(app)
-
 /** The header's menu: the everyday actions at hand on every tab. Update, roll back and remove need their previews, so it leads there. */
 function HeaderMenu({ app, busy, onJob, onError, onMore }: {
   app: Schemas['AppDetail']; busy: boolean; onJob: (id: number) => void; onError: (text: string | null) => void; onMore: () => void
@@ -62,6 +58,8 @@ function HeaderMenu({ app, busy, onJob, onError, onMore }: {
 export function AppDetail() {
   const { id = '' } = useParams()
   const app = useApi<Schemas['AppDetail']>(`/api/apps/${id}`)
+  // Where Open goes: only the list of installed apps carries an app's address. A failed read just leaves Open out.
+  const list = useApi<Schemas['AppList']>('/api/apps?installed=true')
   // Read on every visit (never cached across a toggle); a failed read just leaves the tab out.
   const auth = useApi<Schemas['AuthSettingsResponse']>('/api/settings/auth')
   // The stack's title for the summary and the Overview; a failed read just shows the group id.
@@ -85,7 +83,8 @@ export function AppDetail() {
   const open = a?.last_job && OPEN.includes(a.last_job.status) ? a.last_job.id : null
   const watched = jobId ?? open
   const busy = watched !== null && watched !== ended
-  const link = a ? openLink(a) : null
+  const listed = a?.installed ? list.data?.apps.find((x) => x.id === a.id) : undefined
+  const link = listed ? tileLink(listed) : null
   const stack = a ? stackLabel(a.group, stacks.data?.stacks) : ''
   const tabs = [...TABS, ...(shellOn ? (['Shell'] as const) : [])].map((t) => ({ id: t, label: t }))
   return (
@@ -128,7 +127,7 @@ export function AppDetail() {
         </ConfirmDialog>
       )}
       {watched !== null && (
-        <JobView key={watched} jobId={watched} onEnd={() => { setEnded(watched); app.reload() }} />
+        <JobView key={watched} jobId={watched} onEnd={() => { setEnded(watched); app.reload(); list.reload() }} />
       )}
     </div>
   )

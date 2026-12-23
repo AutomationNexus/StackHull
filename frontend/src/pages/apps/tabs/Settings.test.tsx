@@ -174,6 +174,22 @@ test('the update profile follows a policy that loads after the form', async () =
   await waitFor(() => expect(screen.getByRole('radio', { name: 'Notify' })).toBeChecked())
 })
 
+test('a pinned app has no row in the updates list and can be unpinned here', async () => {
+  const f = stubFetch({ ...routes(), 'GET /api/updates': res([]), 'PUT /api/updates/policy/qbit': res({ app: 'qbit', auto_update: false, profile: 'notify' }) })
+  show()
+  await userEvent.click(await screen.findByRole('radio', { name: 'Notify' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(JSON.parse(String(sent(f, 'PUT /api/updates/policy/qbit')?.body))).toEqual({ profile: 'notify' }))
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'Notify' })).toBeChecked())
+})
+
+test('a builtin app shows its update profile as text', async () => {
+  stubFetch({ ...routes(), 'GET /api/updates': res([]) })
+  show(false, { group: 'builtin' })
+  expect(await screen.findByRole('group', { name: 'Update profile' })).toHaveTextContent('Follows the StackHull release')
+  expect(screen.queryByRole('radio', { name: 'Notify' })).toBeNull()
+})
+
 test('Enter in a network field saves the network, never the options', async () => {
   const f = stubFetch({ ...routes(), 'GET /api/apps/qbit/options/network': res({ static_v4: null, static_v6: null, binds: [], attach: [] }), 'PUT /api/apps/qbit/options/network': res({ app: 'qbit', job_id: 9 }, 202) })
   const onJob = show()

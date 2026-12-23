@@ -10,6 +10,6 @@ export const PROFILES: readonly Choice<Profile>[] = [
   { value: 'manual', label: 'Manual', help: 'Never applied automatically and never announced; check the Updates page yourself.' },
 ]
 
-/** A row's `profile` is a plain string; anything but the four known values is null, and then nothing can be chosen. */
+/** A row's `profile` is a plain string; anything but the four known values is null. */
 export const asProfile = (v: string | null | undefined): Profile | null =>
   PROFILES.find((p) => p.value === v)?.value ?? null

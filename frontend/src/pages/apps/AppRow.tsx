@@ -56,7 +56,7 @@ export function AppRow({ app, automatic, favourite, selected, onFavourite, onSel
         )}
       </span>
       <span className="app-row-actions">
-        {link && <a className="btn btn-sm" href={link} target="_blank" rel="noreferrer" aria-label={`Open ${app.name}`}><ExternalLink />Open</a>}
+        {link && <a className="btn btn-sm" href={link} target="_blank" rel="noreferrer" aria-label={`Open ${app.name}`}><ExternalLink /><span className="app-open-word">Open</span></a>}
         <ActionMenu size="sm" label={`Actions for ${app.name}`} items={items}><EllipsisVertical /></ActionMenu>
       </span>
       {stop.dialog}

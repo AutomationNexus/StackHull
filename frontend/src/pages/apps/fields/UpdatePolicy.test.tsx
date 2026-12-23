@@ -35,3 +35,12 @@ test('an unknown profile can not be changed', () => {
   expect(screen.getByRole('checkbox', { name: 'Automatic updates' })).toBeDisabled()
   for (const r of screen.getAllByRole('radio')) expect(r).toBeDisabled()
 })
+
+test('without an update check the profile is said to be unknown, and one can still be set', async () => {
+  const onChange = vi.fn()
+  render(<UpdatePolicy value={null} stored={null} changed={false} disabled={false} unchecked onChange={onChange} />)
+  expect(screen.queryByRole('checkbox', { name: 'Automatic updates' })).toBeNull() // never shown as "off" when it is not known
+  expect(screen.getByRole('group', { name: 'Automatic updates' })).toHaveTextContent('Not known')
+  await userEvent.click(screen.getByRole('radio', { name: 'Notify' }))
+  expect(onChange).toHaveBeenCalledWith('notify')
+})

@@ -61,10 +61,11 @@ export function Settings({ app, busy, onJob, onChanged, ended = null, onDirty }:
   // An error of a later read keeps the form: replacing it would throw away what is typed.
   const err = (!preview.data && preview.error) || (!options.data && options.error)
   if (err) return <p role="alert">{err}</p>
+  const row = updates.data?.find((u) => u.app === app.id)
   if (!preview.data || !options.data || (!exposure.data && !exposure.error)) return <div aria-busy="true"><p className="muted">Loading settings...</p><Skeleton lines={4} /></div>
   return (
     <Form {...{ app, busy, onJob, onChanged, onDirty }} preview={preview.data}
-      options={options.data} profile={asProfile(updates.data?.find((u) => u.app === app.id)?.profile)}
+      options={options.data} profile={asProfile(row?.profile)} unchecked={updates.data !== undefined && !row}
       network={network.data} networkError={network.error} exposure={exposure.data} settling={exposure.refreshing}
       reload={() => { preview.reload(); options.reload(); exposure.reload(); network.reload() }} />
   )
@@ -95,10 +96,12 @@ class NotConfirmed extends Error {}
 
 const later = 'App options take effect when the app is redeployed.'
 
-function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile, network, networkError, exposure: view, settling, reload }: Omit<Props, 'ended'> & {
+function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile, unchecked, network, networkError, exposure: view, settling, reload }: Omit<Props, 'ended'> & {
   preview: Schemas['InstallPreview']
   options: Schemas['OptionsOut']
   profile: Profile | null
+  /** The updates list was read and has no row for this app. */
+  unchecked: boolean
   network: Row | undefined
   networkError: string | undefined
   exposure: Schemas['ExposureOut'] | undefined
@@ -265,8 +268,14 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
             onSet={async (mode) => { await api(`${url}/auth-mode`, { method: 'PUT', body: { mode } }); reload(); onChanged() }} />
         </Panel>
         <Panel title="Updates" {...form.section('app-updates')}>
-          <UpdatePolicy value={values.profile} stored={saved.profile} changed={form.changed('profile')} disabled={busy}
-            onChange={(v) => form.set('profile', v)} />
+          {app.group === 'builtin' ? (
+            <SettingRow label="Update profile" group locked help="StackHull updates this app together with itself.">
+              <LockedValue>Follows the StackHull release</LockedValue>
+            </SettingRow>
+          ) : (
+            <UpdatePolicy value={values.profile} stored={saved.profile} changed={form.changed('profile')} disabled={busy} unchecked={unchecked}
+              onChange={(v) => form.set('profile', v)} />
+          )}
         </Panel>
         {specs.length > 0 && (
           <Panel title="Options" {...form.section('app-options')}>
