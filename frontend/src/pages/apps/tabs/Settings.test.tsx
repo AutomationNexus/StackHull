@@ -15,7 +15,9 @@ afterEach(() => {
 const app = (over: Partial<Schemas['AppDetail']> = {}) => ({
   id: 'qbit', name: 'qBittorrent', group: 'downloads', requires: [], installed: true, has_icon: false, manifest_version: 1,
   last_job: null, deployment: null, containers: [], addresses: [], binds: [], capabilities: ['gpu', 'vpn'],
-  vpn_namespace_stale: false, vpn_applied: true, ...over,
+  vpn_namespace_stale: false, vpn_applied: true, folders: [
+    { container: 'main', target: '/config', source: '/old/config', kind: 'config', read_only: false, origin: 'migrated' },
+  ], ...over,
 }) as Schemas['AppDetail']
 const preview = res({
   app: 'qbit', installed: true, missing_requires: [], order: ['qbit'], requires: [], will_connect_to: [], one_shot: [],
@@ -42,11 +44,11 @@ const routes = () => ({
 })
 const show = (busy = false, over = {}) => {
   const onJob = vi.fn()
-  render(<Settings app={app(over)} busy={busy} onJob={onJob} onChanged={vi.fn()} />)
+  render(<Settings app={app(over)} busy={busy} onJob={onJob} onChanged={vi.fn()} />, { wrapper: MemoryRouter })
   return onJob
 }
 
-test('shows the Address control, the login toggle, update profile, unavailable GPU hints and read-only mounts', async () => {
+test('shows the Address control, the login toggle, update profile, unavailable GPU hints and the folders', async () => {
   stubFetch(routes())
   show()
   expect(await screen.findByRole('group', { name: 'Address' })).toBeInTheDocument()
@@ -54,7 +56,10 @@ test('shows the Address control, the login toggle, update profile, unavailable G
   expect(screen.getByRole('group', { name: 'Update profile' })).toBeInTheDocument()
   expect(screen.getByRole('radio', { name: 'Safe auto' })).toBeChecked()
   expect(screen.getByText('dri: No /dev/dri on this host')).toBeInTheDocument()
-  expect(screen.getByText(/media -> \/old\/media .*read-only/)).toBeInTheDocument()
+  const folders = screen.getByRole('region', { name: 'Folders' })
+  expect(within(folders).getByText('/old/config')).toBeInTheDocument()
+  expect(within(folders).getByText('set by migration')).toBeInTheDocument()
+  expect(within(folders).getByRole('link', { name: 'Settings, Storage' })).toHaveAttribute('href', '/settings/storage')
 })
 
 test('the Address control moves the app: PUT exposure, then follow the job it queues', async () => {
@@ -435,7 +440,7 @@ test('a grandfathered app lists its open ports; Close ports queues the close job
     'GET /api/apps/qbit/exposure': () => (reads++, res(legacyView())),
     'POST /api/apps/qbit/ports/close': res({ job_id: 11 }, 202),
   })
-  render(<Settings app={app()} busy={false} onJob={onJob} onChanged={onChanged} />)
+  render(<Settings app={app()} busy={false} onJob={onJob} onChanged={onChanged} />, { wrapper: MemoryRouter })
   const region = await screen.findByRole('region', { name: 'Legacy host ports' })
   expect(region).toHaveTextContent('main 42069/udp on host 42069')
   await userEvent.click(within(region).getByRole('button', { name: 'Close ports' }))
@@ -459,7 +464,7 @@ test('the notice follows the job to its end: the exposure is re-read, then the n
   const ui = (busy: boolean, ended: number | null) => (
     <Settings app={app()} busy={busy} ended={ended} onJob={onJob} onChanged={vi.fn()} />
   )
-  const { rerender } = render(ui(false, null))
+  const { rerender } = render(ui(false, null), { wrapper: MemoryRouter })
   await userEvent.click(within(await screen.findByRole('region', { name: 'Legacy host ports' })).getByRole('button', { name: 'Close ports' }))
   await waitFor(() => expect(onJob).toHaveBeenCalledWith(11))
   rerender(ui(true, null)) // the parent follows the job
@@ -486,7 +491,7 @@ test('the close re-auth goes through the shared client: one retry, no local flow
       ? res({ code: 'reauth_required', message: 'Re-authenticate to continue.' }, 403)
       : res({ job_id: 12 }, 202)),
   })
-  render(<Settings app={app()} busy={false} onJob={onJob} onChanged={vi.fn()} />)
+  render(<Settings app={app()} busy={false} onJob={onJob} onChanged={vi.fn()} />, { wrapper: MemoryRouter })
   await userEvent.click(await screen.findByRole('button', { name: 'Close ports' }))
   await waitFor(() => expect(onJob).toHaveBeenCalledWith(12))
   expect(requestReauth).toHaveBeenCalledTimes(1)
@@ -501,7 +506,7 @@ test('Move to LAN shows the LAN risks, needs the acknowledgement, and moves thro
     'PUT /api/apps/qbit/exposure': res({ job_id: 13 }, 202),
   })
   const onJob = vi.fn()
-  render(<Settings app={app()} busy={false} onJob={onJob} onChanged={vi.fn()} />)
+  render(<Settings app={app()} busy={false} onJob={onJob} onChanged={vi.fn()} />, { wrapper: MemoryRouter })
   const region = await screen.findByRole('region', { name: 'Legacy host ports' })
   expect(within(region).getByText(said)).toBeInTheDocument()
   const move = within(region).getByRole('button', { name: 'Move to LAN' })
@@ -519,7 +524,7 @@ test('a refused LAN option disables Move to LAN with the server sentence and off
       refusal: 'qBittorrent has no login of its own, and a LAN port skips the StackHull sign-in', refusal_code: 'lan_no_login',
     })),
   })
-  render(<Settings app={app()} busy={false} onJob={vi.fn()} onChanged={vi.fn()} />)
+  render(<Settings app={app()} busy={false} onJob={vi.fn()} onChanged={vi.fn()} />, { wrapper: MemoryRouter })
   const region = await screen.findByRole('region', { name: 'Legacy host ports' })
   expect(within(region).getByRole('button', { name: 'Move to LAN' })).toBeDisabled()
   expect(region).toHaveTextContent('has no login of its own')
@@ -528,7 +533,7 @@ test('a refused LAN option disables Move to LAN with the server sentence and off
 
 test('an app without grandfathered ports shows no notice', async () => {
   stubFetch(routes())
-  render(<Settings app={app()} busy={false} onJob={vi.fn()} onChanged={vi.fn()} />)
+  render(<Settings app={app()} busy={false} onJob={vi.fn()} onChanged={vi.fn()} />, { wrapper: MemoryRouter })
   await screen.findByRole('group', { name: 'Address' })
   expect(screen.queryByRole('region', { name: 'Legacy host ports' })).toBeNull()
 })
