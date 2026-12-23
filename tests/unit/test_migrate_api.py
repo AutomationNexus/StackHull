@@ -260,3 +260,45 @@ def test_the_cleanup_keep_set_holds_the_ledger_digests_until_the_run_ends(api):
     for state in ("finalized", "rolled_back"):
         led.set_state(state)
         assert digest not in uapply.protected_image_refs(api.rt)
+
+
+# ------------------------------------------------------------------ the list of stored reports
+
+
+def listed(api):
+    r = api.client().get("/api/migrate/dry-run")
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_the_report_list_is_empty_before_a_dry_run(api):
+    assert listed(api) == []
+
+
+def test_the_report_list_is_newest_first_and_says_which_can_be_applied(api):
+    old = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+    store_report(api.rt.db, report(id="r1", generated_at=old), "cli")
+    store_report(api.rt.db, report(id="r2", blockers=[{"code": "x"}]), "job")
+    store_report(api.rt.db, report(id="r3"), "job")
+    rows = listed(api)
+    assert [r["id"] for r in rows] == ["r3", "r2", "r1"]
+    assert [r["can_apply"] for r in rows] == [True, False, False]
+    assert [r["blocker_count"] for r in rows] == [0, 1, 0]
+    assert [r["source"] for r in rows] == ["job", "job", "cli"]
+    assert rows[0]["refused_reason"] is None and rows[0]["v1_version"] == "0.9.0"
+    assert "blocker" in rows[1]["refused_reason"] and "older than 1 hour" in rows[2]["refused_reason"]
+    assert set(rows[0]) == {"id", "generated_at", "v1_version", "blocker_count", "source", "can_apply", "refused_reason"}
+
+
+@pytest.mark.parametrize(("state", "can"), [("stopped", {"r1"}), ("rolled_back", {"r2"}), ("applied", set())])
+def test_the_report_list_agrees_with_the_apply_route(api, state, can):
+    """``can_apply`` follows the run in the ledger, and the apply answers 202 for exactly those reports."""
+    store_report(api.rt.db, report(), "job")
+    store_report(api.rt.db, report(id="r2"), "job")
+    run(api, state)  # the run of r1
+    rows = listed(api)
+    assert {r["id"] for r in rows if r["can_apply"]} == can
+    assert all((r["refused_reason"] is None) == r["can_apply"] for r in rows)
+    for r in sorted(rows, key=lambda r: r["can_apply"]):  # refusals first: a queued apply blocks the next one
+        got = post(api, "/api/migrate/apply", confirm=PHRASE, report_id=r["id"])
+        assert got.status_code == (202 if r["can_apply"] else 409), r

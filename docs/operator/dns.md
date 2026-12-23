@@ -125,6 +125,7 @@ A record that another tool tagged with a note in the same shape (`managed by <on
 StackHull's own) is foreign. When it is an exact copy of a record StackHull wants (same type, name, content,
 TTL and MX priority) and the note names the same source, its adopt is queued with the reason
 "carries a previous owner's note (`<word>`)". It is still a review item; nothing re-stamps it by itself.
+`GET /api/dns/pending` marks these rows with `restamp: true`.
 
 - `hull dns restamp` lists those queued adopts (count, totals per type, names masked). It writes nothing.
 - `hull dns restamp --apply` prints the count, asks for confirmation (`--yes` skips the question; without a

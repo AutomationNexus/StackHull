@@ -20,6 +20,7 @@ from stackhull.core import activity
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobCancelled, JobContext, register_kind
 from stackhull.lifecycle import app_import, external_routes, records
+from stackhull.lifecycle.order import removal_blockers
 from stackhull.lifecycle.redeploy import LifecycleError
 
 KEEP_DAYS = 7
@@ -54,13 +55,17 @@ def check_import(rt: Any, app_id: str, value: str) -> Path:
     return app_import.resolve_file(rt.paths.root, value)
 
 
+def _cutoff() -> str:
+    return (datetime.now(UTC) - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 def prune(rt: Any) -> int:
     """Delete closed takeover rows older than the 7-day undo window; return how many.
 
     A row that is still open for an app that is not installed is never deleted: it holds the only copy of a route
     that has not been put back (crash recovery restores it).
     """
-    cutoff = (datetime.now(UTC) - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    cutoff = _cutoff()
     installed = set(records.installed_apps(rt.db))
     with rt.db.transaction() as conn:
         old = conn.execute("SELECT id, app, restored_at FROM external_route_takeovers WHERE taken_at < ?",
@@ -175,6 +180,34 @@ def rollback(ctx: JobContext, app_id: str, host: str, exc: BaseException, takeov
     return LifecycleError(f"{exc}; external route {host} restored")
 
 
+def _held_by(rt: Any, app_id: str, host: str) -> str | None:
+    """Return why ``host`` cannot go back to its external route, or ``None`` when it can."""
+    owner = external_routes.host_owners(rt).get(host)
+    if external_routes.get_route(rt.db, host) is not None or (owner is not None and owner != app_id):
+        who = f"the external route {host}" if owner is None else owner
+        return f"the host {host!r} is now held by {who}; remove that first"
+    return None
+
+
+def undo_state(rt: Any, app_id: str) -> dict[str, Any]:
+    """Return what the panel shows before it offers the undo; it reads only (no prune) and names no backend URL.
+
+    ``undo_until`` is ``None`` for an app that is not installed: that row holds the only copy of the route, so it
+    does not expire.
+    """
+    out: dict[str, Any] = {"app": app_id, "available": False, "host": None, "taken_at": None, "undo_until": None,
+                           "refused_reason": None}  # fmt: skip
+    row, installed = open_takeover(rt, app_id), records.installed_apps(rt.db)
+    if row is None or (app_id in installed and row["taken_at"] < _cutoff()):
+        return out
+    why = _held_by(rt, app_id, row["host"])
+    if why is None and (needed := removal_blockers(rt.registry, app_id, installed)):
+        why = f"{app_id} is required by: {', '.join(needed)}"  # the undo removes the app
+    until = datetime.fromisoformat(row["taken_at"]) + timedelta(days=KEEP_DAYS)
+    return {**out, "available": why is None, "host": row["host"], "taken_at": row["taken_at"], "refused_reason": why,
+            "undo_until": until.isoformat().replace("+00:00", "Z") if app_id in installed else None}  # fmt: skip
+
+
 def check_undo(rt: Any, app_id: str) -> Any:
     """Return the open takeover row of ``app_id`` when it can be undone, else raise ``LifecycleError``."""
     prune(rt)
@@ -182,11 +215,8 @@ def check_undo(rt: Any, app_id: str) -> Any:
     if row is None:
         raise LifecycleError(f"{app_id} has no route takeover to undo (none, undone already, or older than "
                              f"{KEEP_DAYS} days)")  # fmt: skip
-    host = row["host"]
-    owner = external_routes.host_owners(rt).get(host)
-    if external_routes.get_route(rt.db, host) is not None or (owner is not None and owner != app_id):
-        who = f"the external route {host}" if owner is None else owner
-        raise LifecycleError(f"the host {host!r} is now held by {who}; remove that first")
+    if why := _held_by(rt, app_id, row["host"]):
+        raise LifecycleError(why)
     return row
 
 

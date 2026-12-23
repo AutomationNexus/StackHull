@@ -64,6 +64,13 @@ _ERROR = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,59}")
 _TARGET = re.compile(r"[A-Za-z0-9.-]{1,253}:\d{1,5}")
 
 
+def target_error(value: str) -> str | None:
+    """Return why ``value`` cannot be saved as ``network.probe_target``, or ``None`` when a probe can use it."""
+    if _TARGET.fullmatch(value) is None or not 1 <= int(value.rpartition(":")[2]) <= 65535:
+        return "must be host:port (a name or an IPv4 address, and a port from 1 to 65535)"
+    return None
+
+
 @dataclass(frozen=True)
 class ProbeRun:
     """One probe container's outcome (``output`` is the parsed, whitelisted JSON line)."""

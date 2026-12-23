@@ -10,6 +10,14 @@ All notable changes to StackHull are documented here. The format follows
 
 - An app's Settings tab has a Folders panel: the host folders the app uses, where each one appears in its containers, and where they can be changed. It replaces the line that showed migrated mounts only.
 - The storage guide says which folders can be changed and when, and how to move one app's data or a whole root.
+- `GET /api/migrate/dry-run` lists the stored v1 dry-run reports and says which can be applied now, and why not.
+- `GET /api/apps/{app}/takeover` says whether an install's route takeover can be undone, until when, and why not.
+- `GET /api/dns/pending` marks the rows that only rewrite a previous owner's note (`restamp`).
+
+### Changed
+
+- The core network's gateways can no longer be changed once the network exists, like its subnets. The manager listens on the gateway, so another value would have cut off the edge and the sign-in in front of apps.
+- `network.probe_target` is checked when it is saved: it must be `host:port` with a port from 1 to 65535. A value stored before is kept.
 
 ### Fixed
 

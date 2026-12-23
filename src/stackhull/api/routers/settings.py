@@ -24,6 +24,7 @@ from stackhull.core.settings import AUTH_CAPS, GROUPS, RemoteAccessSettings
 from stackhull.docker.controller import DockerUnavailable
 from stackhull.lifecycle import media_needs, records
 from stackhull.lifecycle.edge import edge_apps
+from stackhull.net.probe_v6 import target_error
 from stackhull.render.traefik import EdgeRenderError, check_raw_route_ports
 from stackhull.storage import layout_job as _layout_job  # noqa: F401  (registers the kind)
 from stackhull.storage import ownership
@@ -42,7 +43,8 @@ STORAGE_CHECKS = (
     "storage.app_mountpoint",
 )  # fmt: skip
 _chown: Chown | None = None  # tests inject one; the daemon runs as root and uses os.chown
-NETWORK_FIXED = ("name", "v4_subnet", "v6_mode", "v6_subnet")  # fixed once the network exists
+# fixed once the network exists; the manager listens on the stored gateways, so they must stay the live bridge's
+NETWORK_FIXED = ("name", "v4_subnet", "v4_gateway", "v6_mode", "v6_subnet", "v6_gateway")
 OWN_ROUTES = {  # fields with their own sensitive route: the generic PUT can't change them
     "backups": ("encrypt", "Change it with the encryption switch; it needs re-auth."),
     "registries": ("entries", "Use Settings → Registries; it keeps the password and the Docker login in step."),
@@ -332,6 +334,10 @@ def _routes(group: str) -> None:
                 raise ApiError(ErrorCode.VALIDATION_ERROR, f"invalid certs settings: {exc}") from None
         if group == "edge":
             _check_edge_ports(rt, patch)
+        if group == "network" and (target := patch.get("probe_target")) is not None and (
+                target != now["probe_target"] and (why := target_error(target))):  # fmt: skip
+            # here, not in the model: a value stored before this check must still load
+            raise field_errors({"probe_target": [why]}, "invalid network settings")
         try:
             rt.store.update(group, patch, actor="operator")
         except ValidationError as exc:  # never echo the input values

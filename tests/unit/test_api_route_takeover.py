@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from _api_helpers import make_api
 
-from stackhull.lifecycle import app_import, external_routes
+from stackhull.lifecycle import app_import, external_routes, records
 
 URL = "https://192.0.2.1:8443"
 
@@ -94,3 +98,80 @@ def test_normalize_host_strips_only_the_edge_domain(monkeypatch):
     assert route_takeover.normalize_host(None, "ccflare.example.org") == "ccflare.example.org"
     monkeypatch.setattr(route_takeover, "_domain", lambda rt: "")
     assert route_takeover.normalize_host(None, "ccflare.example.com") == "ccflare.example.com"
+
+
+# -- what the panel can say before it offers the undo ------------------------------------------------------------
+
+
+def take(api, *, days=0, installed=True):
+    """Store an open takeover of ``web`` taken ``days`` ago, as a finished install leaves it."""
+    add_route(api)
+    row = json.dumps(asdict(external_routes.get_route(api.rt.db, "web")))
+    external_routes.delete_route(api.rt, "web", trigger=False)
+    at = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    with api.rt.db.transaction() as conn:
+        conn.execute("INSERT INTO external_route_takeovers (app, host, row_json, taken_at) VALUES ('web', 'web', ?, ?)",
+                     (row, at))
+    if installed:
+        records.upsert_app(api.rt.db, "web", options={}, exposure="lan", auth_mode="none")
+        records.mark_installed(api.rt.db, "web", 1)
+    return at
+
+
+def count(api):
+    return api.rt.db.connection().execute("SELECT COUNT(*) FROM external_route_takeovers").fetchone()[0]
+
+
+def state(api, app="web"):
+    r = api.client().get(f"/api/apps/{app}/takeover")
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_takeover_state_needs_a_session_and_a_known_app(api):
+    assert api.client(token=False).get("/api/apps/web/takeover").status_code == 401
+    assert api.client().get("/api/apps/nope/takeover").status_code == 404
+
+
+def test_takeover_state_without_one(api):
+    assert state(api) == {"app": "web", "available": False, "host": None, "taken_at": None, "undo_until": None,
+                          "refused_reason": None}
+
+
+def test_takeover_state_names_the_host_and_the_deadline_but_never_the_backend(api):
+    at = take(api)
+    r = api.client().get("/api/apps/web/takeover")
+    got = r.json()
+    assert (got["available"], got["host"], got["taken_at"], got["refused_reason"]) == (True, "web", at, None)
+    assert datetime.fromisoformat(got["undo_until"]) - datetime.fromisoformat(at) == timedelta(days=7)
+    assert "192.0.2.1" not in r.text
+    assert api.client().post("/api/apps/web/takeover/undo").status_code == 202  # the undo agrees
+
+
+def test_an_expired_takeover_is_not_offered_and_a_read_deletes_nothing(api):
+    take(api, days=8)
+    assert state(api)["available"] is False and state(api)["host"] is None
+    assert count(api) == 1  # only a write prunes
+    assert api.client().post("/api/apps/web/takeover/undo").status_code == 409
+
+
+def test_an_open_takeover_of_an_app_that_never_got_installed_has_no_deadline(api):
+    take(api, days=8, installed=False)  # the row holds the only copy of the route
+    got = state(api)
+    assert got["available"] is True and got["undo_until"] is None
+
+
+def test_takeover_state_says_why_an_undo_would_be_refused(api, monkeypatch):
+    from stackhull.lifecycle import route_takeover
+
+    take(api)
+    with api.rt.db.transaction() as conn:  # a route with the same host again (create_route would refuse it)
+        conn.execute("INSERT INTO external_routes (host, backend_url, tls_verify, auth, enabled, source, created_at,"
+                     " updated_at) VALUES ('web', 'http://192.0.2.99', 1, 'sso', 1, 'operator', 'x', 'x')")
+    got = state(api)
+    assert got["available"] is False and got["host"] == "web" and "now held by" in got["refused_reason"]
+    assert api.client().post("/api/apps/web/takeover/undo").status_code == 409
+    external_routes.delete_route(api.rt, "web", trigger=False)
+    monkeypatch.setattr(route_takeover, "removal_blockers", lambda *a: ["other"])
+    got = state(api)
+    assert got["available"] is False and "required by: other" in got["refused_reason"]

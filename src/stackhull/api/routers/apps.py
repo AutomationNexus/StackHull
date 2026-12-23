@@ -256,6 +256,17 @@ class InstallRequest(BaseModel):
     acknowledge: AckList = []
 
 
+class TakeoverState(BaseModel):
+    """An app's undoable route takeover; ``host`` is null when there is none (never made, undone, or expired)."""
+
+    app: str
+    available: bool
+    host: str | None
+    taken_at: str | None
+    undo_until: str | None  # null too while the app is not installed: the saved route is then kept until restored
+    refused_reason: str | None
+
+
 class RemovePreview(BaseModel):
     """What a remove would do and keep, one line each."""
 
@@ -503,6 +514,13 @@ def install(
     except LockBusy:
         raise ApiError(ErrorCode.CONFLICT, f"another credentials change for {m.id} is in progress (a forget, install inputs or custom-app write); retry shortly",
                        {"app": m.id}) from None  # fmt: skip
+
+
+@router.get("/apps/{app_id}/takeover", response_model=TakeoverState)
+def takeover_state(app_id: str, rt: Runtime) -> dict[str, Any]:
+    """Return whether the app's external route takeover can be undone, until when, and why not."""
+    _manifest(rt, app_id)
+    return route_takeover.undo_state(rt, app_id)
 
 
 @router.post("/apps/{app_id}/takeover/undo", response_model=JobAccepted, status_code=202)

@@ -570,7 +570,8 @@ def restamp_pending(
         _LOCK.release()
 
 
-def _is_restamp(p: store.Pending, body: dict[str, Any]) -> bool:
+def is_restamp(p: store.Pending, body: dict[str, Any]) -> bool:
+    """Say whether a queued row only rewrites the ownership note (``body`` is its decoded ``record_json``)."""
     return p.action == "adopt" and body.get("restamp") is True
 
 
@@ -624,7 +625,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             log_line(f"dns apply: queue row {p.id} is unreadable, skipped")
             row(p, "skipped", "the queue row is unreadable")
             continue
-        if restamp_only and not _is_restamp(p, body):  # defence in depth: this path writes a note, nothing else
+        if restamp_only and not is_restamp(p, body):  # defence in depth: this path writes a note, nothing else
             res.skipped += 1
             why = f"refused: the queued {p.action} is not a re-stamp; review it on its own (`hull dns pending`)"
             log_line(f"dns restamp: {p.action} {rec.type} at {mask(rec.name, zone)} {why}")
@@ -652,7 +653,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} skipped: changed since review")
             row(p, "skipped", "changed since review")
             continue
-        ready.append((p, rec, _is_restamp(p, body)))
+        ready.append((p, rec, is_restamp(p, body)))
     ready.sort(key=lambda pr: pr[0].action != "delete")  # a delete frees the name a create needs (CNAME)
     if ready:
         try:

@@ -16,7 +16,7 @@ from stackhull.migrate import jobs as migrate_jobs
 from stackhull.migrate.readonly import ReadOnlyDocker
 
 ROUTES = [("POST", "/api/migrate/dry-run"), ("GET", "/api/migrate/dry-run/latest"),
-          ("GET", "/api/migrate/dry-run/some-id"), ("GET", "/api/migrate/v1")]  # fmt: skip
+          ("GET", "/api/migrate/dry-run/some-id"), ("GET", "/api/migrate/dry-run"), ("GET", "/api/migrate/v1")]  # fmt: skip
 
 
 @pytest.fixture
