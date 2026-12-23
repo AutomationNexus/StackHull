@@ -4,6 +4,14 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.3.0
+
+- New: Stalwart 1.3.2. `hull update stalwart` now offers 1.3.x; upstream withdrew 1.2.0 to 1.3.1. The update adds the new permissions to Stalwart's default roles with one brief extra restart and keeps the Exchange setting.
+- Note: from Stalwart 1.3.0 on, a mail user can publish booking pages and polls that anyone on the internet can open on the mail host. To prevent it, take the `sysBooking*` and `sysPoll*` permissions out of the User and Group roles after the update.
+- New: an app's Settings tab has a Folders panel: the host folders the app uses, where each one appears in its containers, and where they can be changed. The storage guide says how to move them.
+- Fixed: the install dialog shows the folders the app will really use, not always the shared data root.
+- Fixed: SABnzbd and CrossSeed get their folders in their own data source when they have one, and `hull doctor` checks CrossSeed there.
+
 ## 2.2.0
 
 - New: every notification StackHull sends now leads with a plain-language sentence built from the event's own fields (with a generic fallback when a field is missing), and lists below it only the fields the sentence does not already name. Internal bookkeeping counters (`state`, `episode`, `break_id`) are no longer shown.
