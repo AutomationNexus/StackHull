@@ -6,7 +6,7 @@
 .jobs-page > .alert { margin: 0 0 var(--sp-4); }
 
 /* The plain sentence, with the raw kind under it. */
-.job-what { display: grid; justify-items: start; gap: 2px; }
+.job-what { display: grid; justify-items: start; gap: 2px; padding: var(--sp-2) 0; }
 .job-what > code { font-size: var(--fs-xs); color: var(--fg-muted); }
 
 /* A long error stays on one line in the table; the whole text is the cell's tooltip and the detail page's row. */
