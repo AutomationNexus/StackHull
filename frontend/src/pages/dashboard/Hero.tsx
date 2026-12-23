@@ -8,12 +8,12 @@ import { useAction } from '../../api/useAction'
 import { Button } from '../../components/ui/Button'
 import { StatusDot, type Tone } from '../../components/ui/Badge'
 import { Database, Plus } from '../../components/ui/icons'
+import { RelativeTime } from '../../components/ui/RelativeTime'
 import { countsAsAvailable } from '../../components/updates/versions'
 import type { AttentionState } from '../../hooks/useAttention'
 import type { Tile } from './appLink'
 import { certLevel, soonest } from './cert'
 import { fleetOf, fleetSentence, newestBackup, plural, uptime, verdict, type HeroState } from './fleet'
-import { ago, when } from './format'
 import { NEEDS_CARDS } from './NeedsYou'
 import type { Query } from './query'
 import { Sea, Ship } from './Ship'
@@ -64,7 +64,7 @@ export function Hero({ attention, apps, updates, certs, backups, hostName, uptim
   })
 
   return (
-    <section className="dash-hero" aria-label="Server status" aria-describedby={id} aria-busy={busy || undefined} data-state={state}>
+    <section className="dash-hero on-deck" aria-label="Server status" aria-describedby={id} aria-busy={busy || undefined} data-state={state}>
       <Sea />
       <div className="dash-say">
         <p className="dash-host">
@@ -94,8 +94,8 @@ export function Hero({ attention, apps, updates, certs, backups, hostName, uptim
           </div>
           <div>
             <dt><Link to="/settings/backups">Last backup</Link></dt>
-            <dd title={last && when(last.finished_at ?? last.started_at)}>
-              {last ? ago(last.finished_at ?? last.started_at) : backups.data ? 'None yet' : backups.error ? NONE : '…'}
+            <dd>
+              {last ? <RelativeTime at={last.finished_at ?? last.started_at} /> : backups.data ? 'None yet' : backups.error ? NONE : '…'}
             </dd>
           </div>
           <div>

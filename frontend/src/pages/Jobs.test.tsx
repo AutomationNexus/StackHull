@@ -284,7 +284,7 @@ test('the scheduled tasks sit under the job list, closed, and are read when open
   const { container } = at()
   await screen.findByRole('link', { name: 'Job 1' })
   expect(asked(f, '/api/system/schedules')).toBe(0)
-  const tasks = [...container.querySelectorAll('details')].find((d) => d.querySelector('summary')?.textContent === 'Scheduled tasks')!
+  const tasks = [...container.querySelectorAll('details')].find((d) => d.querySelector('summary')?.textContent?.startsWith('Scheduled tasks'))!
   act(() => {
     tasks.open = true
     tasks.dispatchEvent(new Event('toggle'))

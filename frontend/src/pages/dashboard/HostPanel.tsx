@@ -6,6 +6,7 @@ import type { Schemas } from '../../api/client'
 import type { SystemInfoState } from '../../hooks/useSystemInfo'
 import type { HostStatsState } from '../../hooks/useHostStats'
 import { Badge } from '../../components/ui/Badge'
+import { Disclosure } from '../../components/ui/Disclosure'
 import { KeyValue } from '../../components/ui/KeyValue'
 import { Panel } from '../../components/ui/Panel'
 import { Sparkline } from '../../components/ui/Sparkline'
@@ -64,16 +65,18 @@ export function HostPanel({ stats, info, updates, certs }: {
           ))}
         </ul>
       )}
-      <details className="dash-about" onToggle={(e) => { if (e.currentTarget.open) setAbout(true) }}>
-        <summary>About this host</summary>
-        {lines.some(([, points]) => points.length > 1) && (
-          <ul className="dash-trends" aria-label="The last five minutes">
-            {lines.map(([name, points]) => <li key={name}><span>{name}</span><Sparkline data={points} /></li>)}
-          </ul>
-        )}
-        <KeyValue label="System facts" items={facts(info, updates, certs)} />
-        {about && <ForwardsPanel all />}
-      </details>
+      {/* `toggle` does not bubble, so the wrapper listens on the way down. */}
+      <div onToggleCapture={() => setAbout(true)}>
+        <Disclosure title="About this host" summary="Version, network, the last minutes and every port forward">
+          {lines.some(([, points]) => points.length > 1) && (
+            <ul className="dash-trends" aria-label="The last five minutes">
+              {lines.map(([name, points]) => <li key={name}><span>{name}</span><Sparkline data={points} /></li>)}
+            </ul>
+          )}
+          <KeyValue label="System facts" items={facts(info, updates, certs)} />
+          {about && <ForwardsPanel all />}
+        </Disclosure>
+      </div>
     </Panel>
   )
 }

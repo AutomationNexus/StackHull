@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { AppIcon } from '../../components/AppIcon'
 import { Badge, StatusDot } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { EllipsisVertical } from '../../components/ui/icons'
 import { useStopConfirm } from '../../components/useStopConfirm'
 import { tileLink, type Tile } from './appLink'
 import { canStart, tileStatus } from './fleet'
@@ -15,12 +16,6 @@ export interface TileActions {
   onQueued: (a: Tile, verb: string, jobId: number) => void
   onError: (message: string | null) => void
 }
-
-const Dots = () => (
-  <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false">
-    <circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" />
-  </svg>
-)
 
 export function AppTile({ app, use, onStart, onQueued, onError }: { app: Tile; use?: AppUse } & TileActions) {
   const [open, setOpen] = useState(false)
@@ -70,9 +65,9 @@ export function AppTile({ app, use, onStart, onQueued, onError }: { app: Tile; u
           // No next element means a click on something that takes no focus; the pointer listener judges that one.
           if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false)
         }}>
-        <button type="button" ref={toggle} className="btn-ghost dash-more" aria-label={`More for ${app.name}`}
+        <button type="button" ref={toggle} className="btn-ghost btn-icon btn-sm" aria-label={`More for ${app.name}`}
           aria-expanded={open} aria-controls={open ? id : undefined} aria-busy={stop.busy || undefined} onClick={() => setOpen(!open)}>
-          <Dots />
+          <EllipsisVertical />
         </button>
         {open && (
           <div className="dash-menu" id={id} role="group" aria-label={`Actions for ${app.name}`}>

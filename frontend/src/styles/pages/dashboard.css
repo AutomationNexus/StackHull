@@ -1,6 +1,6 @@
 /* The dashboard: ship hero, "needs you" cards, app tiles, host dials, timeline and feed. Everything is scoped with a
    `dash-` class; colours come from the tokens (`--s1..--s3` deck, `--n0..--n2` horizon, `--b1/--b2` brass, `--flare`).
-   Text on the hero is white on the deck colours in both themes. Motion is off under `.calm` and reduced motion
+   The hero is an `.on-deck` band (blocks.css): light text in both themes, so `currentColor` is its white. Motion is off under `.calm` and reduced motion
    (tokens.css). See docs/design-system.md. */
 
 /* Shared with the installed-apps page: a state word beside its dot, and an icon and name on one line. */
@@ -15,7 +15,7 @@
 /* Hero. The water is its own clipped layer, so nothing the reader needs can ever be cut off. */
 .dash-hero {
   position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 600px);
-  min-height: 500px; border-radius: 32px; color: #fff; box-shadow: var(--shadow-2);
+  min-height: 500px; border-radius: 32px; box-shadow: var(--shadow-2);
   background: var(--s2) linear-gradient(105deg, var(--s1), var(--s2) 50%, var(--s3));
 }
 .dash-say {
@@ -24,25 +24,17 @@
 }
 .dashboard .dash-hero :is(h2, p, dl, dd) { margin: 0; }
 .dashboard .dash-hero h2 { font-size: var(--fs-hero); line-height: 0.98; letter-spacing: -0.01em; text-wrap: balance; }
-.dash-hero a:not(.btn) { color: #fff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.55); text-underline-offset: 3px; }
-.dash-hero a:not(.btn):hover { text-decoration-color: currentColor; }
-.dash-hero :is(a, button):focus-visible { outline-color: #fff; }
+.dash-hero a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; }
 .dash-host { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .dash-host-name { font-weight: 550; overflow-wrap: anywhere; }
 .dash-pill {
   display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 14px; border-radius: var(--r-pill);
   font-size: var(--fs-sm); font-weight: var(--fw-medium); background: rgba(5, 8, 24, 0.5);
 }
-.dash-hero .dot { background: #cfd6ee; }
-.dash-hero .dot[data-tone="ok"] { background: #4fd69a; }
-.dash-hero .dot[data-tone="warn"] { background: #f0bd5b; }
-.dash-hero .dot[data-tone="fail"] { background: #ff7d84; }
-.dash-lead { max-width: 34rem; font-size: 17px; line-height: 1.5; color: rgba(255, 255, 255, 0.92); }
+.dash-lead { max-width: 34rem; font-size: 17px; line-height: 1.5; }
 div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-/* The base rules tint an alert for a card; on the hero it is white on a dark plate. */
 .dashboard .dash-hero .dash-said {
-  padding: 10px 16px; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: var(--r-md);
-  font-size: var(--fs-base); color: #fff; background: rgba(5, 8, 24, 0.72); overflow-wrap: anywhere;
+  padding: 10px 16px; border-radius: var(--r-md); font-size: var(--fs-base); overflow-wrap: anywhere;
 }
 .dash-facts { display: flex; flex-wrap: wrap; gap: 12px 34px; }
 .dash-facts dt { font-size: var(--fs-sm); }
@@ -51,38 +43,32 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
   line-height: 1.25; white-space: nowrap;
 }
 .dash-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
-.dash-hero .btn:not(.btn-primary) { color: #fff; background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.3); }
-.dash-hero .btn:not(.btn-primary):hover:not(:disabled) { background: rgba(255, 255, 255, 0.25); }
-.dash-hero .btn-primary {
-  color: var(--n0); background: var(--n1) linear-gradient(120deg, var(--n1), var(--n2)); border-color: transparent;
-}
-.dash-hero .btn-primary:hover { background: var(--n1) linear-gradient(120deg, var(--n1), var(--n2)); filter: brightness(1.06); }
 
 /* The ship. */
 .dash-ship {
   position: relative; z-index: 0; align-self: end; width: calc(100% - 26px); height: auto; margin: 22px 26px 74px 0;
   overflow: visible; transform-origin: 50% 90%; animation: dash-swell 7s ease-in-out infinite alternate;
 }
-.dash-bridge { fill: #fff; opacity: 0.93; }
+.dash-bridge { fill: currentColor; opacity: 0.93; }
 .dash-bridge-glass { fill: var(--s3); }
 .dash-bridge-windows { stroke: var(--s2); stroke-width: 9; stroke-linecap: round; }
 .dash-funnel { fill: var(--flare); }
-.dash-mast { stroke: #fff; stroke-width: 3; stroke-linecap: round; }
+.dash-mast { stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
 .dash-hull-a { stop-color: var(--n2); }
 .dash-hull-b { stop-color: var(--n1); }
 .dash-hull-line { stroke: var(--n0); stroke-opacity: 0.28; stroke-width: 2; }
 .dash-hull-name { font: 800 27px var(--font-sans); font-stretch: var(--condensed); letter-spacing: 0.06em; fill: var(--n0); }
 .dash-box-side { fill: color-mix(in srgb, var(--n2) 62%, var(--s2)); }
-.dash-box[data-paint="1"] .dash-box-side { fill: color-mix(in srgb, #fff 30%, var(--s1)); }
+.dash-box[data-paint="1"] .dash-box-side { fill: color-mix(in srgb, currentColor 30%, var(--s1)); }
 .dash-box[data-paint="2"] .dash-box-side { fill: color-mix(in srgb, var(--flare) 66%, var(--s2)); }
 .dash-box[data-paint="3"] .dash-box-side { fill: color-mix(in srgb, var(--n1) 52%, var(--s2)); }
-.dash-box[data-state="warn"] .dash-box-side { fill: #b86a08; }
-.dash-box[data-state="stopped"] .dash-box-side { fill: #c42f3b; }
+.dash-box[data-state="warn"] .dash-box-side { fill: color-mix(in srgb, var(--status-warn) 72%, var(--s1)); }
+.dash-box[data-state="stopped"] .dash-box-side { fill: var(--danger-fill); }
 .dash-box-ribs { stroke: rgba(0, 0, 0, 0.24); stroke-width: 3; stroke-linecap: round; }
-.dash-box-plate { fill: #fff; }
-.dash-box-letter { font: 700 22px var(--font-sans); fill: #1a2140; }
-.dash-box-more { font: 700 24px var(--font-sans); fill: #fff; }
-.dash-rope { stroke: #fff; stroke-width: 2.5; fill: none; }
+.dash-box-plate { fill: currentColor; }
+.dash-box-letter { font: 700 22px var(--font-sans); fill: var(--s1); }
+.dash-box-more { font: 700 24px var(--font-sans); fill: currentColor; }
+.dash-rope { stroke: currentColor; stroke-width: 2.5; fill: none; }
 .dash-hang { transform-box: fill-box; transform-origin: 50% 0; animation: dash-hang 3.6s ease-in-out infinite alternate; }
 .dash-sea { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; pointer-events: none; }
 .dash-sea::after { content: ""; position: absolute; inset: auto 0 0; height: 63px; background: var(--s3); opacity: 0.72; }
@@ -157,7 +143,6 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-tile:hover .app-icon { transform: scale(1.1) rotate(-3deg); }
 .dash-tile .dash-tile-state { display: flex; align-items: center; gap: 7px; margin: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
 .dash-corner { position: absolute; top: 6px; right: 8px; z-index: 1; }
-.dash-corner .dash-more { width: 34px; min-height: 34px; padding: 0; }
 .dash-menu {
   position: absolute; top: 100%; right: 0; display: grid; justify-items: stretch; gap: 2px; min-width: 190px; padding: 8px;
   border-radius: 16px; background: var(--bg-solid); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--edge-strong); text-align: left;
@@ -189,14 +174,13 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-ring-text { display: grid; gap: 3px; min-width: 0; font-size: var(--fs-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
 .dash-ring-text b { font-size: var(--fs-md); font-weight: 650; color: var(--fg); }
 .dash-ring-text code { justify-self: start; }
-.dash-about { margin: 0; border-top: 1px solid var(--edge); padding-top: 10px; }
 .dashboard ul.dash-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 20px; margin: 10px 0 14px; padding: 0; list-style: none; }
-.dashboard .dash-trends > li { padding: 0; border: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.dashboard ul.dash-trends > li { padding: 0; border: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
 .dash-trends .spark { display: block; width: 100%; }
 
 /* Coming up: a line of brass dots. */
 .dashboard ul.dash-line { margin: 4px 0 14px; padding: 0; list-style: none; }
-.dashboard .dash-line > li { position: relative; display: flex; flex-wrap: wrap; gap: 0 14px; padding: 8px 0 8px 30px; border: 0; }
+.dashboard ul.dash-line > li { position: relative; display: flex; flex-wrap: wrap; gap: 0 14px; padding: 8px 0 8px 30px; border: 0; }
 .dash-line > li::before {
   content: ""; position: absolute; left: 4px; top: 14px; width: 11px; height: 11px; border-radius: 50%; background: var(--b1);
 }
@@ -207,15 +191,14 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-last a { color: var(--accent-text); }
 
 .dashboard ul.dash-feed { margin: 0; padding: 0; list-style: none; }
-.dashboard .dash-feed > li { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border: 0; }
+.dashboard ul.dash-feed > li { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border: 0; }
 .dash-feed > li + li { box-shadow: 0 -1px var(--edge); }
 .dash-feed .dot { transform: translateY(-1px); }
 .dash-feed span:not(.dot) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .dash-feed time { font-size: var(--fs-sm); color: var(--fg-muted); white-space: nowrap; }
 
 /* The Jobs page's closed list of scheduled tasks. */
-.dash-tasks { margin: 24px 0 0; }
-.dash-tasks > summary { padding: 16px 24px; font-size: var(--fs-md); font-weight: 650; }
+.dash-tasks { margin-top: var(--sp-6); }
 .dash-task { display: grid; justify-items: start; gap: 2px; }
 .dash-task code { font-size: var(--fs-xs); color: var(--fg-muted); }
 

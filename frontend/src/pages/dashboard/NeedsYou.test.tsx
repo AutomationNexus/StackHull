@@ -27,7 +27,7 @@ test('the action is the server\'s step, else the app, else the attention page', 
   expect(one.getByRole('link', { name: 'Open the job' })).toHaveAttribute('href', '/jobs/5')
   expect(one.getByRole('link', { name: 'Open the job' })).toHaveAccessibleDescription(/^Warning:\s*One$/)
   expect(one.getByRole('link', { name: 'Sonarr' })).toHaveAttribute('href', '/apps/sonarr')
-  expect(one.getByText(/d ago$/)).toHaveAttribute('title', '2020-01-01 00:00 UTC')
+  expect(one.getByText(/d ago$/)).toHaveAttribute('datetime', '2020-01-01T00:00:00Z')
   expect(two.getByRole('link', { name: 'Open Sonarr' })).toHaveAttribute('href', '/apps/sonarr')
   expect(three.getByRole('link', { name: 'See details' })).toHaveAttribute('href', '/attention')
   expect(four.getByRole('link', { name: 'See details' })).toHaveAttribute('href', '/attention') // an outside address is no link

@@ -203,7 +203,7 @@ test('the four facts are words, each label a link to the page that answers it', 
   expect(fact('Apps running')).toHaveTextContent('2 of 4')
   expect(region).toHaveTextContent('2 of 4 apps are running: 1 stopped, 1 not healthy.')
   expect(fact('Last backup')).toHaveTextContent('8 h ago')
-  expect(fact('Last backup')).toHaveAttribute('title', '2026-01-02 03:05 UTC')
+  expect(fact('Last backup')!.querySelector('time')).toHaveAttribute('datetime', expect.stringContaining('2026-01-02T03:05'))
   expect(fact('Certificate')).toHaveTextContent('1 day left')
   expect(fact('Certificate')).toHaveAttribute('title', 'example.com: active')
   expect(fact('Updates')).toHaveTextContent('1 available')

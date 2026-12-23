@@ -5,9 +5,10 @@ import { Link } from 'react-router'
 import type { Schemas } from '../../api/client'
 import { Badge, type Tone } from '../../components/ui/Badge'
 import { Panel } from '../../components/ui/Panel'
+import { RelativeTime } from '../../components/ui/RelativeTime'
 import type { SystemInfoState } from '../../hooks/useSystemInfo'
 import { moment, newestBackup, plural, upcoming } from './fleet'
-import { ago, bytes, when } from './format'
+import { bytes, when } from './format'
 import type { Query } from './query'
 
 const SET_TONE: Record<string, Tone> = { ok: 'ok', failed: 'fail' }
@@ -44,9 +45,7 @@ export function ComingUp({ schedules, backups, info, autoUpdates }: {
       {last && (
         <p className="dash-last" title={`Backup set ${last.id}`}>
           <span>Last backup{' '}
-            {last.finished_at
-              ? <time dateTime={last.finished_at} title={when(last.finished_at)}>{ago(last.finished_at)}</time>
-              : 'not finished'}
+            <RelativeTime at={last.finished_at} empty="not finished" />
             {`, ${bytes(last.size)}${last.apps ? `, ${plural(last.apps.length, 'app')}` : ''}`}
           </span>
           <Badge tone={SET_TONE[last.status] ?? 'warn'} dot>{last.status}</Badge>

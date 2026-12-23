@@ -5,10 +5,11 @@ import { useId, useState } from 'react'
 import { Link } from 'react-router'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
+import { RelativeTime } from '../../components/ui/RelativeTime'
 import type { AttentionState } from '../../hooks/useAttention'
 import { SEVERITY_ICON, SEVERITY_LABEL, safeAction, severityOf, type AttentionItem } from '../attention/model'
 import { SafeApplyDialog } from '../attention/SafeApplyDialog'
-import { ago, when } from './format'
+import { ago } from './format'
 
 /** The rest are one click away on the page. */
 export const NEEDS_CARDS = 4
@@ -33,7 +34,7 @@ function Card({ item, names, onChanged }: {
       {(app || age) && (
         <p className="dash-need-meta">
           {app && <Link to={app.to}>{app.name}</Link>}
-          {age && item.since && <time dateTime={item.since} title={when(item.since)}>{age}</time>}
+          {age && <RelativeTime at={item.since} />}
         </p>
       )}
       {item.kind === 'update.available'

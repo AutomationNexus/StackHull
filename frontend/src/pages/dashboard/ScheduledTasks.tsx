@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { Schemas } from '../../api/client'
 import { useApi } from '../../api/useApi'
+import { Disclosure } from '../../components/ui/Disclosure'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Table, type Column } from '../../components/ui/Table'
 import { trigger, when } from './format'
@@ -30,9 +31,9 @@ function Tasks() {
 export function ScheduledTasks() {
   const [opened, setOpened] = useState(false)
   return (
-    <details className="panel dash-tasks" onToggle={(e) => { if (e.currentTarget.open) setOpened(true) }}>
-      <summary>Scheduled tasks</summary>
-      {opened && <div className="panel-body"><Tasks /></div>}
-    </details>
+    // `toggle` does not bubble, so the wrapper listens on the way down.
+    <div className="dash-tasks" onToggleCapture={() => setOpened(true)}>
+      <Disclosure title="Scheduled tasks" summary="What StackHull runs on its own, and when next">{opened && <Tasks />}</Disclosure>
+    </div>
   )
 }
