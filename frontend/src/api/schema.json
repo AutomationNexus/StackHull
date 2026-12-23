@@ -19394,7 +19394,7 @@
     },
     "/api/apps/{app_id}/takeover/undo": {
       "post": {
-        "description": "Queue the undo of an install's external route takeover (within 7 days): remove the app, restore the route.",
+        "description": "Queue the undo of an install's external route takeover (within 7 days): remove the app, restore the route.\n\nA saved route with ``auth: none`` is public again afterwards, so that undo needs a recent re-auth.",
         "operationId": "takeover_undo_api_apps__app_id__takeover_undo_post",
         "parameters": [
           {

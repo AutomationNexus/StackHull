@@ -478,9 +478,9 @@ def _core(ctx: JobContext, run: _Run) -> None:
         raise
     try:
         _phase(ctx, run, "remove")
-        remove_app(ctx, run.from_id)
-        # like a normal removal: an open takeover row of a removed app is restored at the next start
+        # like a normal removal, and before it: an open takeover row of a removed app is restored at the next start
         run.takeovers = close_open(ctx.runtime, run.from_id)
+        remove_app(ctx, run.from_id)
         _phase(ctx, run, "install")
         run.dst_existed = run.dst_root.exists()
         install._install_one(ctx, run.to_id, None, pre_up=lambda c: _transfer(c, run), acknowledged=run.acknowledged)

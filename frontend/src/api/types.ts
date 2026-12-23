@@ -812,6 +812,8 @@ export interface paths {
         /**
          * Takeover Undo
          * @description Queue the undo of an install's external route takeover (within 7 days): remove the app, restore the route.
+         *
+         *     A saved route with ``auth: none`` is public again afterwards, so that undo needs a recent re-auth.
          */
         post: operations["takeover_undo_api_apps__app_id__takeover_undo_post"];
         delete?: never;

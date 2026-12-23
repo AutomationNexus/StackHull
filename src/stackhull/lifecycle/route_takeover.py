@@ -268,6 +268,12 @@ def check_request_undo(rt: Any, app_id: str) -> bool:
     return app_id in installed
 
 
+def restores_public_route(rt: Any, app_id: str) -> bool:
+    """Return whether an undo of ``app_id`` brings back a route served without the StackHull login."""
+    row = open_takeover(rt, app_id)
+    return row is not None and _saved(row).auth != "sso"
+
+
 def check_undo(rt: Any, app_id: str) -> Any:
     """Return the open takeover row of ``app_id`` when its route can go back, else raise ``LifecycleError``.
 

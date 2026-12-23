@@ -394,6 +394,30 @@ def test_a_normal_removal_closes_the_open_takeover(life, server, tmp_path, appli
         route_takeover.check_undo(rt, "web")
 
 
+@pytest.mark.parametrize("gone", [True, False])
+def test_a_remove_that_dies_inside_the_removal_keeps_the_undo_only_of_an_app_that_stays(
+        life, server, tmp_path, applies, monkeypatch, gone):  # fmt: skip
+    """The undo ends before the app leaves, so no start in between finds an open row of an app that is gone."""
+    from stackhull.lifecycle import records, remove
+
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    seen = []
+
+    def died(ctx, app):
+        seen.append(takeovers(rt)[0]["restored_at"] is not None)
+        if gone:
+            records.mark_removed(rt.db, app)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(remove, "remove_app", died)
+    with pytest.raises(KeyboardInterrupt):
+        remove._remove_job(JobCtx(rt), {"app": "web"})
+    assert seen == [True] and (takeovers(rt)[0]["restored_at"] is None) is not gone
+    route_takeover.recover(rt)
+    assert row(rt) is None
+
+
 def test_a_remove_that_dies_after_the_app_is_gone_never_gets_its_route_restored(life, server, tmp_path, applies,
                                                                                   monkeypatch):
     from stackhull.lifecycle import remove, watchers

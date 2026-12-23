@@ -103,9 +103,9 @@ def test_normalize_host_strips_only_the_edge_domain(monkeypatch):
 # -- what the panel can say before it offers the undo ------------------------------------------------------------
 
 
-def take(api, *, days=0, installed=True):
+def take(api, *, days=0, installed=True, auth="sso"):
     """Store an open takeover of ``web`` taken ``days`` ago, as a finished install leaves it."""
-    add_route(api)
+    external_routes.create_route(api.rt, "web", URL, auth=auth, trigger=False)
     row = json.dumps(asdict(external_routes.get_route(api.rt.db, "web")))
     external_routes.delete_route(api.rt, "web", trigger=False)
     at = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -196,6 +196,24 @@ def test_a_host_a_group_holds_is_refused_before_the_app_is_removed(api, monkeypa
     take(api)
     monkeypatch.setattr(external_routes, "_held_by_group", lambda rt, host: "the group media")
     refused(api, "held by the group media")
+
+
+@pytest.mark.parametrize(("auth", "status"), [("none", 403), ("sso", 202)])
+def test_an_undo_that_makes_a_route_public_again_needs_recent_reauth(api, monkeypatch, auth, status):
+    from stackhull.api import errors
+    from stackhull.api.routers import apps
+
+    def refuse(request):
+        raise errors.ApiError(errors.ErrorCode.REAUTH_REQUIRED, "password confirmation required")
+
+    monkeypatch.setattr(apps, "require_recent_reauth", refuse)
+    take(api, auth=auth)
+    r = api.client().post("/api/apps/web/takeover/undo")
+    assert r.status_code == status
+    queued = api.rt.db.connection().execute("SELECT COUNT(*) FROM jobs WHERE kind = 'app.takeover_undo'").fetchone()[0]
+    assert queued == (status == 202)
+    if status == 403:
+        assert r.json()["code"] == "reauth_required"
 
 
 def test_the_undo_job_is_told_whether_the_app_was_installed(api):
