@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
@@ -334,4 +334,29 @@ test('apply asks for re-auth through the client and retries once', async () => {
   expect(requestReauth).toHaveBeenCalledTimes(1)
   expect(applies).toBe(2)
   expect(sentCount(f, IMPORT)).toBe(3)
+})
+
+test('the route form is a dialog; without the StackHull login it warns, and Cancel sends nothing', async () => {
+  const f = stubFetch({ [LIST]: res([row({})]) })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit nas' }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit nas' })
+  expect(within(dialog).getByLabelText('Backend URL')).toHaveValue('https://192.168.1.20:8443')
+  expect(within(dialog).queryByText(/Anyone on the internet can open/)).toBeNull()
+  await userEvent.selectOptions(within(dialog).getByRole('combobox'), 'none')
+  expect(within(dialog).getByText(/Anyone on the internet can open/)).toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(sentCount(f, 'PUT /api/edge/external-routes/nas')).toBe(0)
+})
+
+test('a refused delete keeps the question open with the reason, and Keep closes it', async () => {
+  stubFetch({ [LIST]: res([row({})]), 'DELETE /api/edge/external-routes/nas': res({ code: 'conflict', message: 'a change is running' }, 409) })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete nas' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+  expect(await within(screen.getByRole('dialog')).findByText(/a change is running/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Keep' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByText('nas.example.com')).toBeInTheDocument()
 })
