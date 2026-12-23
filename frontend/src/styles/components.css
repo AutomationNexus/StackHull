@@ -186,10 +186,11 @@ dialog.wide { width: min(92vw, 640px); max-height: 88vh; overflow: auto; }
 
 .content { min-width: 0; max-width: var(--content-max); padding: var(--sp-6); }
 .content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs) { list-style: none; padding: 0; margin: var(--sp-2) 0; }
-.content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs, .folder-list, .job-steps *) > li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge); }
+/* The look of a plain list. `:where` gives it no weight, so any class of its own (`.compact-rows > li`) decides instead. */
+:where(.content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs, .folder-list, .netmap-inline) > li) { padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge); }
 .content form { padding: var(--sp-4) var(--sp-6) var(--sp-5); margin: var(--sp-2) 0 var(--sp-6); border-radius: var(--r-card); background: var(--bg-solid); box-shadow: var(--shadow-1), var(--ring); }
-/* A form inside a Panel, or one wrapping Panels, is not a second card. */
-.content :is(.panel form, form:has(> .panel), .form-page) { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* A form inside a Panel or a dialog, or one wrapping Panels, is not a second card. */
+.content :is(.panel form, dialog form, form:has(> .panel), .form-page) { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .tile { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-5); transition: transform var(--motion), box-shadow var(--motion); }
 .tile:hover { box-shadow: var(--shadow-2), var(--ring); transform: translateY(-3px); }
 .tile > a:first-of-type { font-weight: var(--fw-semibold); color: var(--fg); }
