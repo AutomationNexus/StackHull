@@ -1,14 +1,19 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import qrcode from 'qrcode-generator'
-import { api, fieldMessage, post, type Schemas } from '../../api/client'
+import { api, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
+import { TextSetting } from '../../components/settings/TextSetting'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Field, Input, Toggle } from '../../components/ui/Field'
 import { KeyValue } from '../../components/ui/KeyValue'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
+import { RelativeTime } from '../../components/ui/RelativeTime'
+import { SettingsForm } from '../../components/ui/SaveBar'
+import { SettingRow } from '../../components/ui/SettingRow'
+import { useSettingsForm } from '../../hooks/useSettingsForm'
 
 type AuthOut = Schemas['AuthSettingsResponse']
 type TotpOut = Schemas['TotpStatus']
@@ -30,8 +35,8 @@ export function Auth() {
       {error && <p role="alert">{error}</p>}
       {/* The note only while the login really is password-only: once a factor is on it lies. */}
       {domain && totp.data?.enabled === false && <p role="note">{PASSWORD_ONLY_NOTE}</p>}
-      <ChangePassword needsCode={totp.data?.enabled === true} />
       {auth.data ? <Sessions auth={auth.data} onSaved={auth.reload} /> : !error && <Panel title="Sessions" loading>{null}</Panel>}
+      <ChangePassword needsCode={totp.data?.enabled === true} />
       <TwoFactor status={totp} />
       {edge.data && <p className="muted">{`SSO cookie domain: ${domain ? `.${domain}` : 'none (no domain)'}`}</p>}
       {auth.data && <ShellAccess auth={auth.data} onSaved={auth.reload} />}
@@ -82,7 +87,7 @@ function TwoFactor({ status }: { status: Query<TotpOut> }) {
   }
 
   return (
-    <Panel title="Two-factor authentication" loading={!status.data && !status.error}
+    <Panel title="Two-factor authentication" id="two-factor" loading={!status.data && !status.error}
       actions={status.data && <Badge tone={enabled ? 'ok' : 'warn'} dot>{enabled ? 'on' : 'off'}</Badge>}>
       {status.error && <p role="alert">{status.error}</p>}
       {error && <p role="alert">{error}</p>}
@@ -121,7 +126,7 @@ function TwoFactor({ status }: { status: Query<TotpOut> }) {
       ) : enabled ? (
         <div className="auth-2fa">
           <KeyValue label="Two-factor status" items={[
-            { term: 'Enrolled', value: status.data.enrolled_at ?? 'yes' },
+            { term: 'Enrolled', value: status.data.enrolled_at ? <RelativeTime at={status.data.enrolled_at} /> : 'yes' },
             { term: 'Recovery codes left', value: String(status.data.recovery_codes_left) },
           ]} />
           <p className="muted">Every sign-in and sensitive action now needs a code from your authenticator app.</p>
@@ -192,14 +197,13 @@ function ShellAccess({ auth, onSaved }: { auth: AuthOut; onSaved: () => void }) 
     })
   return (
     <Panel title="Shell access">
-      <div className="field">
-        <Toggle label="Allow a shell in app containers" checked={auth.values.shell_enabled}
-          disabled={reason !== undefined} onChange={(e) => void set(e.target.checked)} />
-        {reason !== undefined && <p className="field-help">{reason}</p>}
-      </div>
+      <SettingRow id="shell-access" label="Allow a shell in app containers" locked={reason !== undefined}
+        help={reason ?? 'Applies at once. Turning it on asks for your password. Turning it off closes every open shell.'}>
+        <Toggle checked={auth.values.shell_enabled} disabled={reason !== undefined} onChange={(e) => void set(e.target.checked)} />
+      </SettingRow>
       <p className="muted">
         A shell gives full command-line access inside an app container, as that container's user, including its files,
-        environment and network. Turning it on asks for your password. Turning it off closes every open shell.
+        environment and network.
       </p>
       {error && <p role="alert">{error}</p>}
     </Panel>
@@ -229,22 +233,21 @@ function ChangePassword({ needsCode }: { needsCode: boolean }) {
   }
   const mismatch = again !== '' && again !== next
   return (
-    <Panel title="Change password">
+    <Panel title="Change password" id="change-password" description="A new password signs out every other login.">
       <form onSubmit={(e) => { e.preventDefault(); void submit() }}>
-        <Field label="Current password" id="auth-current">
-          <Input id="auth-current" type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
-        </Field>
-        <Field label="New password" id="auth-new">
-          <Input id="auth-new" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-        </Field>
-        <Field label="Confirm new password" id="auth-again">
-          <Input id="auth-again" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
-        </Field>
+        <SettingRow label="Current password" id="auth-current">
+          <Input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        </SettingRow>
+        <SettingRow label="New password" id="auth-new">
+          <Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+        </SettingRow>
+        <SettingRow label="Confirm new password" id="auth-again">
+          <Input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+        </SettingRow>
         {needsCode && (
-          <Field label="Authenticator code" id="auth-password-code" help="Needed while the second factor is on.">
-            <Input id="auth-password-code" value={code} onChange={(e) => setCode(e.target.value)}
-              inputMode="numeric" autoComplete="one-time-code" />
-          </Field>
+          <SettingRow label="Authenticator code" id="auth-password-code" help="Needed while the second factor is on.">
+            <Input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" />
+          </SettingRow>
         )}
         {mismatch && <p role="alert">The two new passwords differ.</p>}
         {error && <p role="alert">{error}</p>}
@@ -257,43 +260,48 @@ function ChangePassword({ needsCode }: { needsCode: boolean }) {
   )
 }
 
+// The limits and defaults are the server's own (core/settings.py: AUTH_CAPS, AuthSettings), in the unit shown.
 const FIELDS = [
-  ['session_ttl', 'Session lifetime (hours)', 3600],
-  ['session_idle', 'Idle timeout (hours)', 3600],
-  ['reauth_window', 'Re-auth window (minutes)', 60],
+  { key: 'session_ttl', label: 'Session lifetime (hours)', unit: 3600, max: 2160, standard: 168,
+    help: 'A login ends after this long, even in use. At most 2160 hours (90 days).' },
+  { key: 'session_idle', label: 'Idle timeout (hours)', unit: 3600, max: 168, standard: 24,
+    help: 'A login that is not used for this long ends. At most 168 hours (7 days).' },
+  { key: 'reauth_window', label: 'Re-auth window (minutes)', unit: 60, max: 60, standard: 5,
+    help: 'How long one password check covers further sensitive actions. At most 60 minutes.' },
 ] as const
 
+type SessionValues = Record<(typeof FIELDS)[number]['key'], string>
+const perField = (value: (f: (typeof FIELDS)[number]) => string) =>
+  Object.fromEntries(FIELDS.map((f) => [f.key, value(f)])) as SessionValues
+const SESSION_DEFAULTS = perField((f) => String(f.standard))
+
 function Sessions({ auth, onSaved }: { auth: AuthOut; onSaved: () => void }) {
-  const v = auth.values
-  const [d, setD] = useState<Record<string, string>>(
-    Object.fromEntries(FIELDS.map(([k, , unit]) => [k, String(v[k] / unit)])),
-  )
-  const [saved, setSaved] = useState(false)
-  const { error, failure, pending, run } = useAction()
-  const save = () =>
-    run(async () => {
-      const patch = Object.fromEntries(
-        FIELDS.filter(([k]) => !auth.read_only.includes(k)).map(([k, , unit]) => [k, Math.round(Number(d[k]) * unit)]),
-      )
-      await api('/api/settings/auth', { method: 'PUT', body: patch })
-      setSaved(true)
-      onSaved()
-    })
+  const saved = useMemo(() => perField((f) => String(auth.values[f.key] / f.unit)), [auth])
+  const open = FIELDS.filter((f) => !auth.read_only.includes(f.key))
+  const form = useSettingsForm<SessionValues>({
+    saved,
+    defaults: SESSION_DEFAULTS,
+    onSaved,
+    validate: (v) => Object.fromEntries(open
+      .filter((f) => { const n = Math.round(Number(v[f.key]) * f.unit); return !(n > 0 && n <= f.max * f.unit) })
+      .map((f) => [f.key, `Enter a number above 0, up to ${f.max}.`])),
+    sections: [{
+      id: 'sessions', label: 'Sessions', keys: FIELDS.map((f) => f.key),
+      save: async (v) => {
+        await api('/api/settings/auth', {
+          method: 'PUT', body: Object.fromEntries(open.map((f) => [f.key, Math.round(Number(v[f.key]) * f.unit)])),
+        })
+      },
+    }],
+  })
   return (
-    <Panel title="Sessions">
-      <form onSubmit={(e) => { e.preventDefault(); void save() }}>
-        {FIELDS.map(([k, label]) => (
-          <Field key={k} label={label} id={`auth-${k}`} help={auth.read_only_reasons[k]} error={fieldMessage(failure, k)}>
-            <Input id={`auth-${k}`} type="number" min="0" step="any" value={d[k]} disabled={auth.read_only.includes(k)}
-              onChange={(e) => { setSaved(false); setD({ ...d, [k]: e.target.value }) }} />
-          </Field>
+    <SettingsForm form={form} label="Session settings">
+      <Panel title="Sessions" {...form.section('sessions')}>
+        {FIELDS.map((f) => (
+          <TextSetting key={f.key} id={f.key.replace('_', '-')} label={f.label} help={f.help} {...form.row(f.key)} value={form.values[f.key]}
+            reason={auth.read_only_reasons[f.key]} type="number" step="any" onChange={(x) => form.set(f.key, x)} />
         ))}
-        {error && <p role="alert">{error}</p>}
-        <div className="actions row">
-          <Button type="submit" busy={pending}>Save</Button>
-          {saved && <p role="status">Saved.</p>}
-        </div>
-      </form>
-    </Panel>
+      </Panel>
+    </SettingsForm>
   )
 }
