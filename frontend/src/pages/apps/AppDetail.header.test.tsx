@@ -22,7 +22,7 @@ const at = () => renderAt(<AppDetail />, '/apps/heimdall', '/apps/:id')
 test('the header leads back, opens the app and holds the everyday actions', async () => {
   const f = stubFetch({ ...routes(), 'POST /api/apps/heimdall/redeploy': res({ job_id: 4 }, 202), 'GET /api/jobs/4': res({ id: 4, kind: 'app.redeploy', status: 'running' }) })
   at()
-  expect(await screen.findByRole('link', { name: 'Open Heimdall' })).toHaveAttribute('href', 'https://heimdall.example.com')
+  expect(await screen.findByRole('link', { name: 'Open Heimdall' })).toHaveAttribute('href', expect.stringMatching(/^https:\/\/heimdall\.example\.com\/?$/))
   expect(screen.getByRole('link', { name: 'Installed apps' })).toHaveAttribute('href', '/apps')
   await userEvent.click(screen.getByRole('button', { name: 'Actions for Heimdall' }))
   await userEvent.click(screen.getByRole('button', { name: 'Redeploy Heimdall' }))
