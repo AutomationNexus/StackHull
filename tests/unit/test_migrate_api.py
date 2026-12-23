@@ -52,6 +52,13 @@ def test_apply_needs_the_phrase(api):
     assert not api.rt.runner.list(status="queued")
 
 
+def test_apply_accepts_the_phrase_the_panel_and_the_guide_show(api):
+    """The literal, not ``PHRASE``: a constant that differs from what the operator is told to type must fail."""
+    store_report(api.rt.db, report(), "job")
+    r = post(api, "/api/migrate/apply", confirm="migrate stackhull")
+    assert r.status_code == 202, r.json()
+
+
 def test_apply_without_a_report_is_404(api):
     r = post(api, "/api/migrate/apply", confirm=PHRASE)
     assert r.status_code == 404 and r.json()["code"] == "not_found"

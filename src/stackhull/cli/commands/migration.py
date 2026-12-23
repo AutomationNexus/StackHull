@@ -107,7 +107,7 @@ def migrate(a: Any) -> int:
     return 2 if data["blockers"] else 0
 
 
-MIGRATE_PHRASES = {"apply": "migrate cognitivesystems", "rollback": "roll back migration",
+MIGRATE_PHRASES = {"apply": "migrate stackhull", "rollback": "roll back migration",
                    "finalize": "finalize migration"}  # fmt: skip
 
 

@@ -26,7 +26,7 @@ from stackhull.net.network import adopt_network
 from stackhull.net.preflight import check_bridge_host
 from stackhull.storage.preflight import check_hardlink, check_root_squash
 
-PHRASE = "migrate cognitivesystems"
+PHRASE = "migrate stackhull"
 MAX_REPORT_AGE = timedelta(hours=1)
 HEADROOM = space.SNAPSHOT_HEADROOM
 BACKUP_TIMEOUT = 3600.0
