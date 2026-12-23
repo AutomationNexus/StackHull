@@ -14,7 +14,7 @@ button svg { width: 16px; height: 16px; flex: none; }
 .page-header > div:first-child { flex: 1 1 300px; min-width: 0; }
 .page-header h1 { margin: 0; overflow-wrap: anywhere; }
 .page-header p { margin: 6px 0 0; max-width: 75ch; }
-.page-header .actions { margin: 0 0 0 auto; align-items: center; }
+.page-header .actions { margin: 0 0 0 auto; max-width: 100%; align-items: center; }
 
 /* Grids and panels. */
 .tiles, .stat-grid { list-style: none; padding: 0; margin: 0 0 var(--sp-5); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr)); gap: var(--sp-4); }

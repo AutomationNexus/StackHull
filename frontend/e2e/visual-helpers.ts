@@ -52,6 +52,12 @@ export async function invariants(page: Page, width: number): Promise<string[]> {
   const out: string[] = []
   const scroll = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
   if (width === 390 && scroll[0] > scroll[1]) out.push(`horizontal scroll: scrollWidth ${scroll[0]} > clientWidth ${scroll[1]}`)
+  // The band clips nothing: a control wider than the band shows past its edge without scrolling the page.
+  out.push(...(await page.evaluate(() => [...document.querySelectorAll('.page-header')].flatMap((band) => {
+    const edge = band.getBoundingClientRect().right
+    return [...band.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > edge + 1)
+      .map((el) => `sticks out of the page band: ${el.tagName.toLowerCase()}.${el.className}`)
+  }))))
 
   out.push(...await page.evaluate(() => {
     const bad: string[] = []
