@@ -1,9 +1,9 @@
 // ConfirmDialog: one question with a clear verb on the button. The dialog stays open while the action runs and shows why
-// it failed. For something that can't be undone at all, `phrase` asks for a typed word first.
+// it failed; it can't be closed before that. For something that can't be undone at all, `phrase` asks for a typed word first.
 import { useId, useState, type ReactNode } from 'react'
 import { describeError } from '../../api/client'
 import { PhraseDialog } from '../PhraseDialog'
-import { useModal } from '../useModal'
+import { modalProps, useModal } from '../useModal'
 import { Button } from './Button'
 
 export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Cancel', tone = 'danger', phrase, onConfirm, onCancel }: {
@@ -57,12 +57,12 @@ function Question({ title, children, confirmLabel, cancelLabel, tone, onConfirm,
   }
 
   return (
-    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onCancel}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(busy, onCancel)}>
       <h2 id={id}>{title}</h2>
       {typeof children === 'string' ? <p>{children}</p> : children}
       {error && <p role="alert">{error}</p>}
       <div className="actions">
-        <Button onClick={onCancel}>{cancelLabel}</Button>
+        <Button onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
         <Button variant={tone} busy={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
       </div>
     </dialog>

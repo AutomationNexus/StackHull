@@ -43,7 +43,9 @@
 }
 .deck :is(.btn-icon, .jobs):not(.popover *, dialog *):hover:not(:disabled) { color: #ffffff; background: rgba(5, 8, 24, 0.3); text-decoration: none; }
 .deck :is(.btn-icon, .jobs) svg { width: 19px; height: 19px; flex: none; }
-.deck .jobs:has(> span) { padding: 0 14px; }
+.deck .deck-actions .jobs:has(> span) { padding: 0 14px; }
+/* One text at a time: beside a full menu there is no room for both, and what was interrupted matters more. */
+.deck .jobs:has(> .jobs-stopped) > span:not([class]) { display: none; }
 .jobs-stopped { padding: 2px 8px; border-radius: var(--r-pill); color: #ffffff; background: #c42f3b; font-size: 11px; font-weight: var(--fw-bold); }
 .avatar {
   display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; color: var(--n0); background: var(--n1) linear-gradient(120deg, var(--n1), var(--n2));
@@ -144,14 +146,17 @@ dialog.drawer {
 .drawer .mainmenu a { gap: 14px; min-height: 46px; padding: 0 14px; border-radius: 15px; font-size: 15px; }
 .drawer .nav-badge { margin-left: auto; }
 
-@media (max-width: 1240px) {
+/* Ten menu entries and a job text fit side by side only on a full-width bar. Below that the jobs link says it with its
+   icon (turning: a job runs) and a red dot (one was interrupted); its name and title keep the figures. */
+@media (max-width: 1439px) {
   .deck { gap: 10px; padding-left: 16px; }
   .deck .brand .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .deck > .mainmenu ul { gap: 2px; }
-  .deck > .mainmenu a { min-width: 0; padding: 0 7px; font-size: 11px; }
+  .deck > .mainmenu a { min-width: 0; padding: 0 clamp(4px, calc(2.4vw - 19px), 9px); font-size: 11px; }
   .deck-actions { gap: 6px; }
   .deck .jobs > span:not([class]) { display: none; }
-  .deck .jobs:not(:has(> .jobs-stopped)) { padding: 0; }
+  .deck .deck-actions .jobs:has(> span) { padding: 0; }
+  .deck .jobs-stopped { width: 10px; height: 10px; padding: 0; overflow: hidden; text-indent: 20px; position: absolute; top: 4px; right: 4px; }
 }
 @media (max-width: 960px) {
   .deck > .mainmenu { display: none; }
@@ -166,9 +171,6 @@ dialog.drawer {
   .deck .brand .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .deck-actions { gap: 4px; }
   .deck :is(.jobs, .btn-icon):not(.popover *, dialog *) { min-width: 40px; }
-  /* A phone has no room for the word; the link's name still says it. */
-  .deck .jobs-stopped { width: 10px; height: 10px; padding: 0; overflow: hidden; text-indent: 20px; position: absolute; top: 4px; right: 4px; }
-  .deck .jobs:has(> span) { padding: 0; }
   .popover { position: fixed; top: calc(var(--deck-h) + 8px); right: var(--shell-pad); }
   .app-main { padding: 16px var(--shell-pad) 96px; }
   .area-tabs { width: auto; }

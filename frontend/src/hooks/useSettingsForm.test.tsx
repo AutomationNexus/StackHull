@@ -141,3 +141,72 @@ test('edits made while a save runs are kept, and a second press does nothing', a
   expect(result.current).toMatchObject({ dirty: true, count: 1 })
   expect(result.current.values.zone).toBe('Asia/Seoul')
 })
+
+test('the first reload after a save wins, also when the server put the old value back', async () => {
+  const { result, rerender } = form()
+  act(() => result.current.set('zone', 'utc '))
+  await act(async () => { await result.current.save() })
+  expect(result.current.values.zone).toBe('utc ')
+  rerender({ saved: { ...SAVED } }) // stored as "UTC", which is what the page had before
+  expect(result.current.values.zone).toBe('UTC')
+  act(() => result.current.set('port', 81))
+  await act(async () => { await result.current.save() })
+  expect(save.net).toHaveBeenCalledWith({ ...SAVED, port: 81 }, ['port'])
+})
+
+test('a write-only value is gone once it is saved, and stays while it is not', async () => {
+  type S = { user: string; token: string }
+  const store = vi.fn<(v: S, changed: string[]) => Promise<void>>().mockRejectedValueOnce(new Error('x')).mockResolvedValue(undefined)
+  const secret: SettingsSection<S>[] = [{ id: 's', label: 'Sign-in', keys: ['user', 'token'], writeOnly: ['token'], save: store }]
+  const saved: S = { user: 'a', token: '' }
+  const { result } = renderHook(() => useSettingsForm<S>({ saved, sections: secret }))
+  act(() => result.current.set('token', 'example-token'))
+  await act(async () => { await result.current.save() })
+  expect(result.current.values.token).toBe('example-token') // refused: nothing to type again
+  await act(async () => { await result.current.save() })
+  expect(result.current.values.token).toBe('')
+  act(() => result.current.set('user', 'b'))
+  await act(async () => { await result.current.save() })
+  expect(store).toHaveBeenLastCalledWith({ user: 'b', token: '' }, ['user'])
+})
+
+test('an edit that was undone by hand does not come back when somebody else changes the setting', () => {
+  const { result, rerender } = form()
+  act(() => result.current.set('zone', 'Asia/Tokyo'))
+  act(() => result.current.set('zone', 'UTC'))
+  rerender({ saved: { ...SAVED, zone: 'Europe/Berlin' } })
+  expect(result.current).toMatchObject({ count: 0, values: { zone: 'Europe/Berlin' } })
+})
+
+test('a value put back while the save runs is a new edit once that save is through', async () => {
+  let finish = () => {}
+  save.basics.mockReturnValue(new Promise<void>((r) => { finish = r }))
+  const { result } = form()
+  act(() => result.current.set('zone', 'Asia/Tokyo'))
+  let run: Promise<boolean> | undefined
+  act(() => { run = result.current.save() })
+  act(() => result.current.set('zone', 'UTC'))
+  await act(async () => { finish(); await run })
+  expect(result.current).toMatchObject({ count: 1, values: { zone: 'UTC' } })
+})
+
+test('undoing the refused edit by hand takes the failure away for good', async () => {
+  save.basics.mockRejectedValue(new ApiError(409, 'conflict', 'Not now.'))
+  const { result } = form()
+  act(() => result.current.set('zone', 'Asia/Tokyo'))
+  await act(async () => { await result.current.save() })
+  expect(result.current.section('basics').error).toBe('Not now.')
+  act(() => result.current.set('zone', 'UTC'))
+  expect(result.current).toMatchObject({ status: 'idle', message: '', failed: null })
+  act(() => result.current.set('zone', 'Asia/Seoul'))
+  expect(result.current.section('basics').error).toBeUndefined()
+  expect(result.current.status).toBe('idle')
+})
+
+test('saved values built on every render do not loop', async () => {
+  const { result } = renderHook(() => useSettingsForm<V>({ sections, saved: { ...SAVED, hosts: ['a'] } }))
+  act(() => result.current.set('port', 81))
+  expect(result.current).toMatchObject({ count: 1, values: { port: 81 } })
+  await act(async () => { await result.current.save() })
+  expect(result.current).toMatchObject({ count: 0, status: 'saved' })
+})

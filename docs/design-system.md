@@ -88,7 +88,11 @@ In `src/components/ui`, all with their states on the style guide page of the dev
 - Several API calls run in a fixed order. When one fails, the sections before it are saved, the failed one keeps its edits, says
   why and gets the focus, and the ones after it are named as not tried. The panel never reports a full save after a partial one.
 - Passwords, two-factor, encryption, tokens, and adding or removing items keep a button of their own.
-- Leaving the page with unsaved edits asks first. The sign-in page is the exception: an expired session has to reach it.
+- Leaving the page with unsaved edits asks first, and so does Log out. The sign-in page is the exception: an expired session
+  has to reach it.
+- After a save the first reload of the page's data is the truth, also where the server kept another value. A password or token
+  that the server never sends back is `writeOnly`: its field is empty again once it is saved.
+- A dialog whose action runs can't be closed until the outcome is known. When it goes, the focus returns to what opened it.
 
 ## Conventions
 
