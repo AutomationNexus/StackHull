@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
+import { ApiError } from '../../api/client'
 import { useSettingsForm } from '../../hooks/useSettingsForm'
 import { renderInDataRouter } from '../../test/dataRouter'
 import { Disclosure } from './Disclosure'
@@ -70,12 +71,37 @@ test('Enter in a field saves; the outcome is said and leaves after a moment', as
   expect(screen.queryByText('Saved.')).toBeNull()
 })
 
-test('a refused save keeps the bar and says why', async () => {
+test('a refused save keeps the bar, says why, and still says what saving does', async () => {
   renderInDataRouter(<Page plain save={async () => { throw new Error('x') }} />)
   await userEvent.type(screen.getByLabelText('Time zone'), '+1')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not save Basics: Request failed.')
   expect(bar()).toHaveTextContent('1 unsaved change')
+  expect(bar()).toHaveTextContent('Restarts Traefik.')
+})
+
+test('after a refused save a whole new value can be typed into the refused field', async () => {
+  function Hub() {
+    const [saved] = useState({ name: 'hub', url: '' })
+    const save = async () => { throw new ApiError(422, 'validation', 'Check the values', { errors: [{ loc: ['body', 'url'], msg: 'Enter a full address' }] }) }
+    const form = useSettingsForm({ saved, sections: [{ id: 'hub', label: 'Hub', keys: ['name', 'url'], save }] })
+    return (
+      <SettingsForm form={form} label="Hub">
+        <section id="hub">
+          <SettingRow label="Name" {...form.row('name')}><Input value={form.values.name} onChange={(e) => form.set('name', e.target.value)} /></SettingRow>
+          <SettingRow label="Address" {...form.row('url')}><Input value={form.values.url} onChange={(e) => form.set('url', e.target.value)} /></SettingRow>
+        </section>
+      </SettingsForm>
+    )
+  }
+  renderInDataRouter(<Hub />)
+  await userEvent.type(screen.getByLabelText('Address'), 'x{Enter}')
+  expect(await screen.findByText('Enter a full address')).toBeVisible()
+  expect(screen.getByLabelText('Address')).toHaveFocus() // the refused field, not the first one of the section
+  await userEvent.clear(screen.getByLabelText('Address'))
+  await userEvent.keyboard('https://hub.example.com')
+  expect(screen.getByLabelText('Address')).toHaveValue('https://hub.example.com')
+  expect(screen.getByLabelText('Name')).toHaveValue('hub')
 })
 
 test('a field the browser refuses inside a closed part is opened and focused, and nothing is sent', async () => {

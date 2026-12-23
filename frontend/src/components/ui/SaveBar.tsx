@@ -23,7 +23,8 @@ export function SaveBar({ form, submit = false, saveLabel = 'Save' }: {
         <div className="savebar on-deck" role="group" aria-label="Unsaved changes">
           <div className="savebar-text">
             <b>{status === 'saving' ? 'Saving…' : changes}</b>
-            {stopped ? <small role="alert">{message}</small> : form.consequence && <small>{form.consequence}</small>}
+            {stopped && <small role="alert">{message}</small>}
+            {form.consequence && <small>{form.consequence}</small>}
           </div>
           <Button onClick={form.discard} disabled={status === 'saving'}>Discard</Button>
           <Button variant="primary" type={submit ? 'submit' : 'button'} busy={status === 'saving'}
