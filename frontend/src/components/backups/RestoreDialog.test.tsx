@@ -93,3 +93,37 @@ test('a running preview can be left, a restore that is being asked for can not',
   await apply.answer()
   expect(onStarted).toHaveBeenCalledWith(5)
 })
+
+test('the app can not change while a preview runs, and a preview counts only for the app it was made for', async () => {
+  const look = held(res(preview()))
+  const f = stubFetch({ 'POST /api/backups/daily/restore/preview': look.route, 'POST /api/backups/daily/restore/apply': res({ job_id: 5 }) })
+  const onStarted = vi.fn()
+  render(<RestoreDialog set={set()} onClose={vi.fn()} onStarted={onStarted} />)
+  const app = screen.getByLabelText('App')
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await vi.waitFor(() => expect(sentCount(f, 'POST /api/backups/daily/restore/preview')).toBe(1))
+  expect(app).toBeDisabled()
+  fireEvent.change(app, { target: { value: 'radarr' } }) // a change that gets through all the same
+  await look.answer()
+  expect(app).toBeEnabled()
+  expect(app).toHaveValue('radarr')
+  expect(screen.queryByRole('region', { name: 'Restore preview' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Apply restore' })).toBeDisabled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await vi.waitFor(() => expect(sentCount(f, 'POST /api/backups/daily/restore/preview')).toBe(2))
+  await look.answer()
+  fireEvent.click(screen.getByRole('button', { name: 'Apply restore' }))
+  await vi.waitFor(() => expect(onStarted).toHaveBeenCalledWith(5))
+  expect(JSON.parse(String(sent(f, 'POST /api/backups/daily/restore/apply')?.body)).app).toBe('radarr')
+})
+
+test('a preview of one set is not used for another', async () => {
+  stubFetch({ 'POST /api/backups/daily/restore/preview': res(preview()) })
+  const { rerender } = render(<RestoreDialog set={set()} onClose={vi.fn()} onStarted={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await screen.findByRole('region', { name: 'Restore preview' })
+  rerender(<RestoreDialog set={set({ id: 'weekly' })} onClose={vi.fn()} onStarted={vi.fn()} />)
+  expect(screen.queryByRole('region', { name: 'Restore preview' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Apply restore' })).toBeDisabled()
+})
