@@ -32,8 +32,8 @@
 .bulk-bar p { margin: 0; }
 .bulk-verbs { display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
 .bulk-results:focus { outline: none; }
-.bulk-results li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
-.bulk-items li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.job-lines li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.bulk-items li, .bulk-offer { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .bulk-none { display: block; }
 @media (max-width: 760px) {
   .app-rows > li { grid-template-columns: auto auto 32px minmax(0, 1fr) auto; padding-inline: 0; }

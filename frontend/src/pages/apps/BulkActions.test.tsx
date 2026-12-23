@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { res, sentCount, stubFetch } from '../../test/helpers'
+import { renderInDataRouter } from '../../test/dataRouter'
+import { held, res, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import type { Tile } from '../dashboard/appLink'
 import { BulkActions } from './BulkActions'
@@ -90,4 +91,47 @@ test('each line follows its own job to its end', async () => {
   expect(line(2)).toHaveTextContent('Could not read how it ended')
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
   expect(screen.queryByRole('list', { name: 'Result per app' })).toBeNull()
+})
+
+test('the update question shows the required migration and the release notes before anything is sent', async () => {
+  const f = stubFetch({ 'GET /api/updates': res([{ app: 'plex', container: 'plex', current_tag: '1', available_tag: '2', bump: 'minor', notice: null,
+    release_notes_url: 'https://example.com/notes', risk: { kind: 'migration', note: 'Export the database first.' } }]) })
+  setup()
+  await userEvent.click(screen.getByRole('button', { name: 'Update' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Update 1 app?' })
+  const plex = within(within(dialog).getByRole('group', { name: 'Update of Plex' }))
+  expect(plex.getByText('1 → 2')).toBeInTheDocument()
+  expect(plex.getByRole('alert')).toHaveTextContent('Migration required: Export the database first.')
+  expect(plex.getByRole('link', { name: 'Release notes of Plex' })).toHaveAttribute('href', 'https://example.com/notes')
+  expect(f.mock.calls.filter((x) => x[1]?.method === 'POST')).toHaveLength(0)
+})
+
+test('leaving while the action is being sent asks first, and staying keeps the refusal in view', async () => {
+  const last = held(res({ code: 'conflict', message: 'a job is running' }, 409))
+  stubFetch({ 'GET /api/apps/plex/dependents': free('plex'), 'POST /api/apps/plex/stop': last.route })
+  const { router } = renderInDataRouter(<BulkActions selected={[APPS[0]]} hidden={0} onClear={vi.fn()} onEnd={vi.fn()} />, '/apps')
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Stop 1 app' }))
+  await act(async () => { await router.navigate('/jobs') })
+  const leave = await screen.findByRole('dialog', { name: 'Leave without saving?' })
+  expect(leave).toHaveTextContent('you will not see which apps refused it')
+  await userEvent.click(within(leave).getByRole('button', { name: 'Stay here' }))
+  expect(router.state.location.pathname).toBe('/apps')
+  await last.answer()
+  expect(await screen.findByText('a job is running')).toBeInTheDocument()
+  await act(async () => { await router.navigate('/jobs') }) // nothing is being sent any more
+  expect(router.state.location.pathname).toBe('/jobs')
+})
+
+test('the results of a second run take the focus, also when the first ones were not dismissed', async () => {
+  stubFetch({ ...DEPENDENTS, 'POST /api/apps/plex/restart?confirm=true': res({ job_id: 1 }, 202),
+    'POST /api/apps/radarr/restart': res({ job_id: 2 }, 202), 'POST /api/apps/sonarr/restart': res({ job_id: 3 }, 202) })
+  setup()
+  const results = () => screen.getByRole('list', { name: 'Result per app' }).closest('.bulk-results')
+  for (const run of [1, 2]) {
+    await userEvent.click(screen.getByRole('button', { name: 'Restart' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Restart 3 apps' }))
+    await screen.findByRole('link', { name: 'Job 3' })
+    expect(results(), `run ${run}`).toHaveFocus()
+  }
 })
