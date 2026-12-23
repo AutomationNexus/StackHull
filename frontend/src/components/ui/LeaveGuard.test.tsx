@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useEffect, useState } from 'react'
 import { Link, MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { renderInDataRouter } from '../../test/dataRouter'
@@ -48,4 +49,29 @@ test('closing the tab asks while there are edits, in a plain router as well', ()
   expect(closing()).toBe(true)
   unmount()
   expect(closing()).toBe(false)
+})
+
+test('staying gives the focus back to the link that was followed', async () => {
+  renderInDataRouter(page(true))
+  await userEvent.click(screen.getByRole('link', { name: 'Other' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Stay here' }))
+  expect(screen.getByRole('link', { name: 'Other' })).toHaveFocus()
+})
+
+test('when the edits are saved while it asks, the move goes on', async () => {
+  function Saving() {
+    const [when, setWhen] = useState(true)
+    useEffect(() => {
+      const done = () => setWhen(false)
+      window.addEventListener('test-saved', done)
+      return () => window.removeEventListener('test-saved', done)
+    }, [])
+    return page(when)
+  }
+  renderInDataRouter(<Saving />)
+  await userEvent.click(screen.getByRole('link', { name: 'Other' }))
+  expect(dialog()).not.toBeNull()
+  act(() => { window.dispatchEvent(new Event('test-saved')) })
+  expect(await screen.findByTestId('where')).toHaveTextContent('/other')
+  expect(dialog()).toBeNull()
 })
