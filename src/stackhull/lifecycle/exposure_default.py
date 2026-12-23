@@ -258,10 +258,10 @@ def skip_without_domain(m: Any, settings: Any, apps: Mapping[str, Any]) -> bool:
 
 def needs_domain_message(m: Any) -> str:
     """Return the refusal text of an install that needs a domain (a LifecycleError in the job, a 422 on the route)."""
-    return f"{m.name} needs a domain: set one in Networking → Domain & certs, or choose an exposure"
+    return f"{m.name} needs a domain: set one in Settings → Domain & certs, or choose an exposure"
 
 
 def plan_message(manifests: Sequence[Any]) -> str:
     """Return the refusal text of an install plan that picks apps needing a domain (the plan stores no exposure)."""
     names = ", ".join(m.name for m in manifests)
-    return f"{names} {'needs' if len(manifests) == 1 else 'need'} a domain: set one in Networking → Domain & certs first"
+    return f"{names} {'needs' if len(manifests) == 1 else 'need'} a domain: set one in Settings → Domain & certs first"
