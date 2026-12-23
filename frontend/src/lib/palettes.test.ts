@@ -42,7 +42,7 @@ describe.each(LOOKS)('$name', (look) => {
     const grounds = { page: c('bg-page'), card: c('bg-solid'), log: c('bg-log') }
     check(4.5, Object.entries(grounds).flatMap(([on, bg]) => ['fg', 'fg-muted', 'accent-text'].map((t): [string, string, string] => [`${t} on ${on}`, c(t), bg])))
     check(4.5, ['fg', 'fg-muted'].map((t) => [`${t} on a hovered row`, c(t), over(c('glass-2'), c('bg-solid'))]))
-    check(4.5, ['ok', 'warn', 'fail'].flatMap((s): [string, string, string][] => [
+    check(4.5, ['ok', 'warn', 'fail', 'info'].flatMap((s): [string, string, string][] => [
       [`${s} text on a card`, c(`status-${s}-text`), c('bg-solid')],
       [`${s} text on its tint`, c(`status-${s}-text`), over(c(`status-${s}-tint`), c('bg-solid'))],
     ]))

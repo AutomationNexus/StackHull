@@ -1,12 +1,14 @@
-/* The palettes as the browser resolves them: the Skyway block of a theme, with another palette's own values on top.
-   Reads the shipped stylesheet, so a colour change that breaks a contrast rule fails without a browser. */
+/* The palettes as the browser resolves them: the Skyway block of a theme, with another palette's own values on top, over the shared tokens.
+   Reads the shipped stylesheets, so a colour change that breaks a contrast rule fails without a browser. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PALETTES } from '../lib/palettes'
 
-const css = readFileSync(join(import.meta.dirname, '../styles/palettes.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const read = (name: string) => readFileSync(join(import.meta.dirname, '../styles', name), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
+const css = read('palettes.css')
+const shared = read('tokens.shared.css')
 
-function block(selector: string): Record<string, string> | null {
+function block(selector: string, css: string): Record<string, string> | null {
   const at = css.indexOf(`${selector} {`)
   if (at < 0) return null
   const body = css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at))
@@ -16,10 +18,12 @@ function block(selector: string): Record<string, string> | null {
 export type Look = { name: string; palette: string; theme: 'dark' | 'light'; own: string[]; vars: Record<string, string> }
 
 export const LOOKS: Look[] = PALETTES.flatMap(({ id }) => (['dark', 'light'] as const).map((theme) => {
-  const base = block(theme === 'dark' ? ':root, [data-theme="dark"]' : '\n[data-theme="light"]')
-  const own = id === 'skyway' ? base : block(`[data-theme="${theme}"][data-pal="${id}"]`)
-  if (!base || !own) throw new Error(`styles/palettes.css has no ${theme} ${id}`)
-  return { name: `${id} ${theme}`, palette: id, theme, own: Object.keys(own), vars: { ...base, ...own } }
+  const scope = theme === 'dark' ? ':root, [data-theme="dark"]' : '\n[data-theme="light"]'
+  const inherited = block(scope, shared) // what no palette sets, such as the info colours
+  const base = block(scope, css)
+  const own = id === 'skyway' ? base : block(`[data-theme="${theme}"][data-pal="${id}"]`, css)
+  if (!inherited || !base || !own) throw new Error(`styles/palettes.css has no ${theme} ${id}`)
+  return { name: `${id} ${theme}`, palette: id, theme, own: Object.keys(own), vars: { ...inherited, ...base, ...own } }
 }))
 
 type Rgba = [number, number, number, number]
