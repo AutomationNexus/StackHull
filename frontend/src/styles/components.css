@@ -221,7 +221,7 @@ dialog.wide { width: min(92vw, 640px); max-height: 88vh; overflow: auto; }
 .auth-card .lead { text-align: center; margin: 0 0 var(--sp-4); }
 .app-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 0 var(--sp-4); }
 .summary { margin: var(--sp-2) 0 var(--sp-4); border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--glass-1); overflow: hidden; }
-.summary > p { margin: 0; padding: var(--sp-2) var(--sp-4); }
+.summary > p { margin: 0; padding: var(--sp-2) var(--sp-4); overflow-wrap: anywhere; }
 .summary > p + p { border-top: 1px solid var(--edge); }
 .order { list-style: none; counter-reset: order; display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 0; margin: var(--sp-3) 0; }
 .order li { counter-increment: order; display: inline-flex; align-items: center; gap: var(--sp-2); height: 34px; padding: 0 var(--sp-3) 0 7px; border-radius: var(--r-pill); background: var(--glass-1); border: 1px solid var(--edge); }
