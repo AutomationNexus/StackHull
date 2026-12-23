@@ -1,3 +1,48 @@
+/* Installed apps: one line per app, the select-all line, the bar for the selected apps and its results. */
+.installed-apps { grid-template-columns: minmax(0, 1fr); } /* a wide filter row scrolls in itself, never the page */
+.installed-apps .filterbar { margin: 0; }
+.installed-apps .select-all { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0 0 0 var(--sp-6); font-size: var(--fs-sm); color: var(--fg-muted); justify-self: start; }
+.installed-apps ul.app-rows { margin: 0; }
+.installed-apps ul.app-rows > li {
+  display: grid; grid-template-columns: auto auto 32px minmax(120px, 1fr) minmax(0, 2fr) 150px; align-items: center; /* a fixed last column: the states line up with and without Open */
+  gap: var(--sp-1) var(--sp-3); min-height: 56px; padding: var(--sp-2);
+}
+.installed-apps ul.app-rows > li:last-child { border-bottom: 0; }
+.installed-apps ul.app-rows > li:hover { background: var(--glass-2); }
+.installed-apps ul.app-rows > li[data-selected] { background: var(--accent-tint); }
+.installed-apps .app-row > input { margin: 0; }
+.installed-apps .app-row-name { font-weight: var(--fw-semibold); color: var(--fg); overflow-wrap: anywhere; }
+.installed-apps .app-row-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.installed-apps .app-row-facts .app-state { min-width: 88px; }
+.installed-apps .app-row-actions { display: inline-flex; align-items: center; gap: var(--sp-2); justify-self: end; }
+.installed-apps .app-star { min-height: 0; padding: 6px; border: 0; background: none; box-shadow: none; color: var(--fg-muted); }
+.installed-apps .app-star[aria-pressed="true"] { color: var(--accent-text); }
+.installed-apps .app-star[aria-pressed="true"] svg { fill: currentColor; }
+
+/* The short action lists (rows and the app page): one entry per line. An open one lifts its card above the next. */
+.popover.action-menu { display: grid; gap: 2px; width: max-content; min-width: 170px; max-width: calc(100vw - 2 * var(--sp-4)); }
+.action-menu .btn { justify-content: flex-start; }
+.panel:has(.action-menu), .page-header:has(.action-menu) { position: relative; z-index: 4; }
+
+.bulk-bar {
+  position: sticky; bottom: var(--sp-4); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-3) var(--sp-5); border: 1px solid var(--edge-strong); border-radius: var(--r-card);
+  background: var(--bg-solid); box-shadow: var(--shadow-2);
+}
+.bulk-bar p { margin: 0; }
+.bulk-verbs { display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
+.bulk-results:focus { outline: none; }
+.bulk-results li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.bulk-items li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.bulk-none { display: block; }
+@media (max-width: 760px) {
+  .installed-apps ul.app-rows > li { grid-template-columns: auto auto 32px minmax(0, 1fr) auto; padding-inline: 0; }
+  .installed-apps .app-open-word { display: none; } /* the link's name still says Open and the app */
+  .installed-apps .app-row-facts { grid-column: 4 / -1; grid-row: 2; }
+  .installed-apps .select-all { margin-left: var(--sp-4); }
+  .bulk-verbs { margin-left: 0; }
+}
+
 /* App detail: the header line, Overview figures, the Actions toolbars, the Connections rows and
    the Credentials table. Only what the shared classes do not already cover; tokens only, no new values.
    Every class is `app-` prefixed under `.app-detail`, so nothing here reaches the shell's `.app` grid.

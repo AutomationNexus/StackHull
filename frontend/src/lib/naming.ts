@@ -23,6 +23,8 @@ export const STORAGE = {
   palette: `${TAG}.palette`,
   motion: `${TAG}.motion`,
   appsView: `${TAG}.dashboard.apps-view`,
+  appsLayout: `${TAG}.apps.layout`,
+  appFavourites: `${TAG}.apps.favourites`,
 } as const
 
 /** The key the logs and exec routes take for container `name` of app `id`: `main` when the name is the

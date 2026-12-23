@@ -73,7 +73,7 @@ test('the Address control moves the app: PUT exposure, then follow the job it qu
   expect(req?.headers['X-CSRF-Token']).toBe('tok')
 })
 
-test('Save sends gpu and vpn only, omits an untouched credential, and Apply now redeploys', async () => {
+test('Save sends only the touched group, omits an untouched credential, and Apply now redeploys', async () => {
   const f = stubFetch({
     ...routes(),
     'PUT /api/apps/qbit/options': res({ app: 'qbit', options: {}, changed: ['vpn'], pending_redeploy: true, warnings: [] }),
@@ -81,11 +81,11 @@ test('Save sends gpu and vpn only, omits an untouched credential, and Apply now 
   })
   const onJob = show()
   await userEvent.click(await screen.findByLabelText(/Route through the VPN container/))
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' })) // turning the VPN on joins the shared VPN
   expect(await screen.findByText('Saved: vpn.')).toBeInTheDocument()
   const body = JSON.parse(String(sent(f, 'PUT /api/apps/qbit/options')?.body))
-  expect(Object.keys(body).sort()).toEqual(['gpu', 'vpn'])
+  expect(Object.keys(body).sort()).toEqual(['vpn']) // the GPU was not touched: an absent key keeps its value
   expect(body.vpn.enabled).toBe(true)
   expect(body.vpn).not.toHaveProperty('wireguard_private_key')
   await userEvent.click(screen.getByRole('button', { name: 'Apply now' }))
@@ -102,7 +102,7 @@ test('a 422 from the options PUT is shown under its field', async () => {
   })
   show()
   await userEvent.click(await screen.findByLabelText(/Route through the VPN container/))
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' })) // turning the VPN on joins the shared VPN
   expect(await screen.findByText('unknown provider')).toBeInTheDocument()
 })
@@ -123,15 +123,22 @@ test.each([['Pinned', 'pinned'], ['Notify', 'notify'], ['Manual', 'manual']])('c
   const f = stubFetch({ ...routes(), 'PUT /api/updates/policy/qbit': res({ app: 'qbit', auto_update: false, profile }) })
   show()
   await userEvent.click(await screen.findByRole('radio', { name: label }))
+  expect(sent(f, 'PUT /api/updates/policy/qbit')).toBeUndefined() // the save bar sends it
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(JSON.parse(String(sent(f, 'PUT /api/updates/policy/qbit')?.body))).toEqual({ profile }))
   await waitFor(() => expect(screen.getByRole('radio', { name: label })).toBeChecked())
 })
 
-test('busy disables the save and update profile controls', async () => {
-  stubFetch(routes())
+test('busy disables the update profile, and a save waits for the job to end', async () => {
+  const f = stubFetch(routes())
   show(true)
   expect(await screen.findByRole('radio', { name: 'Safe auto' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+  expect(screen.getByRole('checkbox', { name: 'Automatic updates' })).toBeDisabled()
+  await userEvent.selectOptions(screen.getByLabelText('GPU'), 'none')
+  await userEvent.type(screen.getByLabelText('Extra networks'), 'media')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('group', { name: 'Unsaved changes' })).toHaveTextContent('A job is running for this app')
+  expect(f.mock.calls.filter((c) => c[1]?.method === 'PUT')).toHaveLength(0)
 })
 
 test('an app that is not installed points at the store', () => {
@@ -150,7 +157,7 @@ test('a save that changes the stored options keeps its note and Apply now after 
   })
   show()
   await userEvent.click(await screen.findByLabelText(/Route through the VPN container/))
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' })) // turning the VPN on joins the shared VPN
   await waitFor(() => expect(reads).toBe(2))
   expect(await screen.findByText('Saved: vpn.')).toBeInTheDocument()
@@ -167,10 +174,28 @@ test('the update profile follows a policy that loads after the form', async () =
   await waitFor(() => expect(screen.getByRole('radio', { name: 'Notify' })).toBeChecked())
 })
 
-test('Enter in a network field does not save the options form', async () => {
-  const f = stubFetch({ ...routes(), 'GET /api/apps/qbit/options/network': res({ static_v4: null, static_v6: null, binds: [], attach: [] }) })
+test('a pinned app has no row in the updates list and can be unpinned here', async () => {
+  const f = stubFetch({ ...routes(), 'GET /api/updates': res([]), 'PUT /api/updates/policy/qbit': res({ app: 'qbit', auto_update: false, profile: 'notify' }) })
   show()
+  await userEvent.click(await screen.findByRole('radio', { name: 'Notify' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(JSON.parse(String(sent(f, 'PUT /api/updates/policy/qbit')?.body))).toEqual({ profile: 'notify' }))
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'Notify' })).toBeChecked())
+})
+
+test('a builtin app shows its update profile as text', async () => {
+  stubFetch({ ...routes(), 'GET /api/updates': res([]) })
+  show(false, { group: 'builtin' })
+  expect(await screen.findByRole('group', { name: 'Update profile' })).toHaveTextContent('Follows the StackHull release')
+  expect(screen.queryByRole('radio', { name: 'Notify' })).toBeNull()
+})
+
+test('Enter in a network field saves the network, never the options', async () => {
+  const f = stubFetch({ ...routes(), 'GET /api/apps/qbit/options/network': res({ static_v4: null, static_v6: null, binds: [], attach: [] }), 'PUT /api/apps/qbit/options/network': res({ app: 'qbit', job_id: 9 }, 202) })
+  const onJob = show()
   await userEvent.type(await screen.findByLabelText('Extra networks'), 'media{Enter}')
+  await waitFor(() => expect(onJob).toHaveBeenCalledWith(9)) // the redeploy is followed
+  expect(JSON.parse(String(sent(f, 'PUT /api/apps/qbit/options/network')?.body)).attach).toEqual(['media'])
   expect(sent(f, 'PUT /api/apps/qbit/options')).toBeUndefined()
 })
 
@@ -186,8 +211,8 @@ test('joining the shared VPN names the restart cost before the save and sends on
   await userEvent.click(await screen.findByLabelText(/Route through the VPN container/))
   expect(await screen.findByRole('link', { name: 'Shared VPN' })).toHaveAttribute('href', '/settings/vpn')
   expect(screen.queryByLabelText('Provider')).toBeNull()
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-  const dialog = screen.getByRole('alertdialog', { name: 'Change the VPN tunnel?' })
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const dialog = screen.getByRole('dialog', { name: 'Change the VPN tunnel?' })
   expect(dialog).toHaveTextContent('qBittorrent joins the shared VPN: 3 apps restart')
   expect(sent(f, 'PUT /api/apps/qbit/options')).toBeUndefined()
   await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' }))
@@ -202,10 +227,11 @@ test('leaving the shared VPN counts the leaver, and Cancel saves nothing', async
   })
   showRouted()
   await userEvent.click(await screen.findByLabelText(/Route through the VPN container/))
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-  expect(screen.getByRole('alertdialog', { name: 'Change the VPN tunnel?' })).toHaveTextContent('qBittorrent leaves the shared VPN: 2 apps restart')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('dialog', { name: 'Change the VPN tunnel?' })).toHaveTextContent('qBittorrent leaves the shared VPN: 2 apps restart')
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('group', { name: 'Unsaved changes' })).toBeInTheDocument() // the edit is still there
   expect(sent(f, 'PUT /api/apps/qbit/options')).toBeUndefined()
 })
 
@@ -215,9 +241,10 @@ test('a save that keeps the toggle asks nothing and never sends a stored legacy_
     'GET /api/apps/qbit/options': withVpn({ enabled: true, mode: 'own', provider: 'mullvad', legacy_own: { provider: 'mullvad' } }),
   })
   showRouted()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }))
+  await userEvent.type(await screen.findByLabelText('LAN subnets'), ',')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(sent(f, 'PUT /api/apps/qbit/options')).toBeDefined())
-  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(JSON.parse(String(sent(f, 'PUT /api/apps/qbit/options')?.body)).vpn).toEqual({ enabled: true, lan_subnets: [] })
 })
 
@@ -237,7 +264,8 @@ test('a 422 on vpn.mode from the save is shown on the VPN group', async () => {
     }, 422),
   })
   showRouted()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }))
+  await userEvent.type(await screen.findByLabelText('LAN subnets'), ',')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText(msg)).toBeInTheDocument()
 })
 
@@ -247,16 +275,18 @@ const unsupported = 'it is the edge: every other app routes through it'
 test('an app that cannot use a VPN shows why, read-only, and no VPN toggle', async () => {
   stubFetch(routes())
   show(false, { capabilities: [], vpn_unsupported: unsupported })
-  expect(await screen.findByTestId('vpn-unsupported')).toHaveTextContent(`VPN — Can't run behind a VPN: ${unsupported}`)
+  const row = await screen.findByRole('group', { name: 'VPN' })
+  expect(row).toHaveTextContent('Off (locked)')
+  expect(row).toHaveAccessibleDescription(`Can't run behind a VPN: ${unsupported}`)
   expect(screen.queryByLabelText(/Route through the VPN container/)).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 })
 
 test('an app that can use a VPN shows no unsupported row', async () => {
   stubFetch(routes())
   show()
   expect(await screen.findByLabelText(/Route through the VPN container/)).toBeInTheDocument()
-  expect(screen.queryByTestId('vpn-unsupported')).toBeNull()
+  expect(screen.queryByText(/Can't run behind a VPN/)).toBeNull()
 })
 
 const bind = (container_port: number, proto = 'tcp', family = 'v4') =>
@@ -312,6 +342,12 @@ const optionPuts = (f: ReturnType<typeof stubFetch>) =>
   f.mock.calls.filter((c) => c[0] === '/api/apps/qbit/options' && c[1]?.method === 'PUT').map((c) => JSON.parse(String(c[1]?.body)))
 const WIDE = withVpn({ enabled: true, lan_subnets: ['192.168.1.0/24', '10.0.0.0/8'] })
 
+/** An edit that sends the same list: the save bar is there only for a change. */
+const saveLan = async () => {
+  await userEvent.type(await screen.findByLabelText('LAN subnets'), ',')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+}
+
 test('a LAN subnet that holds the StackHull network asks first, then re-sends the same body acknowledged', async () => {
   let n = 0
   const f = stubFetch({
@@ -319,7 +355,7 @@ test('a LAN subnet that holds the StackHull network asks first, then re-sends th
     'PUT /api/apps/qbit/options': () => (n++ === 0 ? lanRefusal(['vpn.lan_subnets[1]']) : savedOk),
   })
   showRouted()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }))
+  await saveLan()
   const dialog = await screen.findByRole('alertdialog', { name: 'Confirm the LAN subnets?' })
   expect(dialog).toHaveTextContent('10.0.0.0/8')
   expect(dialog).not.toHaveTextContent('192.168.1.0/24') // the index names the entry, not the whole list
@@ -327,7 +363,7 @@ test('a LAN subnet that holds the StackHull network asks first, then re-sends th
   expect(screen.queryByRole('alert')).toBeNull() // a confirmation, not a failure
   expect(screen.queryByText(/Saved/)).toBeNull()
   expect(optionPuts(f)).toHaveLength(1)
-  expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   expect(dialog).toHaveAccessibleDescription(/^Traffic to this subnet skips the VPN/)
   expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus() // the least destructive button: a repeated Enter cannot confirm it unread
   await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' }))
@@ -338,13 +374,13 @@ test('a LAN subnet that holds the StackHull network asks first, then re-sends th
   expect(second).toEqual({ ...first, acknowledge: ['vpn.lan_subnets'] })
   expect(optionPuts(f)).toHaveLength(2)
   expect(screen.queryByRole('alertdialog')).toBeNull()
-  expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled()
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()) // nothing left to save
 })
 
 test('the LAN confirm sends what was refused even if the form changed behind it, and Enter does not save again', async () => {
   const f = stubFetch({ ...routes(), 'GET /api/apps/qbit/options': WIDE, 'GET /api/vpn': tunnel, 'PUT /api/apps/qbit/options': lanRefusal(['vpn.lan_subnets[1]']) })
   showRouted()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }))
+  await saveLan()
   await screen.findByRole('alertdialog', { name: 'Confirm the LAN subnets?' })
   await userEvent.type(screen.getByLabelText('LAN subnets'), ', 172.16.0.0/12{Enter}')
   expect(optionPuts(f)).toHaveLength(1) // Enter in a field cannot submit past the open dialog
@@ -356,19 +392,19 @@ test('the LAN confirm sends what was refused even if the form changed behind it,
 test('Cancel on the LAN confirm saves nothing and frees the Save button', async () => {
   const f = stubFetch({ ...routes(), 'GET /api/apps/qbit/options': WIDE, 'GET /api/vpn': tunnel, 'PUT /api/apps/qbit/options': lanRefusal() })
   showRouted()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }))
+  await saveLan()
   await screen.findByRole('alertdialog', { name: 'Confirm the LAN subnets?' })
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   expect(optionPuts(f)).toHaveLength(1)
-  expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   expect(screen.getByLabelText('LAN subnets')).toHaveFocus() // back to the field the operator was fixing
 })
 
 test('Escape on the LAN confirm is Cancel: nothing is sent and the focus returns to the LAN subnets field', async () => {
   const f = stubFetch({ ...routes(), 'GET /api/apps/qbit/options': WIDE, 'GET /api/vpn': tunnel, 'PUT /api/apps/qbit/options': lanRefusal() })
   showRouted()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }))
+  await saveLan()
   await screen.findByRole('alertdialog', { name: 'Confirm the LAN subnets?' })
   await userEvent.keyboard('{Escape}')
   expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -385,11 +421,12 @@ test('a double submit sends once, and the confirm still re-sends that one body',
     'PUT /api/apps/qbit/options': (() => (n++ === 0 ? held : lanRefusal(['vpn.lan_subnets[0]']))) as never,
   })
   showRouted()
-  const form = (await screen.findByRole('button', { name: 'Save settings' })).closest('form') as HTMLFormElement
+  await userEvent.type(await screen.findByLabelText('LAN subnets'), ',')
+  const form = screen.getByRole('button', { name: 'Save' }).closest('form') as HTMLFormElement
   fireEvent.submit(form)
   fireEvent.submit(form) // a second submit while the first is in flight
   expect(optionPuts(f)).toHaveLength(1)
-  expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   release(lanRefusal(['vpn.lan_subnets[1]']))
   await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
   await waitFor(() => expect(optionPuts(f)).toHaveLength(2))
@@ -404,17 +441,17 @@ test.each([
 ])('%s is the ordinary error, not a confirmation', async (_name, refusal) => {
   stubFetch({ ...routes(), 'GET /api/apps/qbit/options': WIDE, 'GET /api/vpn': tunnel, 'PUT /api/apps/qbit/options': res(refusal, 409) })
   showRouted()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('plex needs its guardrails confirmed')
+  await saveLan()
+  expect((await screen.findAllByRole('alert'))[0]).toHaveTextContent('plex needs its guardrails confirmed')
   expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 
 test('a LAN confirm that is refused again is shown as the error, not asked in a loop', async () => {
   const f = stubFetch({ ...routes(), 'GET /api/apps/qbit/options': WIDE, 'GET /api/vpn': tunnel, 'PUT /api/apps/qbit/options': lanRefusal(['vpn.lan_subnets[1]']) })
   showRouted()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }))
+  await saveLan()
   await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('a LAN subnet contains the StackHull network')
+  expect((await screen.findAllByRole('alert'))[0]).toHaveTextContent('a LAN subnet contains the StackHull network')
   expect(screen.queryByRole('alertdialog')).toBeNull()
   expect(optionPuts(f)).toHaveLength(2)
 })
@@ -543,6 +580,54 @@ test('the join confirm keeps its restart count next to the notes', async () => {
   render(<MemoryRouter><Settings app={app({ binds: [bind(6881)] })} busy={false} onJob={vi.fn()} onChanged={vi.fn()} /></MemoryRouter>)
   await userEvent.click(await screen.findByLabelText(/Route through the VPN container/))
   expect(screen.getByText(/6881\/tcp take no incoming internet connections/)).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-  expect(screen.getByRole('alertdialog', { name: 'Change the VPN tunnel?' })).toHaveTextContent('qBittorrent joins the shared VPN: 3 apps restart')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('dialog', { name: 'Change the VPN tunnel?' })).toHaveTextContent('qBittorrent joins the shared VPN: 3 apps restart')
+})
+
+// one save bar over several routes
+const parts = (f: ReturnType<typeof stubFetch>) => f.mock.calls.filter((c) => c[1]?.method === 'PUT').map((c) => c[0])
+async function editAll() {
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Automatic updates' })) // on: off again is Notify
+  await userEvent.click(screen.getByLabelText(/Route through the VPN container/))
+  await userEvent.type(screen.getByLabelText('Extra networks'), 'media')
+  expect(screen.getByRole('group', { name: 'Unsaved changes' })).toHaveTextContent('3 unsaved changes')
+  expect(screen.getByRole('group', { name: 'Unsaved changes' })).toHaveTextContent('Network changes redeploy the app right away.')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' }))
+}
+
+test('one save sends updates, options and network, the network last because it redeploys the app', async () => {
+  const f = stubFetch({ ...routes(), 'GET /api/vpn': tunnel, 'PUT /api/apps/qbit/options': savedOk,
+    'PUT /api/updates/policy/qbit': res({ app: 'qbit', auto_update: false, profile: 'notify' }),
+    'PUT /api/apps/qbit/options/network': res({ app: 'qbit', job_id: 9 }, 202) })
+  const onJob = show()
+  await editAll()
+  await waitFor(() => expect(onJob).toHaveBeenCalledWith(9))
+  expect(parts(f)).toEqual(['/api/updates/policy/qbit', '/api/apps/qbit/options', '/api/apps/qbit/options/network'])
+  expect(screen.queryByRole('button', { name: 'Apply now' })).toBeNull() // that job applies the options too
+})
+
+test('a part that fails stays unsaved and is named; what came before it is saved, what comes after is not tried', async () => {
+  const f = stubFetch({ ...routes(), 'GET /api/vpn': tunnel,
+    'PUT /api/updates/policy/qbit': res({ app: 'qbit', auto_update: false, profile: 'notify' }),
+    'PUT /api/apps/qbit/options': res({ code: 'conflict', message: 'An update is running' }, 409) })
+  show()
+  await editAll()
+  const bar = screen.getByRole('group', { name: 'Unsaved changes' })
+  await waitFor(() => expect(bar).toHaveTextContent('Saved Updates. Could not save VPN: An update is running. Not tried: Network.'))
+  expect(bar).toHaveTextContent('2 unsaved changes')
+  expect(parts(f)).toHaveLength(2)
+})
+
+test('the index lists the sections this app has, and Discard takes the edits back', async () => {
+  stubFetch(routes())
+  show()
+  const nav = await screen.findByRole('navigation', { name: 'On this page' })
+  expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Access', 'Updates', 'Folders', 'Network', 'Advanced'])
+  await userEvent.click(within(nav).getByRole('link', { name: 'Updates' }))
+  expect(screen.getByRole('checkbox', { name: 'Automatic updates' })).toHaveFocus()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Automatic updates' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(screen.getByRole('checkbox', { name: 'Automatic updates' })).toBeChecked()
+  expect(screen.queryByRole('group', { name: 'Unsaved changes' })).toBeNull()
 })

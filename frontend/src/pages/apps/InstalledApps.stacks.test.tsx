@@ -1,4 +1,4 @@
-/* The installed page by stack: sections in stack order, the roll-up line, Add apps and Remove. The list,
+/* The installed page in its "By stack" layout: sections in stack order, the roll-up line, Add apps and Remove. The list,
    filter, link and switch-banner behaviour stays in InstalledApps.test.tsx. */
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,14 +7,19 @@ import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { emptyPlan, member, planRow, stack } from '../../test/stacks'
 import { InstalledApps } from './InstalledApps'
+import { writeLayout } from './listPrefs'
+
+const menu = async (name: string) => userEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }))
 
 beforeEach(() => {
+  writeLayout('stack') // the layout this browser remembers
   document.cookie = 'hull_csrf=tok'
   stubEventSource()
 })
 afterEach(() => {
   cleanup() // unmount first: a pending passive effect (the job's stream) needs EventSource
   vi.unstubAllGlobals()
+  window.localStorage.clear()
 })
 
 const app = (id: string, name: string, group: string, state = 'running') => ({
@@ -80,6 +85,7 @@ test('Remove opens the remove summary of that app and confirm queues the remove'
   })
   renderAt(<InstalledApps />, '/apps')
   const arr = await screen.findByRole('region', { name: 'Arr automation' })
+  await menu('Radarr')
   await userEvent.click(within(arr).getByRole('button', { name: 'Remove… Radarr' }))
   const dialog = await screen.findByRole('dialog', { name: 'Remove summary' })
   expect(within(dialog).getByRole('heading', { name: 'Remove Radarr' })).toBeInTheDocument()
@@ -92,14 +98,18 @@ test('a built-in app has no Remove (the API refuses it)', async () => {
   serve()
   renderAt(<InstalledApps />, '/apps')
   const other = await screen.findByRole('region', { name: 'Other' })
+  await menu('Traefik')
+  expect(within(other).getByRole('button', { name: 'Restart Traefik' })).toBeInTheDocument()
   expect(within(other).queryByRole('button', { name: 'Remove… Traefik' })).toBeNull()
+  await menu('Mine')
   expect(within(other).getByRole('button', { name: 'Remove… Mine' })).toBeInTheDocument()
 })
 
 test('a refused remove preview shows the reason', async () => {
   serve({ 'POST /api/apps/radarr/remove/preview': res({ code: 'conflict', message: 'a job is running' }, 409) })
   renderAt(<InstalledApps />, '/apps')
-  await userEvent.click(await screen.findByRole('button', { name: 'Remove… Radarr' }))
+  await menu('Radarr')
+  await userEvent.click(screen.getByRole('button', { name: 'Remove… Radarr' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('a job is running')
 })
 
