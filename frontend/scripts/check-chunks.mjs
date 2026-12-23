@@ -22,8 +22,13 @@ import { gzipSync } from 'node:zlib'
  * no app module added to it. By sourcemap attribution react-dom alone grew 28,419 B (177,993 -> 206,412 B) and
  * react-router + react another 1,183 B; the bundler also folded the Button chunk into the entry chunk (same
  * modules). The budget is again that measurement + 10 %, rounded up.
+ *
+ * Raised a second time, for the data router (createBrowserRouter in src/main.tsx): only a data router can hold a
+ * navigation back, which is how a page asks before unsaved edits are lost. The same sources measured 315,503 B with
+ * BrowserRouter and 375,235 B with it: react-router's data router and its helpers, no page. The budget is that
+ * measurement + 10 %, rounded up.
  */
-export const FIRST_LOAD_BUDGET_BYTES = 336_000
+export const FIRST_LOAD_BUDGET_BYTES = 413_000
 
 const kb = (n) => `${(n / 1000).toFixed(2)} kB`
 
