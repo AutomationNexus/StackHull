@@ -30,7 +30,7 @@ test('switching to Auto asks first, and confirming sends the mode and reloads', 
   const onChanged = vi.fn()
   at(<DnsHeader status={status()} onChanged={onChanged} />)
   fireEvent.click(screen.getByRole('button', { name: 'Auto' }))
-  expect(screen.getByRole('alertdialog', { name: 'Switch to auto?' })).toHaveTextContent(/deletes and changes to records it does not own still wait/)
+  expect(screen.getByRole('dialog', { name: 'Switch to auto?' })).toHaveTextContent(/deletes and changes to records it does not own still wait/)
   fireEvent.click(screen.getByRole('button', { name: 'Switch to auto' }))
   await vi.waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
   expect(JSON.parse(String(sent(f, 'PUT /api/settings/dns')?.body))).toEqual({ mode: 'auto' })
