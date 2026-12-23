@@ -14,7 +14,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const app = {
   id: 'plex', name: 'Plex', group: 'media', requires: [], installed: true, has_icon: false, capabilities: [], manifest_version: 1, last_job: null,
-  deployment: null, containers: [], binds: [], addresses: [], vpn_namespace_stale: false, vpn_applied: true,
+  deployment: null, containers: [], binds: [], addresses: [], vpn_namespace_stale: false, vpn_applied: true, folders: [],
 } as Schemas['AppDetail']
 
 test('Stop asks first and queues with ?confirm=true only after Confirm', async () => {

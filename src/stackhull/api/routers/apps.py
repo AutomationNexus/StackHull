@@ -158,6 +158,17 @@ class AppAddress(BaseModel):
     address: str
 
 
+class AppFolder(BaseModel):
+    """One host folder a container of the app uses, as the render binds it."""
+
+    container: str  # ``main`` or the sidecar's key
+    target: str  # the folder inside the container; fixed by the manifest
+    source: str | None  # the host folder; null when its declaration names no path
+    kind: Literal["config", "data", "host", "config_root"]
+    read_only: bool
+    origin: Literal["default", "declared", "migrated"]  # the roots, the app's own data source, or a v1 migration
+
+
 class AppDetail(BaseModel):
     """``hull status <app>`` plus the manifest facts."""
 
@@ -177,6 +188,7 @@ class AppDetail(BaseModel):
     vpn_namespace_stale: bool = False  # restart the app: it holds a replaced gluetun's namespace
     vpn_applied: bool = True  # false: the main container is not in a tunnel namespace although the VPN is on
     vpn_unsupported: str | None = None  # why it cannot run behind a VPN; null when it can
+    folders: list[AppFolder] = []  # the host folders its containers use
 
 
 EdgeStateName = Literal["not_needed", "absent", "stopped", "running", "unhealthy"]
@@ -332,7 +344,7 @@ def get_app(app_id: str, rt: Runtime) -> dict[str, Any]:
     m = _manifest(rt, app_id)
     return {**status.app_status(rt, app_id), "name": m.name, "group": m.group,
             "requires": list(m.requires), "capabilities": list(m.capabilities),
-            "vpn_unsupported": vpn.unsupported(m)}  # fmt: skip
+            "vpn_unsupported": vpn.unsupported(m), "folders": preview.folders(rt, m)}  # fmt: skip
 
 
 @router.post("/apps/{app_id}/install/preview", response_model=InstallPreview)

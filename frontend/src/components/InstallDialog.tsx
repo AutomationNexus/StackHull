@@ -8,9 +8,9 @@ import { edgeShown, edgeStuck, type Edge } from './edge'
 import { EdgeLine } from './EdgeLine'
 import { NEEDS_DOMAIN, acceptNote, loginNote, riskLines } from './exposure'
 import { conflictLine, readConflicts } from './portConflicts'
+import { AppFolders, type AppFolder } from './storage/AppFolders'
 import { Badge } from './ui/Badge'
 import { Button } from './ui/Button'
-import { KeyValue } from './ui/KeyValue'
 import { useModal } from './useModal'
 
 type Preview = Schemas['InstallPreview']
@@ -164,11 +164,8 @@ export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Pr
         </ul>
 
         <h3>Storage</h3>
-        <KeyValue label="Storage" items={[
-          { term: 'Config', value: <code>{text(storage.config_path)}</code> },
-          { term: 'Data', value: <code>{text(storage.data_root)}</code> },
-          ...(badge ? [{ term: 'Hardlinks', value: <><Badge tone={badge.status === 'ok' ? 'ok' : 'warn'}>{badge.status}</Badge> {badge.summary}</> }] : []),
-        ]} />
+        <AppFolders folders={(storage.folders ?? []) as AppFolder[]} installed={preview.installed} custom={preview.app.startsWith('custom-')}
+          extra={badge ? [{ term: 'Hardlinks', value: <><Badge tone={badge.status === 'ok' ? 'ok' : 'warn'}>{badge.status}</Badge> {badge.summary}</> }] : []} />
 
         <h3>Ports</h3>
         {conflicts.length === 0 ? <p>No host port clashes.</p> : (
