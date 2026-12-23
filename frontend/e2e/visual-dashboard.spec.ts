@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { WIDTHS, axe, cases, expectNoFailures, invariants, setTheme, settle } from './visual-helpers'
 
@@ -106,7 +106,7 @@ test('@fake-only visual: dashboard, 28 apps', async ({ page }, info) => {
 // every answer of the page is held back, so the first paint is the only one: no figure and no verdict before an answer
 test('@fake-only visual: dashboard while it loads', async ({ page }, info) => {
   test.setTimeout(120_000)
-  const never = (_: Route) => new Promise<void>(() => {})
+  const never = () => new Promise<void>(() => {})
   for (const path of ['apps?installed=true', 'updates', 'certs', 'backups', 'activity?*', 'system/schedules', 'system/stats', 'system/attention', 'system/forwards']) {
     await page.route(`**/api/${path.replace('?', '\\?')}`, never)
   }

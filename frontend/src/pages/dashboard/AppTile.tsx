@@ -7,7 +7,7 @@ import { Badge, StatusDot } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { useStopConfirm } from '../../components/useStopConfirm'
 import { tileLink, type Tile } from './appLink'
-import { tileStatus } from './fleet'
+import { canStart, tileStatus } from './fleet'
 import { bytes, pct, type AppUse } from './format'
 
 export interface TileActions {
@@ -15,8 +15,6 @@ export interface TileActions {
   onQueued: (a: Tile, verb: string, jobId: number) => void
   onError: (message: string | null) => void
 }
-
-export const canStart = (a: Tile) => a.state === 'stopped' || a.state === 'absent'
 
 const Dots = () => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false">

@@ -61,6 +61,9 @@ export function verdict({ state, urgent, fleet, appsFailed }: {
   return { title: 'Everything is running', pill: 'All good', tone: 'ok' }
 }
 
+/** Nothing of the app is up, so the verb is Start and its address would only answer with an error. */
+export const canStart = (a: Pick<Tile, 'state'>) => a.state === 'stopped' || a.state === 'absent'
+
 /** The tile's state line. The word always sits beside the dot. */
 export function tileStatus(a: Pick<Tile, 'state' | 'unhealthy'>): { text: string; tone: Tone } {
   switch (a.state) {
