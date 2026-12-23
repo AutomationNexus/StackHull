@@ -165,3 +165,19 @@ test('a dropped stream says it is reconnecting, reopens after a delay and shows 
     vi.useRealTimers()
   }
 })
+
+test('Since and the server filter reopen the stream; the filter only on Enter or when the field is left', async () => {
+  render(<Logs app={app} />)
+  await userEvent.selectOptions(screen.getByLabelText('Since'), screen.getByRole('option', { name: /1 h|hour/i }))
+  expect(ES.instances).toHaveLength(2)
+  expect(last().url).toContain('since=')
+  const filter = screen.getByLabelText('Server filter')
+  await userEvent.type(filter, 'boom')
+  expect(ES.instances).toHaveLength(2) // typing alone opens nothing
+  await userEvent.keyboard('{Enter}')
+  expect(ES.instances).toHaveLength(3)
+  expect(last().url).toContain('grep=boom')
+  await userEvent.clear(filter)
+  await userEvent.tab()
+  expect(last().url).not.toContain('grep=')
+})

@@ -26,7 +26,7 @@ test('shows the header icon, the tab frame, status and containers', async () => 
   stubFetch({ 'GET /api/apps/heimdall': detail, 'GET /api/apps/heimdall/checklist': none })
   const { container } = at()
   expect(await screen.findByRole('heading', { name: 'Heimdall' })).toBeInTheDocument()
-  expect(container.querySelector('h1 img')).toHaveAttribute('src', '/api/apps/heimdall/icon')
+  expect(container.querySelector('.page-icon img')).toHaveAttribute('src', '/api/apps/heimdall/icon')
   expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(
     ['Overview', 'Settings', 'Connections', 'Credentials', 'Logs', 'Actions'])
   expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')

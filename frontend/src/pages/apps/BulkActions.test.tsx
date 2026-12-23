@@ -86,7 +86,7 @@ test('each line follows its own job to its end', async () => {
   first = 'succeeded'
   await tick(2000)
   expect(line(0)).toHaveTextContent('succeeded')
-  await tick(10_000)
+  for (let i = 0; i < 5; i++) await tick(2000) // one poll per flush
   expect(line(2)).toHaveTextContent('Could not read how it ended')
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
   expect(screen.queryByRole('list', { name: 'Result per app' })).toBeNull()

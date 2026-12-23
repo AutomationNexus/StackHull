@@ -1,33 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, post, type Schemas } from '../../../api/client'
 import { useApi } from '../../../api/useApi'
 import { AppFolders } from '../../../components/storage/AppFolders'
 import { Button } from '../../../components/ui/Button'
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
+import { LockedValue } from '../../../components/ui/LockedValue'
 import { Panel } from '../../../components/ui/Panel'
+import { SettingsForm } from '../../../components/ui/SaveBar'
+import { SettingRow } from '../../../components/ui/SettingRow'
 import { Skeleton } from '../../../components/ui/Skeleton'
+import { useSettingsForm, type SettingsSection } from '../../../hooks/useSettingsForm'
+import { reveal } from '../../../lib/reveal'
 import { AddressField } from '../fields/AddressField'
 import { ExtraEnvFields, SettingsFields } from '../fields/EnvFields'
 import { GpuField } from '../fields/GpuField'
 import { LegacyPorts } from '../fields/LegacyPorts'
 import { LoginField } from '../fields/LoginField'
 import { LanConfirm, type LanHold } from '../fields/LanConfirm'
-import { authOf, draftFrom, envBody, exposureOf, extraFrom, fieldErrors, LAN_ACK, lanConfirmOf, message, strings, vpnFrom, vpnNotes, vpnOut, type Errors, type Row } from '../fields/model'
+import {
+  authOf, draftFrom, exposureOf, extraFrom, extraOut, fieldErrors, LAN_ACK, lanConfirmOf, message, networkFrom, networkOut, settingOut, strings, vpnFrom, vpnNotes, vpnOut,
+  type Errors, type Extra, type NetworkDraft, type Row, type VpnDraft,
+} from '../fields/model'
 import { NetworkFields } from '../fields/NetworkFields'
-import { VpnFields, VpnUnsupported } from '../fields/VpnFields'
-
-/** The four per-app update profiles (Phase 4); only `safe` turns the schedule on. */
-type Profile = 'pinned' | 'notify' | 'safe' | 'manual'
-const PROFILES: readonly Profile[] = ['pinned', 'notify', 'safe', 'manual']
-const PROFILE_LABEL: Record<Profile, string> = { pinned: 'Pinned', notify: 'Notify', safe: 'Safe auto', manual: 'Manual' }
-const PROFILE_HELP: Record<Profile, string> = {
-  safe: 'Patch and minor updates at or below the version StackHull has tested apply automatically inside the update window.',
-  notify: 'Never applied automatically; you are told when an update is available.',
-  manual: 'Never applied automatically and never announced; check the Updates page yourself.',
-  pinned: 'Stay on the current image; StackHull stops checking it.',
-}
-/** A row's `profile` is a plain string; only the four known values select a radio (anything else disables the group). */
-const asProfile = (v: string | null | undefined): Profile | null =>
-  (PROFILES as readonly string[]).includes(v ?? '') ? (v as Profile) : null
+import { asProfile, type Profile } from '../fields/profile'
+import { UpdatePolicy } from '../fields/UpdatePolicy'
+import { VpnFields } from '../fields/VpnFields'
 
 interface Props {
   app: Schemas['AppDetail']
@@ -36,19 +33,18 @@ interface Props {
   onChanged: () => void
   /** The id of the last job that ended; a change re-reads the views a job changes (never remounts the form). */
   ended?: number | null
+  /** Tells the page whether there are unsaved edits, so it can ask before the tab is left. */
+  onDirty?: (dirty: boolean) => void
 }
 
-/** The per-app settings: the Address control, login, GPU, VPN, network and update profile. */
-export function Settings({ app, busy, onJob, onChanged, ended = null }: Props) {
+/** The per-app settings: access, updates, the app's own options, folders, network and the advanced part. */
+export function Settings({ app, busy, onJob, onChanged, ended = null, onDirty }: Props) {
   const url = `/api/apps/${app.id}`
   const preview = usePreview(app.id) // the install preview also carries the current exposure and login
   const options = useApi<Schemas['OptionsOut']>(`${url}/options`)
   const updates = useApi<Schemas['UpdateOut'][]>('/api/updates')
   const network = useApi<Row>(`${url}/options/network`)
   const exposure = useApi<Schemas['ExposureOut']>(`${url}/exposure`) // where the app is and each move's plan
-  // Kept here, not in Form: a save that changes the stored options remounts Form (its `key`).
-  const [saved, setSaved] = useState<Saved | null>(null)
-  const [profile, setProfile] = useState<Profile | null>(null)
   // A job changes what the exposure view says (the server clears `publish_legacy` inside the close-ports job, and
   // a move or its rollback changes the exposure), so the views are read again when it ends. Not a `key` on the
   // form: that would wipe the operator's drafts.
@@ -62,22 +58,17 @@ export function Settings({ app, busy, onJob, onChanged, ended = null }: Props) {
     reloadExposure()
   }, [ended, reloadPreview, reloadExposure])
   if (!app.installed) return <p className="muted">Install this app from the store to change its settings.</p>
-  const err = preview.error ?? options.error
+  // An error of a later read keeps the form: replacing it would throw away what is typed.
+  const err = (!preview.data && preview.error) || (!options.data && options.error)
   if (err) return <p role="alert">{err}</p>
-  if (!preview.data || !options.data || (!exposure.data && !exposure.error)) return <div className="app-settings" aria-busy="true"><p className="muted">Loading settings...</p><Skeleton lines={4} /></div>
+  if (!preview.data || !options.data || (!exposure.data && !exposure.error)) return <div aria-busy="true"><p className="muted">Loading settings...</p><Skeleton lines={4} /></div>
   return (
-    <div className="app-settings">
-      <Form key={JSON.stringify(options.data.options)} {...{ app, busy, onJob, onChanged, saved }} preview={preview.data}
-        options={options.data} profile={profile ?? asProfile(updates.data?.find((u) => u.app === app.id)?.profile)}
-        exposure={exposure.data} settling={exposure.refreshing}
-        onSaved={setSaved} onProfile={setProfile}
-        reload={() => { preview.reload(); options.reload(); exposure.reload() }} />
-      {network.data && <NetworkFields app={app.id} stored={network.data} busy={busy} onJob={onJob} />}
-    </div>
+    <Form {...{ app, busy, onJob, onChanged, onDirty }} preview={preview.data}
+      options={options.data} profile={asProfile(updates.data?.find((u) => u.app === app.id)?.profile)}
+      network={network.data} networkError={network.error} exposure={exposure.data} settling={exposure.refreshing}
+      reload={() => { preview.reload(); options.reload(); exposure.reload(); network.reload() }} />
   )
 }
-
-interface Saved { note: string; pending: boolean }
 
 function usePreview(id: string) {
   const [res, setRes] = useState<{ data?: Schemas['InstallPreview']; error?: string }>({})
@@ -86,193 +77,255 @@ function usePreview(id: string) {
     let live = true
     post<Schemas['InstallPreview']>(`/api/apps/${id}/install/preview`)
       .then((data) => live && setRes({ data }))
-      .catch((e: Error) => live && setRes({ error: e.message }))
+      .catch((e: Error) => live && setRes((r) => ({ ...r, error: e.message })))
     return () => { live = false }
   }, [id, tick])
   const reload = useCallback(() => setTick((t) => t + 1), [])
   return { ...res, reload }
 }
 
-function Form({ app, busy, onJob, onChanged, preview, options, profile, saved, exposure: view, settling, onSaved, onProfile, reload }: Props & {
+/** Everything the save bar covers. A manifest setting has a key of its own, so each one counts and resets by itself. */
+type SetKey = `set:${string}`
+type Values = NetworkDraft & { profile: Profile | null; gpu: string; vpn: VpnDraft; extra: Extra[] } & { [k: SetKey]: string | boolean | null }
+
+const NETWORK_KEYS = ['v4', 'v6', 'attach', 'binds'] as const
+const EMPTY: Row = {}
+/** The operator said no to the LAN confirm: nothing was stored, and the edits stay. */
+class NotConfirmed extends Error {}
+
+const later = 'App options take effect when the app is redeployed.'
+
+function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile, network, networkError, exposure: view, settling, reload }: Omit<Props, 'ended'> & {
   preview: Schemas['InstallPreview']
   options: Schemas['OptionsOut']
   profile: Profile | null
+  network: Row | undefined
+  networkError: string | undefined
   exposure: Schemas['ExposureOut'] | undefined
   /** The exposure view is being read again: its actions wait for the answer instead of acting on a stale one. */
   settling: boolean
-  saved: Saved | null
-  onSaved: (s: Saved | null) => void
-  onProfile: (v: Profile) => void
   reload: () => void
 }) {
+  const url = `/api/apps/${app.id}`
   const caps = app.capabilities
   const stored = options.options
-  const [gpu, setGpu] = useState(typeof stored.gpu === 'string' ? stored.gpu : 'none')
-  const [vpn, setVpn] = useState(() => vpnFrom(stored.vpn as Row | undefined))
-  const specs = options.settings_schema ?? []
+  const storedVpn = stored.vpn as Row | undefined
+  const group = network ?? EMPTY
+  const specs = useMemo(() => options.settings_schema ?? [], [options.settings_schema])
   const extraOn = options.extra_env_enabled ?? false
-  const [was] = useState(() => draftFrom(specs, stored.settings as Row | undefined))
-  const [draft, setDraft] = useState(was)
-  const [extraWas] = useState(() => extraFrom(stored.extra_env))
-  const [extra, setExtra] = useState(extraWas)
-  const hasEnv = specs.length > 0 || extraOn
-  const [errors, setErrors] = useState<Errors>({})
-  const [error, setError] = useState<string | null>(null)
-  const [confirm, setConfirm] = useState<string | null>(null)
-  const [lanConfirm, setLanConfirm] = useState<LanHold | null>(null) // a LAN subnet that holds the StackHull network, and the body refused
-  const [saving, setSaving] = useState(false) // a save is in flight: the state disables the buttons, the ref also blocks a second submit in the same tick
-  const inFlight = useRef(false)
-  const lanRef = useRef<HTMLInputElement>(null) // focus goes back here when the LAN confirm is dismissed
-  /** Move the app to another exposure (the picker and the legacy-ports notice share it); the panel follows the job. */
-  const moveTo = async (to: string, acknowledge: string[]) => {
-    const r = await api<Schemas['JobAccepted']>(`/api/apps/${app.id}/exposure`, {
-      method: 'PUT', body: { exposure: to, acknowledge },
-    })
-    onJob(r.job_id)
-    reload()
-    onChanged()
-  }
+  const saved = useMemo(() => ({
+    profile, gpu: typeof stored.gpu === 'string' ? stored.gpu : 'none', vpn: vpnFrom(stored.vpn as Row | undefined),
+    extra: extraFrom(stored.extra_env), ...networkFrom(group),
+    ...Object.fromEntries(Object.entries(draftFrom(specs, stored.settings as Row | undefined)).map(([k, v]) => [`set:${k}`, v])),
+  }) as Values, [profile, stored, group, specs])
+
+  const [errors, setErrors] = useState<Errors>({}) // per API path, from the options save
+  const [netErrors, setNetErrors] = useState<Errors>({})
+  const [error, setError] = useState<string | null>(null) // of an action with its own button
+  const [joining, setJoining] = useState<string | null>(null)
+  const [hold, setHold] = useState<(LanHold & { answer: (yes: boolean) => void }) | null>(null) // a LAN subnet that holds the StackHull network
+  const [note, setNote] = useState<{ changed: string[]; pending: boolean } | null>(null)
+  const [networkSaves, setNetworkSaves] = useState(0)
+  const lanRef = useRef<HTMLInputElement>(null)
   const tunnel = useApi<Schemas['SharedVpnOut']>('/api/vpn') // the members, for the restart count
   const auth = authOf(preview.auth)
   const exposure = exposureOf(preview.exposure)
 
-  async function guarded(fn: () => Promise<void>) {
-    setError(null)
+  /** The server takes a part of the options as it is: a key that is not sent keeps its value. */
+  async function putOptions(body: Row) {
+    const r = await api<Schemas['OptionsSaved']>(`${url}/options`, { method: 'PUT', body })
+    setNote((n) => ({ changed: [...new Set([...(n?.changed ?? []), ...r.changed])], pending: (n?.pending ?? false) || r.pending_redeploy }))
+  }
+  /** The body is held while the operator is asked, and sent again as it was plus the acknowledgement, never rebuilt from the form. */
+  async function putVpn(v: Values) {
+    const body: Row = { vpn: vpnOut(v.vpn) }
     try {
-      await fn()
+      await putOptions(body)
     } catch (e) {
-      setError(message(e))
+      const paths = lanConfirmOf(e)
+      if (!paths) throw e
+      const yes = await new Promise<boolean>((answer) => setHold({ paths, body, answer }))
+      setHold(null)
+      if (!yes) throw new NotConfirmed()
+      await putOptions({ ...body, acknowledge: LAN_ACK }) // refused again: an error, not a second question
     }
+  }
+  const optionErrors = (e: unknown) => { setErrors(fieldErrors(e)); return {} }
+  const sections: SettingsSection<Values>[] = [
+    {
+      id: 'app-updates', label: 'Updates', keys: ['profile'],
+      save: async (v) => {
+        const r = await api<Schemas['PolicyOut']>(`/api/updates/policy/${app.id}`, { method: 'PUT', body: { profile: v.profile } })
+        return { profile: asProfile(r.profile) ?? v.profile }
+      },
+    },
+    {
+      id: 'app-options', label: 'Options', keys: specs.map((s): SetKey => `set:${s.key}`), consequence: later, fieldErrors: optionErrors,
+      save: (v, keys) => putOptions({
+        settings: Object.fromEntries(specs.filter((s) => keys.includes(`set:${s.key}`)).map((s) => [s.key, settingOut(s, v[`set:${s.key}`])])),
+      }),
+    },
+    {
+      id: 'app-vpn', label: 'VPN', keys: ['vpn'], consequence: later, save: putVpn,
+      fieldErrors: (e) => {
+        setErrors(e instanceof NotConfirmed ? { 'vpn.lan_subnets': ['Not saved: the subnet was not confirmed.'] } : fieldErrors(e))
+        return {}
+      },
+    },
+    {
+      id: 'app-advanced', label: 'Advanced', keys: ['gpu', 'extra'], consequence: later, fieldErrors: optionErrors,
+      save: async (v, keys) => {
+        await putOptions({ ...(keys.includes('gpu') && { gpu: v.gpu }), ...(keys.includes('extra') && { extra_env: extraOut(v.extra) }) })
+        return { extra: v.extra.map((e) => (e.secret ? { name: e.name, secret: true } : e)) } // a typed secret is not kept in the page
+      },
+    },
+    { // last: it redeploys the app, which then also takes the options saved above
+      id: 'app-network', label: 'Network', keys: NETWORK_KEYS, consequence: 'Network changes redeploy the app right away.',
+      fieldErrors: (e) => { setNetErrors(fieldErrors(e)); return {} },
+      save: async (v) => {
+        const r = await api<{ job_id: number | null }>(`${url}/options/network`, { method: 'PUT', body: networkOut(group, v) })
+        setNetworkSaves((n) => n + 1)
+        if (r.job_id === null) return
+        onJob(r.job_id)
+        setNote((n) => n && { ...n, pending: false })
+      },
+    },
+  ]
+  const form = useSettingsForm<Values>({ saved, sections, onSaved: reload })
+  const { values, dirty } = form
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [dirty, onDirty])
+
+  function run() {
+    setErrors({})
+    setNetErrors({})
+    setNote(null)
+    setError(null)
+    return form.save()
   }
   /** Turning the VPN on or off joins or leaves the shared VPN, which recreates it: name the restart cost before the save. */
-  function submit() {
-    const was = (stored.vpn as Row | undefined)?.enabled === true
-    if (lanConfirm || saving) return // the LAN confirm is open or a save is in flight: only the dialog's own buttons go on
-    if (!caps.includes('vpn') || was === vpn.enabled || confirm) return void save()
+  async function save() {
+    if (busy || form.status === 'saving' || joining) return false
+    const was = storedVpn?.enabled === true
+    if (!form.changed('vpn') || was === values.vpn.enabled) return run()
     const n = new Set([...(tunnel.data?.members ?? []), ...(tunnel.data?.deployed ?? []), app.id]).size
-    setConfirm(`${app.name} ${was ? 'leaves' : 'joins'} the shared VPN: ${n} ${n === 1 ? 'app restarts' : 'apps restart'} when it is redeployed, because the shared VPN container is recreated.`)
+    setJoining(`${app.name} ${was ? 'leaves' : 'joins'} the shared VPN: ${n} ${n === 1 ? 'app restarts' : 'apps restart'} when it is redeployed, because the shared VPN container is recreated.`)
+    return false
   }
-  /** `again` is the body a LAN confirm held: it is re-sent as it was, plus the acknowledgement, never rebuilt from the form. */
-  async function save(again?: Row) {
-    if (inFlight.current) return // one request at a time
-    inFlight.current = true
-    setSaving(true)
-    setConfirm(null)
-    setLanConfirm(null)
-    setErrors({})
-    onSaved(null)
-    let body: Row = {}
-    if (again) body = { ...again, acknowledge: LAN_ACK }
-    else {
-      if (caps.includes('gpu')) body.gpu = gpu
-      if (caps.includes('vpn')) body.vpn = vpnOut(vpn)
-      Object.assign(body, envBody(specs, was, draft, extraWas, extra, extraOn))
-    }
-    try {
-      await guarded(async () => {
-        try {
-          const r = await api<Schemas['OptionsSaved']>(`/api/apps/${app.id}/options`, { method: 'PUT', body })
-          onSaved({ note: r.changed.length === 0 ? 'Nothing changed.' : `Saved: ${r.changed.join(', ')}.`, pending: r.pending_redeploy })
-          reload()
-        } catch (e) {
-          const paths = again ? null : lanConfirmOf(e) // a refusal of the acknowledged retry is an error, not a second question
-          if (paths) return void setLanConfirm({ paths, body }) // a confirmation, not a failure: no banner
-          setErrors(fieldErrors(e))
-          throw e
-        }
-      })
-    } finally {
-      inFlight.current = false
-      setSaving(false)
-    }
+  const guarded = async (fn: () => Promise<void>) => {
+    setError(null)
+    try { await fn() } catch (e) { setError(message(e)) }
   }
-  const chooseProfile = (v: Profile) =>
-    guarded(async () => {
-      const r = await api<Schemas['PolicyOut']>(`/api/updates/policy/${app.id}`, { method: 'PUT', body: { profile: v } })
-      onProfile(asProfile(r.profile) ?? v)
-    })
+  /** Move the app to another exposure (the picker and the legacy-ports notice share it); the panel follows the job. */
+  const moveTo = async (to: string, acknowledge: string[]) => {
+    const r = await api<Schemas['JobAccepted']>(`${url}/exposure`, { method: 'PUT', body: { exposure: to, acknowledge } })
+    onJob(r.job_id)
+    reload()
+    onChanged()
+  }
+
+  const hasGpu = caps.includes('gpu')
+  const hasVpn = caps.includes('vpn')
+  const index = [
+    ['app-access', 'Access'], ['app-updates', 'Updates'], ...(specs.length > 0 ? [['app-options', 'Options']] : []), ['app-folders', 'Folders'],
+    ['app-network', 'Network'], ...(hasGpu || extraOn ? [['app-advanced', 'Advanced']] : []),
+  ]
+  const bar = { ...form, save, consequence: busy ? 'A job is running for this app. Save when it has ended.' : form.consequence }
 
   return (
-    <form className="app-settings-form" onSubmit={(e) => { e.preventDefault(); submit() }}>
-      {error && <p role="alert">{error}</p>}
-      <Panel title="Access">
-        {view && (
-          <AddressField name={app.name} view={view} busy={busy || settling} onMove={moveTo} />
-        )}
-        {view?.publish_legacy && (view.legacy_ports?.length ?? 0) > 0 && (
-          <LegacyPorts app={app.id} name={app.name} ports={view.legacy_ports ?? []} busy={busy || settling}
-            lan={view.options.find((o) => o.exposure === 'lan')}
-            onMove={moveTo}
-            onClose={async () => {
-              // the shared client already handles a 403 reauth_required (one dialog, one retry)
-              const r = await post<Schemas['JobAccepted']>(`/api/apps/${app.id}/ports/close`)
-              onJob(r.job_id)
-              reload()
-              onChanged()
-            }} />
-        )}
-        <LoginField name={app.name} auth={auth} exposure={exposure.mode} mode={auth.mode}
-          onSet={async (mode) => { await api(`/api/apps/${app.id}/auth-mode`, { method: 'PUT', body: { mode } }); reload(); onChanged() }} />
-        <fieldset className="field-group" disabled={busy || profile == null}>
-          <legend>Update profile</legend>
-          <div className="address-options">
-            {PROFILES.map((p) => {
-              const id = `profile-${app.id}-${p}`
-              return (
-                <div className="address-option" key={p}>
-                  <input type="radio" id={id} name={`profile-${app.id}`} value={p}
-                    checked={profile === p} aria-describedby={`${id}-help`} onChange={() => void chooseProfile(p)} />
-                  <label htmlFor={id}>{PROFILE_LABEL[p]}</label>
-                  <p className="field-help" id={`${id}-help`}>{PROFILE_HELP[p]}</p>
-                </div>
-              )
-            })}
-          </div>
-        </fieldset>
-      </Panel>
-      {(caps.includes('gpu') || caps.includes('vpn') || hasEnv || app.vpn_unsupported) && (
-        <Panel title="Options">
-          {caps.includes('gpu') && <GpuField value={gpu} modes={options.gpu_modes} errors={errors} onChange={setGpu} />}
-          {app.vpn_unsupported && <VpnUnsupported reason={app.vpn_unsupported} />}
-          {caps.includes('vpn') && <VpnFields value={vpn} stored={stored.vpn as Row | undefined} errors={errors} onChange={setVpn} lanRef={lanRef}
-            notes={vpnNotes(app.id, app.binds, exposure)} />}
-          {specs.length > 0 && (
-            <section aria-label="Settings"><h4>Settings</h4>
-              <SettingsFields specs={specs} draft={draft} errors={errors} onChange={(k, v) => setDraft({ ...draft, [k]: v })} />
-            </section>
+    <div className="app-settings">
+      <nav className="app-settings-index" aria-label="On this page">
+        <ul>
+          {index.map(([id, label]) => (
+            <li key={id}><a href={`#${id}`} onClick={(e) => { e.preventDefault(); reveal(id) }}>{label}</a></li>
+          ))}
+        </ul>
+      </nav>
+      <SettingsForm form={bar} label="App settings">
+        {error && <p role="alert">{error}</p>}
+        <Panel title="Access" id="app-access">
+          {view && (
+            <AddressField name={app.name} view={view} busy={busy || settling} onMove={moveTo} />
           )}
-          {extraOn && <ExtraEnvFields rows={extra} errors={errors} onChange={setExtra} />}
-          {(caps.includes('gpu') || caps.includes('vpn') || hasEnv) && (
-            <div className="actions"><Button type="submit" disabled={busy || saving || confirm !== null || lanConfirm !== null}>Save settings</Button></div>
+          {view?.publish_legacy && (view.legacy_ports?.length ?? 0) > 0 && (
+            <LegacyPorts app={app.id} name={app.name} ports={view.legacy_ports ?? []} busy={busy || settling}
+              lan={view.options.find((o) => o.exposure === 'lan')}
+              onMove={moveTo}
+              onClose={async () => {
+                // the shared client already handles a 403 reauth_required (one dialog, one retry)
+                const r = await post<Schemas['JobAccepted']>(`${url}/ports/close`)
+                onJob(r.job_id)
+                reload()
+                onChanged()
+              }} />
           )}
-          {lanConfirm && (
-            <LanConfirm paths={lanConfirm.paths} subnets={strings((lanConfirm.body.vpn as Row | undefined)?.lan_subnets)} busy={busy || saving}
-              onConfirm={() => void save(lanConfirm.body)} onCancel={() => { setLanConfirm(null); lanRef.current?.focus() }} />
-          )}
-          {confirm && (
-            <div className="nu-confirm" role="alertdialog" aria-label="Change the VPN tunnel?">
-              <p>{confirm}</p>
-              <div className="actions row">
-                <Button size="sm" variant="primary" disabled={busy} onClick={() => void save()}>Confirm and save</Button>
-                <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
-              </div>
-            </div>
-          )}
-          {saved && <p role="status">{saved.note}</p>}
-          {saved?.pending && (
-            <div className="pending-note">
-              <p>Saved settings take effect when the app is redeployed.</p>
-              <Button variant="primary" disabled={busy}
-                onClick={() => void guarded(async () => { onJob((await post<Schemas['JobAccepted']>(`/api/apps/${app.id}/redeploy`)).job_id); onSaved({ ...saved, pending: false }) })}>
-                Apply now
-              </Button>
-            </div>
-          )}
+          <LoginField name={app.name} auth={auth} exposure={exposure.mode} mode={auth.mode}
+            onSet={async (mode) => { await api(`${url}/auth-mode`, { method: 'PUT', body: { mode } }); reload(); onChanged() }} />
         </Panel>
+        <Panel title="Updates" {...form.section('app-updates')}>
+          <UpdatePolicy value={values.profile} stored={saved.profile} changed={form.changed('profile')} disabled={busy}
+            onChange={(v) => form.set('profile', v)} />
+        </Panel>
+        {specs.length > 0 && (
+          <Panel title="Options" {...form.section('app-options')}>
+            <SettingsFields specs={specs} errors={errors} changed={(k) => form.changed(`set:${k}`)}
+              draft={Object.fromEntries(specs.map((s) => [s.key, values[`set:${s.key}`]]))} onChange={(k, v) => form.set(`set:${k}`, v)} />
+          </Panel>
+        )}
+        <Panel title="Folders" id="app-folders">
+          <AppFolders folders={app.folders ?? []} installed={app.installed} custom={app.group === 'custom'} />
+        </Panel>
+        <Panel title="Network" {...form.section('app-network')}>
+          {app.vpn_unsupported && (
+            <SettingRow label="VPN" group locked help={`Can't run behind a VPN: ${app.vpn_unsupported}`}><LockedValue>Off</LockedValue></SettingRow>
+          )}
+          {hasVpn && (
+            <div id="app-vpn" className="app-vpn">
+              {form.section('app-vpn').error && <p role="alert">{form.section('app-vpn').error}</p>}
+              {/* off: an edit of the LAN ranges behind it would not be sent, so it is not kept either */}
+              <VpnFields value={values.vpn} stored={storedVpn} errors={errors} lanRef={lanRef} notes={vpnNotes(app.id, app.binds, exposure)}
+                onChange={(v) => form.set('vpn', v.enabled ? v : { ...v, f: saved.vpn.f })} />
+              {hold && (
+                <LanConfirm paths={hold.paths} subnets={strings((hold.body.vpn as Row | undefined)?.lan_subnets)} busy={busy}
+                  onConfirm={() => hold.answer(true)} onCancel={() => { hold.answer(false); lanRef.current?.focus() }} />
+              )}
+            </div>
+          )}
+          {network && (
+            <NetworkFields key={networkSaves} app={app.id} stored={network} value={values} errors={netErrors} busy={busy}
+              changed={form.changed} onChange={(k, v) => form.set(k, v as Values[typeof k])} />
+          )}
+          {!network && networkError && <p role="alert">{networkError}</p>}
+        </Panel>
+        {(hasGpu || extraOn) && (
+          <Panel title="Advanced" {...form.section('app-advanced')}>
+            {hasGpu && <GpuField value={values.gpu} modes={options.gpu_modes} errors={errors} onChange={(v) => form.set('gpu', v)} />}
+            {extraOn && <ExtraEnvFields rows={values.extra} errors={errors} onChange={(v) => form.set('extra', v)} />}
+          </Panel>
+        )}
+        {note && (
+          <div className="pending-note">
+            <p role="status">{note.changed.length === 0 ? 'Nothing changed.' : `Saved: ${note.changed.join(', ')}.`}</p>
+            {note.pending && (
+              <>
+                <p>Saved settings take effect when the app is redeployed.</p>
+                <Button variant="primary" disabled={busy}
+                  onClick={() => void guarded(async () => { onJob((await post<Schemas['JobAccepted']>(`${url}/redeploy`)).job_id); setNote({ ...note, pending: false }) })}>
+                  Apply now
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+      </SettingsForm>
+      {joining && (
+        <ConfirmDialog title="Change the VPN tunnel?" confirmLabel="Confirm and save"
+          onConfirm={() => { setJoining(null); void run() }} onCancel={() => setJoining(null)}>
+          <p>{joining}</p>
+        </ConfirmDialog>
       )}
-      <Panel title="Folders">
-        <AppFolders folders={app.folders ?? []} installed={app.installed} custom={app.group === 'custom'} />
-      </Panel>
-    </form>
+    </div>
   )
 }
