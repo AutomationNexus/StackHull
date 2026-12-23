@@ -2,15 +2,15 @@
    shape plus the sr-only word carry the meaning; colour only repeats it) and a body of title, detail and meta.
    Tokens only: the status text colours are the ones the badges and alerts already use, 4.5:1 in both themes. */
 
-/* The `.content` list rules (components.css) are one step more specific than a bare class, so the list and its
-   rows name `ul` and `li` too and win by order. */
+/* The `.content` list margin (components.css) is one step more specific than a bare class, so the list
+   names `ul` too and wins by order. */
 .content ul.attention-list { margin: 0; }
-.content ul.attention-list > li.attention-row {
+.attention-list > li.attention-row {
   display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: start;
   padding: var(--sp-3) 0; border-bottom: 1px solid var(--edge);
 }
-.content ul.attention-list > li.attention-row:first-child { padding-top: 0; }
-.content ul.attention-list > li.attention-row:last-child { padding-bottom: 0; border-bottom: 0; }
+.attention-list > li.attention-row:first-child { padding-top: 0; }
+.attention-list > li.attention-row:last-child { padding-bottom: 0; border-bottom: 0; }
 
 .attention-sev { margin-top: 1px; color: var(--fg-muted); }
 .attention-row[data-severity="critical"] .attention-sev { color: var(--status-fail-text); }

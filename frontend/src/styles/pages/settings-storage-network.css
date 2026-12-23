@@ -26,8 +26,8 @@
 /* Storage: a list of folder names as chips, with its add row below. */
 .media-list { display: grid; gap: var(--sp-2); }
 .content .media-names { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
-.content .media-names > li { display: flex; align-items: center; gap: var(--sp-1); padding: 0; border: 0; overflow-wrap: anywhere; }
-.content .media-names > li:not(.muted) { padding: 2px 4px 2px var(--sp-3); border-radius: var(--r-md); background: var(--bg-inset); }
+.media-names > li { display: flex; align-items: center; gap: var(--sp-1); padding: 0; border: 0; overflow-wrap: anywhere; }
+.media-names > li:not(.muted) { padding: 2px 4px 2px var(--sp-3); border-radius: var(--r-md); background: var(--bg-inset); }
 .add-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .add-row > label { margin: 0; font-size: var(--fs-sm); }
 .add-row > input { flex: 1 1 140px; width: auto; max-width: 280px; margin: 0; }

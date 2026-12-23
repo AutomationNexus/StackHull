@@ -53,9 +53,9 @@
 .install-dialog .dlg-foot { flex: none; align-items: center; margin: 0; padding: var(--sp-4) var(--sp-6); border-top: 1px solid var(--edge); }
 .install-dialog .dlg-foot > .muted { font-size: var(--fs-sm); }
 .install-dialog ul.dlg-facts { padding: 0; list-style: none; }
-.install-dialog ul.dlg-facts > li { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--edge); }
-.install-dialog ul.dlg-facts > li:first-child { padding-top: 0; }
-.install-dialog ul.dlg-facts > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.dlg-facts > li { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--edge); }
+.dlg-facts > li:first-child { padding-top: 0; }
+.dlg-facts > li:last-child { border-bottom: 0; padding-bottom: 0; }
 .dlg-facts svg { flex: none; margin-top: 2px; color: var(--accent-text); }
 .dlg-facts li > div { min-width: 0; overflow-wrap: anywhere; }
 .dlg-facts :is(strong, span) { display: block; }

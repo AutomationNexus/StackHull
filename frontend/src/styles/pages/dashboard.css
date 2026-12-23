@@ -190,12 +190,12 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-ring-text b { font-size: var(--fs-md); font-weight: 650; color: var(--fg); }
 .dash-ring-text code { justify-self: start; }
 .dashboard ul.dash-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 20px; margin: 10px 0 14px; padding: 0; list-style: none; }
-.dashboard ul.dash-trends > li { padding: 0; border: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.dash-trends > li { padding: 0; border: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
 .dash-trends .spark { display: block; width: 100%; }
 
 /* Coming up: a line of brass dots. */
 .dashboard ul.dash-line { margin: 4px 0 14px; padding: 0; list-style: none; }
-.dashboard ul.dash-line > li { position: relative; display: flex; flex-wrap: wrap; gap: 0 14px; padding: 6px 0 6px 30px; border: 0; }
+.dash-line > li { position: relative; display: flex; flex-wrap: wrap; gap: 0 14px; padding: 6px 0 6px 30px; border: 0; }
 .dash-line > li::before {
   content: ""; position: absolute; left: 4px; top: 12px; width: 11px; height: 11px; border-radius: 50%; background: var(--b1);
 }
@@ -206,7 +206,7 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-last a { color: var(--accent-text); }
 
 .dashboard ul.dash-feed { margin: 0; padding: 0; list-style: none; }
-.dashboard ul.dash-feed > li { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; border: 0; }
+.dash-feed > li { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; border: 0; }
 .dash-feed > li + li { box-shadow: 0 -1px var(--edge); }
 .dash-feed .dot { transform: translateY(-1px); }
 .dash-feed span:not(.dot) { flex: 1; min-width: 0; overflow-wrap: anywhere; }

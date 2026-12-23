@@ -3,13 +3,13 @@
 .installed-apps .filterbar { margin: 0; }
 .installed-apps .select-all { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0 0 0 var(--sp-6); font-size: var(--fs-sm); color: var(--fg-muted); justify-self: start; }
 .installed-apps ul.app-rows { margin: 0; }
-.installed-apps ul.app-rows > li {
+.app-rows > li {
   display: grid; grid-template-columns: auto auto 32px minmax(120px, 1fr) minmax(0, 2fr) 150px; align-items: center; /* a fixed last column: the states line up with and without Open */
   gap: var(--sp-1) var(--sp-3); min-height: 56px; padding: var(--sp-2);
 }
-.installed-apps ul.app-rows > li:last-child { border-bottom: 0; }
-.installed-apps ul.app-rows > li:hover { background: var(--glass-2); }
-.installed-apps ul.app-rows > li[data-selected] { background: var(--accent-tint); }
+.app-rows > li:last-child { border-bottom: 0; }
+.app-rows > li:hover { background: var(--glass-2); }
+.app-rows > li[data-selected] { background: var(--accent-tint); }
 .installed-apps .app-row > input { margin: 0; }
 .installed-apps .app-row-name { font-weight: var(--fw-semibold); color: var(--fg); overflow-wrap: anywhere; }
 .installed-apps .app-row-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
@@ -36,7 +36,7 @@
 .bulk-items li { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .bulk-none { display: block; }
 @media (max-width: 760px) {
-  .installed-apps ul.app-rows > li { grid-template-columns: auto auto 32px minmax(0, 1fr) auto; padding-inline: 0; }
+  .app-rows > li { grid-template-columns: auto auto 32px minmax(0, 1fr) auto; padding-inline: 0; }
   .installed-apps .app-open-word { display: none; } /* the link's name still says Open and the app */
   .installed-apps .app-row-facts { grid-column: 4 / -1; grid-row: 2; }
   .installed-apps .select-all { margin-left: var(--sp-4); }

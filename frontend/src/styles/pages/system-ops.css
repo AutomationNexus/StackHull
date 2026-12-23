@@ -6,10 +6,10 @@
 .system-ops .stat-grid { margin-bottom: 0; }
 
 /* Doctor: one row per check. The status, what was found and what to do about it, then the way to the fix.
-   The list names `ul` and `li` because the `.content` list rules are one step more specific than a class. */
+   The list names `ul` because the `.content` list margin is one step more specific than a class. */
 .content ul.doctor-checks { margin: 0; }
-.content ul.doctor-checks > li.doctor-check { display: flex; align-items: flex-start; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; }
-.content ul.doctor-checks > li.doctor-check:last-child { border-bottom: 0; }
+.doctor-checks > li.doctor-check { display: flex; align-items: flex-start; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; }
+.doctor-checks > li.doctor-check:last-child { border-bottom: 0; }
 .doctor-check > .badge { flex: none; min-width: 92px; }
 .doctor-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .doctor-text p { margin: 0; overflow-wrap: anywhere; }
@@ -17,7 +17,7 @@
 .doctor-hint, .doctor-id { font-size: var(--fs-sm); color: var(--fg-muted); }
 .doctor-hint code { user-select: all; }
 @media (max-width: 760px) {
-  .content ul.doctor-checks > li.doctor-check { flex-wrap: wrap; }
+  .doctor-checks > li.doctor-check { flex-wrap: wrap; }
   .doctor-text { flex: 1 0 100%; order: 1; }
   .doctor-check > .btn { order: 2; }
 }
