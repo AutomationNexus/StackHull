@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
+import { held, res, sent, stubEventSource, stubFetch } from '../../test/helpers'
+import { SETTINGS_INDEX } from '../../settings-index'
 import { renderAt } from '../../test/render'
 import { emitOn } from '../../test/stepProps'
 import { Certificates } from './Certificates'
@@ -200,4 +201,36 @@ test('New certificate opens the add form in a dialog', async () => {
   expect(screen.getByRole('dialog', { name: 'New certificate' })).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('whether a token is stored is said only once it is known; a failed check shows its error', async () => {
+  const status = held(res({ code: 'internal', message: 'the certificate store is unreadable' }, 500))
+  stubFetch({
+    ...routes(),
+    'GET /api/settings/certs': res({ values: { challenge: 'dns01_cloudflare', email: 'a@example.com', staging: true, wildcard: false, consumers: [] }, read_only: [] }),
+    'GET /api/certs/status': status.route,
+  })
+  renderAt(<Certificates />, '/settings/certificates')
+  const token = await screen.findByLabelText('Cloudflare API token')
+  expect(token).toHaveAccessibleDescription(/Checking whether a token is stored/)
+  await status.answer()
+  expect(screen.getByRole('alert')).toHaveTextContent('the certificate store is unreadable')
+  expect(token).toHaveAccessibleDescription(/not known whether a token is stored/)
+  expect(screen.queryByText('No token is stored yet.')).toBeNull()
+})
+
+test('with DNS-01 and no token the page says that none is stored', async () => {
+  stubFetch({ ...routes(), 'GET /api/settings/certs': res({ values: { challenge: 'dns01_cloudflare', email: 'a@example.com', staging: true, wildcard: false, consumers: [] }, read_only: [] }) })
+  renderAt(<Certificates />, '/settings/certificates')
+  expect(await screen.findByText('No token is stored yet.')).toBeInTheDocument()
+})
+
+test('every search result for this page has its target there, also with HTTP-01 and no token', async () => {
+  stubFetch(routes())
+  renderAt(<Certificates />, '/settings/certificates')
+  await screen.findByLabelText('Email')
+  await screen.findByRole('list', { name: 'Certificates' })
+  const hits = SETTINGS_INDEX.filter((e) => e.to.startsWith('/settings/certificates#'))
+  expect(hits.length).toBeGreaterThan(3)
+  for (const e of hits) await waitFor(() => expect(document.getElementById(e.to.split('#')[1]), e.label).not.toBeNull())
 })

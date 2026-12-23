@@ -72,9 +72,10 @@ export function Certificates() {
       {error && <p role="alert">{error}</p>}
       {jobId !== null && <JobView key={jobId} jobId={jobId} onEnd={() => { setRunning(false); reload() }} />}
       {loadError && <p role="alert">{loadError}</p>}
+      {status.error && <p role="alert">{status.error}</p>}
       {settings.data && edge.data
-        ? <Issuing certs={settings.data} httpPort={edge.data.values.http_port ?? 80} tokenStored={status.data?.cloudflare_set ?? false}
-            onSaved={() => { settings.reload(); reload() }} />
+        ? <Issuing certs={settings.data} httpPort={edge.data.values.http_port ?? 80} tokenStored={status.data?.cloudflare_set}
+            statusFailed={status.error !== undefined} onSaved={() => { settings.reload(); reload() }} />
         : !loadError && <Panel title="How certificates are requested" loading>{null}</Panel>}
       <Panel title="Certificates" id="certificates" loading={!list.data && !list.error}
         description="StackHull makes one for every host by itself. Add a named one only for a special case."
@@ -113,10 +114,12 @@ export function Certificates() {
 
 interface Values { challenge: Challenge; email: string; staging: boolean; wildcard: boolean }
 
-function Issuing({ certs, httpPort, tokenStored, onSaved }: {
+function Issuing({ certs, httpPort, tokenStored, statusFailed, onSaved }: {
   certs: Certs
   httpPort: number
-  tokenStored: boolean
+  /** Undefined while it is not known. */
+  tokenStored?: boolean
+  statusFailed: boolean
   onSaved: () => void
 }) {
   const saved = useMemo<Values>(() => ({
@@ -163,17 +166,21 @@ function Issuing({ certs, httpPort, tokenStored, onSaved }: {
           )}
         </Panel>
       </SettingsForm>
-      {(dns || tokenStored) && <TokenPanel stored={tokenStored} onSaved={onSaved} />}
+      {(dns || tokenStored) && <TokenPanel stored={tokenStored} statusFailed={statusFailed} onSaved={onSaved} />}
     </>
   )
 }
 
 /** The token is write-only: read from the input when it is saved, cleared right after, and never held in state. */
-function TokenPanel({ stored, onSaved }: { stored: boolean; onSaved: () => void }) {
+function TokenPanel({ stored, statusFailed, onSaved }: { stored?: boolean; statusFailed: boolean; onSaved: () => void }) {
   const token = useRef<HTMLInputElement>(null)
   const [done, setDone] = useState(false)
   const [typed, setTyped] = useState(false)
   const { error, pending, run } = useAction()
+  const help = stored || done ? 'A token is stored. It is never shown; a new one replaces it.'
+    : stored === false ? 'No token is stored yet.'
+      : statusFailed ? 'It is not known whether a token is stored: the check failed. A new one replaces it.'
+        : 'Checking whether a token is stored.'
   const save = () => run(async () => {
     setDone(false)
     const value = (token.current?.value ?? '').trim()
@@ -188,7 +195,7 @@ function TokenPanel({ stored, onSaved }: { stored: boolean; onSaved: () => void 
     <Panel title="Cloudflare" description="Used for the DNS-01 challenge and for the DNS records StackHull writes.">
       <form onSubmit={(e) => { e.preventDefault(); void save() }}>
         <SettingRow label="Cloudflare API token" id="cloudflare-token"
-          help={stored || done ? 'A token is stored. It is never shown; a new one replaces it.' : 'No token is stored yet.'} error={error ?? undefined}>
+          help={help} error={error ?? undefined}>
           <Input type="password" ref={token} autoComplete="off" placeholder={stored || done ? 'stored' : ''}
             onChange={(e) => { setDone(false); setTyped(Boolean(e.target.value.trim())) }} />
           <Button type="submit" busy={pending} disabled={!typed}>Save token</Button>
