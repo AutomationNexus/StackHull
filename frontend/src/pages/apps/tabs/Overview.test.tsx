@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const app = {
   id: 'plex', name: 'Plex', group: 'media', requires: [], installed: true, has_icon: false, capabilities: [], manifest_version: 1, last_job: null,
-  deployment: { rev: 1, status: 'active', images: {}, created_at: null }, containers: [], binds: [], addresses: [], vpn_namespace_stale: false, vpn_applied: true,
+  deployment: { rev: 1, status: 'active', images: {}, created_at: null }, containers: [], binds: [], addresses: [], vpn_namespace_stale: false, vpn_applied: true, folders: [],
 } as Schemas['AppDetail']
 const item = (done: boolean) => ({ id: 'plex-signin', title: 'Sign in to Plex', url: 'https://example.com/web', done })
 

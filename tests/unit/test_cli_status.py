@@ -81,7 +81,7 @@ def test_app_status_not_installed_has_nulls(world, capsys):
                     "deployment": None, "containers": [], "last_job": None, "binds": [], "addresses": [],
                     "name": "Alpha", "group": "manage", "requires": [], "has_icon": False, "capabilities": [],
                     "vpn_namespace_stale": False, "vpn_applied": True,
-                    "vpn_unsupported": "alpha does not support a VPN"}  # fmt: skip  # + manifest
+                    "vpn_unsupported": "alpha does not support a VPN", "folders": []}  # fmt: skip  # + manifest
 
 
 def test_app_status_installed(world, capsys):

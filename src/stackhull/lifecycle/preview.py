@@ -13,6 +13,7 @@ from stackhull.lifecycle.hooks import HookLoadError, hook_name_for
 from stackhull.lifecycle.hookctx import loader_for
 from stackhull.links.capabilities import providers_of
 from stackhull.net.ports import Conflict, HostListenerProbe, PortAllocator, Snapshot
+from stackhull.render.compose import app_folders
 
 
 def _hook(rt: Any, app_id: str, cap: str) -> bool:
@@ -94,14 +95,25 @@ def port_conflicts(rt: Any, m: Any, options: Any, exposure: str, *,
     return out
 
 
+def folders(rt: Any, m: Any) -> list[dict[str, Any]]:
+    """Return the host folders the app ``m`` uses, or would use, with its stored options (``app_folders``)."""
+    app = records.get_app(rt.db, m.id)
+    return app_folders(m, rt.settings, app.options if app else {})
+
+
 def _storage(rt: Any, m: Any) -> dict[str, Any]:
-    p = rt.settings.paths
+    """Return the Storage section; ``config_path`` and ``data_root`` are null for an app without such a mount."""
+    rows = folders(rt, m)
+    first = {kind: next((r["source"] for r in rows if r["kind"] == kind), None) for kind in ("config", "data")}
+    out = {"config_path": first["config"], "data_root": first["data"], "folders": rows, "hardlink": None}
+    if not any(r["kind"] == "data" and r["origin"] == "default" for r in rows):
+        return out  # the hardlink check is about ``data_root``, which this app does not use
     try:  # same_device reads stat only; the hardlink test writes, so a preview never runs it
         found = run_checks(rt.check_context, phase="doctor", ids=["storage.same_device"])
-        badge = {"status": found[0].status, "summary": found[0].summary} if found else None
+        out["hardlink"] = {"status": found[0].status, "summary": found[0].summary} if found else None
     except Exception:
-        badge = None
-    return {"config_path": f"{p.config_root}/{m.name}", "data_root": p.data_root, "hardlink": badge}
+        pass  # no badge
+    return out
 
 
 def edge_section(rt: Any, ms: Any, exposure: str | None = None) -> dict[str, Any]:

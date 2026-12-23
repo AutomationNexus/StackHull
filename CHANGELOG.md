@@ -6,6 +6,15 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An app's Settings tab has a Folders panel: the host folders the app uses, where each one appears in its containers, and where they can be changed. It replaces the line that showed migrated mounts only.
+- The storage guide says which folders can be changed and when, and how to move one app's data or a whole root.
+
+### Fixed
+
+- The install dialog shows the folders the app will really use. It always named the shared data root, even for an app with its own data source or with no data folder at all.
+
 ## [2.2.0] - 2026-12-21
 
 ### Added

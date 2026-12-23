@@ -848,6 +848,14 @@
               }
             ]
           },
+          "folders": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AppFolder"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
           "group": {
             "title": "Group",
             "type": "string"
@@ -933,6 +941,63 @@
           "addresses"
         ],
         "title": "AppDetail",
+        "type": "object"
+      },
+      "AppFolder": {
+        "description": "One host folder a container of the app uses, as the render binds it.",
+        "properties": {
+          "container": {
+            "title": "Container",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "config",
+              "data",
+              "host",
+              "config_root"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "default",
+              "declared",
+              "migrated"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "container",
+          "target",
+          "source",
+          "kind",
+          "read_only",
+          "origin"
+        ],
+        "title": "AppFolder",
         "type": "object"
       },
       "AppHistory": {

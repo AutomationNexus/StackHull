@@ -130,6 +130,9 @@
 .kv, .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); margin: 0; }
 .kv dt, .facts dt { color: var(--fg-muted); }
 .kv dd, .facts dd { margin: 0; overflow-wrap: anywhere; }
+.kv .folder-list { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.folder-list > li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); align-items: baseline; min-width: 0; }
+.folder-list code { overflow-wrap: anywhere; }
 
 /* Empty state, skeleton, toast, log view. */
 .empty { padding: var(--sp-8) var(--sp-4); text-align: center; color: var(--fg-muted); }
@@ -215,7 +218,7 @@ dialog.wide { width: min(92vw, 640px); max-height: 88vh; overflow: auto; }
 .avatar { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--edge); font-size: var(--fs-xs); font-weight: var(--fw-semibold); text-transform: uppercase; color: var(--fg); background: var(--glass-2); }
 .content { min-width: 0; max-width: var(--content-max); padding: var(--sp-6); }
 .content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs) { list-style: none; padding: 0; margin: var(--sp-2) 0; }
-.content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs) > li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge); }
+.content :is(ul, ol):not(.tiles, .checks, .stat-grid, .crumbs, .folder-list) > li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge); }
 .content form { padding: var(--sp-3) var(--sp-4); margin: var(--sp-2) 0 var(--sp-6); border-radius: var(--r-lg); background: var(--glass-1); border: 1px solid var(--edge); }
 /* A form inside a Panel, or one wrapping Panels, is not a second card. */
 .content :is(.panel form, form:has(> .panel)) { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }

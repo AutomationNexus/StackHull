@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, post, type Schemas } from '../../../api/client'
 import { useApi } from '../../../api/useApi'
+import { AppFolders } from '../../../components/storage/AppFolders'
 import { Button } from '../../../components/ui/Button'
 import { Panel } from '../../../components/ui/Panel'
 import { Skeleton } from '../../../components/ui/Skeleton'
@@ -134,7 +135,6 @@ function Form({ app, busy, onJob, onChanged, preview, options, profile, saved, e
   const tunnel = useApi<Schemas['SharedVpnOut']>('/api/vpn') // the members, for the restart count
   const auth = authOf(preview.auth)
   const exposure = exposureOf(preview.exposure)
-  const mounts = stored.mount_sources as Row | undefined
 
   async function guarded(fn: () => Promise<void>) {
     setError(null)
@@ -230,15 +230,12 @@ function Form({ app, busy, onJob, onChanged, preview, options, profile, saved, e
           </div>
         </fieldset>
       </Panel>
-      {(caps.includes('gpu') || caps.includes('vpn') || hasEnv || app.vpn_unsupported || (mounts && Object.keys(mounts).length > 0)) && (
+      {(caps.includes('gpu') || caps.includes('vpn') || hasEnv || app.vpn_unsupported) && (
         <Panel title="Options">
           {caps.includes('gpu') && <GpuField value={gpu} modes={options.gpu_modes} errors={errors} onChange={setGpu} />}
           {app.vpn_unsupported && <VpnUnsupported reason={app.vpn_unsupported} />}
           {caps.includes('vpn') && <VpnFields value={vpn} stored={stored.vpn as Row | undefined} errors={errors} onChange={setVpn} lanRef={lanRef}
             notes={vpnNotes(app.id, app.binds, exposure)} />}
-          {mounts && Object.keys(mounts).length > 0 && (
-            <p className="muted">{`Mounts: ${Object.entries(mounts).map(([k, v]) => `${k} -> ${String(v)}`).join(', ')} (set by migration; read-only)`}</p>
-          )}
           {specs.length > 0 && (
             <section aria-label="Settings"><h4>Settings</h4>
               <SettingsFields specs={specs} draft={draft} errors={errors} onChange={(k, v) => setDraft({ ...draft, [k]: v })} />
@@ -273,6 +270,9 @@ function Form({ app, busy, onJob, onChanged, preview, options, profile, saved, e
           )}
         </Panel>
       )}
+      <Panel title="Folders">
+        <AppFolders folders={app.folders ?? []} installed={app.installed} custom={app.group === 'custom'} />
+      </Panel>
     </form>
   )
 }

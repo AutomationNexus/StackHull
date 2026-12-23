@@ -18,7 +18,7 @@ from stackhull.core.paths import StatePaths
 from stackhull.core.settings import Settings
 from stackhull.lifecycle.alloc import desired_binds
 from stackhull.lifecycle.redeploy import LifecycleError, app_declared_mounts, mount_consumers
-from stackhull.render.compose import RenderContext, RenderError, render_app
+from stackhull.render.compose import RenderContext, RenderError, app_folders, render_app
 from stackhull.render.files import load_templates
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
@@ -44,6 +44,7 @@ def render(app: str = "immich", mounts: dict | None = None):
         settings=s, state=StatePaths(PurePosixPath("/var/lib/stackhull")),
         digests={k: "sha256:" + "ab" * 32 for k in m.all_containers}, rev=1,
         options={}, exposure="lan", binds=desired_binds(m, {}, "lan", s),
+        app_names={mf.app: mf.app for c in m.all_containers.values() for mf in c.mounts_from},
     )  # fmt: skip
     return m, yaml.safe_load(render_app(m, ctx, load_templates(app)).compose_yaml)
 
@@ -185,3 +186,55 @@ def test_the_mounts_patch_lock_allows_only_not_installed_apps(monkeypatch):
     assert S._mounts_patch_is_safe(rt, {"mounts": {IMMICH_DATA: requirement(path="/mnt/other")}}) is False
     # adding a root declaration is never an app-bind change
     assert S._mounts_patch_is_safe(rt, {"mounts": {"data_root": requirement(path=LOCAL_VOLUME)}}) is False
+
+
+# ------------------------------------------------------------------ the folders the panel shows
+
+
+def folders(app: str = "immich", mounts: dict | None = None, options: dict | None = None):
+    return app_folders(load_manifest(BUNDLED / app / "app.yml"), settings(mounts), options)
+
+
+@pytest.mark.parametrize("app", sorted(p.parent.name for p in BUNDLED.glob("*/app.yml")))
+def test_the_folders_are_the_binds_the_render_makes(app):
+    m, compose = render(app)
+    got = {(f["target"], f["source"], f["read_only"]) for f in folders(app)}
+    bound = {(v["target"], v["source"], bool(v.get("read_only")))
+             for s in compose["services"].values() for v in s.get("volumes", []) if v["type"] == "bind"}  # fmt: skip
+    assert got <= bound
+    # and none of the operator's folders is left out, but for a read-only part of another app's config
+    borrowed = {mf.target for spec in m.all_containers.values() for mf in spec.mounts_from}
+    roots = ("/srv/stackhull/config", NAS_ROOT)
+    assert {b for b in bound if b[1].startswith(roots) and b[0] not in borrowed} == got
+
+
+def test_a_declared_source_is_the_folder_shown_and_marked():
+    rows = [f for f in folders(mounts={IMMICH_DATA: requirement(path=LOCAL_VOLUME)}) if f["kind"] == "data"]
+    assert [(f["source"], f["origin"]) for f in rows] == [(LOCAL_VOLUME, "declared")]
+    assert [(f["source"], f["origin"]) for f in folders() if f["kind"] == "data"] == [(NAS_ROOT, "default")]
+
+
+def test_a_declaration_without_a_path_shows_no_folder_and_never_raises():
+    rows = [f for f in folders(mounts={IMMICH_DATA: requirement()}) if f["kind"] == "data"]
+    assert [(f["source"], f["origin"]) for f in rows] == [(None, "declared")]
+
+
+def test_a_migrated_config_folder_is_the_override():
+    key = "main:/usr/src/paperless/media"
+    rows = {f["target"]: f for f in folders("paperless", options={"mount_sources": {key: "/srv/old/media"}})}
+    assert (rows["/usr/src/paperless/media"]["source"], rows["/usr/src/paperless/media"]["origin"]) == ("/srv/old/media", "migrated")
+    assert rows["/usr/src/paperless/data"]["origin"] == "default"
+
+
+def test_the_whole_config_root_is_listed_only_while_its_option_is_on():
+    def kinds(options):
+        return [f["source"] for f in folders("code-server", options=options) if f["kind"] == "config_root"]
+
+    assert kinds({}) == [] and kinds({"workspace_configs": True}) == ["/srv/stackhull/config"]
+
+
+def test_a_custom_apps_host_mount_is_its_own_source():
+    mount = SimpleNamespace(kind="host", source="/mnt/media", target="/media", read_only=True)
+    m = SimpleNamespace(id="custom-x", name="X", all_containers={"main": SimpleNamespace(mounts=[mount])})
+    assert app_folders(m, settings()) == [{"container": "main", "target": "/media", "source": "/mnt/media",
+                                           "kind": "host", "read_only": True, "origin": "default"}]  # fmt: skip
