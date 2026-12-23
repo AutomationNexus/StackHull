@@ -6,8 +6,8 @@
    rows name `ul` and `li` too and win by order. */
 .content ul.attention-list { margin: 0; }
 .content ul.attention-list > li.attention-row {
-  display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: var(--sp-3); align-items: start;
-  padding: var(--sp-2) 0; border-bottom: 1px solid var(--edge);
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: start;
+  padding: var(--sp-3) 0; border-bottom: 1px solid var(--edge);
 }
 .content ul.attention-list > li.attention-row:first-child { padding-top: 0; }
 .content ul.attention-list > li.attention-row:last-child { padding-bottom: 0; border-bottom: 0; }
@@ -24,6 +24,8 @@
 .attention-detail { color: var(--fg-muted); font-size: var(--fs-sm); }
 .attention-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
 .attention-meta time { color: var(--fg-muted); }
+.attention-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+@media (max-width: 760px) { .attention-act { grid-column: 2 / -1; justify-content: flex-start; } }
 
 /* The /attention page: one panel per severity; its alerts sit in the page stack, which already spaces them. */
 .attention-page .alert { margin: 0; }

@@ -5,7 +5,8 @@
 import { createElement, useState } from 'react'
 import { Link } from 'react-router'
 import { Button } from '../../components/ui/Button'
-import { ago, when } from '../dashboard/format'
+import { RelativeTime } from '../../components/ui/RelativeTime'
+import { ago } from '../../lib/time'
 import { SEVERITY_ICON, SEVERITY_LABEL, kindIcon, safeAction, severityOf, type AttentionItem } from './model'
 import { SafeApplyDialog } from './SafeApplyDialog'
 
@@ -26,17 +27,21 @@ function Row({ item, onChanged }: { item: AttentionItem; onChanged: () => void }
           {item.title}
         </p>
         <p className="attention-detail">{item.detail}</p>
-        {(item.app_id || age || action || item.kind === 'update.available') && (
+        {(item.app_id || age) && (
           <p className="attention-meta">
             {item.app_id && <Link to={`/apps/${encodeURIComponent(item.app_id)}`}>{item.app_id}</Link>}
-            {age && item.since && <time dateTime={item.since} title={when(item.since)}>{age}</time>}
-            {action && <Link to={action.to}>{action.label}</Link>}
-            {item.kind === 'update.available' && (
-              <Button size="sm" variant="ghost" onClick={() => setApplying(true)}>Safe updates…</Button>
-            )}
+            {age && item.since && <RelativeTime at={item.since} />}
           </p>
         )}
       </div>
+      {(action || item.kind === 'update.available') && (
+        <div className="attention-act">
+          {item.kind === 'update.available' && (
+            <Button size="sm" variant="ghost" onClick={() => setApplying(true)}>Safe updates…</Button>
+          )}
+          {action && <Link className="btn btn-sm" to={action.to}>{action.label}</Link>}
+        </div>
+      )}
       {applying && <SafeApplyDialog onClose={() => setApplying(false)} onQueued={onChanged} />}
     </li>
   )
