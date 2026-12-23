@@ -11,6 +11,8 @@ export interface SettingsSection<T> {
   label: string
   /** The values this section saves. Every key belongs to one section. */
   keys: readonly Key<T>[]
+  /** Keys the server never sends back, such as a password: once saved, the field is empty again (its saved value). */
+  writeOnly?: readonly Key<T>[]
   /**
    * One API call. Gets all values and the keys of this section that changed. What it resolves with replaces the saved
    * values: return the server's own reading when it may differ from what was sent.
@@ -47,6 +49,9 @@ const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.s
  * `saved` is what the server has. The sections are saved in the order given, one after the other, and the first
  * failure stops the run: what was saved stays saved, the failed section and the ones after it keep their edits and
  * are named. Edits made while a save runs are kept. Mount the component that calls this when the data is there.
+ *
+ * Pass the query's own `saved` object, not one built on every render: a new object counts as a reload, and the values
+ * this form saved itself are shown only until the first reload after the save.
  */
 export function useSettingsForm<T extends object>({ saved, sections, defaults, validate, onSaved }: {
   saved: T
@@ -58,10 +63,10 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
   /** After at least one section was saved, also when a later one failed: reload the page's data here. */
   onSaved?: (sections: string[]) => void
 }) {
-  const [server, setServer] = useState(saved)
   const [edits, setEdits] = useState<Partial<T>>({})
-  // What this form saved itself, until the page's data has caught up with it.
-  const [own, setOwn] = useState<Partial<T>>({})
+  // What this form saved itself, on top of the page's data as it was then (`at`). The next reload is the truth, also
+  // where the server kept or restored the old value.
+  const [own, setOwn] = useState<{ at: T; values: Partial<T> }>({ at: saved, values: {} })
   const [status, setStatus] = useState<SettingsStatus>('idle')
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState<Failure<T> | null>(null)
@@ -69,18 +74,27 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
   const [stops, setStops] = useState(0)
   const stoppedAt = useRef('')
   const running = useRef(false)
+  const latest = useRef(saved)
+  useEffect(() => { latest.current = saved })
 
-  if (server !== saved) {
-    setServer(saved)
-    setOwn(without(own, (k) => !sameValue(server[k as keyof T], saved[k as keyof T])))
-  }
-
-  const base = { ...saved, ...own } as T
+  const base = { ...saved, ...(own.at === saved ? own.values : {}) } as T
   const values = { ...base, ...edits } as T
   const changed = (key: Key<T>) => key in edits && !sameValue(edits[key], base[key])
   const changedIn = (s: SettingsSection<T>) => s.keys.filter(changed)
   const dirtySections = sections.filter((s) => changedIn(s).length > 0)
   const count = sections.reduce((n, s) => n + changedIn(s).length, 0)
+
+  // An edit that was undone by hand is no edit: kept, it would come back when somebody else changes the setting. While
+  // a save runs it stays, because `base` is about to become the value that was sent.
+  if (status !== 'saving') {
+    const undone = (k: string) => sameValue(edits[k as Key<T>], base[k as Key<T>])
+    if (Object.keys(edits).some(undone)) setEdits(without(edits, undone))
+    if (failure && !dirtySections.some((s) => s.id === failure.section)) {
+      setFailure(null)
+      setMessage('')
+      setStatus('idle')
+    }
+  }
 
   useEffect(() => { if (stops > 0) reveal(stoppedAt.current) }, [stops])
 
@@ -126,8 +140,10 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
       for (const { section, keys } of todo) {
         try {
           const back = await section.save(sent, keys)
-          const now = { ...Object.fromEntries(keys.map((k) => [k, sent[k]])), ...back } as Partial<T>
-          setOwn((o) => ({ ...o, ...now }))
+          const now = without({ ...Object.fromEntries(keys.map((k) => [k, sent[k]])), ...back } as Partial<T>,
+            (k) => section.writeOnly?.includes(k as Key<T>) ?? false)
+          const at = latest.current
+          setOwn((o) => ({ at, values: { ...(o.at === at ? o.values : {}), ...now } }))
           setEdits((e) => without(e, (k) => (keys as string[]).includes(k) && sameValue(e[k as Key<T>], sent[k as Key<T>])))
           done.push(section.label)
         } catch (e) {
