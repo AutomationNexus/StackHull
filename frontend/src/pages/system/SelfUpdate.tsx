@@ -130,7 +130,7 @@ export function SelfUpdate() {
         : info.latest ? <span>Up to date.</span> : <Badge tone="warn" dot>Unknown</Badge>
   return (
     <div className="self-update">
-      <PageHeader title="Self-update" summary="The StackHull program itself, from PyPI."
+      <PageHeader title="StackHull updates" summary="The StackHull program itself, from PyPI."
         actions={canUpdate ? <Button variant="primary" onClick={() => setAsk(true)}>{`Update to ${target}`}</Button> : undefined} />
       {error && <Alert tone="fail">{error}</Alert>}
       {loadError && !info && <Alert tone="fail">{loadError}</Alert>}

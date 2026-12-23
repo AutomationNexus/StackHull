@@ -78,6 +78,13 @@ test('the page is in the settings nav', () => {
   expect(NAV).toContainEqual({ path: '/system/self-update', label: 'StackHull updates', section: 'Settings' })
 })
 
+test('the heading is the name the menu uses', async () => {
+  stubFetch({ [GET]: res(info()) })
+  render(<SelfUpdate />)
+  const label = NAV.find((n) => n.path === '/system/self-update')!.label
+  expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(label)
+})
+
 test('versions are a key-value list, and the last result is a badge beside its message', async () => {
   stubFetch({
     [GET]: res(info({ last: { ts: 't', state: 'ok', version_from: '0.9.0', version_to: '1.0.0', reason: null, kind: 'update', auto: false } })),
