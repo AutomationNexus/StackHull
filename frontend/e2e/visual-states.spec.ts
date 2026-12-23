@@ -317,6 +317,7 @@ test('@fake-only visual: the installed list marks an app with legacy ports', asy
 })
 
 test('@fake-only visual: installed apps with a selection: the bulk bar', async ({ page }, info) => {
+  test.setTimeout(120_000) // six axe scans per case at all three widths
   await page.goto('/apps')
   await page.getByRole('checkbox', { name: 'Select Sonarr' }).check()
   await expect(page.getByRole('region', { name: 'Selected apps' })).toBeVisible()
@@ -324,6 +325,7 @@ test('@fake-only visual: installed apps with a selection: the bulk bar', async (
 })
 
 test('@fake-only visual: app settings with an unsaved change: the save bar', async ({ page }, info) => {
+  test.setTimeout(120_000) // six axe scans per case at all three widths
   await page.goto(`/apps/${APP}`)
   await page.getByRole('tab', { name: 'Settings' }).click()
   await page.getByLabel('Extra networks').fill('media')
