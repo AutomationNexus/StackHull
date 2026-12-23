@@ -197,6 +197,23 @@ test('@fake-only visual: the shell opened up', async ({ page }, info) => {
   expectNoFailures(failures)
 })
 
+test('@fake-only visual: the page band is painted in every palette', async ({ page }) => {
+  await page.goto('/settings')
+  await settle(page)
+  const ids = await page.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+    .flatMap((r) => /data-pal="?(\w+)/.exec((r as CSSStyleRule).selectorText ?? '')?.[1] ?? []))
+  const palettes = ['', ...new Set(ids)]
+  expect(palettes).toHaveLength(9)
+  // White text sits on this band in both themes. A background the browser drops leaves it on the page colour, and
+  // no unit test sees that: jsdom does not resolve the custom properties.
+  const dropped = await page.evaluate(([pals, themes]) => pals.flatMap((pal) => themes.flatMap((theme) => {
+    Object.assign(document.documentElement.dataset, { pal, theme })
+    const { backgroundColor, backgroundImage } = getComputedStyle(document.querySelector('.page-header')!)
+    return backgroundColor !== 'rgba(0, 0, 0, 0)' && backgroundImage.includes('linear-gradient') ? [] : [`${pal} ${theme}`]
+  })), [palettes, [...THEMES]] as const)
+  expect(dropped).toEqual([])
+})
+
 test('@fake-only visual: store install stack dialog', async ({ page }, info) => {
   test.setTimeout(120_000) // six axe scans per case at all three widths
   await page.goto('/store')

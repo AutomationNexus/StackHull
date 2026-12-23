@@ -27,7 +27,7 @@ test('only a known name is a palette', () => {
 
 /** The white overlays of the shell and the page band, read from the stylesheets so a stronger one is tested too. */
 function whiteOverlays(): string[] {
-  const css = read('styles/pages/shell.css') + read('styles/components.css')
+  const css = read('styles/pages/shell.css') + read('styles/components.css') + read('styles/blocks.css')
   return [...new Set([...css.matchAll(/background:\s*(rgba\(255, 255, 255, 0\.\d+\))/g)].map((m) => m[1]))]
 }
 
@@ -60,6 +60,14 @@ describe.each(LOOKS)('$name', (look) => {
     check(4.5, ['s1', 's2', 's3'].flatMap((s): [string, string, string][] => [
       [`menu text on ${s}`, 'rgba(255, 255, 255, 0.88)', c(s)],
       ...overlays.map((o): [string, string, string] => [`white on ${o} over ${s}`, '#ffffff', over(o, c(s))]),
+    ]))
+    // The page band's glow, at its brightest, under text and under a button.
+    const glow = /--band: radial-gradient\([^;]*var\(--n2\) (\d+)%, transparent\)/.exec(read('styles/palettes.css'))
+    const n2 = c('n2').slice(1).match(/../g)!.map((h) => parseInt(h, 16)).join(', ')
+    const lit = ['s2', 's3'].map((s) => over(`rgba(${n2}, ${Number(glow![1]) / 100})`, c(s)))
+    check(4.5, lit.flatMap((ground): [string, string, string][] => [
+      [`summary on the glow ${ground}`, 'rgba(255, 255, 255, 0.88)', ground],
+      ...overlays.map((o): [string, string, string] => [`white on ${o} over the glow ${ground}`, '#ffffff', over(o, ground)]),
     ]))
     check(3, ['s1', 's2', 's3'].map((s) => [`lit glyph on ${s}`, c('n1'), c(s)]))
   })

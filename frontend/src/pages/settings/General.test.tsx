@@ -16,7 +16,7 @@ const open = () => renderAt(<General />, '/settings/general')
 
 test('the nav has a General entry, first among the settings pages', () => {
   expect(NAV).toContainEqual({ path: '/settings/general', label: 'General', section: 'Settings' })
-  expect(NAV.find((n) => n.section === 'Settings')).toEqual({ path: '/settings/general', label: 'General', section: 'Settings' })
+  expect(NAV.find((n) => n.section === 'Settings' && n.path !== '/settings')).toEqual({ path: '/settings/general', label: 'General', section: 'Settings' })
 })
 
 test('the stored time zone is shown', async () => {

@@ -7,7 +7,8 @@ button svg { width: 16px; height: 16px; flex: none; }
 /* The page header is a short band in the deck's colours; what sits on it is styled by `.on-deck` (blocks.css). */
 .page-header {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-6); margin-bottom: 26px; padding: 30px 34px;
-  border-radius: 28px; background: var(--s2) var(--band); box-shadow: var(--shadow-1);
+  border-radius: 28px; box-shadow: var(--shadow-1);
+  background: var(--band); background-color: var(--s2); /* two declarations: --band has two layers, and a colour before it would void both */
 }
 .page-header > div:first-child { flex: 1 1 300px; min-width: 0; }
 .page-header h1 { margin: 0; overflow-wrap: anywhere; }
@@ -214,7 +215,7 @@ dialog.wide { width: min(92vw, 640px); max-height: 88vh; overflow: auto; }
 .auth-page { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-4); }
 .auth-card { width: 100%; max-width: 420px; padding: 38px 34px; border-radius: 28px; background: var(--glass-3); box-shadow: var(--shadow-2), var(--ring); }
 .auth-card .brand { width: 100%; justify-content: center; margin-bottom: var(--sp-5); }
-.auth-card h1 { text-align: center; font-size: 28px; margin-bottom: var(--sp-1); }
+.auth-card h1 { text-align: center; font-size: var(--fs-xl); margin-bottom: var(--sp-1); }
 .auth-card .lead { text-align: center; margin: 0 0 var(--sp-4); }
 .app-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 0 var(--sp-4); }
 .summary { margin: var(--sp-2) 0 var(--sp-4); border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--glass-1); overflow: hidden; }

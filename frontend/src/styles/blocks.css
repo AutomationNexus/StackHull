@@ -8,7 +8,7 @@
 .on-deck a:not(.btn, dialog *, .popover *) { color: #ffffff; text-decoration-color: rgba(255, 255, 255, 0.6); }
 .on-deck p a:not(.btn, dialog *, .popover *) { text-decoration: underline; text-underline-offset: 3px; }
 .on-deck :is(button, a.btn):not(dialog *, .popover *) { color: #ffffff; background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.3); }
-.on-deck :is(button, a.btn):not(dialog *, .popover *):hover:not(:disabled) { background: rgba(255, 255, 255, 0.25); }
+.on-deck :is(button, a.btn):not(dialog *, .popover *):hover:not(:disabled) { background: rgba(5, 8, 24, 0.3); border-color: rgba(255, 255, 255, 0.6); } /* darker, not lighter: white text stays readable on every palette */
 .on-deck .btn-ghost:not(dialog *, .popover *) { background: transparent; border-color: transparent; }
 .on-deck .btn-ghost:not(dialog *, .popover *):hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 .on-deck :is(.btn-primary, a.btn-primary, button[type="submit"]):not(dialog *, .popover *),
@@ -160,4 +160,5 @@ details.disclosure { margin: 0; border-radius: var(--r-card); background: var(--
   .status-hero { grid-template-columns: minmax(0, 1fr); padding: 26px 22px; border-radius: 26px; }
   .status-hero-facts dd { font-size: 21px; }
   .page-header { padding: 22px; border-radius: 24px; }
+  .panel-text { padding-inline: var(--sp-4); }
 }

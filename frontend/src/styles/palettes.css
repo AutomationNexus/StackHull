@@ -159,7 +159,7 @@
 :root, [data-theme] {
   --brass: linear-gradient(120deg, var(--b1), var(--b2));
   --deck: linear-gradient(180deg, var(--s1), var(--s2));
-  --band: radial-gradient(230px 115px at calc(100% - 190px) calc(100% + 15px), color-mix(in srgb, var(--n2) 34%, transparent), transparent),
+  --band: radial-gradient(230px 115px at calc(100% - 190px) calc(100% + 15px), color-mix(in srgb, var(--n2) 20%, transparent), transparent),
     linear-gradient(100deg, var(--s1), var(--s2) 55%, var(--s3));
   --ring: inset 0 0 0 1px var(--edge);
 }

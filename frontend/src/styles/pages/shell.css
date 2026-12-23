@@ -42,7 +42,7 @@
   padding: 0; border: 0; border-radius: 14px; color: #ffffff; background: rgba(255, 255, 255, 0.13); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap;
   transition: background var(--motion);
 }
-.deck :is(.btn-icon, .jobs):not(.popover *, dialog *):hover:not(:disabled) { color: #ffffff; background: rgba(255, 255, 255, 0.24); text-decoration: none; }
+.deck :is(.btn-icon, .jobs):not(.popover *, dialog *):hover:not(:disabled) { color: #ffffff; background: rgba(5, 8, 24, 0.3); text-decoration: none; }
 .deck :is(.btn-icon, .jobs) svg { width: 19px; height: 19px; flex: none; }
 .deck .jobs:has(> span) { padding: 0 14px; }
 .jobs-stopped { padding: 2px 8px; border-radius: var(--r-pill); color: #ffffff; background: #c42f3b; font-size: 11px; font-weight: var(--fw-bold); }
