@@ -64,7 +64,7 @@ test('a refusal is shown at the field the API names', async () => {
   open(res({ code: 'validation_error', message: 'invalid dns settings',
     detail: { errors: [{ loc: ['body', 'report_address'], msg: 'report_address must look like an address', type: 'value_error' }] } }, 422))
   await screen.findByLabelText('Mail report address')
-  type('Mail report address', 'nobody')
+  type('Mail report address', 'nobody@nowhere')
   save()
   await vi.waitFor(() => expect(screen.getByLabelText('Mail report address')).toHaveAccessibleDescription(/must look like an address/))
   expect(screen.queryByText('Saved.')).toBeNull()
@@ -75,4 +75,15 @@ test('a failed read says why and shows no form', async () => {
   renderInDataRouter(<DnsSettings />)
   expect(await screen.findByRole('alert')).toHaveTextContent('dns settings down')
   expect(screen.queryByRole('checkbox', { name: 'LAN rewrites' })).toBeNull()
+})
+
+test('text that is no mail address is refused in the browser: Advanced opens on the field and nothing is sent', async () => {
+  const f = open()
+  const field = await screen.findByLabelText('Mail report address')
+  const advanced = field.closest('details')!
+  type('Mail report address', 'nobody')
+  advanced.open = false
+  save()
+  expect(advanced.open).toBe(true)
+  expect(sentCount(f, PUT)).toBe(0)
 })

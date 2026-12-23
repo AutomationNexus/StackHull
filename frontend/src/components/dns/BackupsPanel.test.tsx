@@ -15,7 +15,8 @@ afterEach(() => vi.unstubAllGlobals())
 test('no backups says so instead of an empty table', async () => {
   stubFetch({ 'GET /api/dns/backups': res([]) })
   render(<BackupsPanel onChanged={vi.fn()} />)
-  expect(await screen.findByText('No backups yet. One is taken before every write.')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'No backups yet' })).toBeInTheDocument()
+  expect(screen.getByText('One is taken before every write.')).toBeInTheDocument()
   expect(screen.queryByRole('table')).toBeNull()
 })
 

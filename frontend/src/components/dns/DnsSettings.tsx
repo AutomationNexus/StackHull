@@ -89,7 +89,7 @@ function DnsForm({ settings }: { settings: Settings }) {
             <Input inputMode="numeric" value={v.ttl} onChange={(e) => form.set('ttl', e.target.value)} />
           </SettingRow>
           <SettingRow label="Mail report address" id="dns-report" {...form.row('report_address')}
-            help="Other mail servers send their DMARC and TLS reports here. Empty: the address StackHull picks itself.">
+            help="Other mail servers send their DMARC and TLS reports here. Empty: postmaster at your domain.">
             <Input type="email" value={v.report_address} placeholder="postmaster@example.com" onChange={(e) => form.set('report_address', e.target.value)} />
           </SettingRow>
           <SettingRow label="Mail encryption policy (MTA-STS)" id="dns-mta-sts" {...form.row('mta_sts_mode')}

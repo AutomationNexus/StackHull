@@ -22,7 +22,7 @@ test('the mode, the last run and the token state are said in words; Run now is e
   expect(screen.getByText(/Last run: never/)).toBeInTheDocument()
   expect(screen.getByText('not stored')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled()
-  expect(screen.getByRole('link', { name: /Set the Cloudflare token in Domain & certs/ })).toHaveAttribute('href', '/settings/domain')
+  expect(screen.getByRole('link', { name: /Set the Cloudflare token in Certificates/ })).toHaveAttribute('href', '/settings/certificates#cloudflare-token')
 })
 
 test('switching to Auto asks first, and confirming sends the mode and reloads', async () => {
