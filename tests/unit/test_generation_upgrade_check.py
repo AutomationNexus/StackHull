@@ -33,7 +33,7 @@ def test_generation_zero_stalwart_is_ok_with_the_upgrade_notice(tmp_path):
     r = gc.check_generation_upgrade(_ctx(db))
     assert r.status == "ok"  # a supported state is never a warning
     assert "stalwart: generation 0 installed" in r.summary
-    assert "upgrade to Stalwart 1.2.x available: hull app upgrade stalwart" in r.summary
+    assert "upgrade to Stalwart 1.3.x available: hull app upgrade stalwart" in r.summary
     assert r.data["apps"]["stalwart"] == {"installed": 0, "newest": 1}
 
 

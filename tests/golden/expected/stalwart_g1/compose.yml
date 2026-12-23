@@ -15,10 +15,10 @@ services:
       io.stackhull.app: stalwart
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:f853768cc27699f55767848732f69c822d4aa3319fbf9371769300b4008d1340
+      io.stackhull.render-hash: sha256:17c38009d27aed41737aa49b3e428c66263afdc195c6a8c4c78a59dc1d28cf6e
       io.stackhull.rev: '1'
       io.stackhull.service: stalwart
-      io.stackhull.tag: v1.2.4
+      io.stackhull.tag: v1.3.2
     logging:
       driver: json-file
       options:

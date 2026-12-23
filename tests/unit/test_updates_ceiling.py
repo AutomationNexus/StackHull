@@ -244,11 +244,11 @@ def test_a_skipped_validated_offer_does_not_hide_the_untested_one(rt):  # noqa: 
 
 def test_incident_replay_with_the_real_stalwart_g1_manifest(rt):  # noqa: F811  (349b test 2: the bundled ceiling)
     reg = vc.Registry.load().get_generation("stalwart", 1).containers.main
-    assert reg.update.ceiling == "1.2"  # 349b writes the ceiling; the 1.2 pin sits inside it
+    assert reg.update.ceiling == "1.3"  # 349b writes the ceiling; the 1.3 pin sits inside it
     deploy(rt, "a", reg, tag="v1.1.1", repo=reg.image)
-    check.check_app(rt, "a", client=FakeClient({reg.image: ["v1.1.1", "v1.2.3", "v1.3.0", "v2.0.0"]}))
+    check.check_app(rt, "a", client=FakeClient({reg.image: ["v1.1.1", "v1.3.2", "v1.4.0", "v2.0.0"]}))
     r = row(rt)
-    assert (r["available_tag"], r["untested_tag"]) == ("v1.2.3", "v1.3.0")  # validated offer + untested line
+    assert (r["available_tag"], r["untested_tag"]) == ("v1.3.2", "v1.4.0")  # validated offer + untested line
     assert r["blocked_reason"].startswith("2.0.0+")  # v2.0.0 is the known break
 
 

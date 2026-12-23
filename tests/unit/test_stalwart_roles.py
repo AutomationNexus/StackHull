@@ -35,8 +35,9 @@ def test_a_text_that_is_not_a_release_does_not_parse(text):
         ((1, 2, 3), (1, 2, 0)),
         ((1, 2, 4), (1, 2, 4)),
         ((1, 2, 9), (1, 2, 4)),
-        ((1, 3, 0), (1, 2, 4)),
-        (None, (1, 2, 4)),  # a tag that cannot be read is judged against the newest known step
+        ((1, 3, 0), (1, 3, 0)),
+        ((1, 3, 2), (1, 3, 0)),
+        (None, (1, 3, 0)),  # a tag that cannot be read is judged against the newest known step
     ],
 )
 def test_the_newest_step_a_release_needs(running, step):
@@ -49,6 +50,7 @@ def test_the_first_step_keeps_the_text_an_older_stackhull_wrote():
     assert roles.marker_for((1, 2, 3)) == "1.2"
     assert roles.marker_for((1, 2, 4)) == "1.2.4"
     assert roles.marker_for((1, 2, 7)) == "1.2.4"
+    assert roles.marker_for((1, 3, 2)) == "1.3.0"
     assert roles.marker_for(None) is None  # an unreadable tag is never recorded as the newest step
     assert roles.marker_for((1, 1, 1)) == "1.2"  # nothing is due below 1.2: the marker still names the first step
 
@@ -62,7 +64,9 @@ def test_the_first_step_keeps_the_text_an_older_stackhull_wrote():
         ("1.2.4", (1, 2, 4), True),
         ("1.2.4", (1, 2, 5), True),
         ("1.2.4", (1, 2, 3), True),  # a rolled-back host is not behind
-        ("v1.2.4", (1, 3, 0), True),
+        ("v1.2.4", (1, 3, 0), False),  # 1.3.0 added permissions after it
+        ("1.2", (1, 3, 2), False),
+        ("1.3.0", (1, 3, 2), True),
         ("1.1", (1, 2, 0), False),
         ("garbage", (1, 2, 3), False),
         ("", (1, 2, 3), False),

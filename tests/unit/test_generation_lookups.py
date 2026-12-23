@@ -58,12 +58,12 @@ def test_update_source_and_policy_read_the_installed_generation(rt):
     ref = {"repo": "x/y", "tag": "t", "v1": True}
     assert update_policy.update_source(rt, "stalwart", "main", ref) == ("stalwartlabs/stalwart", "v0.15.5")
     set_generation(rt.db, "stalwart", 1)
-    assert update_policy.update_source(rt, "stalwart", "main", ref) == ("stalwartlabs/stalwart", "v1.2.4")
+    assert update_policy.update_source(rt, "stalwart", "main", ref) == ("stalwartlabs/stalwart", "v1.3.2")
 
 
 def test_the_floating_tag_check_reads_the_installed_generation(rt):
     set_generation(rt.db, "stalwart", 1)
-    assert apply.manifest_for(rt, "stalwart").containers.main.tag == "v1.2.4"
-    assert check.manifest_for(rt, "stalwart").containers.main.tag == "v1.2.4"
+    assert apply.manifest_for(rt, "stalwart").containers.main.tag == "v1.3.2"
+    assert check.manifest_for(rt, "stalwart").containers.main.tag == "v1.3.2"
     assert apply.floating_tag(rt, "stalwart", "main", "latest")
-    assert not apply.floating_tag(rt, "stalwart", "main", "v1.2.4")
+    assert not apply.floating_tag(rt, "stalwart", "main", "v1.3.2")

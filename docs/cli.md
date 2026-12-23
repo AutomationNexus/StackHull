@@ -160,7 +160,7 @@ See [certificates.md](certificates.md).
 | `hull app upgrade <app> --confirm "upgrade <app>"` | Run the one-way upgrade (snapshot first); the phrase is typed, `--yes` is refused; follows the job |
 | `hull app upgrade <app> --rollback [--confirm "roll back <app>"]` | Roll the newest upgrade back (until finalized); prints the app's warning first |
 | `hull app upgrade <app> --finalize [--confirm "finalize <app>"]` | Release the pre-upgrade snapshot: no rollback after it (asks y/N on a terminal; off one, the phrase is required) |
-| `hull stalwart exchange status\|enable\|disable` | Stalwart 1.2 Exchange (ActiveSync) service on or off; `status` also says whether the role permissions are current |
+| `hull stalwart exchange status\|enable\|disable` | Stalwart Exchange (ActiveSync) service on or off (Stalwart 1.2 or later); `status` also says whether the role permissions are current |
 | `hull stalwart upgrade [same flags]` | Alias for `hull app upgrade stalwart`; without a flag it still means the upgrade (it needs the phrase) |
 
 See [apps.md](apps.md#app-generations-and-the-one-way-upgrade).

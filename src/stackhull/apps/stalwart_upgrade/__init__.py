@@ -1,4 +1,4 @@
-"""The Stalwart generation upgrade: Stalwart 0.15.5 -> 0.16.27 (on a copy) -> 1.2.x.
+"""The Stalwart generation upgrade: Stalwart 0.15.5 -> 0.16.27 (on a copy) -> 1.3.x.
 
 ``preflight`` refuses without mutating anything; ``steps`` holds the phases P1-P5 and the rollback; ``job`` runs
 them and ``provider`` registers the hop (stalwart, 0 -> 1) with the ``app.generation_upgrade`` kind (the old
