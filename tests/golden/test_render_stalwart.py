@@ -116,4 +116,4 @@ def test_generation_1_has_its_own_mounts_no_fallback_hash_and_the_image_user():
     assert "/etc/stalwart" in text and "/var/lib/stalwart" in text and "/opt/stalwart" not in text
     assert "g1/etc" in text and "g1/data" in text
     assert "CS_FALLBACK_ADMIN_HASH" not in text and "user:" not in text  # the image's own user (2000)
-    assert "stalwartlabs/stalwart" in text and "v1.2.4" in text
+    assert "stalwartlabs/stalwart" in text and "v1.3.2" in text
