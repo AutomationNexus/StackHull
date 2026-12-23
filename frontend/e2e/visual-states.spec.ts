@@ -128,10 +128,10 @@ test('@fake-only visual: the attention panel holds its height from loading to a 
   expectNoFailures(failures)
 })
 
-// The longest rail badge. The seeded count is 2, one digit; here the answer has 120 urgent items, so the
-// badge reads "99+" on the 56 px rail. It must stay inside the rail (nothing clipped), and axe must pass with it,
-// in both themes, at 1024 px.
-test('@fake-only visual: the rail badge with a count of 99+', async ({ page }, info) => {
+// The longest count. The seeded count is 2, one digit; here the answer has 120 urgent items, so the badge reads "99+"
+// where the menu is tightest, at 1024 px. It must stay inside the bar (nothing clipped), and axe must pass with it,
+// in both themes.
+test('@fake-only visual: the menu with a count of 99+', async ({ page }, info) => {
   test.setTimeout(120_000) // two axe scans at 1024 plus the invariants
   const items = Array.from({ length: 120 }, (_, i) => ({
     id: `job.failed:${i}`, kind: 'job.failed', severity: 'warning', title: `Item ${i + 1}`, detail: 'Needs a look.',
@@ -142,20 +142,57 @@ test('@fake-only visual: the rail badge with a count of 99+', async ({ page }, i
   await page.setViewportSize({ width: 1024, height: 900 })
   await page.goto('/')
   await settle(page)
-  const badge = page.locator('.sidenav .nav-badge')
+  const badge = page.locator('.deck > .mainmenu .nav-badge')
   await expect(badge).toHaveText('99+')
   await expect(page.getByRole('link', { name: 'Needs attention, 99+ need attention' })).toBeVisible()
   const failures: string[] = []
   for (const theme of THEMES) {
     await setTheme(page, theme)
-    const [pill, rail] = await Promise.all([badge.boundingBox(), page.locator('.sidenav').boundingBox()])
-    if (!pill || !rail) throw new Error('the rail badge or the rail has no box')
-    if (pill.x < rail.x || pill.x + pill.width > rail.x + rail.width) {
-      failures.push(`${theme}: the badge (${pill.x}..${pill.x + pill.width}) leaves the rail (${rail.x}..${rail.x + rail.width})`)
+    const [pill, bar] = await Promise.all([badge.boundingBox(), page.locator('.deck').boundingBox()])
+    if (!pill || !bar) throw new Error('the badge or the bar has no box')
+    if (pill.x < bar.x || pill.x + pill.width > bar.x + bar.width || pill.y < bar.y) {
+      failures.push(`${theme}: the badge (${pill.x}..${pill.x + pill.width}, top ${pill.y}) leaves the bar (${bar.x}..${bar.x + bar.width}, top ${bar.y})`)
     }
     failures.push(...(await invariants(page, 1024)).map((f) => `99+ ${theme}: ${f}`))
     failures.push(...(await axe(page)).map((f) => `99+ ${theme}: ${f}`))
-    await info.attach(`rail-badge-99-${theme}.png`, { body: await page.locator('.sidenav').screenshot(), contentType: 'image/png' })
+    await info.attach(`menu-badge-99-${theme}.png`, { body: await page.locator('.deck').screenshot(), contentType: 'image/png' })
+  }
+  expectNoFailures(failures)
+})
+
+// What the routes do not open: the drawer, the account menu, the Colours dialog and the results of the settings search.
+test('@fake-only visual: the shell opened up', async ({ page }, info) => {
+  test.setTimeout(240_000) // two axe scans for each of four states
+  const failures: string[] = []
+  const scan = async (name: string, width: number) => {
+    await page.mouse.move(0, 0)
+    const scroll = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+    if (scroll[0] > scroll[1]) failures.push(`${name}: scrolls sideways (${scroll.join(' > ')})`)
+    await info.attach(`${name}-${width}.png`, { body: await page.screenshot(), contentType: 'image/png' })
+    failures.push(...(await axe(page)).map((f) => `${name} ${width}: ${f}`))
+  }
+  await page.goto('/settings')
+  await settle(page)
+  for (const theme of THEMES) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await setTheme(page, theme)
+      if (width === 390) {
+        await page.getByRole('button', { name: /^Menu/ }).click()
+        await scan(`drawer-${theme}`, width)
+        await page.keyboard.press('Escape')
+      }
+      await page.getByRole('button', { name: /^Account: / }).click()
+      await scan(`account-${theme}`, width)
+      await page.getByRole('button', { name: 'Colours' }).click()
+      await expect(page.getByRole('dialog', { name: 'Colours' })).toBeVisible()
+      await scan(`colours-${theme}`, width)
+      await page.getByRole('button', { name: 'Done' }).click()
+      await page.getByRole('searchbox', { name: 'Search settings' }).fill('port')
+      await expect(page.getByRole('region', { name: 'Search results' }).getByRole('link').first()).toBeVisible()
+      await scan(`settings-search-${theme}`, width)
+      await page.getByRole('searchbox', { name: 'Search settings' }).fill('')
+    }
   }
   expectNoFailures(failures)
 })
