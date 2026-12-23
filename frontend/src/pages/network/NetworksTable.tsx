@@ -45,7 +45,7 @@ export function NetworksTable({ networks, host }: { networks: MapNetwork[]; host
     <Panel title="Networks" description="Each network with the apps that live on it and the apps that only visit.">
       {networks.length === 0
         ? <EmptyState title="No networks are set up yet.">Finish the <Link to="/">Setup checklist</Link> on the dashboard first.</EmptyState>
-        : <Table label="Networks" columns={COLUMNS} rows={networks} rowKey={(n) => n.name} />}
+        : <Table label="Networks and their apps" columns={COLUMNS} rows={networks} rowKey={(n) => n.name} />}
       <HostLine host={host} />
     </Panel>
   )

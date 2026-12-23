@@ -26,7 +26,7 @@ export function GrantsPanel({ grants }: { grants: Grant[] }) {
     <Panel title="Timed access grants" description="Which tool may reach which app for now, and until when.">
       {grants.length === 0
         ? <EmptyState title="No active grants.">A grant lets a tool reach an app&apos;s network for a set time.</EmptyState>
-        : <Table label="Timed access grants" columns={COLUMNS} rows={grants} rowKey={(g) => String(g.id)} />}
+        : <Table label="Access grants" columns={COLUMNS} rows={grants} rowKey={(g) => String(g.id)} />}
       <p className="netmap-foot"><Link to="/settings/network">Create or revoke grants on Networks &amp; ports</Link></p>
     </Panel>
   )
