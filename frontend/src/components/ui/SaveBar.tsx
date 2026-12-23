@@ -58,7 +58,7 @@ export function SettingsForm({ form, label, children }: { form: SettingsFormStat
     // The browser can't point at a field inside a closed <details>; open it first, then let the browser speak.
     const wrong = ref.current?.querySelector<HTMLInputElement>('input:invalid, select:invalid, textarea:invalid')
     if (wrong) {
-      if (wrong.id) reveal(wrong.id)
+      reveal(wrong)
       wrong.reportValidity()
       return
     }

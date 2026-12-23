@@ -149,3 +149,22 @@ test('closing the tab asks only while there are edits', async () => {
   await userEvent.type(screen.getByLabelText('Time zone'), '+1')
   expect(leave()).toBe(true)
 })
+
+test('a refused field without an id is found in its closed part too', async () => {
+  function Plain() {
+    const [saved] = useState({ port: '80' })
+    const form = useSettingsForm({ saved, sections: [{ id: 'b', label: 'Basics', keys: ['port'], save: async () => {} }] })
+    return (
+      <SettingsForm form={form}>
+        <details open><summary>More</summary><input aria-label="Port" required value={form.values.port} onChange={(e) => form.set('port', e.target.value)} /></details>
+      </SettingsForm>
+    )
+  }
+  renderInDataRouter(<Plain />)
+  await userEvent.clear(screen.getByLabelText('Port'))
+  const part = screen.getByText('More').closest('details')!
+  part.open = false
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(part.open).toBe(true)
+  expect(screen.getByLabelText('Port')).toHaveFocus()
+})
