@@ -7,7 +7,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { EmptyState } from '../ui/EmptyState'
 import { Field, Input, Select, Toggle } from '../ui/Field'
 import { Panel } from '../ui/Panel'
-import { useModal } from '../useModal'
+import { modalProps, useModal } from '../useModal'
 import type { Manual } from './types'
 import { fromSuffix } from './v6'
 
@@ -117,7 +117,7 @@ function ManualForm({ row, hostV6, onSaved, onCancel }: { row: Manual | null; ho
   }
   const title = row ? `Edit ${row.name}` : 'Add manual record'
   return (
-    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onCancel}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(busy, onCancel)}>
     <h2 id={id}>{title}</h2>
     <form aria-label={title} onSubmit={(e) => { e.preventDefault(); void save() }}>
       <Field label="Name" id="dns-name" help="@ is the apex" error={fields.name}>
@@ -159,7 +159,7 @@ function ManualForm({ row, hostV6, onSaved, onCancel }: { row: Manual | null; ho
       <Toggle label="Enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
       {error && <p role="alert">{error}</p>}
       <div className="actions">
-        <Button onClick={onCancel}>Cancel</Button>
+        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
         <Button type="submit" variant="primary" busy={busy}>Save</Button>
       </div>
     </form>

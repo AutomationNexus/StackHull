@@ -14,7 +14,7 @@ import { AppFolders, type AppFolder } from './storage/AppFolders'
 import { Badge } from './ui/Badge'
 import { Button } from './ui/Button'
 import { Disclosure } from './ui/Disclosure'
-import { useModal } from './useModal'
+import { modalProps, useModal } from './useModal'
 
 type Preview = Schemas['InstallPreview']
 type Row = Record<string, unknown>
@@ -148,7 +148,7 @@ export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Pr
   }
 
   return (
-    <dialog ref={ref} className="wide app-dialog install-dialog" aria-label="Install summary" onCancel={onClose}>
+    <dialog ref={ref} className="wide app-dialog install-dialog" aria-label="Install summary" {...modalProps(busy, onClose)}>
       <form onSubmit={submit}>
         <header className="dlg-head">
           <AppIcon id={preview.app} name={name} hasIcon={hasIcon} />
@@ -246,7 +246,7 @@ export function InstallDialog({ preview, name, hasIcon, onClose, onStarted }: Pr
         {error && <p role="alert" className="dlg-error">{error}</p>}
         <div className="actions dlg-foot">
           <span className="muted">You can change its settings later.</span>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={blocked || stuck}
             aria-describedby={blocked ? reason : stuck ? edgeReason : undefined}>
             Confirm install

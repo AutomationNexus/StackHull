@@ -1,6 +1,6 @@
 import { useId, type FormEvent, type ReactNode } from 'react'
 import { Button } from '../ui/Button'
-import { useModal } from '../useModal'
+import { modalProps, useModal } from '../useModal'
 
 /**
  * Add or edit one item: a form of its own in a dialog. Both the dialog and the form carry the title. The caller owns the
@@ -28,14 +28,14 @@ export function FormDialog({ title, description, submitLabel, submitDisabled, bu
     if (!busy) onSubmit()
   }
   return (
-    <dialog ref={ref} className={wide ? 'wide app-dialog' : 'app-dialog'} aria-labelledby={id} onCancel={onCancel}>
+    <dialog ref={ref} className={wide ? 'wide app-dialog' : 'app-dialog'} aria-labelledby={id} {...modalProps(busy, onCancel)}>
       <h2 id={id}>{title}</h2>
       {description != null && <p>{description}</p>}
       <form aria-labelledby={id} onSubmit={submit}>
         {children}
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          <Button onClick={onCancel}>Cancel</Button>
+          <Button onClick={onCancel} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={submitDisabled}>{submitLabel}</Button>
         </div>
       </form>

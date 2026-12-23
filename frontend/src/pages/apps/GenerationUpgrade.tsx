@@ -3,7 +3,7 @@
    roll back, finalize). Upgrade, rollback and finalize are sensitive: the client asks for the re-auth. The queued
    job is followed by the caller (JobView). Hidden when there is no hop and no run, or when the read fails. */
 import { useEffect, useRef, useState } from 'react'
-import { useModal } from '../../components/useModal'
+import { modalProps, useModal } from '../../components/useModal'
 import { api, ApiError, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
@@ -68,11 +68,11 @@ function RunView({ run, running, onAsk }: { run: Run; running: boolean; onAsk: (
 function FinalizeDialog({ busy, onConfirm, onCancel }: { busy: boolean; onConfirm: () => void; onCancel: () => void }) {
   const ref = useModal()
   return (
-    <dialog ref={ref} className="wide app-dialog" aria-modal="true" aria-label="Finalize?" onCancel={onCancel}>
+    <dialog ref={ref} className="wide app-dialog" aria-modal="true" aria-label="Finalize?" {...modalProps(busy, onCancel)}>
       <h2>Finalize the upgrade?</h2>
       <p>Finalize releases the pre-upgrade snapshot, no rollback after this.</p>
       <div className="actions">
-        <Button autoFocus onClick={onCancel}>Keep</Button>
+        <Button autoFocus onClick={onCancel} disabled={busy}>Keep</Button>
         <Button variant="danger" busy={busy} disabled={busy} onClick={onConfirm}>Confirm finalize</Button>
       </div>
     </dialog>

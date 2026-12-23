@@ -12,7 +12,7 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import { Table } from '../../components/ui/Table'
 import { fieldErrors } from '../../components/updates/digest'
-import { useModal } from '../../components/useModal'
+import { modalProps, useModal } from '../../components/useModal'
 import { downloadText } from '../../lib/download'
 
 type Route = Schemas['ExternalRouteOut']
@@ -356,7 +356,7 @@ function RouteForm({ route, onSaved, onCancel }: { route: Route | null; onSaved:
   }
   const title = route ? `Edit ${route.host}` : 'Add route'
   return (
-    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onCancel}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(busy, onCancel)}>
       <h2 id={id}>{title}</h2>
       <form aria-label={title} onSubmit={(e) => { e.preventDefault(); void save() }}>
         <Field label="Host label" id="route-host" help="The part before your domain: nas serves nas.example.com" error={fields.host}>
@@ -375,7 +375,7 @@ function RouteForm({ route, onSaved, onCancel }: { route: Route | null; onSaved:
         {auth === 'none' && <Alert tone="warn">Anyone on the internet can open this route. A route without the StackHull login needs you to confirm your password.</Alert>}
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          <Button onClick={onCancel}>Cancel</Button>
+          <Button onClick={onCancel} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="primary" busy={busy}>Save</Button>
         </div>
       </form>

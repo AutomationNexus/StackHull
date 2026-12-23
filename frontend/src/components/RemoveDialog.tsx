@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describeError, post, type Schemas } from '../api/client'
 import { Button } from './ui/Button'
-import { useModal } from './useModal'
+import { modalProps, useModal } from './useModal'
 
 type Ref = { kind?: string; id?: string; name?: string }
 type Link = { link_id?: number; consumer?: string; provider?: string; capability?: string; managed_refs?: Ref[] }
@@ -32,7 +32,7 @@ export function RemoveDialog({ preview, name, onClose, onStarted }: {
   }
 
   return (
-    <dialog ref={ref} className="wide app-dialog" aria-label="Remove summary" onCancel={onClose}>
+    <dialog ref={ref} className="wide app-dialog" aria-label="Remove summary" {...modalProps(busy, onClose)}>
       <h2>{`Remove ${name}`}</h2>
       <ul>{preview.lines.map((l) => <li key={l}>{l}</li>)}</ul>
       {preview.required_by.length > 0 && <p role="alert">Required by: {preview.required_by.join(', ')}</p>}
@@ -54,7 +54,7 @@ export function RemoveDialog({ preview, name, onClose, onStarted }: {
 
       {error && <p role="alert">{error}</p>}
       <div className="actions">
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose} disabled={busy}>Cancel</Button>
         <Button variant="danger" busy={busy} onClick={() => void confirm()}>Confirm remove</Button>
       </div>
     </dialog>

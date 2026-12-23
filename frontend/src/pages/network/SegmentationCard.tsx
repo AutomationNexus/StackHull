@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { Link } from 'react-router'
 import { post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
@@ -7,7 +7,7 @@ import { Alert } from '../../components/ui/Alert'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Panel } from '../../components/ui/Panel'
-import { useModal } from '../../components/useModal'
+import { modalProps, useModal } from '../../components/useModal'
 import { appPath, phaseTone, retryState, statusCounts, statusTone, statusWord, type MapSegmentation } from './model'
 
 const LISTED = 10
@@ -21,14 +21,14 @@ function RetryDialog({ count, busy, onConfirm, onClose }: { count: number; busy:
   const ref = useModal()
   const title = useId()
   return (
-    <dialog ref={ref} className="app-dialog" aria-labelledby={title} onCancel={onClose}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={title} {...modalProps(busy, onClose)}>
       <h2 id={title}>Retry the network migration?</h2>
       <p>
         {`Runs the migration again for the ${plural(count, 'app', 'apps')} that did not move. `}
         Apps that move are redeployed one at a time and restart briefly.
       </p>
       <div className="actions">
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose} disabled={busy}>Cancel</Button>
         <Button variant="primary" busy={busy} onClick={onConfirm}>Retry migration</Button>
       </div>
     </dialog>
@@ -41,17 +41,9 @@ export function SegmentationCard({ seg, onReload }: { seg: MapSegmentation; onRe
   const [asking, setAsking] = useState(false)
   const [jobId, setJobId] = useState<number | null>(null)
   const action = useAction()
-  const retryBox = useRef<HTMLDivElement>(null)
   const retry = retryState(seg)
   const left = seg.apps.filter((a) => a.status !== 'segmented')
   const busy = action.pending || jobId !== null
-
-  // The dialog is unmounted, not closed, so the browser has no element to hand focus back to: do it here.
-  const wasAsking = useRef(false)
-  useEffect(() => {
-    if (wasAsking.current && !asking) retryBox.current?.querySelector('button')?.focus()
-    wasAsking.current = asking
-  }, [asking])
 
   const confirm = () => {
     void action.run(async () => {
@@ -85,7 +77,7 @@ export function SegmentationCard({ seg, onReload }: { seg: MapSegmentation; onRe
         </ul>
       )}
       {action.error && <Alert tone="warn">{action.error}</Alert>}
-      <div className="netmap-retry" ref={retryBox}>
+      <div className="netmap-retry">
         {retry.show && (
           <Button variant="primary" disabled={!retry.enabled || busy} onClick={() => setAsking(true)}>Retry</Button>
         )}

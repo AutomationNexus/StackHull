@@ -3,7 +3,7 @@ import { api, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { JobView } from '../JobView'
-import { useModal } from '../useModal'
+import { modalProps, useModal } from '../useModal'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
@@ -101,6 +101,7 @@ function NetworkDialog({ extra, onApplied, onClose }: DialogProps & { extra: Ext
   const [d, setD] = useState<Draft>(extra ? Object.fromEntries(FIELDS.map(([k]) => [k, extra[k] ?? ''])) as Draft : blank())
   const [preview, setPreview] = useState<Preview | null>(null)
   const { error, pending, run } = useAction()
+  const applying = pending && preview !== null // a preview can be left, an apply can't
   const send = (apply: boolean) => {
     // a bridge has no parent interface: the server refuses one, so a value typed for another driver is left out
     const values = Object.entries(d).map(([k, v]) => [k, (k === 'parent' && driver === 'bridge') ? null : v.trim() || null])
@@ -109,7 +110,7 @@ function NetworkDialog({ extra, onApplied, onClose }: DialogProps & { extra: Ext
   }
   const edited = <A,>(apply: (value: A) => void) => (value: A) => { setPreview(null); apply(value) }
   return (
-    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onClose}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(applying, onClose)}>
       <h2 id={id}>{extra ? `Change ${extra.name}` : 'New network'}</h2>
       <form onSubmit={(ev) => { ev.preventDefault(); void run(async () => { setPreview(null); setPreview(await send(false)) }) }}>
         <SettingRow label="Extra network name" id="extra-name" locked={extra !== null} help={extra ? 'A network cannot be renamed.' : undefined}>
@@ -131,7 +132,7 @@ function NetworkDialog({ extra, onApplied, onClose }: DialogProps & { extra: Ext
         {error && <p role="alert">{error}</p>}
         {preview && <ChangePreview preview={preview} />}
         <div className="actions">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={applying}>Cancel</Button>
           <Button type="submit" variant={preview ? 'secondary' : 'primary'} busy={pending && !preview} disabled={!name.trim()}>Preview</Button>
           {preview && <Button variant="primary" busy={pending} onClick={() => void run(async () => onApplied(await send(true)))}>Apply</Button>}
         </div>
@@ -147,6 +148,7 @@ function DeleteDialog({ name, onApplied, onClose }: DialogProps & { name: string
   const [detach, setDetach] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
   const { error, pending, run } = useAction()
+  const applying = pending && preview !== null
   const send = useCallback((apply: boolean) =>
     api<Preview>(`/api/network/extra/${name}?detach=${detach}&apply=${apply}`, { method: 'DELETE' }), [name, detach])
   useEffect(() => {
@@ -155,13 +157,13 @@ function DeleteDialog({ name, onApplied, onClose }: DialogProps & { name: string
     return () => { gone = true }
   }, [run, send])
   return (
-    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onClose}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(applying, onClose)}>
       <h2 id={id}>{`Delete ${name}?`}</h2>
       <Toggle label="Detach attached apps when deleting" checked={detach} onChange={(ev) => { setPreview(null); setDetach(ev.target.checked) }} />
       {error && <p role="alert">{error}</p>}
       {preview && <ChangePreview preview={preview} />}
       <div className="actions">
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose} disabled={applying}>Cancel</Button>
         <Button variant="danger" busy={pending} disabled={!preview} onClick={() => void run(async () => onApplied(await send(true)))}>Apply</Button>
       </div>
     </dialog>

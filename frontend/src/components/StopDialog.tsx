@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ApiError, post, type Schemas } from '../api/client'
 import { Button } from './ui/Button'
-import { useModal } from './useModal'
+import { modalProps, useModal } from './useModal'
 
 export type LifecycleVerb = 'stop' | 'restart'
 
@@ -34,7 +34,7 @@ export function StopDialog({ appId, name, verb, dependents, onClose, onStarted }
   }
 
   return (
-    <dialog ref={ref} className="app-dialog" aria-label={`${HEADING[verb]} ${name}`} onCancel={onClose}>
+    <dialog ref={ref} className="app-dialog" aria-label={`${HEADING[verb]} ${name}`} {...modalProps(busy, onClose)}>
       <h2>{`${HEADING[verb]} ${name}`}</h2>
       {requiredBy.length === 0 && linkedBy.length === 0 && <p>{`${HEADING[verb]} ${name}?`}</p>}
       {requiredBy.length > 0 && <p>{`Needed by: ${requiredBy.join(', ')}`}</p>}
@@ -44,7 +44,7 @@ export function StopDialog({ appId, name, verb, dependents, onClose, onStarted }
       )}
       {error && <p role="alert">{error}</p>}
       <div className="actions">
-        <Button autoFocus onClick={onClose}>Cancel</Button>
+        <Button autoFocus onClick={onClose} disabled={busy}>Cancel</Button>
         <Button variant={verb === 'stop' ? 'danger' : 'primary'} busy={busy} onClick={() => void confirm()}>
           {`${HEADING[verb]} ${name}`}
         </Button>

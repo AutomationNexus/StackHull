@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { FormDialog } from './FormDialog'
@@ -28,4 +28,15 @@ test('while busy or not allowed, the button does nothing', () => {
   expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
   rerender(<FormDialog {...props} submitDisabled />)
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+})
+
+test('while its request runs, neither Cancel nor Escape leaves', () => {
+  const onCancel = vi.fn()
+  const { rerender } = render(<FormDialog {...props} busy onCancel={onCancel} />)
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  expect(fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))).toBe(false)
+  expect(onCancel).not.toHaveBeenCalled()
+  rerender(<FormDialog {...props} onCancel={onCancel} />)
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  expect(onCancel).toHaveBeenCalledTimes(1)
 })

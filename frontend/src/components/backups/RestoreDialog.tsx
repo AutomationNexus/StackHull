@@ -4,7 +4,7 @@ import { bytes } from '../../pages/system/format'
 import { Button } from '../ui/Button'
 import { Field, Input, Select } from '../ui/Field'
 import { fieldErrors } from '../updates/digest'
-import { useModal } from '../useModal'
+import { modalProps, useModal } from '../useModal'
 import { keyProblem } from './keyProblem'
 
 type Preview = Schemas['RestorePreview']
@@ -22,6 +22,7 @@ export function RestoreDialog({ set, onClose, onStarted }: {
   const [key, setKey] = useState('')
   const [needKey, setNeedKey] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [applying, setApplying] = useState(false) // a preview can be left, an apply can't
   const [message, setMessage] = useState<string | null>(null)
 
   async function call<T>(path: string): Promise<T | null> {
@@ -46,7 +47,9 @@ export function RestoreDialog({ set, onClose, onStarted }: {
   }
   const runPreview = async () => setPreview(await call<Preview>('preview'))
   const apply = async () => {
+    setApplying(true)
     const r = await call<Schemas['JobAccepted']>('apply')
+    setApplying(false)
     if (r) {
       setKey('')
       onStarted(r.job_id)
@@ -56,7 +59,7 @@ export function RestoreDialog({ set, onClose, onStarted }: {
 
   const needsKey = needKey && !key.trim()
   return (
-    <dialog ref={ref} className="wide app-dialog" aria-label={`Restore from ${set.id}`} onCancel={onClose}>
+    <dialog ref={ref} className="wide app-dialog" aria-label={`Restore from ${set.id}`} {...modalProps(applying, onClose)}>
       <h2>{`Restore from ${set.id}`}</h2>
       <p>Preview first: it checks the archive and shows what would change. Nothing is touched until you apply.</p>
       <Field label="App" id="restore-app">
@@ -88,7 +91,7 @@ export function RestoreDialog({ set, onClose, onStarted }: {
         </section>
       )}
       <div className="actions">
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose} disabled={applying}>Cancel</Button>
         <Button disabled={busy || !app || needsKey} onClick={() => void runPreview()}>Preview</Button>
         <Button variant="primary" disabled={busy || !preview?.sha256_ok || needsKey} onClick={() => void apply()}>Apply restore</Button>
       </div>

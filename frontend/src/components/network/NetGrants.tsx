@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
-import { useModal } from '../useModal'
+import { modalProps, useModal } from '../useModal'
 import { Button } from '../ui/Button'
 import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
@@ -110,7 +110,7 @@ function GrantDialog({ onDone, onClose }: { onDone: (g: Grant) => void; onClose:
     run(async () => onDone(await api<Grant>('/api/network/grants', { method: 'POST', body: { tool, app, minutes: Number(minutes) } })))
 
   return (
-    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onClose}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(pending, onClose)}>
       <h2 id={id}>Grant temporary access</h2>
       <form onSubmit={(ev) => { ev.preventDefault(); void grant() }}>
         <SettingRow label="Tool" id="grant-tool" help="The installed app that gets access.">
@@ -125,7 +125,7 @@ function GrantDialog({ onDone, onClose }: { onDone: (g: Grant) => void; onClose:
         </SettingRow>
         {(error ?? apps.error) && <p role="alert">{error ?? apps.error}</p>}
         <div className="actions">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={pending}>Cancel</Button>
           <Button type="submit" variant="primary" busy={pending} disabled={!tool || !app || invalid}>Grant access</Button>
         </div>
       </form>

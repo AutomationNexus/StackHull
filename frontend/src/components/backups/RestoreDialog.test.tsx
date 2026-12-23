@@ -3,7 +3,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Schemas } from '../../api/client'
-import { res, sent, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { RestoreDialog } from './RestoreDialog'
 
 const set = (over: Record<string, unknown> = {}) => ({ id: 'daily', apps: ['sonarr', 'radarr'], ...over } as unknown as Schemas['BackupOut'])
@@ -76,4 +76,20 @@ test('a wrong key says so and clears the field', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
   expect(await screen.findByText('That recovery key does not match this set.')).toBeInTheDocument()
   expect(key).toHaveValue('')
+})
+
+test('a running preview can be left, a restore that is being asked for can not', async () => {
+  const [look, apply] = [held(res(preview())), held(res({ job_id: 5 }))]
+  const f = stubFetch({ 'POST /api/backups/daily/restore/preview': look.route, 'POST /api/backups/daily/restore/apply': apply.route })
+  const onStarted = vi.fn()
+  render(<RestoreDialog set={set()} onClose={vi.fn()} onStarted={onStarted} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  await vi.waitFor(() => expect(sentCount(f, 'POST /api/backups/daily/restore/preview')).toBe(1))
+  await look.answer()
+  fireEvent.click(screen.getByRole('button', { name: 'Apply restore' }))
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await vi.waitFor(() => expect(sentCount(f, 'POST /api/backups/daily/restore/apply')).toBe(1))
+  await apply.answer()
+  expect(onStarted).toHaveBeenCalledWith(5)
 })

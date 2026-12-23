@@ -21,7 +21,7 @@ import { conflictLine, readConflicts } from './portConflicts'
 import { StackChecklist } from './StackChecklist'
 import { corePicks, warned } from './stackPicks'
 import { Button } from './ui/Button'
-import { useModal } from './useModal'
+import { modalProps, useModal } from './useModal'
 
 type Stack = Schemas['StackOut']
 
@@ -101,7 +101,7 @@ export function StackInstallDialog({ stack, onClose, onStarted, onConflict }: Pr
   }
 
   return (
-    <dialog ref={ref} className="wide app-dialog install-dialog stack-dialog" aria-label={`Install ${stack.title}`} onCancel={onClose}>
+    <dialog ref={ref} className="wide app-dialog install-dialog stack-dialog" aria-label={`Install ${stack.title}`} {...modalProps(busy, onClose)}>
       <form onSubmit={submit}>
         <header className="dlg-head">
           <div>
@@ -136,7 +136,7 @@ export function StackInstallDialog({ stack, onClose, onStarted, onConflict }: Pr
           </ul>
         )}
         <div className="actions dlg-foot">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={n === 0}>
             {`Install ${n} ${n === 1 ? 'app' : 'apps'}`}
           </Button>

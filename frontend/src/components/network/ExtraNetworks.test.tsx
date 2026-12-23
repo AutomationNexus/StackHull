@@ -3,7 +3,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Schemas } from '../../api/client'
-import { res, sent, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { ExtraNetworks } from './ExtraNetworks'
 
 const extra = (over: Record<string, unknown> = {}) => ({
@@ -109,4 +109,21 @@ test('the choice to detach works the removal preview out again before anything c
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
   await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(f.mock.calls.filter((c) => String(c[0]).includes('apply=true'))).toHaveLength(1)
+})
+
+test('a running preview can be left, a change that is being applied can not', async () => {
+  const [look, apply] = [held(res(preview())), held(res(preview({ job_id: null })))]
+  const f = stubFetch({ 'GET /api/network/extra': res({ extras: [extra()] }),
+    'DELETE /api/network/extra/media?detach=false&apply=false': look.route,
+    'DELETE /api/network/extra/media?detach=false&apply=true': apply.route })
+  render(<ExtraNetworks />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete media' }))
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  await vi.waitFor(() => expect(sentCount(f, 'DELETE /api/network/extra/media?detach=false&apply=false')).toBe(1))
+  await look.answer()
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await vi.waitFor(() => expect(sentCount(f, 'DELETE /api/network/extra/media?detach=false&apply=true')).toBe(1))
+  await apply.answer()
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })

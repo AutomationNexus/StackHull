@@ -17,7 +17,7 @@ import { InstallDialog } from '../../components/InstallDialog'
 import { JobView } from '../../components/JobView'
 import { StackInstallDialog } from '../../components/StackInstallDialog'
 import { StackPlanBanner } from '../../components/StackPlanBanner'
-import { useModal } from '../../components/useModal'
+import { modalProps, useModal } from '../../components/useModal'
 import { useStackPlan } from '../../components/useStackPlan'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -274,15 +274,15 @@ function Card({ icon, name, line, installed, badges, note, children }: {
 /** Delete a stored definition; a 409 (installed, or a job still running) shows the API's reason as it is. */
 function DeleteDialog({ id, onClose, onDeleted }: { id: string; onClose: () => void; onDeleted: () => void }) {
   const ref = useModal()
-  const { error, run } = useAction()
+  const { error, pending, run } = useAction()
   return (
-    <dialog ref={ref} aria-label="Delete custom app" onCancel={onClose}>
+    <dialog ref={ref} aria-label="Delete custom app" {...modalProps(pending, onClose)}>
       <h2>{`Delete ${id}`}</h2>
       <p>The definition and its secret values are deleted. The app's config folder is kept.</p>
       {error && <p role="alert">{error}</p>}
       <div className="actions">
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="danger"
+        <Button onClick={onClose} disabled={pending}>Cancel</Button>
+        <Button variant="danger" busy={pending}
           onClick={() => void run(async () => { await api(`/api/custom-apps/${id}`, { method: 'DELETE' }); onDeleted() })}>
           Confirm delete
         </Button>

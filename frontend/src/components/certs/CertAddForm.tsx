@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { api, describeError, post, type Schemas } from '../../api/client'
-import { useModal } from '../useModal'
+import { modalProps, useModal } from '../useModal'
 import { Button } from '../ui/Button'
 import { Input, Select, Toggle } from '../ui/Field'
 import { SettingRow } from '../ui/SettingRow'
@@ -58,7 +58,7 @@ export function CertAddForm({ onAdded, onClose }: {
   }
 
   return (
-    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onClose}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(busy, onClose)}>
       <h2 id={id}>New certificate</h2>
       <form aria-label="Add certificate" onSubmit={(e) => void submit(e)}>
         <SettingRow label="Name" id="cert-add-name" help="Lower-case letters, digits and dashes.">
@@ -86,7 +86,7 @@ export function CertAddForm({ onAdded, onClose }: {
         )}
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          <Button onClick={onClose}>{added ? 'Close' : 'Cancel'}</Button>
+          <Button onClick={onClose} disabled={busy}>{added ? 'Close' : 'Cancel'}</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={added || !name.trim() || !base.trim()}>Add certificate</Button>
         </div>
       </form>
