@@ -399,6 +399,18 @@ def config_dir(manifest: AppManifest, config_root: str, options: dict[str, Any] 
     return None
 
 
+def data_dir(manifest: AppManifest, paths: Any) -> str | None:
+    """Return ``ctx.paths.data_dir``: the host source of the main container's first ``data`` mount.
+
+    ``None`` when main has no data mount, or when its declaration names no path (the render refuses that one, so
+    there is nothing to fall back to). Hooks that touch the data tree on the host use this, never ``data_root``.
+    """
+    for m in manifest.containers.main.mounts:
+        if m.kind == "data":
+            return data_mount_source(manifest.id, "main", m.target, paths)[0]
+    return None
+
+
 def _mounts(
     manifest: AppManifest, key: str, spec: ContainerSpec, ctx: RenderContext
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:

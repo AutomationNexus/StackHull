@@ -24,6 +24,8 @@ CHOWN: Chown | None = None  # a test seam: the chown of a new directory (None is
 def ensure_dirs(data_root: str, uid: int, gid: int) -> list[str]:
     """Make ``usenet/``, ``usenet/complete`` and ``usenet/incomplete`` on the host when absent; return what was made.
 
+    ``data_root`` is the app's data source: the shared root, or its own.
+
     The owner is set only when the daemon runs as root (as ``ctx.files`` does). ``data_root`` itself is never
     created, and a directory that is already there is never changed. Raises ``OSError`` or ``ValueError`` (a link
     or a file in the way, an absent data root) when it cannot.

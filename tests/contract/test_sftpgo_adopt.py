@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from _links_helpers import LinkCtx
+from _links_helpers import LinkCtx, own_data_source
 
 from stackhull.lifecycle import hookctx
 from stackhull.lifecycle.hooks import V1App
@@ -62,6 +62,16 @@ def test_a_moved_data_root_fails(pilot):
     make_db(env, [("alice", "/homeserver/data/a")])
     res = adopt(env, "/srv/elsewhere")
     assert not res.ok and "data_root" in res.message
+
+
+def test_an_own_data_source_that_is_not_v1s_data_fails(pilot):
+    env = pilot("sftpgo")
+    make_db(env, [("alice", "/homeserver/data/a")])
+    own_data_source(env, "sftpgo", "/mnt/own")
+    res = adopt(env, "/srv/stackhull")  # v1's data is the data_root, but this app does not bind it
+    assert not res.ok and "/mnt/own" in res.message
+    own_data_source(env, "sftpgo", "/mnt/v1/data")
+    assert adopt(env, "/mnt/v1").ok  # and v1's own folder is right wherever data_root is
 
 
 def test_an_unreadable_store_fails_closed(pilot):
