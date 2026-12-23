@@ -106,3 +106,22 @@ test('a failed poll keeps the panel as a busy shell on the first try and an aler
   expect(screen.getByRole('alert')).toHaveTextContent('stats down')
   expect(screen.getByRole('region', { name: 'Host' })).not.toHaveAttribute('aria-busy')
 })
+
+test('a missing network or a listener that is down is said outside the closed part; a good host says nothing', () => {
+  const system = (exists: boolean, bridge: string | null, bridge_up: boolean) => info({
+    version: '1', state_dir: '/s', network: { exists, name: 'hullnet' }, listeners: { loopback: '127.0.0.1:80', bridge, bridge_up },
+    jobs_running: 0, jobs_interrupted: 0,
+  })
+  const { rerender } = render(<HostPanel {...reads} stats={read()} info={system(false, '172.30.0.1:80', false)} />)
+  const [network, bridge] = screen.getAllByRole('status')
+  expect(network).toHaveTextContent('The StackHull network hullnet is missing.')
+  expect(bridge).toHaveTextContent('StackHull does not answer on 172.30.0.1:80')
+  for (const line of [network, bridge]) {
+    expect(line).toHaveAttribute('data-tone', 'warn')
+    expect(line.closest('details')).toBeNull()
+  }
+  rerender(<HostPanel {...reads} stats={read()} info={system(true, '172.30.0.1:80', true)} />)
+  expect(screen.queryByRole('status')).toBeNull()
+  rerender(<HostPanel {...reads} stats={read()} info={system(true, null, false)} />) // no bridge address is set yet
+  expect(screen.queryByRole('status')).toBeNull()
+})

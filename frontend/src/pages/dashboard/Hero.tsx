@@ -13,12 +13,15 @@ import { countsAsAvailable } from '../../components/updates/versions'
 import type { AttentionState } from '../../hooks/useAttention'
 import type { Tile } from './appLink'
 import { certLevel, soonest } from './cert'
-import { fleetOf, fleetSentence, newestBackup, plural, uptime, verdict, type HeroState } from './fleet'
+import { backupProblem, fleetOf, fleetSentence, newestBackup, plural, uptime, verdict, type HeroState } from './fleet'
 import { NEEDS_CARDS } from './NeedsYou'
 import type { Query } from './query'
 import { Sea, Ship } from './Ship'
 
 const NONE = '—'
+/** Said under a figure whose own refresh failed: what is shown is the last answer. */
+const STALE = 'Last known, could not refresh'
+const stale = (q: Query<unknown>) => q.data !== undefined && !!q.error
 const CERT_TONE: Record<string, Tone> = { warn: 'warn', bad: 'fail' }
 
 /** "Failed first load" means no answer was ever received: an empty answer followed by a failed refresh is still quiet. */
@@ -54,6 +57,8 @@ export function Hero({ attention, apps, updates, certs, backups, hostName, uptim
   const { info } = attention.counts
   const cert = certWords(certs)
   const last = newestBackup(backups.data)
+  const problem = last && backupProblem(last)
+  const when = last && <RelativeTime at={last.finished_at ?? last.started_at} />
   // An update counts once per app, and only when the attention item would count it too.
   const pendingUpdates = updates.data && new Set(updates.data.filter(countsAsAvailable).map((r) => r.app)).size
   const up = uptime(uptimeSeconds)
@@ -81,7 +86,7 @@ export function Hero({ attention, apps, updates, certs, backups, hostName, uptim
           )
           : (
             <p className="dash-lead">
-              {fleet ? fleetSentence(fleet) : apps.error ? 'The app list could not be read.' : 'Reading your apps.'}
+              {fleet ? `${stale(apps) ? 'Last known: ' : ''}${fleetSentence(fleet)}` : apps.error ? 'The app list could not be read.' : 'Reading your apps.'}
               {attention.urgent.length > NEEDS_CARDS
                 ? <> <Link to="/attention">{`Show all (${attention.items.length})`}</Link></>
                 : info > 0 && <> <Link to="/attention">{plural(info, 'note')}</Link></>}
@@ -91,20 +96,25 @@ export function Hero({ attention, apps, updates, certs, backups, hostName, uptim
           <div>
             <dt><Link to="/apps">Apps running</Link></dt>
             <dd>{fleet ? `${fleet.running} of ${fleet.total}` : apps.error ? NONE : '…'}</dd>
+            {stale(apps) && <dd className="dash-fact-note">{STALE}</dd>}
           </div>
           <div>
             <dt><Link to="/settings/backups">Last backup</Link></dt>
             <dd>
-              {last ? <RelativeTime at={last.finished_at ?? last.started_at} /> : backups.data ? 'None yet' : backups.error ? NONE : '…'}
+              {problem ? <><StatusDot tone={problem.tone} />{problem.text}</> : when ?? (backups.data ? 'None yet' : backups.error ? NONE : '…')}
             </dd>
+            {problem && <dd className="dash-fact-note">{when}</dd>}
+            {stale(backups) && <dd className="dash-fact-note">{STALE}</dd>}
           </div>
           <div>
             <dt><Link to="/settings/certificates">Certificate</Link></dt>
             <dd title={cert.title}>{cert.tone && <StatusDot tone={cert.tone} />}{cert.value}</dd>
+            {stale(certs) && <dd className="dash-fact-note">{STALE}</dd>}
           </div>
           <div>
             <dt><Link to="/settings/updates">Updates</Link></dt>
             <dd>{pendingUpdates !== undefined ? `${pendingUpdates} available` : updates.error ? NONE : '…'}</dd>
+            {stale(updates) && <dd className="dash-fact-note">{STALE}</dd>}
           </div>
         </dl>
         <div className="dash-acts">

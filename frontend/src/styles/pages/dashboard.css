@@ -42,6 +42,7 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
   display: flex; align-items: center; gap: 8px; font-size: 25px; font-weight: var(--fw-bold); font-stretch: var(--condensed);
   line-height: 1.25; white-space: nowrap;
 }
+.dash-facts .dash-fact-note { font-size: var(--fs-sm); font-weight: inherit; font-stretch: inherit; }
 .dash-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 
 /* The ship. */

@@ -1,7 +1,7 @@
 /* The page's figures as words: never a claim the answers in hand do not carry. */
 import { expect, test } from 'vitest'
 import type { Schemas } from '../../api/client'
-import { fleetOf, fleetSentence, moment, newestBackup, plural, tileStatus, upcoming, uptime, verdict, type Fleet, type HeroState } from './fleet'
+import { backupProblem, fleetOf, fleetSentence, moment, newestBackup, plural, tileStatus, upcoming, uptime, verdict, type Fleet, type HeroState } from './fleet'
 
 const apps = (...rows: [string, boolean?, boolean?][]) =>
   rows.map(([state, unhealthy = false, installed = true]) => ({ state, unhealthy, installed })) as Schemas['AppSummary'][]
@@ -36,6 +36,23 @@ test('the verdict says "everything is running" only when both answers say so', (
   expect(title('quiet', fleet({ unhealthy: 1 }))).toBe('Not everything is running')
   expect(title('quiet', fleet({ running: 2, missing: 1 }))).toBe('Not everything is running')
   expect(title('quiet', fleet({ running: 2, stopped: 1 }))).toBe('Nothing needs you') // stopped by the operator
+})
+
+test('after a failed refresh the last answer never reads as good, but what is urgent still comes first', () => {
+  for (const f of [fleet(), fleet({ total: 0, running: 0 }), fleet({ missing: 1 })]) {
+    expect(verdict({ state: 'quiet', urgent: 0, fleet: f, appsFailed: true }))
+      .toEqual({ title: 'Could not refresh your apps', pill: 'Not checked', tone: 'warn' })
+  }
+  expect(title('urgent', fleet(), 1, true)).toBe('1 thing needs you')
+})
+
+test('a backup that is not ok has a word and a tone', () => {
+  const of = (status: string) => backupProblem({ status } as Schemas['BackupOut'])
+  expect(of('ok')).toBeNull()
+  expect(of('failed')).toEqual({ text: 'Failed', tone: 'fail' })
+  expect(of('partial')).toEqual({ text: 'Partial', tone: 'warn' })
+  expect(of('incomplete')).toEqual({ text: 'Not finished', tone: 'warn' })
+  expect(of('new-word')).toEqual({ text: 'new-word', tone: 'warn' })
 })
 
 test('a tile state is a word and a tone', () => {
