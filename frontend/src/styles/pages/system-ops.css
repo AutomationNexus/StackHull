@@ -28,7 +28,8 @@
 
 /* Stats history: the range control beside Refresh, and token-styled range charts where the
    accent sits on the data line only. The figures repeat in a disclosure table. */
-.history-tools { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.system-ops .panel-head { flex-wrap: wrap; }
+.history-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .chart { margin: 0; }
 .chart svg { display: block; width: 100%; height: 140px; }
 .chart-grid { stroke: var(--edge); vector-effect: non-scaling-stroke; }
