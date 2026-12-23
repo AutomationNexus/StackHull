@@ -171,7 +171,8 @@ See [storage.md](storage.md) for the mount contract and boot ordering.
 Run the apply **within one hour** of a dry-run with no blockers; an older report is refused
 (`report_stale`). A report starts one run only: after a rollback, the report that run used is
 refused (`report_used`), so run the dry-run again. The newest stored report is used; `--report-id ID`
-picks another.
+picks another. `GET /api/migrate/dry-run` lists the stored reports (the newest 20) and says for each one
+whether it can be applied now, and why not.
 
 ```
 sudo hull migrate --dry-run

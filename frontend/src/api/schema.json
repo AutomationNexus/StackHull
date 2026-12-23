@@ -4671,6 +4671,11 @@
                 "type": "null"
               }
             ]
+          },
+          "restamp": {
+            "default": false,
+            "title": "Restamp",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5656,6 +5661,64 @@
           "plan"
         ],
         "title": "DryRunReportOut",
+        "type": "object"
+      },
+      "DryRunReportRow": {
+        "description": "One stored report in the list; ``refused_reason`` says why ``migrate/apply`` would refuse it now.",
+        "properties": {
+          "blocker_count": {
+            "title": "Blocker Count",
+            "type": "integer"
+          },
+          "can_apply": {
+            "title": "Can Apply",
+            "type": "boolean"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "refused_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused Reason"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "v1_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V1 Version"
+          }
+        },
+        "required": [
+          "id",
+          "generated_at",
+          "v1_version",
+          "blocker_count",
+          "source",
+          "can_apply",
+          "refused_reason"
+        ],
+        "title": "DryRunReportRow",
         "type": "object"
       },
       "EdgePreview": {
@@ -16049,6 +16112,73 @@
         "title": "TagOut",
         "type": "object"
       },
+      "TakeoverState": {
+        "description": "An app's undoable route takeover; ``host`` is null when there is none (never made, undone, or expired).",
+        "properties": {
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "refused_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused Reason"
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At"
+          },
+          "undo_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Until"
+          }
+        },
+        "required": [
+          "app",
+          "available",
+          "host",
+          "taken_at",
+          "undo_until",
+          "refused_reason"
+        ],
+        "title": "TakeoverState",
+        "type": "object"
+      },
       "TestOut": {
         "description": "The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.",
         "properties": {
@@ -19220,6 +19350,46 @@
           }
         },
         "summary": "Switch Preview Route"
+      }
+    },
+    "/api/apps/{app_id}/takeover": {
+      "get": {
+        "description": "Return whether the app's external route takeover can be undone, until when, and why not.",
+        "operationId": "takeover_state_api_apps__app_id__takeover_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoverState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Takeover State"
       }
     },
     "/api/apps/{app_id}/takeover/undo": {
@@ -22451,6 +22621,27 @@
       }
     },
     "/api/migrate/dry-run": {
+      "get": {
+        "description": "Return the stored reports (at most 20), newest first, and whether each can be applied now.",
+        "operationId": "list_dry_runs_api_migrate_dry_run_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DryRunReportRow"
+                  },
+                  "title": "Response List Dry Runs Api Migrate Dry Run Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Dry Runs"
+      },
       "post": {
         "description": "Queue the dry-run job; a second one while it is queued or running is a 409, as is a retired v1.",
         "operationId": "start_dry_run_api_migrate_dry_run_post",

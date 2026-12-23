@@ -256,6 +256,17 @@ class InstallRequest(BaseModel):
     acknowledge: AckList = []
 
 
+class TakeoverState(BaseModel):
+    """An app's undoable route takeover; ``host`` is null when there is none (never made, undone, or expired)."""
+
+    app: str
+    available: bool
+    host: str | None
+    taken_at: str | None
+    undo_until: str | None  # null too while the app is not installed: the saved route is then kept until restored
+    refused_reason: str | None
+
+
 class RemovePreview(BaseModel):
     """What a remove would do and keep, one line each."""
 
@@ -305,11 +316,15 @@ def accepted(response: Response, job_id: int) -> dict[str, int]:
     return {"job_id": job_id}
 
 
-def _not_migrating(rt: Any) -> None:
+def _migrating(rt: Any) -> str | None:
     from stackhull.migrate.ledger import is_running  # inside: migrate imports lifecycle
 
-    if is_running(rt.paths.root):
-        raise ApiError(ErrorCode.MIGRATION_RUNNING, "a migration is running; try again when it has finished")
+    return "a migration is running; try again when it has finished" if is_running(rt.paths.root) else None
+
+
+def _not_migrating(rt: Any) -> None:
+    if why := _migrating(rt):
+        raise ApiError(ErrorCode.MIGRATION_RUNNING, why)
 
 
 def _submit(rt: Any, response: Response, kind: str, app_id: str, **params: Any) -> dict[str, int]:
@@ -505,16 +520,26 @@ def install(
                        {"app": m.id}) from None  # fmt: skip
 
 
+@router.get("/apps/{app_id}/takeover", response_model=TakeoverState)
+def takeover_state(app_id: str, rt: Runtime) -> dict[str, Any]:
+    """Return whether the app's external route takeover can be undone, until when, and why not."""
+    _manifest(rt, app_id)
+    state = route_takeover.undo_state(rt, app_id)
+    if state["host"] is not None and (why := _migrating(rt)):
+        return {**state, "available": False, "refused_reason": why}
+    return state
+
+
 @router.post("/apps/{app_id}/takeover/undo", response_model=JobAccepted, status_code=202)
 def takeover_undo(app_id: str, rt: Runtime, response: Response) -> dict[str, int]:
     """Queue the undo of an install's external route takeover (within 7 days): remove the app, restore the route."""
     _not_migrating(rt)
     _manifest(rt, app_id)
     try:
-        route_takeover.check_undo(rt, app_id)
+        installed = route_takeover.check_request_undo(rt, app_id)
     except LifecycleError as exc:
         raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
-    return _submit(rt, response, "app.takeover_undo", app_id)
+    return _submit(rt, response, "app.takeover_undo", app_id, installed=installed)
 
 
 def _refuse_builtin(manifest: Any) -> None:

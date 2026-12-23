@@ -106,12 +106,17 @@ Apps reach each other by name (`http://sonarr:8989`); nothing needs a host port 
 | `off` | IPv4 only. |
 
 The lower half of each subnet is Docker's dynamic pool; a pinned static address comes from the upper
-half. **The subnets are fixed once the network exists**: StackHull never recreates a network that has
-containers on it. The one exception is the upgrade that introduces the stack networks, which stops
+half. **The subnets and gateways are fixed once the network exists**: the manager itself listens on the gateway
+address, and StackHull never recreates a network that has containers on it. A stored gateway that differs from the
+running network's can still be corrected: `PUT /api/settings/network` accepts the network's own gateway, or `null`
+when that is the default (the first address of the subnet), and refuses any other value.
+The one exception is the upgrade that introduces the stack networks, which stops
 `hull-observe`'s members, recreates that network (a Docker network's subnets cannot change in place) and
 starts them again — see [updates-and-backups.md](updates-and-backups.md#the-stack-network-migration).
 The doctor checks the network and IPv6 egress (`net.default_network`, `ipv6.*`, see
-[troubleshooting.md](troubleshooting.md)).
+[troubleshooting.md](troubleshooting.md)). The IPv6 egress check connects to `network.probe_target`, a `host:port`
+(`www.google.com:443` when unset). Set another one with `PUT /api/settings/network` if that name is blocked. It must
+be a host name with an IPv6 address (an AAAA record); an IPv4 address is refused, because the check could never pass.
 
 ## The stack networks
 
@@ -718,6 +723,10 @@ sudo hull routes remove nas
   to the internet with only its own login; it needs a recent re-auth in the panel, and `hull doctor` warns
   (`edge.external_routes`) while such a route is enabled.
 - The default certificate covers every enabled route's host that is served (no conflict, still valid).
+- An install can take over a route's host (`hull app install <app> --take-over-route <host>`). For 7 days
+  `hull app takeover-undo <app>` removes the app, keeps its data and puts the route back;
+  `GET /api/apps/<app>/takeover` says whether that is possible, until when, and why not. It is refused while another
+  job of the app or a migration runs.
 - Editing a route the migration imported makes it yours: a migration rollback no longer removes it.
 - A migration from v1 imports v1 Traefik's file-provider routes it can map, with `--auth none` as in v1; see
   [migration-from-v1.md](migration-from-v1.md).

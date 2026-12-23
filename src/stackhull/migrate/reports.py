@@ -44,6 +44,13 @@ def latest_report(db: Database) -> dict[str, Any] | None:
     return json.loads(row["report_json"]) if row else None
 
 
+def list_reports(db: Database) -> list[dict[str, Any]]:
+    """Return the stored reports newest first: the row's own columns, never the report itself."""
+    rows = db.connection().execute(
+        "SELECT id, generated_at, v1_version, blocker_count, source FROM migrate_reports ORDER BY rowid DESC")
+    return [dict(r) for r in rows.fetchall()]
+
+
 def get_report(db: Database, report_id: str) -> dict[str, Any] | None:
     """Return one stored report, or ``None``."""
     row = db.connection().execute(

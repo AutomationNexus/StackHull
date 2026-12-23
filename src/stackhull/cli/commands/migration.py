@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,7 @@ from stackhull.apps.registry import Registry
 from stackhull.core import naming
 from stackhull.core.db import Database
 from stackhull.core.paths import StatePaths
+from stackhull.core.settings import PathsSettings, SettingsStore
 from stackhull.lifecycle import external_routes
 from stackhull.migrate.dryrun import (
     OPERATOR_PRECONDITION,
@@ -52,19 +54,32 @@ def store_report(report: DryRunReport, state_dir: Any) -> dict[str, Any]:
 _redact_leaves = reports.redact_leaves
 
 
-def _cs_hosts(state_dir: Any, registry: Any) -> dict[str, str]:
-    """Return the hosts the apps StackHull already runs serve, from ``hull.db`` when it exists; never created."""
+def _from_db(state_dir: Any, read: Callable[[Database], Any], default: Any) -> Any:
+    """Return ``read(db)`` over ``hull.db`` when it exists and can be read, else ``default``; never created."""
     path = StatePaths(Path(state_dir)).db
     if not path.is_file():
-        return {}
+        return default
     try:
         db = Database(path)
         try:
-            return external_routes.app_owners(db, registry)
+            return read(db)
         finally:
             db.close()
     except (OSError, sqlite3.Error, RuntimeError):
-        return {}
+        return default
+
+
+def _cs_hosts(state_dir: Any, registry: Any) -> dict[str, str]:
+    """Return the hosts the apps StackHull already runs serve."""
+    return _from_db(state_dir, lambda db: external_routes.app_owners(db, registry), {})
+
+
+def _paths(state_dir: Any) -> PathsSettings | None:
+    """Return the manager's paths settings; ``None`` without a manager or when the stored group is not valid."""
+    try:
+        return _from_db(state_dir, lambda db: SettingsStore(db).get("paths"), None)
+    except ValueError:
+        return None
 
 
 def migrate(a: Any) -> int:
@@ -94,7 +109,7 @@ def migrate(a: Any) -> int:
     try:
         report = run_dry_run(state, _common.ReadOnlyDocker(_common.make_docker()), env, registry,
                              state_dir=state_dir, mount_answers=answers,
-                             cs_hosts=_cs_hosts(state_dir, registry))  # fmt: skip
+                             cs_hosts=_cs_hosts(state_dir, registry), paths=_paths(state_dir))  # fmt: skip
     except ValueError:
         warn("the v1 state could not be read")
         return 1
@@ -107,7 +122,7 @@ def migrate(a: Any) -> int:
     return 2 if data["blockers"] else 0
 
 
-MIGRATE_PHRASES = {"apply": "migrate cognitivesystems", "rollback": "roll back migration",
+MIGRATE_PHRASES = {"apply": "migrate stackhull", "rollback": "roll back migration",
                    "finalize": "finalize migration"}  # fmt: skip
 
 

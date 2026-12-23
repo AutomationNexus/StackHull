@@ -10,6 +10,9 @@ from v1_fixture import add_app, build_v1, registry_without
 
 from stackhull import cli as cli_pkg
 from stackhull.cli import commands
+from stackhull.core.db import Database
+from stackhull.core.paths import StatePaths
+from stackhull.core.settings import SettingsStore
 from stackhull.migrate.v1_reader import detect_v1
 
 
@@ -56,6 +59,22 @@ def test_exit_zero_without_blockers_and_reminders_do_not_matter(mig, monkeypatch
     out = capsys.readouterr().out
     assert "Blockers (0): none" in out and "Reminders" in out and "stored: false" in out
     assert not mig.mgr.parent.exists()
+
+
+def test_the_dry_run_gets_the_managers_paths_when_it_is_set_up(mig, monkeypatch, capsys):
+    seen = []
+    real = commands.migration.run_dry_run
+    monkeypatch.setattr(commands.migration, "run_dry_run", lambda *a, **kw: seen.append(kw["paths"]) or real(*a, **kw))
+    mig.run("--dry-run", "--v1-state", str(mig.fx.state_path))
+    assert seen == [None] and not mig.mgr.exists()  # nothing is set up, and nothing is created
+    mig.mgr.mkdir(parents=True)
+    db = Database(StatePaths(mig.mgr).db)
+    db.migrate()
+    key = "app:sftpgo:main:/homeserver/data"
+    SettingsStore(db).update("paths", {"mounts": {key: {"policy": "optional_external", "path": "/mnt/own"}}}, actor="system")
+    db.close()
+    mig.run("--dry-run", "--v1-state", str(mig.fx.state_path))
+    assert seen[1].mounts[key].path == "/mnt/own"
 
 
 def test_text_output_lists_blockers(mig, capsys):
