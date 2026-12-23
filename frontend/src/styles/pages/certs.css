@@ -3,12 +3,11 @@
    colour or spacing values. See docs/design-system.md. */
 
 .cert-list { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
-/* `.content ul` first: the shared list rule would take the padding and the bottom border otherwise. */
-.content ul.cert-list > li.cert-row {
+.cert-row {
   display: grid; gap: var(--sp-1); padding: var(--sp-3);
   border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset);
 }
-.content ul.cert-list > li.cert-row[data-status="failed"] { border-color: var(--status-fail); background: var(--status-fail-tint); }
+.cert-row[data-status="failed"] { border-color: var(--status-fail); background: var(--status-fail-tint); }
 .cert-row p { margin: 0; }
 .cert-row .actions { margin-top: var(--sp-2); }
 .cert-row .checks { margin: var(--sp-2) 0 0; }
