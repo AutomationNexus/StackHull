@@ -3,6 +3,7 @@ import { api, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { modalProps, useModal } from '../useModal'
+import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
@@ -123,6 +124,10 @@ function GrantDialog({ onDone, onClose }: { onDone: (g: Grant) => void; onClose:
         <SettingRow label="For" id="grant-time">
           <Select value={minutes} options={DURATIONS} onChange={(ev) => setMinutes(ev.target.value)} />
         </SettingRow>
+        <Alert tone="warn">
+          This opens raw internal access, both ways, for the whole network: the tool reaches every app on it, not only the
+          one you choose. It ends when you revoke it or when its time is up.
+        </Alert>
         {(error ?? apps.error) && <p role="alert">{error ?? apps.error}</p>}
         <div className="actions">
           <Button onClick={onClose} disabled={pending}>Cancel</Button>
