@@ -1,35 +1,251 @@
-/* Dashboard pieces: only what the shared classes do not already cover — the counter label
-   link, the apps figures and state line, and the table cell's icon. Tokens only, no new values.
-   `.checks` (the setup checklist) is already styled in base.css. See docs/design-system.md. */
+/* The dashboard: ship hero, "needs you" cards, app tiles, host dials, timeline and feed. Everything is scoped with a
+   `dash-` class; colours come from the tokens (`--s1..--s3` deck, `--n0..--n2` horizon, `--b1/--b2` brass, `--flare`).
+   The hero is an `.on-deck` band (blocks.css): light text in both themes, so `currentColor` is its white. Motion is off under `.calm` and reduced motion
+   (tokens.css). See docs/design-system.md. */
 
-/* The counter row: the tile's label is its link to the page that answers it. */
-.counters .stat-label a { color: inherit; }
-.counters .stat-label a:hover { color: var(--fg); }
-
-/* Apps grid: state word beside its dot, figures in one muted line, actions under them. */
+/* Shared with the installed-apps page: a state word beside its dot, and an icon and name on one line. */
 .app-state { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
-.tile .metrics { font-size: var(--fs-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.app-cell { display: inline-flex; align-items: center; gap: var(--sp-2); }
+/* The action row in a tile of the Apps page. */
 .tile .actions { flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
 
-/* The apps table: icon and name on one line. */
-.app-cell { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.dashboard > * { margin-top: 0; }
+.dashboard > .alert { margin: 20px 0 0; }
 
-/* Host tiles: the sparkline spans the tile under its meter. */
-.stat .spark { width: 100%; }
-
-/* "Needs attention". Quiet, it is one line: the head alone, no rule under it. While the first answer is
-   on its way the panel holds that same height (head plus the panel's own 1 px borders), so a quiet host never
-   sees the page below jump when the answer lands. The head never wraps: the title and the notes link keep their
-   size and the quiet line gives way with an ellipsis (its full text is its title), so a narrow viewport cannot
-   make the quiet head taller than the loading one. */
-.attention-panel { min-height: 60px; }
-.attention-panel:is([data-state="loading"], [data-state="quiet"]) > .panel-head { border-bottom: 0; }
-.attention-panel .panel-head h2, .attention-panel .panel-head > a { flex: none; white-space: nowrap; }
-.attention-panel .panel-head .attention-quiet {
-  margin: 0 0 0 var(--sp-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--fs-sm); color: var(--fg-muted);
+/* Hero. The water is its own clipped layer, so nothing the reader needs can ever be cut off. */
+.dash-hero {
+  position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 600px);
+  min-height: 500px; border-radius: 32px; box-shadow: var(--shadow-2);
+  background: var(--s2) linear-gradient(105deg, var(--s1), var(--s2) 50%, var(--s3));
 }
-.attention-panel .alert { margin: 0 0 var(--sp-3); }
-.attention-panel .attention-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
-.attention-panel .attention-error .alert { margin: 0; flex: 1 1 16rem; }
-.attention-panel .attention-more { display: inline-block; margin-top: var(--sp-3); font-size: var(--fs-sm); }
+.dash-say {
+  position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 16px;
+  min-width: 0; padding: 44px 0 116px 44px;
+}
+.dashboard .dash-hero :is(h2, p, dl, dd) { margin: 0; }
+.dashboard .dash-hero h2 { font-size: var(--fs-hero); line-height: 0.98; letter-spacing: -0.01em; text-wrap: balance; }
+.dash-hero a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; }
+.dash-host { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.dash-host-name { font-weight: 550; overflow-wrap: anywhere; }
+.dash-pill {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 14px; border-radius: var(--r-pill);
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); background: rgba(5, 8, 24, 0.5);
+}
+.dash-lead { max-width: 34rem; font-size: 17px; line-height: 1.5; }
+div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.dashboard .dash-hero .dash-said {
+  padding: 10px 16px; border-radius: var(--r-md); font-size: var(--fs-base); overflow-wrap: anywhere;
+}
+.dash-facts { display: flex; flex-wrap: wrap; gap: 12px 34px; }
+.dash-facts dt { font-size: var(--fs-sm); }
+.dash-facts dd {
+  display: flex; align-items: center; gap: 8px; font-size: 25px; font-weight: var(--fw-bold); font-stretch: var(--condensed);
+  line-height: 1.25; white-space: nowrap;
+}
+.dash-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+
+/* The ship. */
+.dash-ship {
+  position: relative; z-index: 0; align-self: end; width: calc(100% - 26px); height: auto; margin: 22px 26px 74px 0;
+  overflow: visible; transform-origin: 50% 90%; animation: dash-swell 7s ease-in-out infinite alternate;
+}
+.dash-bridge { fill: currentColor; opacity: 0.93; }
+.dash-bridge-glass { fill: var(--s3); }
+.dash-bridge-windows { stroke: var(--s2); stroke-width: 9; stroke-linecap: round; }
+.dash-funnel { fill: var(--flare); }
+.dash-mast { stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+.dash-hull-a { stop-color: var(--n2); }
+.dash-hull-b { stop-color: var(--n1); }
+.dash-hull-line { stroke: var(--n0); stroke-opacity: 0.28; stroke-width: 2; }
+.dash-hull-name { font: 800 27px var(--font-sans); font-stretch: var(--condensed); letter-spacing: 0.06em; fill: var(--n0); }
+.dash-box-side { fill: color-mix(in srgb, var(--n2) 62%, var(--s2)); }
+.dash-box[data-paint="1"] .dash-box-side { fill: color-mix(in srgb, currentColor 30%, var(--s1)); }
+.dash-box[data-paint="2"] .dash-box-side { fill: color-mix(in srgb, var(--flare) 66%, var(--s2)); }
+.dash-box[data-paint="3"] .dash-box-side { fill: color-mix(in srgb, var(--n1) 52%, var(--s2)); }
+.dash-box[data-state="warn"] .dash-box-side { fill: color-mix(in srgb, var(--status-warn) 72%, var(--s1)); }
+.dash-box[data-state="stopped"] .dash-box-side { fill: var(--danger-fill); }
+.dash-box-ribs { stroke: rgba(0, 0, 0, 0.24); stroke-width: 3; stroke-linecap: round; }
+.dash-box-plate { fill: currentColor; }
+.dash-box-letter { font: 700 22px var(--font-sans); fill: var(--s1); }
+.dash-box-more { font: 700 24px var(--font-sans); fill: currentColor; }
+.dash-rope { stroke: currentColor; stroke-width: 2.5; fill: none; }
+.dash-hang { transform-box: fill-box; transform-origin: 50% 0; animation: dash-hang 3.6s ease-in-out infinite alternate; }
+.dash-sea { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; pointer-events: none; }
+/* Under the waves: the same two layers of water, so no seam shows where the drawing ends. */
+.dash-sea::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 62px;
+  --deep: color-mix(in srgb, var(--s3) 72%, transparent); --far: color-mix(in srgb, var(--n2) 34%, transparent);
+  background: linear-gradient(var(--deep), var(--deep)), linear-gradient(var(--far), var(--far));
+}
+.dash-sea svg { position: absolute; left: 0; bottom: 62px; width: 2880px; height: 70px; animation: dash-drift 16s linear infinite; }
+.dash-sea svg + svg { animation: dash-drift 10s linear infinite reverse; }
+.dash-wave-back { fill: var(--n2); opacity: 0.34; }
+.dash-wave-front { fill: var(--s3); opacity: 0.72; }
+/* The deep water is there for the cards to lie on; with no card the band is shorter. */
+@media (min-width: 761px) {
+  .dash-hero:not(:has(+ .dash-needs)) { min-height: 452px; }
+  .dash-hero:not(:has(+ .dash-needs)) .dash-say { padding-bottom: 72px; }
+  .dash-hero:not(:has(+ .dash-needs)) .dash-ship { margin-bottom: 26px; }
+  .dash-hero:not(:has(+ .dash-needs)) .dash-sea svg { bottom: 14px; }
+  .dash-hero:not(:has(+ .dash-needs)) .dash-sea::after { height: 14px; }
+}
+@keyframes dash-swell { from { transform: translateY(3px) rotate(-0.7deg); } to { transform: translateY(-5px) rotate(0.8deg); } }
+@keyframes dash-hang { from { transform: rotate(-2.4deg); } to { transform: rotate(2.4deg); } }
+@keyframes dash-drift { to { transform: translateX(-480px); } }
+
+/* "Needs you": cards that overlap the water. */
+.dashboard ul.dash-needs {
+  position: relative; z-index: 3; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
+  margin: -84px 28px 0; padding: 0; list-style: none;
+}
+.dashboard .dash-needs > .dash-need {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 20px; border: 0;
+  border-radius: 22px; background: var(--bg-solid); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--edge);
+  transition: transform var(--motion);
+}
+.dashboard .dash-needs > .dash-need:hover { transform: translateY(-6px); }
+.dash-sev {
+  display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 12px;
+  color: var(--status-warn-text); background: var(--status-warn-tint);
+}
+.dash-need[data-severity="critical"] .dash-sev { color: var(--status-fail-text); background: var(--status-fail-tint); }
+.dash-need h3 { margin: 0; font-size: var(--fs-md); font-weight: 650; overflow-wrap: anywhere; }
+.dash-need p { margin: 0; font-size: var(--fs-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+.dash-need h3 + p { flex: 1; }
+.dash-need .dash-need-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 8px; }
+.dash-need-meta a { text-decoration: underline; text-underline-offset: 2px; }
+.dash-need > .btn { width: 100%; white-space: normal; }
+
+/* Setup checklist: one strip, only while something is open. */
+.dash-setup {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 24px; padding: 14px 26px;
+  border-radius: 28px; background: var(--bg-solid); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--edge);
+}
+.dashboard .dash-setup h2 { margin: 0; font-size: var(--fs-md); }
+.dashboard .dash-setup .checks { flex: 1; display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
+.dashboard .dash-setup .checks li { padding: 0; border: 0; background: none; }
+.dash-setup a { color: var(--accent-text); font-weight: var(--fw-medium); text-decoration: underline; text-underline-offset: 2px; }
+.dashboard > .panel { margin-top: 24px; }
+/* Open port forwards side by side where two fit. */
+.dashboard > .panel .checks { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; margin-top: 0; }
+
+/* Apps. */
+.dash-apps { margin-top: 34px; }
+.dash-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 16px; }
+.dashboard .dash-head h2 { margin: 0; }
+.dash-head > a { margin-left: auto; color: var(--accent-text); font-weight: var(--fw-medium); }
+.dash-plain { padding: 12px 20px; }
+.dash-none { padding: 26px; text-align: center; }
+.dashboard ul.dash-tiles {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none;
+}
+.dashboard .dash-tiles > .dash-tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0;
+  padding: 24px 12px 18px; border: 0; border-radius: var(--r-card); text-align: center;
+  background: var(--bg-solid); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--edge); transition: transform var(--motion), box-shadow var(--motion);
+}
+.dashboard .dash-tiles > .dash-tile:not([data-open]):hover { transform: translateY(-7px); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--edge); }
+.dashboard .dash-tiles > .dash-tile[data-open] { z-index: 4; }
+.dash-cover {
+  display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 100%;
+  font-size: var(--fs-md); font-weight: 650; line-height: 1.25; overflow-wrap: anywhere;
+}
+.dash-cover:hover { text-decoration: none; }
+/* The link fills the tile; the menu button lies above it. */
+.dash-cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.dash-tile:has(> .dash-cover:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.dash-tile .app-icon { width: 62px; height: 62px; font-size: 26px; border-radius: 16px; transition: transform var(--motion); }
+.dash-tile:hover .app-icon { transform: scale(1.1) rotate(-3deg); }
+.dash-tile .dash-tile-state { display: flex; align-items: center; gap: 7px; margin: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.dash-corner { position: absolute; top: 6px; right: 8px; z-index: 1; }
+.dash-menu {
+  position: absolute; top: 100%; right: 0; display: grid; justify-items: stretch; gap: 2px; min-width: 190px; padding: 8px;
+  border-radius: 16px; background: var(--bg-solid); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--edge-strong); text-align: left;
+}
+.dash-menu p { margin: 0; padding: 6px 12px; font-size: var(--fs-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.dash-menu :is(a, button) {
+  display: flex; justify-content: flex-start; align-items: center; min-height: var(--h-ctl-sm); padding: 0 12px;
+  border-radius: 10px; font-size: var(--fs-base); font-weight: var(--fw-medium); color: var(--fg);
+}
+.dash-menu :is(a, button):hover:not(:disabled) { background: var(--glass-2); text-decoration: none; }
+.dash-all { margin-top: 16px; }
+
+/* Host on the left, what comes next and what happened on the right. */
+.dash-lower { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 34px; }
+.dash-side { display: grid; gap: 24px; min-width: 0; }
+.dashboard .dash-lower .panel { margin: 0; }
+.dash-host-side { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: var(--fs-sm); }
+.dashboard ul.dash-rings {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 20px; margin: 8px 0 20px; padding: 0; list-style: none;
+}
+.dashboard .dash-rings > .dash-ring { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 0; border: 0; }
+.dash-dial { position: relative; display: grid; place-items: center; flex: none; width: 104px; height: 104px; }
+.dash-dial svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.dash-dial circle { fill: none; stroke: var(--glass-2); stroke-width: 11; }
+.dash-dial .dash-dial-fill { stroke: var(--b1); stroke-linecap: round; transition: stroke-dasharray 0.6s var(--ease); }
+.dash-dial[data-tone="warn"] .dash-dial-fill { stroke: var(--status-warn); }
+.dash-dial[data-tone="fail"] .dash-dial-fill { stroke: var(--status-fail); }
+.dash-dial strong { font-size: 23px; font-weight: var(--fw-bold); font-stretch: var(--condensed); font-variant-numeric: tabular-nums; }
+.dash-ring-text { display: grid; gap: 3px; min-width: 0; font-size: var(--fs-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+.dash-ring-text b { font-size: var(--fs-md); font-weight: 650; color: var(--fg); }
+.dash-ring-text code { justify-self: start; }
+.dashboard ul.dash-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 20px; margin: 10px 0 14px; padding: 0; list-style: none; }
+.dashboard ul.dash-trends > li { padding: 0; border: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.dash-trends .spark { display: block; width: 100%; }
+
+/* Coming up: a line of brass dots. */
+.dashboard ul.dash-line { margin: 4px 0 14px; padding: 0; list-style: none; }
+.dashboard ul.dash-line > li { position: relative; display: flex; flex-wrap: wrap; gap: 0 14px; padding: 8px 0 8px 30px; border: 0; }
+.dash-line > li::before {
+  content: ""; position: absolute; left: 4px; top: 14px; width: 11px; height: 11px; border-radius: 50%; background: var(--b1);
+}
+.dash-line > li + li::after { content: ""; position: absolute; left: 9px; top: -12px; width: 1px; height: 23px; background: var(--edge-strong); }
+.dash-line-when { flex: 0 0 9.5rem; color: var(--fg-muted); }
+.dash-line a { font-weight: var(--fw-medium); }
+.dashboard .dash-last { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.dash-last a { color: var(--accent-text); }
+
+.dashboard ul.dash-feed { margin: 0; padding: 0; list-style: none; }
+.dashboard ul.dash-feed > li { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border: 0; }
+.dash-feed > li + li { box-shadow: 0 -1px var(--edge); }
+.dash-feed .dot { transform: translateY(-1px); }
+.dash-feed span:not(.dot) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dash-feed time { font-size: var(--fs-sm); color: var(--fg-muted); white-space: nowrap; }
+
+/* The Jobs page's closed list of scheduled tasks. */
+.dash-tasks { margin-top: var(--sp-6); }
+.dash-task { display: grid; justify-items: start; gap: 2px; }
+.dash-task code { font-size: var(--fs-xs); color: var(--fg-muted); }
+
+@media (max-width: 1240px) {
+  .dash-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 440px); }
+  .dash-say { padding-left: 32px; }
+  .dashboard ul.dash-needs { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: -60px 20px 0; }
+  .dashboard ul.dash-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dash-lower { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .dash-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; border-radius: 26px; }
+  .dash-say { padding: 26px 22px 0; }
+  .dash-ship { width: calc(100% - 28px); margin: 18px 14px 26px; }
+  .dash-sea svg { bottom: 14px; }
+  .dash-sea::after { height: 14px; }
+  .dash-acts { align-self: stretch; }
+  .dash-acts > .btn { flex: 1; padding: 0 12px; }
+  .dash-facts { gap: 12px 26px; }
+  .dash-facts dd { font-size: 21px; }
+  .dashboard ul.dash-needs { grid-template-columns: minmax(0, 1fr); gap: 12px; margin: -14px 0 0; }
+  .dashboard .dash-needs > .dash-need { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 14px; padding: 16px; }
+  .dash-need > * { grid-column: 2; }
+  .dash-need > .dash-sev { grid-column: 1; grid-row: 1 / 4; }
+  .dash-need > .btn { grid-column: 1 / -1; margin-top: 8px; }
+  .dash-setup { padding: 14px 22px; }
+  .dashboard ul.dash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .dash-tile .app-icon { width: 52px; height: 52px; }
+  .dashboard ul.dash-rings { grid-template-columns: minmax(0, 1fr); }
+  .dash-line-when { flex-basis: 100%; }
+}
+
+/* The full list of port forwards under "About this host". */
+.dash-forwards { margin-top: var(--sp-3); }
+.dash-forwards h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }

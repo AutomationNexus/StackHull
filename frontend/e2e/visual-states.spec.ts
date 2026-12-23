@@ -3,7 +3,8 @@ import { expect, test } from './fixtures'
 import { THEMES, WIDTHS, axe, cases, expectNoFailures, hoverContrast, invariants, setTheme, settle } from './visual-helpers'
 
 // The states the ROUTES table in visual.spec.ts does not open by itself: pinned list answers, dialogs,
-// grandfathered ports, a job view, and the two longest cases (the app tabs and the attention panel).
+// grandfathered ports, a job view, and the longest case (the app tabs). The dashboard's states are in
+// visual-dashboard.spec.ts.
 // Same checks per case as every other visual case (see visual-helpers.ts).
 
 const APP = 'sonarr' // a seeded app with links, credentials and settings
@@ -68,63 +69,6 @@ test('@fake-only visual: the network map retry dialog', async ({ page }, info) =
   }
   const failures = await cases(page, info, 'network-map-retry', open)
   await expect(dialog).toBeHidden()
-  expectNoFailures(failures)
-})
-
-// the stack states the routes above do not open by themselves: the dashboard's "By stack" view and the
-// Store's "Install stack" dialog (a native modal over the page).
-test('@fake-only visual: dashboard by stack', async ({ page }, info) => {
-  test.setTimeout(120_000) // six axe scans per case at all three widths
-  await page.goto('/')
-  await settle(page)
-  await page.getByRole('button', { name: 'By stack' }).click()
-  await expect(page.getByRole('list', { name: 'Stacks' })).toBeVisible()
-  expectNoFailures(await cases(page, info, 'dashboard-by-stack'))
-})
-
-// the seeded daemon always has an urgent row, so the quiet panel and its loading
-// state never render in the cases above. Here the answer is held back, then released as a quiet host that has notes
-// (the longest quiet head: the line plus the "N notes" link). The panel, and the block under it, must not move
-// between loading and loaded at any width; the quiet head must not clip its text or fail axe either.
-test('@fake-only visual: the attention panel holds its height from loading to a quiet answer', async ({ page }, info) => {
-  test.setTimeout(120_000) // three widths, six axe scans plus the light quiet scan
-  const note = (n: number) => ({
-    id: `net.segment:${n}`, kind: 'net.segment', severity: 'info', title: `Note ${n}`, detail: 'For your information.',
-    app_id: null, since: null, action: null,
-  })
-  const quiet = { generated_at: new Date().toISOString(), counts: { critical: 0, warning: 0, info: 3 }, items: [note(1), note(2), note(3)] }
-  let gate: Promise<void> = Promise.resolve()
-  await page.route('**/api/system/attention', async (route) => {
-    await gate
-    await route.fulfill({ json: quiet })
-  })
-  const panel = page.locator('.attention-panel')
-  const measure = () => panel.evaluate((el) => ({
-    height: el.getBoundingClientRect().height,
-    below: el.nextElementSibling?.getBoundingClientRect().top ?? -1,
-  }))
-  const failures: string[] = []
-  for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: 900 })
-    let release = () => {}
-    gate = new Promise<void>((resolve) => { release = resolve })
-    await page.goto('/')
-    await expect(panel).toHaveAttribute('data-state', 'loading')
-    const before = await measure()
-    release()
-    await expect(panel).toHaveAttribute('data-state', 'quiet')
-    await expect(panel.getByRole('link', { name: '3 notes' })).toBeVisible()
-    const after = await measure()
-    const tag = `attention panel ${width}px`
-    if (before.height !== after.height) failures.push(`${tag}: panel height ${before.height} loading -> ${after.height} quiet`)
-    if (before.below !== after.below) failures.push(`${tag}: the block under the panel moved ${before.below} -> ${after.below}`)
-    failures.push(...(await invariants(page, width)).map((f) => `${tag} quiet: ${f}`))
-    await info.attach(`attention-quiet-${width}.png`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
-    failures.push(...(await axe(page)).map((f) => `${tag} quiet: ${f}`))
-  }
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await setTheme(page, 'light')
-  failures.push(...(await axe(page)).map((f) => `attention panel light quiet: ${f}`))
   expectNoFailures(failures)
 })
 
@@ -214,6 +158,7 @@ test('@fake-only visual: the page band is painted in every palette', async ({ pa
   expect(dropped).toEqual([])
 })
 
+// the Store's "Install stack" dialog (a native modal over the page).
 test('@fake-only visual: store install stack dialog', async ({ page }, info) => {
   test.setTimeout(120_000) // six axe scans per case at all three widths
   await page.goto('/store')
