@@ -316,6 +316,21 @@ test('@fake-only visual: the installed list marks an app with legacy ports', asy
   expectNoFailures(await cases(page, info, 'apps-legacy-badge'))
 })
 
+test('@fake-only visual: installed apps with a selection: the bulk bar', async ({ page }, info) => {
+  await page.goto('/apps')
+  await page.getByRole('checkbox', { name: 'Select Sonarr' }).check()
+  await expect(page.getByRole('region', { name: 'Selected apps' })).toBeVisible()
+  expectNoFailures(await cases(page, info, 'apps-selected'))
+})
+
+test('@fake-only visual: app settings with an unsaved change: the save bar', async ({ page }, info) => {
+  await page.goto(`/apps/${APP}`)
+  await page.getByRole('tab', { name: 'Settings' }).click()
+  await page.getByLabel('Extra networks').fill('media')
+  await expect(page.getByRole('group', { name: 'Unsaved changes' })).toBeVisible()
+  expectNoFailures(await cases(page, info, 'app-settings-unsaved'))
+})
+
 // a job view is the second host of the one log pane; axe and the width invariants must
 // cover it in both themes too. A restart is the cheapest job the fake backend runs against the seeded app.
 test('@fake-only visual: app job log', async ({ page }, info) => {
