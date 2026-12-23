@@ -31,7 +31,7 @@ export function Auth() {
   const error = auth.error ?? edge.error
   return (
     <div className="stack auth-settings">
-      <PageHeader title="Auth" summary="The admin login, the session policy and the optional second factor." />
+      <PageHeader title="Sign-in &amp; security" summary="The admin login, the session policy and the optional second factor." />
       {error && <p role="alert">{error}</p>}
       {/* The note only while the login really is password-only: once a factor is on it lies. */}
       {domain && totp.data?.enabled === false && <p role="note">{PASSWORD_ONLY_NOTE}</p>}
