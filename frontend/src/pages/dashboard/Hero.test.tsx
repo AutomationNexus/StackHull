@@ -209,7 +209,7 @@ test('the four facts are words, each label a link to the page that answers it', 
   expect(fact('Updates')).toHaveTextContent('1 available')
   const to = (name: string) => screen.getByRole('link', { name }).getAttribute('href')
   expect(['Apps running', 'Last backup', 'Certificate', 'Updates', 'Add an app'].map(to))
-    .toEqual(['/apps', '/settings/backups', '/settings/domain', '/settings/updates', '/store'])
+    .toEqual(['/apps', '/settings/backups', '/settings/certificates', '/settings/updates', '/store'])
 })
 
 test('a failed read is an em dash, an unanswered one three dots, an empty one a word', () => {

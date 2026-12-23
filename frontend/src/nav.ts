@@ -5,7 +5,7 @@
 import type { ComponentType, SVGProps } from 'react'
 import {
   Activity, Bell, BellRing, Blocks, Box, CircleCheck, ClipboardList, Database, Download, Eye, FileText, Globe, HardDrive, HeartPulse, History,
-  Import, Info, Key, LayoutDashboard, LayoutGrid, Link, Network, Package, RefreshCw, Route, ScrollText, Server, Settings, ShieldCheck,
+  Import, Info, Key, LayoutDashboard, LayoutGrid, Link, Lock, Monitor, Network, Package, RefreshCw, Route, ScrollText, Server, Settings, ShieldCheck,
   Signpost, SlidersHorizontal, Trash2, Waypoints,
 } from './components/ui/icons'
 
@@ -99,7 +99,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     label: 'Network',
     pages: [
       { path: '/settings/network', label: 'Networks & ports', icon: Network, summary: 'Docker networks and open ports' },
-      { path: '/settings/domain', label: 'Domain & certs', icon: Globe, summary: 'Web address, certificates and remote access' },
+      { path: '/settings/domain', label: 'Domain', icon: Globe, summary: 'Web address of the panel and the apps' },
+      { path: '/settings/certificates', label: 'Certificates', icon: Lock, summary: 'How HTTPS certificates are issued' },
+      { path: '/settings/remote-access', label: 'Remote access', icon: Monitor, summary: 'Reach the panel through another site' },
       { path: '/settings/dns', label: 'DNS', icon: Signpost, summary: 'Records StackHull writes for you' },
       { path: '/settings/external-routes', label: 'External routes', icon: Route, summary: 'Send a name to another machine' },
       { path: '/settings/vpn', label: 'Shared VPN', icon: ShieldCheck, summary: 'Shared tunnel for chosen apps' },

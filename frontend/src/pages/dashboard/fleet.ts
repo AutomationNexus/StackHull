@@ -123,7 +123,7 @@ export function upcoming(schedules: readonly Schemas['ScheduleOut'][], autoUpdat
   const wanted = [
     { name: 'backups.run', title: 'Backup of all apps', to: '/settings/backups' },
     updates,
-    { name: 'certs.check', title: 'Certificate check', to: '/settings/domain' },
+    { name: 'certs.check', title: 'Certificate check', to: '/settings/certificates' },
   ]
   const out: Upcoming[] = []
   for (const w of wanted) {

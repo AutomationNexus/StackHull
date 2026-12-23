@@ -8,7 +8,8 @@ test('a page of the main menu has no breadcrumb: the lit entry and the tabs alre
 
 test('a settings page leads back to the hub', () => {
   expect(crumbsFor('/settings/dns')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'DNS' }])
-  expect(crumbsFor('/settings/domain')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'Domain & certs' }])
+  expect(crumbsFor('/settings/domain')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'Domain' }])
+  expect(crumbsFor('/settings/remote-access')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'Remote access' }])
   expect(crumbsFor('/system/v1-import')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'v1 import' }])
   expect(crumbsFor('/fleet')).toEqual([{ label: 'Settings', to: '/settings' }, { label: 'Fleet' }])
 })

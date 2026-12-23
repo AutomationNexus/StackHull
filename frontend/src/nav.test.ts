@@ -11,7 +11,7 @@ test('the main menu is ten entries, daily work first and Settings last', () => {
 })
 
 // Every page once, in the order of the menu; the command palette lists them like this.
-test('the nav is 31 pages in table order, each in one area', () => {
+test('the nav is 33 pages in table order, each in one area', () => {
   expect(NAV).toEqual([
     { path: '/', label: 'Dashboard', section: 'Dashboard' },
     { path: '/attention', label: 'Needs attention', section: 'Needs attention' },
@@ -34,7 +34,9 @@ test('the nav is 31 pages in table order, each in one area', () => {
     { path: '/system/self-update', label: 'StackHull updates', section: 'Settings' },
     { path: '/system/v1-import', label: 'v1 import', section: 'Settings' },
     { path: '/settings/network', label: 'Networks & ports', section: 'Settings' },
-    { path: '/settings/domain', label: 'Domain & certs', section: 'Settings' },
+    { path: '/settings/domain', label: 'Domain', section: 'Settings' },
+    { path: '/settings/certificates', label: 'Certificates', section: 'Settings' },
+    { path: '/settings/remote-access', label: 'Remote access', section: 'Settings' },
     { path: '/settings/dns', label: 'DNS', section: 'Settings' },
     { path: '/settings/external-routes', label: 'External routes', section: 'Settings' },
     { path: '/settings/vpn', label: 'Shared VPN', section: 'Settings' },

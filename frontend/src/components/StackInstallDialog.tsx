@@ -3,7 +3,7 @@
    ticked, the installed ones are listed and locked, and the members of an exclusive switch group (the desk
    servers: only one can be installed) are one radio set with a "None" choice. Confirm starts the stack's
    install plan; the caller shows its progress (PlanProgress on /api/stacks/plan). With no domain an app that needs
-   one is disabled with a link to Settings, Domain & certs, and is left out of the first ticks. A ticked app
+   one is disabled with a link to Settings, Domain, and is left out of the first ticks. A ticked app
    whose row warns about its LAN port is sent in `acknowledge`: the server refuses a risky LAN install
    without it, so the acknowledgement follows the warning on screen and a 422 shows the server's own message.
    Once for the stack, the dialog says where the edge (Traefik) stands when a member that would be installed lands behind

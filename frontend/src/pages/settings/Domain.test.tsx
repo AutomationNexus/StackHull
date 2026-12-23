@@ -77,8 +77,10 @@ test('the page shows the DNS records to create for the saved domain', async () =
   expect(box).toHaveTextContent('DNS only')
 })
 
-test('the nav has a Domain & certs entry', () => {
-  expect(NAV).toContainEqual({ path: '/settings/domain', label: 'Domain & certs', section: 'Networking' })
+test('the domain, the certificates and remote access each have an entry in the settings menu', () => {
+  for (const [path, label] of [['/settings/domain', 'Domain'], ['/settings/certificates', 'Certificates'], ['/settings/remote-access', 'Remote access']]) {
+    expect(NAV).toContainEqual({ path, label, section: 'Settings' })
+  }
 })
 
 test('several edits go out in one call, normalised, so Traefik restarts once; the server\'s reading is shown', async () => {

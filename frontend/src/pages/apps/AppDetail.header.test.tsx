@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createMemoryRouter } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
-import { renderAt } from '../../test/render'
+import { renderAt, Where } from '../../test/render'
 import { AppDetail } from './AppDetail'
 
 beforeEach(() => {
@@ -60,12 +62,14 @@ test('an app that is not installed has no menu', async () => {
   expect(screen.queryByRole('button', { name: 'Actions for Heimdall' })).toBeNull()
 })
 
+const editable = () => ({
+  ...routes(), 'GET /api/updates': res([{ app: 'heimdall', profile: 'notify' }]), 'GET /api/apps/heimdall/options/network': res({}),
+  'GET /api/apps/heimdall/options': res({ app: 'heimdall', options: {}, gpu_modes: null, settings_schema: [], extra_env_enabled: false }),
+  'POST /api/apps/heimdall/install/preview': res({ app: 'heimdall', installed: true, exposure: { mode: 'domain', allowed: ['domain'], url: '' }, auth: { mode: 'sso', allowed: ['sso'], bypass_paths: [] } }),
+})
+
 test('leaving the Settings tab with unsaved edits asks first', async () => {
-  stubFetch({
-    ...routes(), 'GET /api/updates': res([{ app: 'heimdall', profile: 'notify' }]), 'GET /api/apps/heimdall/options/network': res({}),
-    'GET /api/apps/heimdall/options': res({ app: 'heimdall', options: {}, gpu_modes: null, settings_schema: [], extra_env_enabled: false }),
-    'POST /api/apps/heimdall/install/preview': res({ app: 'heimdall', installed: true, exposure: { mode: 'domain', allowed: ['domain'], url: '' }, auth: { mode: 'sso', allowed: ['sso'], bypass_paths: [] } }),
-  })
+  stubFetch(editable())
   at()
   await userEvent.click(await screen.findByRole('tab', { name: 'Settings' }))
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Automatic updates' }))
@@ -75,4 +79,35 @@ test('leaving the Settings tab with unsaved edits asks first', async () => {
   await userEvent.click(screen.getByRole('tab', { name: 'Overview' }))
   await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
   expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
+})
+
+// The save bar guards the way out of the page, the page itself guards its tabs: never both for one click.
+test('with unsaved edits a tab and a link each ask once, and nothing asks again after leaving', async () => {
+  stubFetch(editable())
+  const router = createMemoryRouter([{ path: '/apps/:id', element: <AppDetail /> }, { path: '*', element: <Where /> }], { initialEntries: ['/apps/heimdall'] })
+  render(<RouterProvider router={router} />)
+  const edit = async () => {
+    await userEvent.click(await screen.findByRole('tab', { name: 'Settings' }))
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Automatic updates' }))
+  }
+  const back = () => userEvent.click(screen.getByRole('link', { name: 'Installed apps' }))
+
+  await edit()
+  await userEvent.click(screen.getByRole('tab', { name: 'Overview' }))
+  expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
+
+  await edit()
+  await back()
+  expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Stay here' }))
+  expect(screen.getByRole('checkbox', { name: 'Automatic updates' })).toBeChecked()
+
+  await userEvent.click(screen.getByRole('tab', { name: 'Logs' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
+  await back()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(await screen.findByTestId('where')).toHaveTextContent('/apps')
 })

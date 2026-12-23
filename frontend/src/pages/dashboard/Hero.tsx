@@ -99,7 +99,7 @@ export function Hero({ attention, apps, updates, certs, backups, hostName, uptim
             </dd>
           </div>
           <div>
-            <dt><Link to="/settings/domain">Certificate</Link></dt>
+            <dt><Link to="/settings/certificates">Certificate</Link></dt>
             <dd title={cert.title}>{cert.tone && <StatusDot tone={cert.tone} />}{cert.value}</dd>
           </div>
           <div>

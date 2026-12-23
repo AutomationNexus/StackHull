@@ -79,6 +79,7 @@ test('coming up: soonest first, the update window only when an app may use it', 
     { name: 'docker.watch', next_run: '2026-01-02T00:00:00Z' },
   ] as Schemas['ScheduleOut'][]
   expect(upcoming(rows, 2).map((u) => u.title)).toEqual(['Backup of all apps', 'Automatic updates of 2 apps', 'Certificate check'])
+  expect(upcoming(rows, 2).map((u) => u.to)).toEqual(['/settings/backups', '/settings/updates', '/settings/certificates'])
   expect(upcoming(rows, 0).map((u) => u.title)).toEqual(['Look for app updates', 'Backup of all apps', 'Certificate check'])
   expect(upcoming([{ name: 'backups.run', next_run: null }] as Schemas['ScheduleOut'][], 0)).toEqual([])
 })

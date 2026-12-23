@@ -108,7 +108,7 @@ test('the hero facts read the fixture data and each label links to its page', as
   expect(fact('Certificate')).toHaveTextContent('20 days left')
   expect(within(hero()).getByRole('link', { name: 'Apps running' })).toHaveAttribute('href', '/apps')
   expect(within(hero()).getByRole('link', { name: 'Updates' })).toHaveAttribute('href', '/settings/updates')
-  expect(within(hero()).getByRole('link', { name: 'Certificate' })).toHaveAttribute('href', '/settings/domain')
+  expect(within(hero()).getByRole('link', { name: 'Certificate' })).toHaveAttribute('href', '/settings/certificates')
   const facts = within(screen.getByLabelText('System facts'))
   expect(facts.getByText('4 apps checked')).toBeInTheDocument()
   expect(await facts.findByRole('link', { name: '1 running, 2 interrupted' })).toHaveAttribute('href', '/jobs')
