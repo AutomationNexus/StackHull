@@ -57,7 +57,7 @@ domain>` account that StackHull keeps for itself). The generation is recorded pe
 update of generation 0 stops at 0.15.5, and `hull app upgrade stalwart` is the only way to 1.3.x (`hull stalwart upgrade` is the same command).
 
 Inside generation 1, an ordinary update (1.2.4 to 1.3.2, for one) runs a `post_update` step once after the health check:
-one extra brief restart of Stalwart migrates the default roles' permissions (a marker file `cs-role-permissions`
+one extra brief restart of Stalwart migrates the default roles' permissions (a marker file
 in Stalwart's config directory records the release it ran for, so a later release that adds permissions,
 1.2.4 and 1.3.0 so far, runs it once more). A failure is a warning, never a rollback, and does not fail the
 update; `hull redeploy stalwart` retries it. `hull app upgrade stalwart` runs it once after its verify (one more

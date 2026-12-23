@@ -43,6 +43,12 @@ Enabling Exchange makes Stalwart accept Windows-1252 and the `DOMAIN\user` login
 behaviour) and exposes `/autodiscover/`, `/EWS/`, `/mapi/`, `/Microsoft-Server-ActiveSync` and `/OAB/` on the public
 mail host. Basic credentials go over TLS only. Keep Exchange off if you do not use these clients.
 
+Booking pages and meeting polls (Stalwart 1.3.0 and later) are separate from Exchange and do not follow this toggle. With
+the default roles every mail user can create them, and the pages are public on the mail host: visitors need no login,
+and Stalwart protects them with rate limits and a proof-of-work challenge. To prevent them, remove `sysBooking*` and
+`sysPoll*` from the User and Group roles in Stalwart's admin UI. A later release that adds permissions runs the role step
+again, so check the roles after such an update.
+
 ## DNS
 
 With DNS management on, StackHull publishes the records Stalwart needs: an `autodiscover` CNAME to the mail host and the
