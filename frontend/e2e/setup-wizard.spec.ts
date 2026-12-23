@@ -14,7 +14,8 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
   await page.getByRole('button', { name: 'Create administrator' }).click()
 
   // the informational step between the account and storage: it never blocks, so Continue is all it takes
-  await expect(page.getByRole('heading', { level: 2, name: 'This machine' })).toBeVisible()
+  // (the longer wait is for creating the account: hashing the password takes 4 to 5 s on a busy PC)
+  await expect(page.getByRole('heading', { level: 2, name: 'This machine' })).toBeVisible({ timeout: 30_000 })
   // StorageStep prefills the default roots from the preflight it runs on mount. A fill racing that answer can
   // land between fill's select-all and its insert, gluing the default onto the temp path
   // (`/srv/stackhull/config/tmp/...`, seen on CI), so wait for the prefill before typing over it.
@@ -54,6 +55,8 @@ test('@fake-only the first-run wizard, token to dashboard', async ({ page }) => 
   // "No domain for now": an app that needs a domain is not ticked, is disabled, and says why with a way back to
   // the Domain step; the others say where they will live. An app with no login of its own can no longer take a
   // LAN port, so Heimdall needs a domain too and the no-login warning is never offered
+  // (the app list itself takes about 5 s on a busy PC, so the wait for it is longer than for its rows)
+  await expect(page.getByRole('checkbox', { name: 'Stalwart', exact: true })).toBeVisible({ timeout: 30_000 })
   for (const name of ['Stalwart', 'Vaultwarden', 'Heimdall']) {
     const box = page.getByRole('checkbox', { name, exact: true })
     await expect(box).toBeDisabled()
