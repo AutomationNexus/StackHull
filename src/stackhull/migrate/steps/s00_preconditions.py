@@ -41,21 +41,25 @@ class Refused(Exception):
         self.code = code
 
 
-def check_start(report_id: str, generated_at: Any, blockers: int, *, now: datetime | None = None,
-                used: Collection[str] = ()) -> None:  # fmt: skip
-    """Raise ``Refused`` when a stored report may not start a new run: too old, used already, or with blockers."""
+def start_refusal(report_id: str, generated_at: Any, blockers: int, *, now: datetime | None = None,
+                  used: Collection[str] = ()) -> tuple[str, str] | None:  # fmt: skip
+    """Return the code and text of why a stored report may not start a new run, or ``None`` when it may.
+
+    A report is refused when it is too old, used already, or has blockers.
+    """
     try:
         made = datetime.fromisoformat(str(generated_at))
     except ValueError:
-        raise Refused("report_stale", "the dry-run report has no usable timestamp") from None
+        return "report_stale", "the dry-run report has no usable timestamp"
     if made.tzinfo is None:
         made = made.replace(tzinfo=UTC)
     if (now or datetime.now(UTC)) - made >= MAX_REPORT_AGE:
-        raise Refused("report_stale", "the dry-run report is older than 1 hour: run the dry-run again")
+        return "report_stale", "the dry-run report is older than 1 hour: run the dry-run again"
     if report_id in used:
-        raise Refused("report_used", REPORT_USED)
+        return "report_used", REPORT_USED
     if blockers:
-        raise Refused("blockers", f"the dry-run report has {blockers} blocker(s)")
+        return "blockers", f"the dry-run report has {blockers} blocker(s)"
+    return None
 
 
 def confirm(
@@ -94,7 +98,8 @@ def confirm(
     report = get_report(db, report_id) if report_id else latest_report(db)
     if report is None:
         raise Refused("no_report", "run the dry-run first")
-    check_start(report["id"], report.get("generated_at"), len(report.get("blockers") or ()), now=now, used=used)
+    if no := start_refusal(report["id"], report.get("generated_at"), len(report.get("blockers") or ()), now=now, used=used):
+        raise Refused(*no)
     return report
 
 

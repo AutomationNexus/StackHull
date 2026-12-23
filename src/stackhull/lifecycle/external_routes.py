@@ -374,7 +374,8 @@ def restore_refusal(rt: Any, route: ExternalRoute, leaving: str | None = None) -
     """
     host = route.host
     if (why := problem(route, {})) is not None:  # the saved fields still have to be valid
-        return why
+        log.warning("the saved external route %s is not valid: %s", host, why)
+        return f"the saved route of the host {host!r} is not valid any more"
     if (who := _held_by_group(rt, host)) is not None:
         return f"the host {host!r} is held by {who}"
     if (owner := host_owners(rt, leaving).get(host)) is not None:

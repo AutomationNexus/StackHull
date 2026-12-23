@@ -22,7 +22,7 @@ from stackhull.migrate import jobs as migrate_jobs
 from stackhull.migrate import reports
 from stackhull.migrate.ledger import Ledger, used_report_ids
 from stackhull.migrate.readonly import ReadOnlyDocker
-from stackhull.migrate.steps.s00_preconditions import Refused, check_start, confirm
+from stackhull.migrate.steps.s00_preconditions import Refused, confirm, start_refusal
 from stackhull.migrate.v1_reader import detect_v1, retired_v1_at
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
@@ -96,18 +96,11 @@ def _apply_refusals(rt: Any, rows: list[dict[str, Any]]) -> list[str | None]:
     if led is not None and led.state in migrate_apply.UNFINISHED:
         return [None if r["id"] == led.data["report_id"] else migrate_apply.RUN_IN_PROGRESS for r in rows]
     used = used_report_ids(rt.paths.root)
-    out: list[str | None] = []
-    for r in rows:
-        try:
-            check_start(r["id"], r["generated_at"], r["blocker_count"], used=used)
-            out.append(None)
-        except Refused as exc:
-            out.append(str(exc))
-    if None in out:  # the v1 probe is only worth its cost when a report could be applied
-        try:
-            migrate_apply.refuse_retired(rt, led, migrate_jobs.make_host_env())
-        except migrate_apply.ApplyRefused as exc:
-            out = [why or str(exc) for why in out]
+    found = [start_refusal(r["id"], r["generated_at"], r["blocker_count"], used=used) for r in rows]
+    out = [no[1] if no else None for no in found]
+    # the v1 probe is only worth its cost when a report could be applied
+    if None in out and migrate_apply.v1_retired(rt, led, migrate_jobs.make_host_env()):
+        out = [why or migrate_apply.ALREADY_MIGRATED for why in out]
     return out
 
 
