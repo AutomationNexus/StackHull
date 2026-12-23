@@ -26,6 +26,12 @@ const apps = (rows: Schemas['AppSummary'][]) => ({ data: { apps: rows }, reload:
 const panel = (rows: Schemas['AppSummary'][]) =>
   render(<MemoryRouter><AppsPanel apps={apps(rows)} stats={stats} /></MemoryRouter>)
 
+/** A tile's verbs are behind its menu, which closes when one is picked. */
+const pick = async (verb: string) => {
+  await userEvent.click(screen.getByRole('button', { name: 'More for Alpha' }))
+  await userEvent.click(screen.getByRole('button', { name: `${verb} Alpha` }))
+}
+
 const dependents = (over: Record<string, unknown> = {}) => ({
   app: 'alpha', required_by: ['overseerr'], linked_by: [], confirm_required: true, ...over,
 })
@@ -36,7 +42,7 @@ test('Stop opens the dialog with the dependents, and only Confirm posts with ?co
     'POST /api/apps/alpha/stop?confirm=true': res({ job_id: 11 }, 202),
   })
   panel([tile()])
-  await userEvent.click(screen.getByRole('button', { name: 'Stop Alpha' }))
+  await pick('Stop')
   const dialog = await screen.findByRole('dialog', { name: 'Stop Alpha' })
   expect(screen.getByText('Needed by: overseerr')).toBeInTheDocument()
   expect(sent(f, 'POST /api/apps/alpha/stop?confirm=true')).toBeUndefined()
@@ -49,7 +55,7 @@ test('Stop opens the dialog with the dependents, and only Confirm posts with ?co
 test('Cancel on the Stop dialog posts nothing', async () => {
   const f = stubFetch({ 'GET /api/apps/alpha/dependents': res(dependents()) })
   panel([tile()])
-  await userEvent.click(screen.getByRole('button', { name: 'Stop Alpha' }))
+  await pick('Stop')
   await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(f.mock.calls.some(([path]) => String(path).includes('/stop'))).toBe(false)
@@ -61,7 +67,7 @@ test('Restart with no dependents posts directly, without ?confirm', async () => 
     'POST /api/apps/alpha/restart': res({ job_id: 12 }, 202),
   })
   panel([tile()])
-  await userEvent.click(screen.getByRole('button', { name: 'Restart Alpha' }))
+  await pick('Restart')
   expect(await screen.findByText('Restart of Alpha queued (job 12).')).toBeInTheDocument()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(sent(f, 'POST /api/apps/alpha/restart')).toBeTruthy()
@@ -73,7 +79,7 @@ test('Restart with dependents asks first and sends ?confirm=true only after Conf
     'POST /api/apps/alpha/restart?confirm=true': res({ job_id: 13 }, 202),
   })
   panel([tile()])
-  await userEvent.click(screen.getByRole('button', { name: 'Restart Alpha' }))
+  await pick('Restart')
   const dialog = await screen.findByRole('dialog', { name: 'Restart Alpha' })
   expect(sent(f, 'POST /api/apps/alpha/restart?confirm=true')).toBeUndefined()
   await userEvent.click(within(dialog).getByRole('button', { name: 'Restart Alpha' }))
@@ -86,7 +92,7 @@ test('a failed dependents fetch shows the message and queues nothing', async () 
     'GET /api/apps/alpha/dependents': res({ code: 'internal', message: 'registry unreachable' }, 503),
   })
   panel([tile()])
-  await userEvent.click(screen.getByRole('button', { name: 'Restart Alpha' }))
+  await pick('Restart')
   expect(await screen.findByRole('alert')).toHaveTextContent('registry unreachable')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(f.mock.calls.some(([path]) => String(path).includes('/restart'))).toBe(false)
@@ -98,15 +104,45 @@ test('a later Start clears the previous verb failure', async () => {
     'POST /api/apps/alpha/start': res({ job_id: 14 }, 202),
   })
   panel([tile({ state: 'stopped' })])
-  await userEvent.click(screen.getByRole('button', { name: 'Restart Alpha' }))
+  await pick('Restart')
   expect(await screen.findByRole('alert')).toHaveTextContent('registry unreachable')
-  await userEvent.click(screen.getByRole('button', { name: 'Start Alpha' }))
+  await pick('Start')
   expect(await screen.findByText('Start of Alpha queued (job 14).')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-test('an absent app reads as missing, not the raw state word', () => {
+test('an absent app reads as missing, not the raw state word, as a tile and in the table', async () => {
   panel([tile({ state: 'absent' })])
+  expect(screen.getByText('Missing')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Table' }))
   expect(screen.getByText('missing')).toBeInTheDocument()
   expect(screen.queryByText('absent')).toBeNull()
+})
+
+test('the table keeps every figure and verb of an app in its row', async () => {
+  const f = stubFetch({ 'POST /api/apps/beta/start': res({ job_id: 15 }, 202) })
+  render(<MemoryRouter><AppsPanel apps={apps([tile({ lan_port: 8080 } as never), tile({ id: 'beta', name: 'Beta', state: 'stopped' })])}
+    stats={{ ...stats, data: { containers: [{ app: 'alpha', cpu_percent: 1.5, memory_used: 1024 }] } as unknown as Schemas['SystemStats'] }} /></MemoryRouter>)
+  await userEvent.click(screen.getByRole('button', { name: 'Table' }))
+  const [, alpha, beta] = screen.getAllByRole('row')
+  expect(alpha).toHaveTextContent('1.5%')
+  expect(alpha).toHaveTextContent('1.0 KiB')
+  expect(within(alpha).getByRole('link', { name: 'Open Alpha' })).toHaveAttribute('href', expect.stringContaining(':8080'))
+  expect(within(alpha).getAllByRole('button').map((b) => b.textContent)).toEqual(['Restart', 'Stop'])
+  await userEvent.click(within(beta).getByRole('button', { name: 'Start Beta' }))
+  expect(await screen.findByText('Start of Beta queued (job 15).')).toBeInTheDocument()
+  expect(sent(f, 'POST /api/apps/beta/start')).toBeTruthy()
+})
+
+test('a large fleet starts with eighteen tiles, a problem always among them, and shows the rest on request', async () => {
+  const many = Array.from({ length: 30 }, (_, i) => tile({ id: `a${i}`, name: `App ${i}`, state: i === 29 ? 'stopped' : 'running' }))
+  panel(many)
+  const names = () => within(screen.getByRole('list', { name: 'Installed apps' })).getAllByRole('listitem').length
+  expect(names()).toBe(18)
+  expect(screen.getByRole('link', { name: 'App 29' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'App 20' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Show all 30 apps' }))
+  expect(names()).toBe(30)
+  await userEvent.click(screen.getByRole('button', { name: 'Show fewer apps' }))
+  expect(names()).toBe(18)
 })

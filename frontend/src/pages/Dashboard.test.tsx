@@ -9,6 +9,7 @@ import { member, stack } from '../test/stacks'
 import { Dashboard } from './Dashboard'
 
 type Routes = Parameters<typeof stubFetch>[0]
+const ACTIVITY = 'GET /api/activity?limit=40&exclude_actor=scheduler'
 
 const INFO = {
   apps_installed: 4,
@@ -60,7 +61,7 @@ function routes(over: Routes = {}): Routes {
     'GET /api/certs': res([]),
     'GET /api/system/schedules': res([]),
     'GET /api/backups': res([]),
-    'GET /api/activity?limit=10': res({ items: [] }),
+    [ACTIVITY]: res({ items: [] }),
     'GET /api/system/info': res(INFO),
     'GET /api/system/stats': res(stats()),
     'GET /api/system/attention': res(QUIET_ATTENTION),
@@ -70,13 +71,18 @@ function routes(over: Routes = {}): Routes {
   }
 }
 
+/** The hero, and the figure under one of its labels. */
+const hero = () => screen.getByRole('region', { name: 'Server status' })
+const fact = (name: string) => within(hero()).getByRole('link', { name }).closest('div')!.querySelector('dd')
+const more = (name: string) => fireEvent.click(screen.getByRole('button', { name: `More for ${name}` }))
+
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
 })
 
-test('the counters read the fixture data and each labeled tile links to its page', async () => {
+test('the hero facts read the fixture data and each label links to its page', async () => {
   stubFetch(routes({
     'GET /api/apps?installed=true': res({
       apps: [
@@ -95,18 +101,18 @@ test('the counters read the fixture data and each labeled tile links to its page
     'GET /api/certs': res([cert(20)]),
   }))
   renderAt(<Dashboard />, '/')
-  expect(await screen.findByText('2 running')).toBeInTheDocument()
-  expect(screen.getByText('1 stopped · 1 unhealthy')).toBeInTheDocument()
+  expect(await screen.findByText('2 of 4')).toBeInTheDocument()
+  expect(hero()).toHaveTextContent('2 of 4 apps are running: 1 stopped, 1 not healthy.')
   // one newer digest counts; a rolled-back digest (b) and a manual-profile offer (d) do not
-  expect(screen.getByText('1 available')).toBeInTheDocument()
-  expect(screen.getByText('4 apps checked')).toBeInTheDocument()
-  expect(screen.getByText('20 days left')).toBeInTheDocument()
-  expect(screen.getByText('1 running')).toBeInTheDocument()
-  expect(screen.getByText('2 interrupted')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Apps' })).toHaveAttribute('href', '/apps')
-  expect(screen.getByRole('link', { name: 'Updates' })).toHaveAttribute('href', '/settings/updates')
-  expect(screen.getByRole('link', { name: 'Certificate' })).toHaveAttribute('href', '/settings/domain')
-  expect(screen.getByRole('link', { name: 'Jobs' })).toHaveAttribute('href', '/jobs')
+  expect(fact('Updates')).toHaveTextContent('1 available')
+  expect(fact('Certificate')).toHaveTextContent('20 days left')
+  expect(within(hero()).getByRole('link', { name: 'Apps running' })).toHaveAttribute('href', '/apps')
+  expect(within(hero()).getByRole('link', { name: 'Updates' })).toHaveAttribute('href', '/settings/updates')
+  expect(within(hero()).getByRole('link', { name: 'Certificate' })).toHaveAttribute('href', '/settings/domain')
+  const facts = within(screen.getByLabelText('System facts'))
+  expect(facts.getByText('4 apps checked')).toBeInTheDocument()
+  expect(await facts.findByRole('link', { name: '1 running, 2 interrupted' })).toHaveAttribute('href', '/jobs')
+  expect(screen.getByRole('link', { name: '1 job running' })).toHaveAttribute('href', '/jobs') // under "Coming up"
 })
 
 test('the host metres and system facts come from the stats poll and system info', async () => {
@@ -130,7 +136,9 @@ test('per-app CPU and memory are summed from the same container rows', async () 
     ])),
   }))
   renderAt(<Dashboard />, '/')
-  expect(await screen.findByText('CPU 4.0% · Memory 300 B')).toBeInTheDocument()
+  expect(await screen.findByText('Running, 300 B')).toBeInTheDocument()
+  more('Alpha')
+  expect(screen.getByText('CPU 4.0% · Memory 300 B')).toBeInTheDocument()
 })
 
 test('open links come from url or lan_port; none without either', async () => {
@@ -149,7 +157,7 @@ test('open links come from url or lan_port; none without either', async () => {
     'href', `${window.location.protocol}//${window.location.hostname}:8080/`)
   expect(screen.queryByRole('link', { name: 'Open Gamma' })).toBeNull()
   expect(screen.getByRole('link', { name: 'Gamma' })).toHaveAttribute('href', '/apps/c')
-  expect(screen.getByText('stopped')).toBeInTheDocument()
+  expect(screen.getByText('Stopped')).toBeInTheDocument()
 })
 
 test('the grid keeps the app icon, or a letter without one', async () => {
@@ -160,9 +168,9 @@ test('the grid keeps the app icon, or a letter without one', async () => {
   }))
   const { container } = renderAt(<Dashboard />, '/')
   await screen.findByRole('link', { name: 'Alpha' })
-  expect(container.querySelectorAll('.tile img')).toHaveLength(1)
-  expect(container.querySelector('.tile img')).toHaveAttribute('src', '/api/apps/a/icon')
-  expect(screen.getByText('B')).toBeInTheDocument()
+  expect(container.querySelectorAll('.dash-tile img')).toHaveLength(1)
+  expect(container.querySelector('.dash-tile img')).toHaveAttribute('src', '/api/apps/a/icon')
+  expect(within(screen.getByRole('list', { name: 'Installed apps' })).getByText('B')).toBeInTheDocument()
 })
 
 test('an empty install points at the store', async () => {
@@ -177,8 +185,9 @@ test('an unreachable Docker is a warning, never zero apps', async () => {
   }))
   renderAt(<Dashboard />, '/')
   expect(await screen.findByText('Docker is not reachable')).toBeInTheDocument()
-  expect(screen.getByText('state unavailable')).toBeInTheDocument()
-  expect(screen.queryByText('0 running')).toBeNull()
+  expect(hero()).toHaveTextContent('Could not read your apps')
+  expect(fact('Apps running')).toHaveTextContent('—')
+  expect(hero()).not.toHaveTextContent('Everything is running')
 })
 
 test('the grid / table choice is remembered and survives a throwing localStorage', async () => {
@@ -269,13 +278,14 @@ test('a quick action queues its job and says which', async () => {
     'POST /api/apps/a/restart': res({ job_id: 9 }),
   }))
   renderAt(<Dashboard />, '/')
-  fireEvent.click(await screen.findByRole('button', { name: 'Restart Alpha' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'More for Alpha' }))
+  expect(screen.getByRole('button', { name: 'Stop Alpha' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Restart Alpha' }))
   expect(await screen.findByText('Restart of Alpha queued (job 9).')).toBeInTheDocument()
   expect(sent(f, 'POST /api/apps/a/restart')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Stop Alpha' })).toBeInTheDocument()
 })
 
-test('the backups panel shows the newest set with its flag and the next run', async () => {
+test('"Coming up" shows the next backup and the newest set with its flag; the full task table is not here', async () => {
   stubFetch(routes({
     'GET /api/backups': res([
       backup('20260102T030000Z-c0c0', '2026-01-02T03:00:00Z', { encrypted: false }),
@@ -283,7 +293,7 @@ test('the backups panel shows the newest set with its flag and the next run', as
     ]),
     'GET /api/system/schedules': res([
       {
-        name: 'backups.run', enabled: true, live: true, last_job: null, next_run: '2026-01-03T03:30:00Z',
+        name: 'backups.run', enabled: true, live: true, last_job: null, next_run: '2999-01-03T03:30:00Z',
         trigger: { kind: 'daily', at: '03:30', jitter: 0 },
       },
       {
@@ -293,30 +303,37 @@ test('the backups panel shows the newest set with its flag and the next run', as
     ]),
   }))
   renderAt(<Dashboard />, '/')
-  expect(await screen.findByText('20260102T030000Z-c0c0')).toBeInTheDocument()
-  expect(screen.getByText('unencrypted')).toBeInTheDocument()
-  expect(screen.getByText('Next run 2026-01-03 03:30 UTC.')).toBeInTheDocument()
-  const table = screen.getByRole('table', { name: 'Scheduled tasks' })
-  expect(within(table).getByText('daily at 03:30')).toBeInTheDocument()
-  expect(within(table).getByText('every 6 h')).toBeInTheDocument()
-  expect(within(table).getByText('never')).toBeInTheDocument()
+  const panel = within(await screen.findByRole('region', { name: 'Coming up' }))
+  expect(await panel.findByTitle('Backup set 20260102T030000Z-c0c0')).toBeInTheDocument()
+  expect(panel.getByText('unencrypted')).toBeInTheDocument()
+  expect(panel.getByRole('link', { name: 'Backup of all apps' }).closest('li')!.querySelector('time'))
+    .toHaveAttribute('title', '2999-01-03 03:30 UTC')
+  expect(screen.queryByRole('table', { name: 'Scheduled tasks' })).toBeNull()
+  expect(panel.getByRole('link', { name: 'All scheduled tasks' })).toHaveAttribute('href', '/jobs')
 })
 
-test('recent activity shows the last ten rows and links to its page', async () => {
+test('the update window is announced only while an app may update by itself', async () => {
+  stubFetch(routes({
+    'GET /api/updates': res([{ app: 'a', profile: 'safe', auto_update_effective: true }, { app: 'a', profile: 'safe', auto_update_effective: true }]),
+    'GET /api/system/schedules': res([{ name: 'updates.auto_apply', trigger: null, next_run: '2999-01-03T04:00:00Z' }]),
+  }))
+  renderAt(<Dashboard />, '/')
+  expect(await screen.findByRole('link', { name: 'Automatic updates of 1 app' })).toHaveAttribute('href', '/settings/updates')
+})
+
+test('recent activity shows six events in words, with the app by name, and links to the log', async () => {
   const items = Array.from({ length: 12 }, (_, i) => ({
-    action: `app.action.${12 - i}`,
+    action: 'app.options',
     actor: 'operator',
     detail: {},
     id: 12 - i,
-    target: null,
+    target: i === 0 ? 'a' : `x${12 - i}`,
     ts: `2026-01-01T00:${String(12 - i).padStart(2, '0')}:00Z`,
   }))
-  stubFetch(routes({ 'GET /api/activity?limit=10': res({ items }) }))
+  stubFetch(routes({ [ACTIVITY]: res({ items }), 'GET /api/apps?installed=true': res({ apps: [app('a', 'Alpha', 'running')] }) }))
   renderAt(<Dashboard />, '/')
-  const table = await screen.findByRole('table', { name: 'Recent activity' })
-  expect(within(table).getAllByRole('row')).toHaveLength(11) // the header and ten rows
-  expect(within(table).getByText('app.action.12')).toBeInTheDocument()
-  expect(within(table).queryByText('app.action.2')).toBeNull()
+  expect(await screen.findByText('Options of Alpha changed')).toBeInTheDocument()
+  expect(within(screen.getByRole('list', { name: 'Recent activity' })).getAllByRole('listitem')).toHaveLength(6)
   expect(screen.getByRole('link', { name: 'Open audit log' })).toHaveAttribute('href', '/audit')
 })
 
@@ -382,27 +399,26 @@ test('a url that is not http or https gets no open link', async () => {
   for (const a of screen.getAllByRole('link')) expect(a.getAttribute('href')).not.toMatch(/^(javascript|data):/i)
 })
 
-// Test 12
-test('the Needs attention panel is the first block after the heading, before the counters', async () => {
+test('the hero comes first, then what needs the operator, then the apps', async () => {
   stubFetch(routes({
     'GET /api/system/attention': res(attentionDoc([
       attentionItem({ id: 'disk', kind: 'disk.low', severity: 'critical', title: 'Data disk is almost full' }),
     ])),
   }))
   renderAt(<Dashboard />, '/')
-  const panel = await screen.findByRole('region', { name: 'Needs attention' })
-  expect(await within(panel).findByText('Data disk is almost full')).toBeInTheDocument()
-  const blocks = [...(panel.parentElement as HTMLElement).children]
-  expect(blocks[0]).toBe(screen.getByRole('heading', { level: 1, name: 'Dashboard' }).closest('header'))
-  expect(blocks[1]).toBe(panel)
-  expect(blocks[2]).toHaveClass('counters')
+  expect(await screen.findByText('Data disk is almost full')).toBeInTheDocument()
+  const blocks = [...hero().parentElement!.children]
+  expect(blocks[0]).toBe(screen.getByRole('heading', { level: 1, name: 'Dashboard' }))
+  expect(blocks[1]).toBe(hero())
+  expect(blocks[2]).toBe(screen.getByRole('list', { name: 'Needs you' }))
+  expect(blocks[3]).toBe(screen.getByRole('region', { name: 'Your apps' }))
 })
 
-test('a quiet host keeps the panel as one line and the rest of the page unchanged', async () => {
-  stubFetch(routes())
+test('a quiet host says so in the hero and shows the rest of the page', async () => {
+  stubFetch(routes({ 'GET /api/apps?installed=true': res({ apps: [app('a', 'Alpha', 'running')] }) }))
   renderAt(<Dashboard />, '/')
-  const panel = await screen.findByRole('region', { name: 'Needs attention' })
-  expect(await within(panel).findByText('Nothing needs attention')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Everything is running' })).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Needs you' })).toBeNull()
   expect(await screen.findByRole('meter', { name: 'CPU use' })).toBeInTheDocument()
 })
 

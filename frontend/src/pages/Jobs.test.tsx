@@ -275,3 +275,19 @@ test('the filter form follows the address: a link to /jobs resets it and Apply d
   expect(screen.getByTestId('where').textContent).toBe('/jobs?app_id=radarr')
   expect(screen.getByRole('button', { name: 'Apply' })).toHaveFocus() // the form was not rebuilt under the keyboard
 })
+
+test('the scheduled tasks sit under the job list, closed, and are read when opened', async () => {
+  const f = stubFetch({
+    'GET /api/jobs?limit=50': list([row(1)]),
+    'GET /api/system/schedules': res([{ name: 'backups.run', trigger: { kind: 'daily', at: '03:00' }, next_run: null }]),
+  })
+  const { container } = at()
+  await screen.findByRole('link', { name: 'Job 1' })
+  expect(asked(f, '/api/system/schedules')).toBe(0)
+  const tasks = [...container.querySelectorAll('details')].find((d) => d.querySelector('summary')?.textContent === 'Scheduled tasks')!
+  act(() => {
+    tasks.open = true
+    tasks.dispatchEvent(new Event('toggle'))
+  })
+  expect(within(await screen.findByRole('table', { name: 'Scheduled tasks' })).getByText('Back up all apps')).toBeInTheDocument()
+})

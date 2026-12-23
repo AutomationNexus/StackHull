@@ -12,6 +12,7 @@ import { Table, type Column } from '../components/ui/Table'
 import { Toolbar } from '../components/ui/Toolbar'
 import { JOB_ACTORS, JOB_FILTERS, JOB_STATUSES, JOB_TONES, jobFilters } from '../lib/jobStatus'
 import { when } from './dashboard/format'
+import { ScheduledTasks } from './dashboard/ScheduledTasks'
 import { seconds } from './system/format'
 
 const options = (values: readonly string[]) => [{ value: '', label: 'Any' }, ...values.map((v) => ({ value: v, label: v }))]
@@ -85,6 +86,7 @@ export function Jobs() {
           </div>
         )}
       </Panel>
+      <ScheduledTasks />
     </div>
   )
 }
