@@ -7,6 +7,7 @@ import { useAuth } from '../../auth/context'
 import { useSystemInfo } from '../../hooks/useSystemInfo'
 import { Brand } from '../Brand'
 import { Button } from '../ui/Button'
+import { closeModalTo } from '../useModal'
 import { ClipboardList, History, Key, LogOut, Menu, Moon, Palette, RefreshCw, Search, Sun } from '../ui/icons'
 import { ColoursDialog } from './ColoursDialog'
 import { useAttentionCount } from '../../hooks/useAttentionCount'
@@ -74,7 +75,7 @@ export function Topbar({ look, fleet, menuOpen, onOpenMenu, onOpenPalette }: {
         </Popover>
       </div>
       {colours && (
-        <ColoursDialog look={look} onClose={() => { setColours(false); document.getElementById('account-button')?.focus() }} />
+        <ColoursDialog look={look} onClose={() => closeModalTo('account-button', () => setColours(false))} />
       )}
     </header>
   )

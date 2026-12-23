@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { settle } from './visual-helpers'
 
 /*
  * Read-only. On a phone-width viewport the main menu is behind the menu button. The bar keeps the product mark (the
@@ -39,8 +40,13 @@ test('at 390 px the bar shows the mark and the menu button, and no menu', async 
 
 test('opening the menu at 390 px overlays the page without scrolling it sideways', async ({ page }) => {
   await page.goto('/')
-  const main = page.locator('.app-main')
-  const before = await main.boundingBox()
+  await settle(page)
+  // Place and width only: the height still changes when a live figure of the page arrives.
+  const place = async () => {
+    const box = await page.locator('.app-main').boundingBox()
+    return [box?.x, box?.y, box?.width]
+  }
+  const before = await place()
   await page.getByRole('button', { name: /^Menu/ }).click()
   const drawer = page.getByRole('dialog', { name: 'Menu' })
   await expect(drawer).toBeVisible()
@@ -49,7 +55,7 @@ test('opening the menu at 390 px overlays the page without scrolling it sideways
   const box = await drawer.boundingBox()
   expect([box?.x, box?.y, box?.height]).toEqual([0, 0, 844])
   expect(box?.width).toBe(300)
-  expect(await main.boundingBox()).toEqual(before)
+  expect(await place()).toEqual(before)
   const scroll = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
   expect(scroll).toEqual([390, 390])
 
@@ -86,6 +92,15 @@ test('the 390 px menu closes on Escape, on a click outside and on navigation', a
   await page.keyboard.press('Escape')
   await expect(drawer).toBeHidden()
   await expect(button).toBeFocused()
+
+  // The Colours dialog is a modal too: closing it returns the focus to the account button.
+  const account = page.getByRole('button', { name: /^Account: / })
+  await account.click()
+  await page.getByRole('button', { name: 'Colours' }).click()
+  await expect(page.getByRole('dialog', { name: 'Colours' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Colours' })).toBeHidden()
+  await expect(account).toBeFocused()
 
   // A click beside the 300 px drawer.
   await open()

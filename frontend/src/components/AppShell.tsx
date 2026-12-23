@@ -17,6 +17,7 @@ import { MENU_BUTTON, Topbar } from './shell/Topbar'
 import { watchNarrow } from './shell/storage'
 import { useRevealHash } from './shell/useRevealHash'
 import { useTheme } from './shell/useTheme'
+import { closeModalTo } from './useModal'
 
 export function AppShell() {
   const look = useTheme()
@@ -65,7 +66,7 @@ export function AppShell() {
         </div>
         {drawer && (
           <Drawer fleet={fleet} onNavigate={() => setDrawer(false)}
-            onClose={() => { setDrawer(false); document.getElementById(MENU_BUTTON)?.focus() }} />
+            onClose={() => closeModalTo(MENU_BUTTON, () => setDrawer(false))} />
         )}
         <CommandPalette open={palette} onOpen={openPalette} onClose={closePalette} />
       </div>

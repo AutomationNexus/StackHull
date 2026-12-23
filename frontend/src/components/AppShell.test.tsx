@@ -101,9 +101,13 @@ describe('the menu on a narrow window', () => {
   test('Escape closes it and the menu button has the focus again', async () => {
     mount()
     within(await openDrawer()).getByRole('link', { name: 'Store' }).focus()
+    // A browser ignores focus() on anything behind an open modal (jsdom does not), so the drawer has to be gone first.
+    const openAtFocus: boolean[] = []
+    menuButton().addEventListener('focus', () => openAtFocus.push(drawer() !== null))
     await userEvent.keyboard('{Escape}')
     expect(drawer()).toBeNull()
     expect(menuButton()).toHaveFocus()
+    expect(openAtFocus).toEqual([false])
   })
 
   test('its close button closes it and the menu button has the focus again', async () => {
