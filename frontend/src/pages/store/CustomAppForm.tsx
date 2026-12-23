@@ -143,8 +143,8 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
                 <Select options={RUNS_AS} value={d.runs_as} onChange={(e) => set('runs_as', e.target.value as Draft['runs_as'])} />
               </Field>
               <Field label="Web port" id="ca-web-port" help="The port the app’s web page listens on inside the container." error={err('web_port')}><Input inputMode="numeric" {...text('web_port')} /></Field>
-              <Field label="Health path" id="ca-health-path" help="A page that answers when the app is well, like /health." error={err('health_path')}>
-                <Input placeholder="empty: TCP check on the web port" {...text('health_path')} />
+              <Field label="Health path" id="ca-health-path" help="A page that answers when the app is well. Empty: a TCP check on the web port." error={err('health_path')}>
+                <Input placeholder="/health" {...text('health_path')} />
               </Field>
             </div>
           </Panel>
