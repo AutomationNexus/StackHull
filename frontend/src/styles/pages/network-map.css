@@ -19,6 +19,7 @@
 .netmap-line { display: block; }
 .table .netmap-fold summary { cursor: pointer; }
 .content ul.netmap-inline { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
+.content ul.netmap-inline > li { padding: 0; border-bottom: 0; }
 .netmap-fold > ul { margin-top: var(--sp-1); }
 .netmap-host { margin: var(--sp-3) 0 0; }
 
