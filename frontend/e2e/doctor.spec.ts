@@ -12,13 +12,16 @@ test('@fake-only Doctor runs every check, shows a warning hint, and runs again',
   const count = Number((await summary.innerText()).match(/^(\d+) checks/)?.[1])
   expect(count).toBeGreaterThan(0)
 
-  // The checks are grouped by id prefix, one table per group.
-  await expect(page.getByRole('region', { name: 'OS' })).toBeVisible()
-
-  const warn = page.getByRole('row').filter({ hasText: 'os.time_sync' })
-  await expect(warn).toContainText('warn')
+  // What needs a look is open at the top; what passed is folded per group.
+  await expect(page.getByRole('region', { name: /^Needs a look \(\d+\)$/ })).toBeVisible()
+  const warn = page.getByRole('list', { name: 'Failures and warnings' }).getByRole('listitem').filter({ hasText: 'os.time_sync' })
+  await expect(warn).toContainText('Warning')
   await expect(warn).toContainText('time synchronisation state unknown')
   await expect(warn).toContainText('install systemd-timesyncd or chrony and check `timedatectl`')
+  const passed = page.getByRole('region', { name: /^Passed \(\d+\)$/ })
+  await expect(passed.getByRole('listitem').first()).toBeHidden()
+  await passed.locator('summary').first().click()
+  await expect(passed.getByRole('listitem').first()).toBeVisible()
 
   const [again] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/api/system/doctor') && r.request().method() === 'POST'),
@@ -26,5 +29,4 @@ test('@fake-only Doctor runs every check, shows a warning hint, and runs again',
   ])
   expect(again.ok()).toBeTruthy()
   await expect(summary).toBeVisible()
-  // Doctor has no filter or detail view to exercise; its groups are the whole page.
 })

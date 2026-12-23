@@ -6,7 +6,7 @@ import type { Schemas } from '../../api/client'
 import { ReportView } from './MigrationReport'
 
 const generated_at = '2026-01-02T03:04:05Z'
-const generated = `Generated ${new Date(generated_at).toLocaleString()}`
+const generated = /Generated \d+ d ago/
 
 const report = {
   generated_at,

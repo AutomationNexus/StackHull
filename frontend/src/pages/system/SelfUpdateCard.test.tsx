@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { Schemas } from '../../api/client'
 import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
 import { SelfUpdate } from './SelfUpdate'
@@ -128,11 +128,15 @@ test('Check for updates asks for the refresh and the preview, then shows the not
 })
 
 test('the confirm dialog is modal and carries the restart note', async () => {
+  // jsdom has no showModal: a stand-in records which dialog was opened as a modal.
+  const modal = vi.fn(function (this: HTMLDialogElement) { this.open = true })
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: modal })
+  onTestFinished(() => { Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal') })
   stubFetch({ [GET]: res(upd()) })
   render(<SelfUpdate />)
   await userEvent.click(await screen.findByRole('button', { name: 'Update to 1.1.0' }))
   const d = screen.getByRole('dialog')
-  expect(d).toHaveAttribute('aria-modal', 'true')
+  expect(modal.mock.contexts).toContain(d) // a native modal dialog: the page behind it is inert
   expect(within(d).getByText(/restarts and reconnects/)).toBeInTheDocument()
 })
 
