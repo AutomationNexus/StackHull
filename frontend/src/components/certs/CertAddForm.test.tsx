@@ -19,8 +19,8 @@ test('adds a DNS-01 wildcard certificate and sends its token in the body, never 
     'PUT /api/certs/cloudflare-token?name=media': res(null, 204),
   })
   const onAdded = vi.fn()
-  render(<CertAddForm onAdded={onAdded} />)
-  expect(screen.getByRole('checkbox', { name: 'Wildcard certificate' })).toBeDisabled()
+  render(<CertAddForm onAdded={onAdded} onClose={() => {}} />)
+  expect(screen.queryByRole('checkbox', { name: 'Wildcard certificate' })).toBeNull()
   expect(screen.queryByLabelText('Cloudflare API token for this certificate')).toBeNull()
   await userEvent.type(screen.getByLabelText('Name'), 'media')
   await userEvent.type(screen.getByLabelText('Base domain'), 'Media.Example.com')
@@ -47,7 +47,7 @@ test('an overlap refusal is shown verbatim and nothing is reloaded', async () =>
   const msg = 'media.example.com overlaps certificate default (*.example.com)'
   const f = stubFetch({ 'POST /api/certs': res({ code: 'validation_error', message: msg }, 422) })
   const onAdded = vi.fn()
-  render(<CertAddForm onAdded={onAdded} />)
+  render(<CertAddForm onAdded={onAdded} onClose={() => {}} />)
   await userEvent.type(screen.getByLabelText('Name'), 'media')
   await userEvent.type(screen.getByLabelText('Base domain'), 'media.example.com')
   await userEvent.click(screen.getByRole('button', { name: 'Add certificate' }))
