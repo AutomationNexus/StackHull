@@ -468,3 +468,22 @@ def test_a_failed_import_stops_the_app_before_its_files_go(life, server, tmp_pat
         run(rt, take_over_route="web", **{"import": "d.tar"})
     assert seen and seen[0] == ["conf"]  # stopped while the imported files were still there
     assert list((tmp_path / "cfg" / "Web").iterdir()) == []
+
+
+def test_an_undo_that_could_not_restore_the_route_never_removes_the_app(life, server, tmp_path, applies, monkeypatch):
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    monkeypatch.setattr(external_routes, "_held_by_group", lambda rt, host: "the group media")
+    with pytest.raises(LifecycleError, match="held by the group media"):
+        route_takeover._undo_job(JobCtx(rt), {"app": "web"})
+    assert "web" in records.installed_apps(rt.db) and takeovers(rt)[0]["restored_at"] is None
+
+
+def test_the_undo_job_is_not_stopped_by_its_own_job_row(life, server, tmp_path, applies):
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    with rt.db.transaction() as conn:
+        conn.execute("INSERT INTO jobs (kind, app_id, status, params_json, actor, created_at, log_path) VALUES"
+                     " ('app.takeover_undo', 'web', 'running', '{}', 'operator', '2026-01-01T00:00:00Z', 'x')")
+    route_takeover._undo_job(JobCtx(rt), {"app": "web"})
+    assert row(rt) is not None and "web" not in records.installed_apps(rt.db)

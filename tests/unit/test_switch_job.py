@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -748,3 +749,29 @@ def test_peers_of_reads_the_stored_link_rows_both_ways(env):
     assert reconcile.peers_of(rt, []) == []
     names = switch._locks(params(rt), rt)  # the stored rows (not a patch) widen the switch's lock set
     assert {"app:olddesk", "app:newdesk", "app:zcons", "app:zprov"} <= set(names) and "app:other" not in names
+
+
+# -- an open route takeover of ``from`` ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_switch_that_removes_from_ends_its_route_takeover(env, monkeypatch, fails):
+    """An open row of a removed app is restored at the next start: the old route would come back on its own."""
+    from stackhull.lifecycle import external_routes, route_takeover
+
+    rt = env.rt
+    saved = {"host": "olddesk", "backend_url": "http://192.0.2.10", "tls_verify": True, "auth": "sso", "enabled": True,
+             "source": "operator", "created_at": "x", "updated_at": "x"}  # fmt: skip
+    with rt.db.transaction() as conn:
+        conn.execute("INSERT INTO external_route_takeovers (app, host, row_json, taken_at) VALUES (?, ?, ?, ?)",
+                     ("olddesk", "olddesk", json.dumps(saved), "2026-12-01T00:00:00Z"))  # fmt: skip
+    if fails:
+        def boom(*a, **k):
+            raise LifecycleError("transfer failed")
+
+        monkeypatch.setattr(switch, "_transfer", boom)
+    assert go(env).status == ("failed" if fails else "succeeded")
+    assert installed(rt, "olddesk") is fails
+    assert route_takeover.open_takeover(rt, "olddesk") is None
+    route_takeover.recover(rt)
+    assert external_routes.get_route(rt.db, "olddesk") is None

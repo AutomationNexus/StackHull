@@ -175,3 +175,95 @@ def test_takeover_state_says_why_an_undo_would_be_refused(api, monkeypatch):
     monkeypatch.setattr(route_takeover, "removal_blockers", lambda *a: ["other"])
     got = state(api)
     assert got["available"] is False and "required by: other" in got["refused_reason"]
+
+
+def refused(api, words):
+    """The state and the undo agree: not possible, for the same reason."""
+    got = state(api)
+    assert got["available"] is False and got["host"] == "web" and words in (got["refused_reason"] or "")
+    r = api.client().post("/api/apps/web/takeover/undo")
+    assert r.status_code == 409 and r.json()["message"] == got["refused_reason"]
+
+
+def add_job(api, kind, *, app_id="web", status="queued", params=None):
+    with api.rt.db.transaction() as conn:
+        conn.execute("INSERT INTO jobs (kind, app_id, status, params_json, actor, created_at, log_path)"
+                     " VALUES (?, ?, ?, ?, 'system', '2026-01-01T00:00:00Z', 'x')",
+                     (kind, app_id, status, json.dumps(params or {})))
+
+
+def test_a_host_a_group_holds_is_refused_before_the_app_is_removed(api, monkeypatch):
+    take(api)
+    monkeypatch.setattr(external_routes, "_held_by_group", lambda rt, host: "the group media")
+    refused(api, "held by the group media")
+
+
+def test_a_saved_route_that_is_no_longer_valid_is_refused(api):
+    take(api)
+    with api.rt.db.transaction() as conn:
+        row = json.loads(conn.execute("SELECT row_json FROM external_route_takeovers").fetchone()[0])
+        conn.execute("UPDATE external_route_takeovers SET row_json = ?", (json.dumps({**row, "auth": "bogus"}),))
+    refused(api, "login must be")
+
+
+def test_another_installed_app_on_the_host_is_seen_behind_the_leaving_one(cli, cheap_hash, monkeypatch):
+    api = make_api(cli, apps={"web": {}, "zeta": {}})
+    take(api)
+    records.upsert_app(api.rt.db, "zeta", options={}, exposure="lan", auth_mode="none")
+    records.mark_installed(api.rt.db, "zeta", 1)
+    monkeypatch.setattr(external_routes, "manifest_hosts", lambda m: ["web"])
+    refused(api, "zeta")
+
+
+def test_an_app_others_need_is_refused_by_the_undo_too(api, monkeypatch):
+    from stackhull.lifecycle import route_takeover
+
+    take(api)
+    monkeypatch.setattr(route_takeover, "removal_blockers", lambda *a: ["other"])
+    refused(api, "required by: other")
+
+
+def test_an_undo_is_refused_while_the_app_is_being_installed(api):
+    """It would wait for the install and then remove the app that was just installed."""
+    take(api, installed=False)
+    assert api.client().post("/api/apps/web/install", json={}).status_code == 202
+    refused(api, "an install or undo")
+
+
+def test_an_install_that_may_bring_the_app_in_as_a_requirement_refuses_it(api):
+    take(api, installed=False)
+    add_job(api, "app.install", app_id="other", status="running")
+    refused(api, "an install or undo")
+
+
+def test_a_second_undo_is_refused_while_the_first_is_queued(api):
+    take(api)
+    assert api.client().post("/api/apps/web/takeover/undo").status_code == 202
+    refused(api, "an install or undo")
+
+
+@pytest.mark.parametrize("job", [
+    {"kind": "app.update", "status": "running"},
+    {"kind": "app.switch", "app_id": "other", "params": {"from": "web", "to": "other"}},
+])  # fmt: skip
+def test_any_job_that_changes_the_app_refuses_the_undo(api, job):
+    take(api)
+    add_job(api, **job)
+    refused(api, job["kind"])
+
+
+@pytest.mark.parametrize("job", [
+    {"kind": "links.sync"}, {"kind": "app.install", "status": "failed"}, {"kind": "app.install", "app_id": "other"},
+])  # fmt: skip
+def test_a_link_sync_a_finished_job_or_another_apps_job_does_not_refuse_it(api, job):
+    take(api)
+    add_job(api, **job)
+    assert state(api)["available"] is True
+    assert api.client().post("/api/apps/web/takeover/undo").status_code == 202
+
+
+def test_a_running_migration_is_the_reason_in_the_state_and_the_undo(api, monkeypatch):
+    monkeypatch.setattr("stackhull.migrate.ledger.is_running", lambda *a, **k: True)
+    assert state(api)["refused_reason"] is None  # nothing to undo stays nothing to undo
+    take(api)
+    refused(api, "a migration is running")

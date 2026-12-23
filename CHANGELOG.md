@@ -16,12 +16,14 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Changed
 
-- The core network's gateways can no longer be changed once the network exists, like its subnets. The manager listens on the gateway, so another value would have cut off the edge and the sign-in in front of apps.
-- `network.probe_target` is checked when it is saved: it must be `host:port` with a port from 1 to 65535. A value stored before is kept.
+- The core network's gateways can no longer be changed once the network exists, like its subnets. The manager listens on the gateway, so another value would have cut off the edge and the sign-in in front of apps. A wrong value stored before can still be corrected to the network's own gateway, or to `null` when that is the default.
+- `network.probe_target` is checked when it is saved: it must be `host:port` with a host name and a port from 1 to 65535. An IPv4 address is refused, because the IPv6 check could never pass with it. A value stored before is kept.
+- Undoing a route takeover is refused while another job of the app is queued or running, and before the app is removed when the old route could not be put back or another app needs this one.
 
 ### Fixed
 
 - Applying a v1 migration accepts the phrase the panel and the guide show, `migrate stackhull`. The API and `hull migrate --apply` still asked for the product's old name, so an apply from the panel was always refused. The old phrase is no longer accepted.
+- Switching away from an app that took over an external route ends the undo of that takeover, like removing the app does. Before, the old route could come back on its own at the next start.
 - The install dialog shows the folders the app will really use. It always named the shared data root, even for an app with its own data source or with no data folder at all.
 - SABnzbd and CrossSeed get their folders (`usenet/complete`, `usenet/incomplete` and `cross-seeds`) in their own data source when they have one. StackHull always made them in the shared data root, where the app could not see them.
 - `hull doctor` checks CrossSeed's data and link directories in its own data source, and the SFTPGo migration check compares SFTPGo's own data source with the v1 folder; both looked at the shared data root only.

@@ -57,6 +57,7 @@ from stackhull.lifecycle.order import install_plan, removal_blockers
 from stackhull.lifecycle.ownership import config_owner
 from stackhull.lifecycle.redeploy import LifecycleError, redeploy_app, start_app, stop_app
 from stackhull.lifecycle.remove import remove_app
+from stackhull.lifecycle.route_takeover import close_open
 from stackhull.lifecycle.transfer import apply_recipe, hash_files
 from stackhull.links import reconcile
 from stackhull.notify import emit
@@ -476,6 +477,8 @@ def _core(ctx: JobContext, run: _Run) -> None:
     try:
         _phase(ctx, run, "remove")
         remove_app(ctx, run.from_id)
+        # like a normal removal: an open takeover row of a removed app is restored at the next start
+        close_open(ctx.runtime, run.from_id)
         _phase(ctx, run, "install")
         run.dst_existed = run.dst_root.exists()
         install._install_one(ctx, run.to_id, None, pre_up=lambda c: _transfer(c, run), acknowledged=run.acknowledged)
