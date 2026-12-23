@@ -17,10 +17,12 @@ All notable changes to StackHull are documented here. The format follows
 
 - The panel has a new look: a floating top bar with a short menu instead of the sidebar, larger controls and clearer cards. On a phone the menu opens from a button. Pages that belong together are tabs (Jobs, Logs and Audit log under Activity; Doctor, Stats and Cleanup under Health), and all addresses stay the same.
 - Log out is now in the account menu, behind the button with your initial at the end of the top bar.
+- A confirmation can no longer be closed while its action runs, so its result is always shown.
 - "Self-update" is now called "StackHull updates" in the menu, and "Auth" is "Sign-in & security".
 
 ### Fixed
 
+- Signing in returns to the exact address you opened, including the part after `#`.
 - The install dialog shows the folders the app will really use. It always named the shared data root, even for an app with its own data source or with no data folder at all.
 
 ## [2.2.0] - 2026-12-21
