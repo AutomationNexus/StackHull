@@ -11,6 +11,7 @@ import { attentionDoc, manyItems } from '../test/attention'
 import { auth } from '../test/render'
 import { res, stubFetch } from '../test/helpers'
 import { AppShell } from './AppShell'
+import { LeaveGuard } from './ui/LeaveGuard'
 
 beforeEach(() => {
   localStorage.clear()
@@ -71,6 +72,7 @@ function mount(value: Auth = auth(), route = '/') {
               <Route path="apps" element={<p>installed page</p>} />
               <Route path="store" element={<p>store page</p>} />
               <Route path="settings/general" element={<label>Time zone<input id="timezone" /></label>} />
+              <Route path="edited" element={<LeaveGuard when message="You have 2 unsaved changes on this page." />} />
               <Route path="*" element={<p>some page</p>} />
             </Route>
           </Routes>
@@ -279,6 +281,36 @@ describe('the shell', () => {
   test('an address with a setting in it puts the focus on that setting', () => {
     mount(auth(), '/settings/general#timezone')
     expect(screen.getByRole('textbox', { name: 'Time zone' })).toHaveFocus()
+  })
+
+  test('a new page starts at its top; another query, a setting in the address and going back leave the scroll alone', () => {
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    vi.stubGlobal('scrollY', 500)
+    mount(auth(), '/store')
+    goTo('/store?q=1')
+    goTo('/settings/general#timezone')
+    expect(scrollTo).not.toHaveBeenCalled()
+    goTo('/store')
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+  })
+
+  test('log out asks first while the page has unsaved edits', async () => {
+    const value = auth()
+    mount(value, '/edited')
+    const ask = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Account: admin' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+      return screen.getByRole('dialog', { name: 'Log out without saving?' })
+    }
+    expect(await ask()).toHaveTextContent('You have 2 unsaved changes on this page.')
+    await userEvent.click(screen.getByRole('button', { name: 'Stay here' }))
+    expect(value.logout).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Account: admin' })).toHaveFocus()
+    await ask()
+    await userEvent.click(screen.getByRole('button', { name: 'Discard and log out' }))
+    expect(value.logout).toHaveBeenCalledTimes(1)
   })
 
   test('Fleet is in the menu on a hub only', async () => {

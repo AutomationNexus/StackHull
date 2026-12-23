@@ -4,7 +4,7 @@
 
    On a narrow window the main menu is a drawer, opened for the page in view only: it closes on any move to another
    page, and when the window becomes wide. */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router'
 import { AttentionProvider } from '../hooks/useAttention'
 import { useFleetHub } from '../hooks/useFleetHub'
@@ -22,7 +22,7 @@ import { closeModalTo } from './useModal'
 export function AppShell() {
   const look = useTheme()
   const fleet = useFleetHub()
-  const { pathname: page } = useLocation()
+  const { pathname: page, hash } = useLocation()
   const move = useNavigationType()
   const [drawer, setDrawer] = useState(false)
   const [palette, setPalette] = useState(false)
@@ -38,10 +38,14 @@ export function AppShell() {
 
   useEffect(() => watchNarrow(() => setDrawer(false)), [])
 
-  // A new page starts at its top; back and forward are left to the browser, which knows where the page was.
+  // A new page starts at its top. Not one whose address points at a setting (useRevealHash goes there), not the same
+  // page with another query, and back and forward are left to the browser, which knows where the page was.
+  const scrolledFor = useRef(page)
   useEffect(() => {
-    if (move !== 'POP' && window.scrollY > 0) window.scrollTo(0, 0)
-  }, [page, move])
+    if (scrolledFor.current === page) return
+    scrolledFor.current = page
+    if (move !== 'POP' && !hash && window.scrollY > 0) window.scrollTo(0, 0)
+  }, [page, move, hash])
 
   const openPalette = useCallback(() => { setDrawer(false); setPalette(true) }, [])
   const closePalette = useCallback(() => setPalette(false), [])
