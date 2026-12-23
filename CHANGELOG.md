@@ -20,6 +20,10 @@ All notable changes to StackHull are documented here. The format follows
 - `network.probe_target` is checked when it is saved: it must be `host:port` with a host name and a port from 1 to 65535. An IPv4 address is refused, because the IPv6 check could never pass with it. A value stored before is kept.
 - Undoing a route takeover is refused while another job of the app is queued or running, and before the app is removed when the old route could not be put back or another app needs this one.
 
+### Changed
+
+- Stalwart moves from 1.2.4 to 1.3.2, and `hull update stalwart` now offers 1.3.x. Upstream withdrew 1.2.0 to 1.3.1. The update adds the booking, poll and video permissions of 1.3.0 to Stalwart's default roles with one brief extra restart and keeps the Exchange setting. From 1.3.0 on, a mail user can publish booking pages and polls that anyone on the internet can open on the mail host; take the `sysBooking*` and `sysPoll*` permissions out of the User and Group roles after the update if you do not want that. Read Stalwart's own 1.3.0 to 1.3.2 release notes first.
+
 ### Fixed
 
 - Applying a v1 migration accepts the phrase the panel and the guide show, `migrate stackhull`. The API and `hull migrate --apply` still asked for the product's old name, so an apply from the panel was always refused. The old phrase is no longer accepted.

@@ -22,9 +22,11 @@ TAG_LABEL = "io.stackhull.tag"
 ROLE_ENV = "STALWART_UPDATE_ROLE_PERMISSIONS"
 PREV = {"main": "v1.1.1"}
 MANUAL = ("Stalwart's default role permissions could not be migrated automatically. In Stalwart's admin UI, open Roles "
-          "and add sysMailRule*, sysBlockedSender*, sysSafeSender* and sysCalendarSettings* to the User, Group and "
-          "Administrator roles, and sysExchangeGet, sysExchangeUpdate, sysBrandingGet, sysBrandingUpdate and "
-          "sysMessagingGateway* to Administrator; or retry the automatic step with `hull redeploy stalwart`")
+          "and add sysMailRule*, sysBlockedSender*, sysSafeSender*, sysCalendarSettings*, sysBooking*, sysPoll*, "
+          "sysVideoProviderGet and sysVideoProviderQuery to the User, Group and Administrator roles, and sysExchangeGet, "
+          "sysExchangeUpdate, sysBrandingGet, sysBrandingUpdate, sysMessagingGateway*, sysVideoProvider* and "
+          "calendarBookingManageTemplates to Administrator (skip a name this release does not list); or retry the "
+          "automatic step with `hull redeploy stalwart`")
 
 
 def existing(env, monkeypatch, *, tag="v1.2.3", roles=False, marker=None):
@@ -361,8 +363,27 @@ def test_a_step_run_on_1_2_3_is_marked_1_2_and_runs_again_after_the_update_to_1_
     assert marker(env) == "1.2.4" and fake.migrations == 2 and len(role_helpers(env)) == 2
 
 
-@pytest.mark.parametrize("tag", ["v1.2.4", "v1.2.5", "v1.3.0"])
-def test_a_marker_for_1_2_4_is_current_on_that_release_and_later_ones(pilot, monkeypatch, tag):
+@pytest.mark.parametrize(("tag", "start", "text"), [("v1.2.3", "1.2\n", "1.3.0"), ("v1.2.4", "1.2.4\n", "1.3.0")])
+def test_an_update_to_1_3_2_runs_the_1_3_0_step_once(pilot, monkeypatch, tag, start, text):
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag="v1.3.2", marker=start)
+    assert phase(env, "post_update", {"main": tag}, mode="update").ok
+    assert len(role_helpers(env)) == 1 and fake.migrations == 1 and marker(env) == text
+    assert phase(env, "configure", mode="reconcile").ok
+    assert len(role_helpers(env)) == 1 and marker(env) == text
+
+
+@pytest.mark.parametrize("tag", ["v1.3.0", "v1.3.2", "v1.4.0"])
+def test_a_marker_for_1_3_0_is_current_on_that_release_and_later_ones(pilot, monkeypatch, tag):
+    env = pilot("stalwart")
+    fake = existing(env, monkeypatch, tag=tag, marker="1.3.0\n")
+    assert phase(env, "post_update", {"main": "v1.3.0"}, mode="update").ok
+    assert phase(env, "configure", mode="reconcile").ok
+    assert not role_helpers(env) and fake.migrations == 0 and marker(env) == "1.3.0"
+
+
+@pytest.mark.parametrize("tag", ["v1.2.4", "v1.2.5"])
+def test_a_marker_for_1_2_4_is_current_on_that_release_and_later_1_2_ones(pilot, monkeypatch, tag):
     env = pilot("stalwart")
     fake = existing(env, monkeypatch, tag=tag, marker="1.2.4\n")
     assert phase(env, "post_update", {"main": "v1.2.4"}, mode="update").ok

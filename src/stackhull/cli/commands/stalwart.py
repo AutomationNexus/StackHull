@@ -32,9 +32,9 @@ def stalwart(client: LocalClient, a: Any) -> int:
 
 def register(sub: argparse._SubParsersAction) -> None:
     """Add the ``hull stalwart`` parser."""
-    s = sub.add_parser("stalwart", help="the Stalwart mail server: upgrade 0.15.5 to 1.2.x (alias of `app upgrade`); Exchange on/off")
+    s = sub.add_parser("stalwart", help="the Stalwart mail server: upgrade 0.15.5 to 1.3.x (alias of `app upgrade`); Exchange on/off")
     act = s.add_subparsers(dest="action", required=True)
-    up = act.add_parser("upgrade", help="upgrade Stalwart 0.15.5 to 1.2.x (snapshot first; rollback by restore)")
+    up = act.add_parser("upgrade", help="upgrade Stalwart 0.15.5 to 1.3.x (snapshot first; rollback by restore)")
     app_upgrade.add_flags(up)
     ex = act.add_parser("exchange", help="Stalwart's Exchange (ActiveSync) service: status, enable or disable")
     ex.add_argument("exchange_action", choices=("status", "enable", "disable"))

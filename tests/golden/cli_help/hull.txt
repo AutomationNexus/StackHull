@@ -41,7 +41,7 @@ positional arguments:
     migrate             plan, apply, roll back or finalize the move from a v1 install
     migrate-host        report what a pre-rename host needs; changes nothing
     adopt               take over a cognitivesystems 1.x install in place (state, config and unit)
-    stalwart            the Stalwart mail server: upgrade 0.15.5 to 1.2.x (alias of `app upgrade`); Exchange on/off
+    stalwart            the Stalwart mail server: upgrade 0.15.5 to 1.3.x (alias of `app upgrade`); Exchange on/off
     switch              switch an app for another of its group; list, roll back or finalize switches
     uninstall           remove the program; keep state, config and apps unless purged
     self-update         install a newer stackhull into a new venv and swap to it, rolling back on failure

@@ -13,7 +13,7 @@ BASE = "/api/apps/stalwart/generation-upgrade"
 JOB = {("GET", "/api/jobs/7/events"): [(200, data({"type": "status", "status": "succeeded"}))],
        ("GET", "/api/jobs/7"): [jdoc({"id": 7, "status": "succeeded", "error": None})]}  # fmt: skip
 REFUSAL = {"code": "migration_unfinalized", "message": "a migration is open", "fix": "finalize it"}
-LAST = {"id": 1, "from_generation": 0, "to_generation": 1, "from_label": "Stalwart 0.15.5", "to_label": "Stalwart 1.2.x",
+LAST = {"id": 1, "from_generation": 0, "to_generation": 1, "from_label": "Stalwart 0.15.5", "to_label": "Stalwart 1.3.x",
         "state": "done", "phase": "done", "finished_at": "2026-11-20T00:00:00Z", "finalized_at": None,
         "rollback_phrase": "roll back stalwart", "rollback_warning": "mail since the cutover is lost",
         "rollback_available": True, "finalize_available": True, "window_remaining_seconds": 4 * 86400,
@@ -21,7 +21,7 @@ LAST = {"id": 1, "from_generation": 0, "to_generation": 1, "from_label": "Stalwa
 
 
 def state(last=None, hop=True):
-    offered = {"from_generation": 0, "to_generation": 1, "from_label": "Stalwart 0.15.5", "to_label": "Stalwart 1.2.x"}
+    offered = {"from_generation": 0, "to_generation": 1, "from_label": "Stalwart 0.15.5", "to_label": "Stalwart 1.3.x"}
     return {"app": "stalwart", "generation": 0 if hop else 1, "hop": offered if hop else None,
             "keeps": ["accounts"], "loses": ["a converter gap"], "notes": ["send a test mail"],
             "notes_url": "https://example.com/notes", "phrase": "upgrade stalwart", "last_run": last,
@@ -49,7 +49,7 @@ def test_no_flag_prints_the_cheap_state_and_posts_nothing(cli, capsys):
     t = fake(st=state(LAST))
     assert run_with(cli, t, "app", "upgrade", "stalwart") == 0
     out = capsys.readouterr().out
-    assert "generation 0" in out and "Stalwart 0.15.5 -> Stalwart 1.2.x" in out and "send a test mail" in out
+    assert "generation 0" in out and "Stalwart 0.15.5 -> Stalwart 1.3.x" in out and "send a test mail" in out
     assert "https://example.com/notes" in out and "4d 0h left" in out and "--finalize" in out
     assert t.paths("POST") == [] and [p for _, p, *_ in t.calls] == [BASE]  # never the preflight
 
