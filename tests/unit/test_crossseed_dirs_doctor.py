@@ -140,6 +140,18 @@ def test_a_config_mount_override_is_followed(host, tmp_path):
     assert bad["path"] == "/cross-seeds/none" and bad["host"].startswith(str(moved))
 
 
+def test_the_apps_own_data_source_is_followed(host, tmp_path):
+    own = tmp_path / "own"
+    (own / "link").mkdir(parents=True)
+    mk(host, "gone")  # in the shared data root, which crossseed does not see
+    host.settings.paths.mounts = {f"app:crossseed:main:{DATA}": SimpleNamespace(path=str(own))}
+    host.write([], [f"{DATA}/link", f"{DATA}/gone"])
+    [bad] = host.run().data["dirs"]
+    assert bad["path"] == f"{DATA}/gone" and bad["host"].startswith(str(own))
+    host.settings.paths.mounts = {f"app:crossseed:main:{DATA}": SimpleNamespace(path=None)}
+    assert {b["problem"] for b in host.run().data["dirs"]} == {"outside crossseed's mounts"}
+
+
 def test_a_file_without_the_block_checks_v1s_literal_lists(host):
     host.write(raw='module.exports = {\n  dataDirs: ["/homeserver/data/x"],\n  linkDirs: [someVar],\n};\n')
     [bad] = host.run().data["dirs"]

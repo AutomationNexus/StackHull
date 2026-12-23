@@ -1,11 +1,11 @@
-"""Doctor check ``apps.stalwart_exchange``: Stalwart's role permissions are current on a 1.2 host.
+"""Doctor check ``apps.stalwart_exchange``: Stalwart's role permissions are current on a 1.2 or later host.
 
 Notes
 -----
-A Stalwart 1.2 host whose role-permission step never ran (no ``cs-role-permissions`` marker in its config mount), ran
+A Stalwart 1.2 or later host whose role-permission step never ran (no ``cs-role-permissions`` marker in its config mount), ran
 only for an older release than the one now running (the marker names the release it ran for, see
 ``links/stalwart_roles.py``) or failed recently (``cs-role-permissions-failed``) has roles that deny Exchange, the 1.2
-mail-rule objects or the permissions a later 1.2.x release added. The check reads the two marker files and the running
+mail-rule objects or the permissions a later release added. The check reads the two marker files and the running
 container's tag label only (no Stalwart login, nothing sent), so it never tells the operator to turn Exchange on: it
 names the retry (`hull redeploy stalwart`) and the manual fix.
 """
@@ -37,7 +37,7 @@ def _read(root: Path, name: str) -> str | None:
 
 
 def check_stalwart_exchange(ctx: CheckContext) -> CheckResult | None:
-    """Warn on a 1.2 Stalwart whose role-permission step is missing or failed; skip anything else."""
+    """Warn on a 1.2 or later Stalwart whose role-permission step is missing or failed; skip anything else."""
     if ctx.db is None or ctx.settings is None or ctx.registry is None:
         return None
     app = records.get_app(ctx.db, APP)
@@ -65,7 +65,7 @@ def check_stalwart_exchange(ctx: CheckContext) -> CheckResult | None:
     marker = _read(root, MARK)
     have = roles.parse(marker)
     if have is None:
-        return CheckResult(CHECK, "warn", "Stalwart 1.2 runs with stale role permissions (the migration step never "
+        return CheckResult(CHECK, "warn", "Stalwart runs with stale role permissions (the migration step never "
                            "ran): Exchange and the new mail-rule objects are unavailable", FIX, {"marker": False})
     marked = roles.text(have)
     if running is None and not roles.is_current(marker, None):  # below the newest step: the release decides

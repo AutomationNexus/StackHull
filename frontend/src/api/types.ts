@@ -5042,6 +5042,11 @@ export interface components {
             /** Containers */
             containers: components["schemas"]["ContainerOut"][];
             deployment: components["schemas"]["DeploymentOut"] | null;
+            /**
+             * Folders
+             * @default []
+             */
+            folders: components["schemas"]["AppFolder"][];
             /** Group */
             group: string;
             /**
@@ -5072,6 +5077,30 @@ export interface components {
             vpn_namespace_stale: boolean;
             /** Vpn Unsupported */
             vpn_unsupported?: string | null;
+        };
+        /**
+         * AppFolder
+         * @description One host folder a container of the app uses, as the render binds it.
+         */
+        AppFolder: {
+            /** Container */
+            container: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "config" | "data" | "host" | "config_root";
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "default" | "declared" | "migrated";
+            /** Read Only */
+            read_only: boolean;
+            /** Source */
+            source: string | null;
+            /** Target */
+            target: string;
         };
         /**
          * AppHistory

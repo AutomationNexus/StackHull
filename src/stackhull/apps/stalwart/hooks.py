@@ -69,7 +69,7 @@ MIN_BOOTSTRAP = 90.0  # seconds the hook must still have before it stops the app
 TIMEOUTS = {"configure": 600, "post_update": 600, "exchange": 600}  # two starts (the helper's and the app's) each get READY_WAIT
 # StackHull owns certificates and DNS, not Stalwart; 1.1.1 takes these as typed objects (a bare "Manual" is invalidPatch)
 MANUAL = {"certificateManagement": {"@type": "Manual"}, "dnsManagement": {"@type": "Manual"}}
-# Stalwart 1.2: the default roles gain permissions only through one start with this variable. The marker file
+# Stalwart 1.2 and later: the default roles gain permissions only through one start with this variable. The marker file
 # records the release the step last ran for (config root, so a snapshot restore takes it back with the store); no probe
 # of Stalwart's state decides the step. Which releases add permissions lives in ``links/stalwart_roles.py``. The shapes
 # behind it are modelled on the 1.2.0 release notes: UNVERIFIED (gate).
@@ -87,9 +87,11 @@ RETRY = "hull redeploy stalwart"  # always runs configure (``hull links sync`` o
 # no variable name or value in this text: ``Docker.helper`` registers its env values for redaction, so a literal one
 # would reach the operator, the audit rows and the job log scrubbed
 MANUAL_ROLES = ("Stalwart's default role permissions could not be migrated automatically. In Stalwart's admin UI, open "
-                "Roles and add sysMailRule*, sysBlockedSender*, sysSafeSender* and sysCalendarSettings* to the User, "
-                "Group and Administrator roles, and sysExchangeGet, sysExchangeUpdate, sysBrandingGet, sysBrandingUpdate "
-                f"and sysMessagingGateway* to Administrator; or retry the automatic step with `{RETRY}`")
+                "Roles and add sysMailRule*, sysBlockedSender*, sysSafeSender*, sysCalendarSettings*, sysBooking*, sysPoll*, "
+                "sysVideoProviderGet and sysVideoProviderQuery to the User, Group and Administrator roles, and "
+                "sysExchangeGet, sysExchangeUpdate, sysBrandingGet, sysBrandingUpdate, sysMessagingGateway*, "
+                "sysVideoProvider* and calendarBookingManageTemplates to Administrator (skip a name this release does "
+                f"not list); or retry the automatic step with `{RETRY}`")
 
 
 def _ver(tag):
@@ -491,7 +493,7 @@ def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False, unattended=False):
     Nothing is asked of Stalwart afterwards but that it answers again. One attempt per run, never a loop. ``backoff``
     (a reconcile configure) skips the step while the last failure is younger than its bounded wait: the helper
     pauses Stalwart for minutes. An operator-initiated run never sets it. The Exchange toggle does not force it: on a
-    1.2.x host a missing marker already makes it due, and below 1.2.0 ``exchange`` refuses before this runs (the
+    1.2 or later host a missing marker already makes it due, and below 1.2.0 ``exchange`` refuses before this runs (the
     role step cannot succeed there). ``unattended`` (a reconcile configure) never reruns it over an older marker
     (``_roles_due``).
     """
@@ -531,7 +533,7 @@ def _ensure_roles(ctx, zone, pw, *, crossing, backoff=False, unattended=False):
 
 
 def post_update(ctx, previous):
-    """After an applied update (never a rollback): run the 1.2 role-permission step when this update crossed 1.2.0."""
+    """After an applied update (never a rollback): run the role-permission step when this update reached a release that needs it."""
     if _generation(ctx) < 1 or getattr(ctx, "dry_run", False):
         return
     zone, pw = _zone(ctx), cv.stored(ctx, "admin_password")
@@ -641,7 +643,7 @@ def _prereq(ctx):
 def exchange(ctx, enable):
     """Turn Stalwart's Exchange (ActiveSync) service on or off; on needs current role permissions.
 
-    On: the role step runs first when the marker says it never ran (a 1.2.x host: below that the toggle refuses before
+    On: the role step runs first when the marker says it never ran (a 1.2 or later host: below that the toggle refuses before
     any helper boot). Then read ``x:Exchange`` (a forbidden read means the roles are old: nothing is written, the
     manual text is the answer), set the flag, restart (Stalwart binds it at start) and wait until it answers. Already
     in the asked state: nothing is written and nothing restarts.

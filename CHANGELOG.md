@@ -6,6 +6,23 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-23
+
+### Added
+
+- An app's Settings tab has a Folders panel: the host folders the app uses, where each one appears in its containers, and where they can be changed. It replaces the line that showed migrated mounts only.
+- The storage guide says which folders can be changed and when, and how to move one app's data or a whole root.
+
+### Changed
+
+- Stalwart moves from 1.2.4 to 1.3.2, and `hull update stalwart` now offers 1.3.x. Upstream withdrew 1.2.0 to 1.3.1. The update adds the booking, poll and video permissions of 1.3.0 to Stalwart's default roles with one brief extra restart and keeps the Exchange setting. From 1.3.0 on, a mail user can publish booking pages and polls that anyone on the internet can open on the mail host; take the `sysBooking*` and `sysPoll*` permissions out of the User and Group roles after the update if you do not want that. Read Stalwart's own 1.3.0 to 1.3.2 release notes first.
+
+### Fixed
+
+- The install dialog shows the folders the app will really use. It always named the shared data root, even for an app with its own data source or with no data folder at all.
+- SABnzbd and CrossSeed get their folders (`usenet/complete`, `usenet/incomplete` and `cross-seeds`) in their own data source when they have one. StackHull always made them in the shared data root, where the app could not see them.
+- `hull doctor` checks CrossSeed's data and link directories in its own data source, and the SFTPGo migration check compares SFTPGo's own data source with the v1 folder; both looked at the shared data root only.
+
 ## [2.2.0] - 2026-12-21
 
 ### Added

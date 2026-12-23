@@ -52,27 +52,27 @@ with a second generation. The generation an installed app runs is recorded per h
 ## Stalwart: two generations and the upgrade
 
 Stalwart (the mail server) has two generations. Generation 0 is Stalwart 0.15.5 (a `config.toml`, a REST `/api`).
-Generation 1 is Stalwart 1.2.x (pinned to 1.2.4; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
+Generation 1 is Stalwart 1.3.x (pinned to 1.3.2; no `config.toml`; settings are objects managed over JMAP, with the `cs-admin@<mail
 domain>` account that StackHull keeps for itself). The generation is recorded per host. Updates never cross it: an
-update of generation 0 stops at 0.15.5, and `hull app upgrade stalwart` is the only way to 1.2.x (`hull stalwart upgrade` is the same command).
+update of generation 0 stops at 0.15.5, and `hull app upgrade stalwart` is the only way to 1.3.x (`hull stalwart upgrade` is the same command).
 
-Inside generation 1, an ordinary update (1.1.1 to 1.2.x) runs a `post_update` step once after the health check:
-one extra brief restart of Stalwart migrates the default roles' permissions (a marker file `hull-role-permissions`
-in Stalwart's config directory records the release it ran for, so a later 1.2.x release that adds permissions,
-1.2.4 for one, runs it once more). A failure is a warning, never a rollback, and does not fail the
+Inside generation 1, an ordinary update (1.2.4 to 1.3.2, for one) runs a `post_update` step once after the health check:
+one extra brief restart of Stalwart migrates the default roles' permissions (a marker file
+in Stalwart's config directory records the release it ran for, so a later release that adds permissions,
+1.2.4 and 1.3.0 so far, runs it once more). A failure is a warning, never a rollback, and does not fail the
 update; `hull redeploy stalwart` retries it. `hull app upgrade stalwart` runs it once after its verify (one more
 restart); on a host with SnappyMail linked, the link sync that verify triggers may apply the step first, and the
 job's own retry afterwards is idempotent. A fresh install enables Exchange; an upgraded host keeps it off.
 Generation 1 also publishes the SRV `_autodiscover._tcp` (`0 1 443 mail.<domain>`).
 
 - **Which generation you get.** A fresh install always takes the newest generation an app ships (Stalwart
-  1.2.4); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
+  1.3.2); no setting gates it. A host that already runs generation 0 (0.15.5) stays on it, fully supported, and is
   never moved automatically. The upgrade is one-way and manual, offered per app; `hull app upgrade stalwart` is always
   available to a generation-0 Stalwart host. `hull doctor` (`apps.generation_upgrade`) says when one is available.
 - **Run it:** `hull app upgrade stalwart --dry-run` shows the preflight (every refusal with its fix, nothing
   changes). `hull app upgrade stalwart --confirm "upgrade stalwart"` runs it; it is manual, needs a recent re-auth, and
   takes a pinned snapshot of Stalwart first.
-- **What it does:** snapshot, stop 0.15.5, convert a copy of the data to 0.16.27, migrate that to 1.x, start 1.2.x
+- **What it does:** snapshot, stop 0.15.5, convert a copy of the data to 0.16.27, migrate that to 1.x, start 1.3.x
   on the StackHull certificate, then verify (accounts, DKIM selectors, the six listeners, the served certificate, the
   SnappyMail link). The original 0.15 directory is never written.
 - **What it keeps:** the accounts and their mail with their IMAP UIDVALIDITY and UIDs, the domains, the DKIM keys
@@ -87,7 +87,7 @@ Generation 1 also publishes the SRV `_autodiscover._tcp` (`0 1 443 mail.<domain>
 
 ## Stalwart: Exchange (ActiveSync)
 
-`hull stalwart exchange status|enable|disable` turns Stalwart 1.2's Exchange service on or off (a fresh install has it on, an
+`hull stalwart exchange status|enable|disable` turns Stalwart's Exchange service on or off (a fresh install has it on, an
 updated host keeps it off). `enable` runs the role-permission step first; a failed step is retried by
 `hull redeploy stalwart`, not by every reconcile (it backs off for an hour, doubling to a day), and `hull doctor` reports it
 as `apps.stalwart_exchange`. See `docs/operator/mail-exchange.md`.
@@ -341,7 +341,7 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   8080). **You bring your own Usenet provider:** SABnzbd downloads nothing until you add one under Settings,
   Servers (host, port 563, SSL, your username and password, a number of connections); StackHull cannot do this for you, so
   it is a checklist item on the app's card. StackHull writes the API key and a login into `sabnzbd.ini` before the first
-  start, creates `usenet/incomplete` and `usenet/complete` under the data root (inside the same bind mount as
+  start, creates `usenet/incomplete` and `usenet/complete` under its data folder (by default the same bind mount as
   the media, so imports hardlink), makes one SABnzbd category per media category (`tv-sonarr`, `radarr`, `lidarr`,
   ...), and adds a `SABnzbd (StackHull)` download client to Sonarr, Radarr, Lidarr and Whisparr, and to Cleanuparr. Its API
   key belongs to SABnzbd: one you make under Config, General is picked up at the next configure and pushed to the
@@ -472,6 +472,9 @@ which app is wired to which, is in [capabilities.md](capabilities.md).
 Every app runs in its own compose project. `hull remove <app>` takes the app down and forgets it; its
 config, data and secrets are kept, and it is refused while another app requires it. Once an app is gone for good,
 `hull credentials forget <app>` deletes its stored secrets (a reinstall then starts with new values).
+
+A bundled app's folders are fixed by its manifest: the Folders panel on its Settings tab shows them. What
+can be changed, and how to move a folder, is in [storage.md](storage.md#what-can-be-changed-and-when).
 
 ## Exposure
 
@@ -752,6 +755,8 @@ hull custom add --file myapp.yml --acknowledge privileged
 hull custom edit custom-myapp --file myapp.yml
 hull custom rm custom-myapp
 ```
+
+Unlike a bundled app, a custom app's mounts are yours to choose and to edit later in its definition.
 
 A custom app's id is `custom-<slug>`, so it can never shadow a bundled app. Custom apps get no
 hooks and no links. **Guardrails:** these settings hand the container part of the host, and each one
