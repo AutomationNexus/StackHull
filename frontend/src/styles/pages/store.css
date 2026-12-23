@@ -18,7 +18,7 @@
 .store-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 /* The cards: icon, name, what the app does, and one Install whose hit area is the whole card. */
-.store-grid { margin: var(--sp-2) 0 0; }
+.store-grid { --tile-min: 300px; margin: var(--sp-2) 0 0; }
 .store-card {
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-4);
   min-width: 0; padding: var(--sp-4); border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--glass-1);
