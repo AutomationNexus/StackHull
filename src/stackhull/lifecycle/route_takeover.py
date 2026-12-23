@@ -84,11 +84,24 @@ def open_takeover(rt: Any, app_id: str) -> Any | None:
     ).fetchone()
 
 
-def close_open(rt: Any, app_id: str) -> int:
-    """Close the open takeover rows of ``app_id`` without restoring: a normal removal ends the undo window."""
+def close_open(rt: Any, app_id: str) -> list[int]:
+    """Close the open takeover rows of ``app_id`` without restoring; return their ids (``reopen`` takes them back).
+
+    A normal removal ends the undo window.
+    """
     with rt.db.transaction() as conn:
-        return conn.execute("UPDATE external_route_takeovers SET restored_at = ? WHERE app = ? AND restored_at IS NULL",
-                            (now_iso(), app_id)).rowcount  # fmt: skip
+        ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM external_route_takeovers WHERE app = ? AND restored_at IS NULL", (app_id,)).fetchall()]
+        for i in ids:
+            conn.execute("UPDATE external_route_takeovers SET restored_at = ? WHERE id = ?", (now_iso(), i))
+    return ids
+
+
+def reopen(rt: Any, ids: list[int]) -> None:
+    """Open the rows ``close_open`` closed again, once the app is installed again (a failed switch put it back)."""
+    with rt.db.transaction() as conn:
+        for i in ids:
+            conn.execute("UPDATE external_route_takeovers SET restored_at = NULL WHERE id = ?", (i,))
 
 
 def _saved(row: Any) -> external_routes.ExternalRoute:
@@ -240,13 +253,19 @@ def _undoable(rt: Any, app_id: str) -> Any:
     if row is None:
         raise LifecycleError(f"{app_id} has no route takeover to undo (none, undone already, or older than "
                              f"{KEEP_DAYS} days)")  # fmt: skip
+    external_routes.log_invalid(_saved(row))
     return row
 
 
-def check_request_undo(rt: Any, app_id: str) -> None:
-    """Raise ``LifecycleError`` when an undo of ``app_id`` must not be queued now (what ``undo_state`` reports)."""
-    if why := _refusal(rt, app_id, _undoable(rt, app_id), records.installed_apps(rt.db)):
+def check_request_undo(rt: Any, app_id: str) -> bool:
+    """Raise ``LifecycleError`` when an undo of ``app_id`` must not be queued now (what ``undo_state`` reports).
+
+    Return whether the app is installed: the job takes it as ``installed`` and refuses when that changed before it ran.
+    """
+    installed = records.installed_apps(rt.db)
+    if why := _refusal(rt, app_id, _undoable(rt, app_id), installed):
         raise LifecycleError(why)
+    return app_id in installed
 
 
 def check_undo(rt: Any, app_id: str) -> Any:
@@ -270,6 +289,10 @@ def _undo_job(ctx: JobContext, p: dict[str, Any]) -> None:
     try:
         with ctx.locked(*_undo_locks(p, rt)):
             row = check_undo(rt, p["app"])
+            now = p["app"] in records.installed_apps(rt.db)
+            if p.get("installed", now) != now:  # a job queued between the request's check and this one
+                raise LifecycleError(f"{p['app']} was {'installed' if now else 'removed'} after this undo was asked "
+                                     f"for; nothing was changed, run the undo again if you still want it")  # fmt: skip
             with ctx.shielded():  # the app leaves and the route returns, or neither is left half done
                 remove_app(ctx, p["app"])
                 if (why := _restore(rt, row)) is not None:

@@ -141,6 +141,15 @@ def test_a_reinstall_back_on_the_data_root_makes_the_link_dir_the_kept_config_na
     assert (env.data / cfg.LINK_SUBDIR).is_dir() and env.text() == before
 
 
+def test_a_reinstall_leaves_a_link_the_operator_put_there_alone(env, monkeypatch):
+    configure(env, V1_NO_LINK)
+    assert qbit(env).status == "ok"
+    where = env.data / cfg.LINK_SUBDIR
+    monkeypatch.setattr("os.path.islink", lambda p: str(p) == str(where))  # Windows cannot make one unprivileged
+    monkeypatch.setattr(cfg, "ensure_link_dir", lambda *a: pytest.fail("touched the link"))
+    assert hookctx.run_phase(LinkCtx(env.rt), "crossseed", "pre_install", mode="install").ok
+
+
 @pytest.mark.parametrize("kept", [None, V1_NO_LINK, V1], ids=["fresh", "no link dir", "v1's own link dir"])
 def test_an_install_whose_config_does_not_name_the_link_dir_creates_nothing(env, kept):
     shutil.rmtree(env.data / cfg.LINK_SUBDIR)

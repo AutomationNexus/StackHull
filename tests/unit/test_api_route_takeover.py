@@ -198,13 +198,22 @@ def test_a_host_a_group_holds_is_refused_before_the_app_is_removed(api, monkeypa
     refused(api, "held by the group media")
 
 
-def test_a_saved_route_that_is_no_longer_valid_is_refused(api):
+def test_the_undo_job_is_told_whether_the_app_was_installed(api):
+    take(api, installed=False)
+    assert api.client().post("/api/apps/web/takeover/undo").status_code == 202
+    params = api.rt.db.connection().execute("SELECT params_json FROM jobs WHERE kind = 'app.takeover_undo'").fetchone()[0]
+    assert json.loads(params) == {"app": "web", "installed": False}
+
+
+def test_a_saved_route_that_is_no_longer_valid_is_refused(api, caplog):
     take(api)
     with api.rt.db.transaction() as conn:
         row = json.loads(conn.execute("SELECT row_json FROM external_route_takeovers").fetchone()[0])
         conn.execute("UPDATE external_route_takeovers SET row_json = ?", (json.dumps({**row, "auth": "bogus"}),))
+    assert state(api)["refused_reason"] == "the saved route of the host 'web' is not valid any more"
+    assert "not valid" not in caplog.text  # the panel reads the state often
     refused(api, "the saved route of the host 'web' is not valid any more")
-    assert state(api)["refused_reason"] == "the saved route of the host 'web' is not valid any more"  # the detail is only logged
+    assert caplog.text.count("the saved external route web is not valid") == 1  # the undo logs the detail
 
 
 def test_another_installed_app_on_the_host_is_seen_behind_the_leaving_one(cli, cheap_hash, monkeypatch):

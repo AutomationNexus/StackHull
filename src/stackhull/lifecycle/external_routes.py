@@ -373,14 +373,19 @@ def restore_refusal(rt: Any, route: ExternalRoute, leaving: str | None = None) -
     ``leaving`` is the app an undo removes first, so its own hold on the host does not count.
     """
     host = route.host
-    if (why := problem(route, {})) is not None:  # the saved fields still have to be valid
-        log.warning("the saved external route %s is not valid: %s", host, why)
+    if problem(route, {}) is not None:  # the saved fields still have to be valid
         return f"the saved route of the host {host!r} is not valid any more"
     if (who := _held_by_group(rt, host)) is not None:
         return f"the host {host!r} is held by {who}"
     if (owner := host_owners(rt, leaving).get(host)) is not None:
         return f"the host {host!r} is used by {owner}"
     return None
+
+
+def log_invalid(route: ExternalRoute) -> None:
+    """Log what is wrong with a saved row (``restore_refusal`` answers a read and only says that it is not valid)."""
+    if (why := problem(route, {})) is not None:
+        log.warning("the saved external route %s is not valid: %s", route.host, why)
 
 
 def restore_route(rt: Any, route: ExternalRoute, *, actor: str = "system", trigger: bool = True) -> str | None:
@@ -390,6 +395,7 @@ def restore_route(rt: Any, route: ExternalRoute, *, actor: str = "system", trigg
     """
     host = route.host
     if (why := restore_refusal(rt, route)) is not None:
+        log_invalid(route)
         return why
     try:
         with rt.db.transaction() as conn:

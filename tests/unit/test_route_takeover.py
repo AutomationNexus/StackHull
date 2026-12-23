@@ -209,6 +209,22 @@ def test_undo_refreshes_the_watchers_tiles_once_the_app_is_gone(life, server, tm
     assert seen == [({"web"}, [])]  # run after the removal, told what the set was when the job began
 
 
+@pytest.mark.parametrize("asked_installed", [True, False])
+def test_an_undo_is_refused_when_the_app_changed_after_it_was_asked_for(life, server, tmp_path, applies,
+                                                                         asked_installed):
+    """An install queued between the request's check and its job must not be undone by that job."""
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    job = {"app": "web", "installed": asked_installed}
+    if asked_installed:
+        route_takeover._undo_job(JobCtx(rt), job)
+        assert "web" not in records.installed_apps(rt.db)
+        return
+    with pytest.raises(LifecycleError, match="was installed after this undo was asked for"):
+        route_takeover._undo_job(JobCtx(rt), job)
+    assert "web" in records.installed_apps(rt.db) and takeovers(rt)[0]["restored_at"] is None
+
+
 def test_undo_refuses_when_the_host_is_held_by_something_else_or_expired(life, server, tmp_path, applies):
     rt = build(life, server, tmp_path)
     run(rt, take_over_route="web")

@@ -14,6 +14,8 @@ crossseed once after a sync that changed it (LINKS rule 11).
 
 from __future__ import annotations
 
+import os
+
 from stackhull.lifecycle.hooks import AdoptResult, ChecklistPending, LinkFailed, ManagedRef
 import stackhull.links.crossseed as cfg
 from stackhull.links.formats import quote_userinfo
@@ -45,12 +47,15 @@ def pre_install(ctx):
 
     A kept file (a reinstall) may already name ``LINK_DIR``. The app's data source may have changed in between,
     to its own or back to ``data_root``, and the daemon would crash-loop on an absent directory before any link runs.
+    A link the operator put there is left alone.
     """
     text = _text(ctx)
     if text is None:
         return _render(ctx)
     if (cfg.parse(text) or {}).get("linkDirs") == [cfg.LINK_DIR]:
-        _link_dir(ctx)
+        root = ctx.paths.data_dir
+        if root is None or not os.path.islink(os.path.join(root, cfg.LINK_SUBDIR)):
+            _link_dir(ctx)
 
 
 def configure(ctx):

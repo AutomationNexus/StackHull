@@ -536,10 +536,10 @@ def takeover_undo(app_id: str, rt: Runtime, response: Response) -> dict[str, int
     _not_migrating(rt)
     _manifest(rt, app_id)
     try:
-        route_takeover.check_request_undo(rt, app_id)
+        installed = route_takeover.check_request_undo(rt, app_id)
     except LifecycleError as exc:
         raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
-    return _submit(rt, response, "app.takeover_undo", app_id)
+    return _submit(rt, response, "app.takeover_undo", app_id, installed=installed)
 
 
 def _refuse_builtin(manifest: Any) -> None:

@@ -756,7 +756,10 @@ def test_peers_of_reads_the_stored_link_rows_both_ways(env):
 
 @pytest.mark.parametrize("fails", [False, True])
 def test_a_switch_that_removes_from_ends_its_route_takeover(env, monkeypatch, fails):
-    """An open row of a removed app is restored at the next start: the old route would come back on its own."""
+    """An open row of a removed app is restored at the next start: the old route would come back on its own.
+
+    A switch that fails and puts ``from`` back keeps its undo, but not one that had ended before.
+    """
     from stackhull.lifecycle import external_routes, route_takeover
 
     rt = env.rt
@@ -765,6 +768,9 @@ def test_a_switch_that_removes_from_ends_its_route_takeover(env, monkeypatch, fa
     with rt.db.transaction() as conn:
         conn.execute("INSERT INTO external_route_takeovers (app, host, row_json, taken_at) VALUES (?, ?, ?, ?)",
                      ("olddesk", "olddesk", json.dumps(saved), "2026-12-01T00:00:00Z"))  # fmt: skip
+        conn.execute("INSERT INTO external_route_takeovers (app, host, row_json, taken_at, restored_at)"
+                     " VALUES (?, ?, ?, ?, ?)",
+                     ("olddesk", "olddesk", json.dumps(saved), "2026-11-30T00:00:00Z", "2026-11-30T01:00:00Z"))  # fmt: skip
     if fails:
         def boom(*a, **k):
             raise LifecycleError("transfer failed")
@@ -772,6 +778,8 @@ def test_a_switch_that_removes_from_ends_its_route_takeover(env, monkeypatch, fa
         monkeypatch.setattr(switch, "_transfer", boom)
     assert go(env).status == ("failed" if fails else "succeeded")
     assert installed(rt, "olddesk") is fails
-    assert route_takeover.open_takeover(rt, "olddesk") is None
+    still_open = rt.db.connection().execute(
+        "SELECT taken_at FROM external_route_takeovers WHERE restored_at IS NULL").fetchall()
+    assert [r["taken_at"] for r in still_open] == (["2026-12-01T00:00:00Z"] if fails else [])
     route_takeover.recover(rt)
     assert external_routes.get_route(rt.db, "olddesk") is None
