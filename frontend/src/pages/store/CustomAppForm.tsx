@@ -1,9 +1,9 @@
 /* The custom app form: the definition's sections as Panels, the live preview beside the form
-   at 1440 px and below it when narrower (styles/pages/store.css), and the guardrail acknowledgement
+   on a wide screen and below it when narrower (styles/pages/store.css), and the guardrail acknowledgement
    through GuardrailDialog, one box per guardrail, unchanged. Every value is judged by the API, whose
    422s show at their field or, when the form has no field for them, in the form's alert. */
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
@@ -11,6 +11,7 @@ import { GuardrailDialog } from '../../components/GuardrailDialog'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Field, Input, Select, Toggle } from '../../components/ui/Field'
+import { LeaveGuard } from '../../components/ui/LeaveGuard'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import { Skeleton } from '../../components/ui/Skeleton'
@@ -28,7 +29,7 @@ type Errors = Record<string, string[]>
 const PLACED = /^body\.((slug|image|tag|runs_as|web_port|health_path|exposure|auth|cap_add|login_check(\.(path|expect|location))?)$|(env|mounts|ports)\.\d+(\.|$))/
 const RUNS_AS = [{ value: 'image', label: 'image' }, { value: 'uid', label: 'uid' }, { value: 'lsio', label: 'lsio' }]
 
-const Back = () => <Link to="/store">Back to the store</Link>
+const BACK = { to: '/store', label: 'Back to the store' }
 
 /** `/store/custom/new` or `/store/custom/:id`: one definition, saved with its guardrails confirmed. */
 export function CustomAppForm() {
@@ -41,7 +42,7 @@ function Loader({ id }: { id: string }) {
   if (stored.data) return <Editor key={id} id={id} initial={fromOut(stored.data)} installed={stored.data.installed} />
   return (
     <div className="stack" aria-busy={!stored.error || undefined}>
-      <PageHeader title={`Edit ${id}`} actions={<Back />} />
+      <PageHeader title={`Edit ${id}`} back={BACK} />
       {stored.error ? <p role="alert">{stored.error}</p> : <Skeleton lines={6} />}
     </div>
   )
@@ -51,6 +52,8 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
   const navigate = useNavigate()
   const [saved, setSaved] = useState((useLocation().state as { saved?: boolean } | null)?.saved === true)
   const [d, setD] = useState<Draft>(initial)
+  const [stored, setStored] = useState<Draft>(initial) // the draft as last saved: anything else is an unsaved edit
+  const [created, setCreated] = useState<string | null>(null)
   const [errors, setErrors] = useState<Errors>({})
   const [previewErrors, setPreviewErrors] = useState<Errors>({})
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -75,6 +78,12 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
     return () => { live = false; clearTimeout(t) }
   }, [body, d.slug, d.image])
 
+  // a new app moves to its own address once saved, in an effect: by then the leave guard below is already off
+  useEffect(() => {
+    if (created) navigate(`/store/custom/${created}`, { replace: true, state: { saved: true } })
+  }, [created, navigate])
+  const unsaved = created === null && JSON.stringify(d) !== JSON.stringify(stored)
+
   const all = { ...previewErrors, ...errors }
   const err = (path: string) => all[`body.${path}`]?.join(' ')
   const rest = Object.entries(all).filter(([k]) => !PLACED.test(k))
@@ -89,7 +98,10 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
         const out = await api<Out>(id ? `/api/custom-apps/${id}` : '/api/custom-apps',
           { method: id ? 'PUT' : 'POST', body: toBody(d, ack) })
         setPending(null)
-        if (id) { setD(fromOut(out)); setSaved(true) } else navigate(`/store/custom/${out.id}`, { replace: true, state: { saved: true } })
+        if (!id) { setCreated(out.id); return }
+        setD(fromOut(out))
+        setStored(fromOut(out))
+        setSaved(true)
       } catch (e) {
         if (e instanceof ApiError && e.code === 'guardrail_confirmation_required') {
           setPending({ guardrails: (e.detail?.guardrails ?? []) as Guardrails, ack })
@@ -114,29 +126,30 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
 
   return (
     <div className="stack custom-app">
-      <PageHeader title={id ? `Edit ${id}` : 'Custom app'} actions={<Back />}
+      <LeaveGuard when={unsaved} message="This custom app has changes that are not saved." />
+      <PageHeader title={id ? `Edit ${id}` : 'Custom app'} back={BACK}
         summary={installed
           ? <><Badge tone="ok">installed</Badge> Installed: changes apply when the app is next redeployed.</>
           : 'Any container image, with the same storage, network and login handling as a store app.'} />
       <div className="custom-app-grid">
         <form className="stack" onSubmit={submit}>
           {id === null && <ComposeImport onDraft={applyImport} />}
-          <Panel title="Container">
+          <Panel title="Container" description="Which image to run, and how StackHull reaches it.">
             <div className="ca-fields">
-              <Field label="Slug" id="ca-slug" error={err('slug')}><Input {...text('slug')} disabled={id !== null} /></Field>
-              <Field label="Image" id="ca-image" error={err('image')}><Input {...text('image')} /></Field>
-              <Field label="Tag" id="ca-tag" error={err('tag')}><Input {...text('tag')} /></Field>
-              <Field label="Runs as" id="ca-runs-as" error={err('runs_as')}>
+              <Field label="Slug" id="ca-slug" help={`A short name: the app becomes custom-${d.slug.trim() || 'name'}.${id === null ? ' It cannot be changed later.' : ''}`} error={err('slug')}><Input {...text('slug')} disabled={id !== null} /></Field>
+              <Field label="Image" id="ca-image" help="The image name without its tag, like ghcr.io/example/app." error={err('image')}><Input {...text('image')} /></Field>
+              <Field label="Tag" id="ca-tag" help="The version to run, like 1.2." error={err('tag')}><Input {...text('tag')} /></Field>
+              <Field label="Runs as" id="ca-runs-as" help="image: the user the image sets. uid: the media user of this host. lsio: the media user too, passed as PUID and PGID." error={err('runs_as')}>
                 <Select options={RUNS_AS} value={d.runs_as} onChange={(e) => set('runs_as', e.target.value as Draft['runs_as'])} />
               </Field>
-              <Field label="Web port" id="ca-web-port" error={err('web_port')}><Input inputMode="numeric" {...text('web_port')} /></Field>
-              <Field label="Health path" id="ca-health-path" error={err('health_path')}>
+              <Field label="Web port" id="ca-web-port" help="The port the app’s web page listens on inside the container." error={err('web_port')}><Input inputMode="numeric" {...text('web_port')} /></Field>
+              <Field label="Health path" id="ca-health-path" help="A page that answers when the app is well, like /health." error={err('health_path')}>
                 <Input placeholder="empty: TCP check on the web port" {...text('health_path')} />
               </Field>
             </div>
           </Panel>
 
-          <Panel title="Environment">
+          <Panel title="Environment" description="Settings the container reads when it starts. A secret is never shown again after you save it.">
             {d.env.map((r: EnvRow, i) => (
               <div key={i} className="ca-row">
                 <Input aria-label={`Variable ${i + 1} name`} value={r.name} onChange={(e) => rows('env', i, { name: e.target.value })} />
@@ -151,8 +164,7 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
             <Button size="sm" onClick={() => set('env', [...d.env, { name: '', secret: false, value: '', set: false }])}>Add variable</Button>
           </Panel>
 
-          <Panel title="Mounts">
-            <p className="muted">Host mounts and the data mount are not backed up.</p>
+          <Panel title="Mounts" description="Folders the container can use. Host mounts and the data mount are not backed up.">
             {d.mounts.map((r: MountRow, i) => (
               <div key={i} className="ca-row">
                 <select aria-label={`Mount ${i + 1} kind`} value={r.kind} onChange={(e) => rows('mounts', i, { kind: e.target.value as MountRow['kind'], read_only: e.target.value === 'host' })}>
@@ -169,7 +181,7 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
             <Button size="sm" onClick={() => set('mounts', [...d.mounts, { kind: 'config', target: '', source: '', subpath: '', read_only: false }])}>Add mount</Button>
           </Panel>
 
-          <Panel title="Ports">
+          <Panel title="Ports" description="Extra ports to open on this host, next to the web page. Leave the host port empty to let StackHull pick one.">
             {/* a bare fieldset, so host networking disables every port control at once */}
             <fieldset className="bare" disabled={host}>
               {host && <p className="muted">Host networking publishes no ports.</p>}
@@ -188,8 +200,8 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
             </fieldset>
           </Panel>
 
-          <Panel title="Access">
-            <Field label="Exposure" id="ca-exposure" error={err('exposure')}>
+          <Panel title="Access" description="Who can open the app, and where.">
+            <Field label="Exposure" id="ca-exposure" help="internal: only other apps. lan: a port on this host. domain: an address on your domain." error={err('exposure')}>
               <select id="ca-exposure" aria-invalid={Boolean(err('exposure')) || undefined} value={d.exposure}
                 onChange={(e) => set('exposure', e.target.value as Draft['exposure'])}>
                 <option value="internal">internal</option><option value="lan" disabled={host}>lan</option>
@@ -225,8 +237,7 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
             )}
           </Panel>
 
-          <Panel title="Guarded settings">
-            <p className="muted">Each one needs your confirmation when you save.</p>
+          <Panel title="Guarded settings" description="These give the container more power over this host. Each one needs your confirmation when you save.">
             <Toggle label="Privileged" checked={d.privileged} onChange={(e) => set('privileged', e.target.checked)} />
             <Toggle label="Host networking" checked={host}
               onChange={(e) => { set('host_network', e.target.checked); if (e.target.checked) { set('ports', []); set('exposure', 'internal') } }} />
@@ -245,7 +256,7 @@ function Editor({ id, initial, installed }: { id: string | null; initial: Draft;
         </form>
 
         <div className="custom-app-preview">
-          <Panel title="Preview">
+          <Panel title="Preview" description="The compose file StackHull will use. Nothing is stored until you save.">
             {!preview && <p className="muted">Fill in the slug and image to see what will run.</p>}
             {preview && (
               <>
