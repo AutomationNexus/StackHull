@@ -6,9 +6,9 @@ generation: 1
 containers:
   main:
     image: stalwartlabs/stalwart
-    tag: v1.2.4
+    tag: v1.3.2
     update:
-      ceiling: "1.2"
+      ceiling: "1.3"
       scheme: semver
       series: '^v\d+\.\d+\.\d+$'
       blocks:

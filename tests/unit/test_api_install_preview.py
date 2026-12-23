@@ -17,14 +17,24 @@ def preview(rt, app_id):
 def test_heimdall_preview_has_the_five_sections(bundled):
     body = preview(bundled, "heimdall")
     assert body["requires"] == [{"app": r, "installed": False} for r in bundled.registry.get("heimdall").requires]
-    assert set(body["storage"]) == {"config_path", "data_root", "hardlink"}
-    assert body["storage"]["config_path"].endswith("/Heimdall")
+    assert set(body["storage"]) == {"config_path", "data_root", "folders", "hardlink"}
+    assert body["storage"]["config_path"].endswith("/Heimdall/config")
+    # no data mount: no data folder, and no hardlink badge about a root the app does not use
+    assert body["storage"]["data_root"] is None and body["storage"]["hardlink"] is None
     # no login of its own, so a LAN port is not among its exposures
     assert body["exposure"]["mode"] == "domain" and "domain" in body["exposure"]["allowed"]
     assert "lan" not in body["exposure"]["allowed"]
     assert body["auth"]["mode"] == "sso" and "app" not in body["auth"]["allowed"]
     assert isinstance(body["will_connect_to"], list) and body["one_shot"] == []
     assert body["port_conflicts"] == []  # a clean host clashes over nothing
+
+
+def test_the_preview_and_the_app_detail_show_the_same_folders(bundled):
+    storage = preview(bundled, "qbittorrent")["storage"]
+    detail = Api(bundled).client().get("/api/apps/qbittorrent").json()
+    assert detail["folders"] == storage["folders"]
+    assert {f["kind"] for f in storage["folders"]} == {"config", "data"}
+    assert storage["data_root"] == bundled.settings.paths.data_root
 
 
 def test_a_manifest_install_note_is_shown_and_an_app_without_one_is_null(bundled):

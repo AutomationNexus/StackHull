@@ -11,11 +11,24 @@
 Choose them in the setup wizard (or `hull setup --config-root DIR --data-root DIR`), and see them in
 Settings, Storage. StackHull's own state is separate, in `/var/lib/stackhull`.
 
+An app's Settings tab lists the host folders it uses under **Folders**, and the install dialog lists
+them before you install it.
+
+## What can be changed, and when
+
+| Folder | Can it be changed? |
+|---|---|
+| The folder inside a container (`/config`, `/homeserver/data`) | No. The app's setup and its links to other apps depend on it |
+| `config_root` and `data_root` | Only while no app is installed. See [Move a root](#move-a-root) |
+| One app's data folder | Only while that app is not installed. See [An app's own data source](#an-apps-own-data-source) and [Move one app's data](#move-one-apps-data) |
+| One app's config folder | No. It is always under `<config_root>/<Name>`; only a v1 migration can keep an older path |
+| A custom app's mounts | Yes, in the app's own definition ([apps.md](apps.md#custom-apps)) |
+
 ## The data layout and hardlinks
 
 `data_root` is mounted as **one** bind mount, at `/homeserver/data`, in every app that handles media
-(qbittorrent, sabnzbd, crossseed, sonarr, radarr, whisparr, lidarr, bazarr, plex, jellyfin, stash
-read-only, and sftpgo). "Create layout" (Settings, Storage) creates:
+(qbittorrent, sabnzbd, crossseed, sonarr, radarr, whisparr, lidarr, bazarr, jackett, plex, jellyfin,
+audiobookshelf, immich, stash read-only, and sftpgo). "Create layout" (Settings, Storage) creates:
 
 - `torrents/<category>/`, from `media.categories`;
 - `media/<library>/`, from `media.libraries`;
@@ -84,6 +97,41 @@ a volume or share of its own (a dedicated disk, a second NAS share) without leav
 - An app bind may be added or edited in the API while the roots stay locked, but once that app is
   installed its bind is read-only, like every other root field, so a live container's bind cannot
   be re-pointed behind its back.
+
+### Move one app's data
+
+Back up first: `data_root` is not part of StackHull's backups.
+
+1. Remove the app. Its config, data and secrets are kept. An app that another app requires cannot be
+   removed before that one.
+2. Copy its files to the new folder, keep their owner and mode, and check the copy.
+3. Add the app's data source under Settings, Storage, with the new folder as `path`.
+4. Install the app again. The install dialog shows the new folder under Storage before you confirm.
+5. Delete the old files once the app works.
+
+The app sees the new folder as its whole `/homeserver/data`, so keep the same layout inside it
+(`media/movies` stays `media/movies`).
+
+- **Hardlinks do not work across two folders.** An app with its own data source cannot hardlink to
+  files in `data_root`. Do not split a download client and its Arr apps this way.
+- **Keep SABnzbd and cross-seed with the apps they work with.** StackHull creates their folders
+  (`usenet/complete` and `usenet/incomplete`, `cross-seeds`) in their own data source when they have
+  one. But the Arr apps look for SABnzbd's finished downloads in their own folder, and cross-seed can
+  only hardlink to torrents in its own, so a split stops imports and hardlinks.
+
+### Move a root
+
+The simplest way keeps the path: stop the apps, copy the files to the new disk, mount that disk at the
+old path, and start the apps. No setting changes. If the root has a mount declaration, update its
+identity to match the new disk; the declaration is locked while apps are installed, so in that case use
+the steps below.
+
+To use a new path, back up first, then:
+
+1. Remove every app. Config, data and secrets are kept.
+2. Copy the root to its new place, with owners and modes.
+3. Change the root under Settings, Storage.
+4. Install the apps again. Each one finds its config under the new root.
 
 ## What StackHull keeps and for how long
 

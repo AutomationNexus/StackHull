@@ -8,6 +8,7 @@ from pathlib import Path
 
 from _lifecycle_helpers import StubCtx, make_runtime
 
+from stackhull.core.mountinfo import MountRequirement, app_mount_key
 from stackhull.lifecycle import records
 from stackhull.lifecycle.health import ProbeResult
 
@@ -70,3 +71,11 @@ def healthy(monkeypatch, reconcile, bad=()):
 
 def rows(rt):
     return [dict(r) for r in rt.db.connection().execute("SELECT * FROM links ORDER BY id")]
+
+
+def own_data_source(env, app, path):
+    """Declare ``path`` as ``app``'s own data source (copied in, so a Windows test path skips the POSIX check)."""
+    need = MountRequirement(policy="optional_external").model_copy(update={"path": str(path)})
+    mounts = {app_mount_key(app, "main", "/homeserver/data"): need}
+    paths = env.rt.settings.paths.model_copy(update={"mounts": mounts})
+    env.rt.settings = env.rt.settings.model_copy(update={"paths": paths})

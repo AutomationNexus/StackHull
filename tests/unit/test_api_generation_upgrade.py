@@ -57,7 +57,7 @@ def test_the_state_offers_the_hop_and_never_runs_the_preflight(api):
     body = api.client().get(BASE).json()
     assert body["app"] == "stalwart" and body["generation"] == 0
     assert body["hop"] == {"from_generation": 0, "to_generation": 1, "from_label": "Stalwart 0.15.5",
-                           "to_label": "Stalwart 1.2.x"}
+                           "to_label": "Stalwart 1.3.x"}
     assert body["phrase"] == su.PHRASE
     assert body["keeps"] and body["last_run"] is None and body["running_job_id"] is None
     assert body["loses"] and body["notes"] and body["notes_url"].startswith("https://")
@@ -240,7 +240,7 @@ def test_the_offered_hop_and_the_newest_run_come_from_their_own_providers(api, m
     from stackhull.apps import generation_upgrade as gu
     from stackhull.apps import generations
 
-    nxt = replace(sp.PROVIDER, from_generation=1, to_generation=2, from_label="Stalwart 1.2.x",
+    nxt = replace(sp.PROVIDER, from_generation=1, to_generation=2, from_label="Stalwart 1.3.x",
                   to_label="Stalwart 2", phrase="upgrade stalwart to 2", rollback_phrase="roll back stalwart 2",
                   keeps=("only the 1 -> 2 keeps",), loses=("the 1 -> 2 loss",), rollback_warning="the 1 -> 2 warning")
     monkeypatch.setitem(gu._PROVIDERS, ("stalwart", 1), nxt)

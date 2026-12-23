@@ -21,7 +21,7 @@ from stackhull.apps import dockerapi, linknet, stacknet, vpn
 from stackhull.apps.manifest import V1_LABEL, AppManifest, ContainerSpec, SidecarSpec, on_v1_line, resolved_port
 from stackhull.core import naming
 from stackhull.core.gpu import GPU_MODES
-from stackhull.core.mountinfo import split_app_key
+from stackhull.core.mountinfo import app_mount_key, split_app_key
 from stackhull.core.paths import StatePaths
 from stackhull.core.settings import Settings
 from stackhull.docker.images import helper_image, pin_parts
@@ -344,6 +344,48 @@ def config_mount_source(manifest: AppManifest, key: str, mount: Any, config_root
     return (overrides or {}).get(f"{key}:{mount.target}", f"{config_root}/{manifest.name}{sub}")
 
 
+def data_mount_source(app_id: str, key: str, target: str, paths: Any) -> tuple[str | None, bool]:
+    """Return ``(host source, declared)`` of a ``data`` mount: the app's declared source, else ``data_root``.
+
+    The source is ``None`` for a declaration that names no path: the render refuses it, a view shows it as unset.
+    """
+    requirement = (getattr(paths, "mounts", None) or {}).get(app_mount_key(app_id, key, target))
+    if requirement is None:
+        return paths.data_root, False
+    return requirement.path or None, True
+
+
+def app_folders(manifest: AppManifest, settings: Settings, options: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Return the operator's host folders the app's containers use, as the render binds them. Never raises.
+
+    ``options`` is the app's stored options. ``origin`` is ``declared`` for the app's own data source, ``migrated``
+    for a ``mount_sources`` override, else ``default``. StackHull's own mounts (certificates, rendered files, state) and
+    the read-only parts of another app's config are left out: the operator does not choose them.
+    """
+    paths, opts = settings.paths, options or {}
+    overrides = opts.get("mount_sources") or {}
+    out: list[dict[str, Any]] = []
+    for key, spec in manifest.all_containers.items():
+        for m in spec.mounts:
+            source: str | None
+            origin = "default"
+            if m.kind == "config":
+                source = config_mount_source(manifest, key, m, paths.config_root, overrides)
+                origin = "migrated" if f"{key}:{m.target}" in overrides else "default"
+            elif m.kind == "data":
+                source, declared = data_mount_source(manifest.id, key, m.target, paths)
+                origin = "declared" if declared else "default"
+            elif m.kind == "host":
+                source = m.source
+            elif m.kind == "config_root" and opts.get("workspace_configs") is True:
+                source = paths.config_root
+            else:
+                continue
+            out.append({"container": key, "target": m.target, "source": source, "kind": m.kind,
+                        "read_only": bool(getattr(m, "read_only", False)), "origin": origin})  # fmt: skip
+    return out
+
+
 def config_dir(manifest: AppManifest, config_root: str, options: dict[str, Any] | None = None) -> str | None:
     """Return ``ctx.paths.config_dir``: the host source of the main container's first config mount.
 
@@ -354,6 +396,18 @@ def config_dir(manifest: AppManifest, config_root: str, options: dict[str, Any] 
     for m in manifest.containers.main.mounts:
         if m.kind == "config":
             return config_mount_source(manifest, "main", m, config_root, overrides)
+    return None
+
+
+def data_dir(manifest: AppManifest, paths: Any) -> str | None:
+    """Return ``ctx.paths.data_dir``: the host source of the main container's first ``data`` mount.
+
+    ``None`` when main has no data mount, or when its declaration names no path (the render refuses that one, so
+    there is nothing to fall back to). Hooks that touch the data tree on the host use this, never ``data_root``.
+    """
+    for m in manifest.containers.main.mounts:
+        if m.kind == "data":
+            return data_mount_source(manifest.id, "main", m.target, paths)[0]
     return None
 
 
@@ -374,16 +428,13 @@ def _mounts(
                 mounts.append(_bind(f"{ctx.state.root.as_posix()}/certs/{ctx.cert}", m.target, True))
             continue
         if m.kind == "data":
-            declared_key = f"app:{manifest.id}:{key}:{m.target}"
-            requirement = requirements.get(declared_key)
-            if requirement is None:
-                mounts.append(_bind(paths.data_root, m.target, m.read_only))
-            elif requirement.path:
-                mounts.append(_bind(requirement.path, m.target, m.read_only))
-            else:
+            data_source, _ = data_mount_source(manifest.id, key, m.target, paths)
+            if data_source is None:
                 raise RenderError(
-                    f"app {manifest.id}: mounts entry {declared_key} declares no path for its data mount"
+                    f"app {manifest.id}: mounts entry {app_mount_key(manifest.id, key, m.target)} "
+                    "declares no path for its data mount"
                 )
+            mounts.append(_bind(data_source, m.target, m.read_only))
             continue
         if m.kind == "host":  # custom apps only; the custom-app guardrails judged the source
             mounts.append(_bind(m.source, m.target, m.read_only))
@@ -402,7 +453,7 @@ def _mounts(
             mounts.append(_bind(files_dir + sub, m.target, True))
         else:
             mount_key = f"{key}:{m.target}"
-            declared_key = f"app:{manifest.id}:{mount_key}"
+            declared_key = app_mount_key(manifest.id, key, m.target)
             if (requirements.get(declared_key) is not None and requirements[declared_key].path):
                 raise RenderError(
                     f"app {manifest.id}: mounts entry {declared_key} sets 'path' for a config mount; "
