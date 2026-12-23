@@ -127,17 +127,22 @@ test('after a rollback the run report disables Apply; a fresh report enables it'
   expect(screen.queryByText(/used by the earlier run/)).toBeNull()
 })
 
-test('13b/13d: Apply lists the four operator preconditions above the phrase; a wrong phrase (422) shows and sends nothing more', async () => {
+test('13b/13d: Apply lists the four operator preconditions above the phrase; a wrong phrase is never sent and a 422 shows in the dialog', async () => {
   const f = stubFetch(ok({ 'POST /api/migrate/apply': res({ code: 'validation', message: 'the phrase does not match' }, 422) }))
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
   const dlg = screen.getByRole('dialog')
   for (const p of PRE) expect(within(dlg).getByText(p)).toBeInTheDocument()
   expect(within(dlg).getByRole('button', { name: 'Apply' })).toBeDisabled()
-  await userEvent.type(within(dlg).getByLabelText(/Type "migrate stackhull"/), 'wrong')
+  const phrase = within(dlg).getByLabelText(/Type "migrate stackhull"/)
+  await userEvent.type(phrase, 'wrong')
+  expect(within(dlg).getByRole('button', { name: 'Apply' })).toBeDisabled()
+  expect(sent(f, 'POST /api/migrate/apply')).toBeUndefined()
+  await userEvent.clear(phrase)
+  await userEvent.type(phrase, 'migrate stackhull')
   await userEvent.click(within(dlg).getByRole('button', { name: 'Apply' }))
   expect(await within(dlg).findByRole('alert')).toHaveTextContent('the phrase does not match')
-  expect(JSON.parse(sent(f, 'POST /api/migrate/apply')!.body as string)).toEqual({ confirm: 'wrong' })
+  expect(JSON.parse(sent(f, 'POST /api/migrate/apply')!.body as string)).toEqual({ confirm: 'migrate stackhull' })
 })
 
 test('13b: the right phrase queues the apply and follows the job; a 409 migration_running renders in the dialog', async () => {

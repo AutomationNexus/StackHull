@@ -128,11 +128,12 @@ test('Check for updates asks for the refresh and the preview, then shows the not
 })
 
 test('the confirm dialog is modal and carries the restart note', async () => {
+  const modal = vi.spyOn(HTMLDialogElement.prototype, 'showModal')
   stubFetch({ [GET]: res(upd()) })
   render(<SelfUpdate />)
   await userEvent.click(await screen.findByRole('button', { name: 'Update to 1.1.0' }))
   const d = screen.getByRole('dialog')
-  expect(d).toHaveAttribute('aria-modal', 'true')
+  expect(modal.mock.contexts).toContain(d) // a native modal dialog: the page behind it is inert
   expect(within(d).getByText(/restarts and reconnects/)).toBeInTheDocument()
 })
 

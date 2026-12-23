@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import type { Schemas } from '../../api/client'
 import { Panel } from '../../components/ui/Panel'
+import { RelativeTime } from '../../components/ui/RelativeTime'
 import { Table, type Column } from '../../components/ui/Table'
 import { bytes, seconds } from './format'
 
@@ -133,7 +134,7 @@ export function ReportView({ report, stale, used = false }: { report: Report; st
   return (
     <Panel title="Dry-run report">
       <p className="mig-age">
-        {`Generated ${new Date(report.generated_at).toLocaleString()}`}
+        Generated <RelativeTime at={report.generated_at} />
         {stale && <strong role="status" data-tone="warn"> (older than 1 hour: run the dry-run again)</strong>}
         {used && !stale && <strong role="status" data-tone="warn"> (used by the earlier run: run the dry-run again)</strong>}
       </p>
