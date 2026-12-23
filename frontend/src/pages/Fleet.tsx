@@ -84,7 +84,7 @@ function columns(known: boolean, receiverReady: boolean): Column<AgentRow>[] {
 }
 
 /**
- * Overview → Fleet: one read-only row per site that pushes to this hub. Everything on it is the server's word: the
+ * Fleet: one read-only row per site that pushes to this hub. Everything on it is the server's word: the
  * status and health come from the hub's own receipt times, and the version, app, unhealthy-app and update counts
  * from the site's own exported metrics (a dash when the hub has none). A site that has never pushed, is disabled,
  * holds no live token, or has gone silent is never shown healthy. The list and the settings it leans on (the
