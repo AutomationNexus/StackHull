@@ -26,6 +26,7 @@ const reads = {
   updates: q([{ app: 'a' }, { app: 'a' }, { app: 'b' }] as unknown as Schemas['UpdateOut'][]),
   certs: q([{ name: 'example.com', status: 'active', days_left: 5, last_error: null }] as unknown as Schemas['CertOut'][]),
 }
+const read = () => stats({ data: { age_seconds: 1, host } as unknown as Schemas['SystemStats'] })
 const render = (ui: ReactElement) => mount(ui, { wrapper: MemoryRouter })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -61,7 +62,7 @@ test('a readable host is tiles, meters and the four facts an operator quotes', (
 })
 
 test('a failed update or certificate read is not a figure', () => {
-  render(<HostPanel stats={stats()} info={info()} updates={q<Schemas['UpdateOut'][]>(undefined, 'down')} certs={q<Schemas['CertOut'][]>(undefined, 'down')} />)
+  render(<HostPanel stats={read()} info={info()} updates={q<Schemas['UpdateOut'][]>(undefined, 'down')} certs={q<Schemas['CertOut'][]>(undefined, 'down')} />)
   expect(within(screen.getByLabelText('System facts')).getByText('check unavailable')).toBeInTheDocument()
 })
 
@@ -77,7 +78,7 @@ test('opening "About this host" reads the port forwards, and lists the proven on
     id: 'app:443/tcp', app: 'app', port: 443, proto: 'tcp', need: 'required', probe: 'tls', families: ['v4'], verifiable: true,
     state: 'done', open: false,
   }] }) })
-  const { container } = render(<HostPanel {...reads} stats={stats()} info={info()} />)
+  const { container } = render(<HostPanel {...reads} stats={read()} info={info()} />)
   expect(f).not.toHaveBeenCalled()
   const about = container.querySelector('details')!
   await act(async () => {

@@ -71,7 +71,7 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-hull-a { stop-color: var(--n2); }
 .dash-hull-b { stop-color: var(--n1); }
 .dash-hull-line { stroke: var(--n0); stroke-opacity: 0.28; stroke-width: 2; }
-.dash-hull-name { font: 800 27px var(--font-ui); font-stretch: var(--condensed); letter-spacing: 0.06em; fill: var(--n0); }
+.dash-hull-name { font: 800 27px var(--font-sans); font-stretch: var(--condensed); letter-spacing: 0.06em; fill: var(--n0); }
 .dash-box-side { fill: color-mix(in srgb, var(--n2) 62%, var(--s2)); }
 .dash-box[data-paint="1"] .dash-box-side { fill: color-mix(in srgb, #fff 30%, var(--s1)); }
 .dash-box[data-paint="2"] .dash-box-side { fill: color-mix(in srgb, var(--flare) 66%, var(--s2)); }
@@ -80,8 +80,8 @@ div.dash-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; 
 .dash-box[data-state="stopped"] .dash-box-side { fill: #c42f3b; }
 .dash-box-ribs { stroke: rgba(0, 0, 0, 0.24); stroke-width: 3; stroke-linecap: round; }
 .dash-box-plate { fill: #fff; }
-.dash-box-letter { font: 700 22px var(--font-ui); fill: #1a2140; }
-.dash-box-more { font: 700 24px var(--font-ui); fill: #fff; }
+.dash-box-letter { font: 700 22px var(--font-sans); fill: #1a2140; }
+.dash-box-more { font: 700 24px var(--font-sans); fill: #fff; }
 .dash-rope { stroke: #fff; stroke-width: 2.5; fill: none; }
 .dash-hang { transform-box: fill-box; transform-origin: 50% 0; animation: dash-hang 3.6s ease-in-out infinite alternate; }
 .dash-sea { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; pointer-events: none; }
