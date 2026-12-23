@@ -26,7 +26,7 @@ from stackhull.net.network import adopt_network
 from stackhull.net.preflight import check_bridge_host
 from stackhull.storage.preflight import check_hardlink, check_root_squash
 
-PHRASE = "migrate cognitivesystems"
+PHRASE = "migrate stackhull"
 MAX_REPORT_AGE = timedelta(hours=1)
 HEADROOM = space.SNAPSHOT_HEADROOM
 BACKUP_TIMEOUT = 3600.0
@@ -39,6 +39,27 @@ class Refused(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+def start_refusal(report_id: str, generated_at: Any, blockers: int, *, now: datetime | None = None,
+                  used: Collection[str] = ()) -> tuple[str, str] | None:  # fmt: skip
+    """Return the code and text of why a stored report may not start a new run, or ``None`` when it may.
+
+    A report is refused when it is too old, used already, or has blockers.
+    """
+    try:
+        made = datetime.fromisoformat(str(generated_at))
+    except ValueError:
+        return "report_stale", "the dry-run report has no usable timestamp"
+    if made.tzinfo is None:
+        made = made.replace(tzinfo=UTC)
+    if (now or datetime.now(UTC)) - made >= MAX_REPORT_AGE:
+        return "report_stale", "the dry-run report is older than 1 hour: run the dry-run again"
+    if report_id in used:
+        return "report_used", REPORT_USED
+    if blockers:
+        return "blockers", f"the dry-run report has {blockers} blocker(s)"
+    return None
 
 
 def confirm(
@@ -77,18 +98,8 @@ def confirm(
     report = get_report(db, report_id) if report_id else latest_report(db)
     if report is None:
         raise Refused("no_report", "run the dry-run first")
-    try:
-        made = datetime.fromisoformat(str(report["generated_at"]))
-    except (KeyError, ValueError):
-        raise Refused("report_stale", "the dry-run report has no usable timestamp") from None
-    if made.tzinfo is None:
-        made = made.replace(tzinfo=UTC)
-    if (now or datetime.now(UTC)) - made >= MAX_REPORT_AGE:
-        raise Refused("report_stale", "the dry-run report is older than 1 hour: run the dry-run again")
-    if report["id"] in used:
-        raise Refused("report_used", REPORT_USED)
-    if report.get("blockers"):
-        raise Refused("blockers", f"the dry-run report has {len(report['blockers'])} blocker(s)")
+    if no := start_refusal(report["id"], report.get("generated_at"), len(report.get("blockers") or ()), now=now, used=used):
+        raise Refused(*no)
     return report
 
 

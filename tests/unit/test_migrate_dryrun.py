@@ -12,9 +12,10 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from v1_fixture import V4, V6, acme_file, add_app, build_v1, registry_without
+from v1_fixture import V4, V6, acme_file, add_app, add_mountinfo, build_v1, registry_without
 
 from stackhull.apps.registry import Registry
+from stackhull.core.settings import PathsSettings
 from stackhull.docker.fake import throwaway_bundle
 from stackhull.migrate import dryrun, readonly
 from stackhull.migrate.dryrun import Probes, plan_hash, render_text, run_dry_run
@@ -465,6 +466,48 @@ def test_path_continuity_counts_a_mounts_from_target(tmp_path):
     paths = {p["path"]: p["result"] for p in section(rep, 3).data["apps"]["crossseed"]["paths"]}
     assert paths["/torrents"] == "ok"
     assert not [b for b in rep.blockers if b["code"] == "path_continuity" and "crossseed" in b["message"]]
+
+
+def _sftpgo(fx):
+    """v1's SFTPGo as shipped: the whole storage root at ``/homeserver``, one user home under its ``data``."""
+    top = fx.config_root / "SFTPGo"
+    top.mkdir()
+    conn = sqlite3.connect(top / "sftpgo.db")
+    conn.execute("CREATE TABLE users (username TEXT, home_dir TEXT)")
+    conn.execute("CREATE TABLE folders (name TEXT, path TEXT)")
+    conn.execute("INSERT INTO users VALUES ('alice', '/homeserver/data/alice')")
+    conn.commit()
+    conn.close()
+    add_app(fx, "SFTPGo", mounts=((top, "/var/lib/sftpgo"), (fx.data_root.parent, "/homeserver")))
+
+
+def _own(path):
+    key = "app:sftpgo:main:/homeserver/data"
+    return PathsSettings(mounts={key: {"policy": "optional_external", "path": path}})
+
+
+def _sftpgo_blockers(rep):
+    return [b for b in rep.blockers if b["code"] == "path_continuity" and "sftpgo" in b["message"]]
+
+
+def test_sftpgos_own_data_source_is_what_the_dry_run_compares(tmp_path):
+    fx = build_v1(tmp_path)
+    _sftpgo(fx)
+    assert not _sftpgo_blockers(go(fx, tmp_path))  # no manager settings: the data root v1 used
+    assert not _sftpgo_blockers(go(fx, tmp_path, paths=PathsSettings()))  # the manager's own data_root is replaced
+    (b,) = _sftpgo_blockers(go(fx, tmp_path, paths=_own("/mnt/own")))
+    assert "/homeserver/data/alice" in b["message"] and "/mnt/own" in b["hint"]
+    assert _sftpgo_blockers(go(fx, tmp_path, paths=_own(None)))  # a declaration with no path is refused too
+
+
+def test_confirmed_mounts_replace_sftpgos_own_source_as_the_cutover_does(tmp_path):
+    """Step 2 writes the confirmed declarations over ``paths.mounts``, so an earlier own source is gone by then."""
+    fx = build_v1(tmp_path)
+    _sftpgo(fx)
+    add_mountinfo(fx, (fx.data_root.parent.as_posix(), "nfs4", "192.168.1.10:/export"))
+    answers = {"mounts": {"data_root": {}}, "foreign_guards": []}
+    rep = go(fx, tmp_path, paths=_own("/mnt/own"), mount_answers=answers)
+    assert list(rep.plan.mounts["declarations"]) == ["data_root"] and not _sftpgo_blockers(rep)
 
 
 def test_edge_pairing_changed_host_and_each_unmappable_form(tmp_path):

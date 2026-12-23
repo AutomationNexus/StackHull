@@ -10,6 +10,9 @@ All notable changes to StackHull are documented here. The format follows
 
 - Colours, in the account menu: nine palettes, each dark and light, with Match device, Dark or Light, and a Calm motion switch that turns decorative movement off. The choice is kept per browser, and the sign-in page and the setup wizard use it too.
 - A Settings page that lists every settings page by topic, with a search over the single settings. The command palette (Ctrl+K) finds single settings as well.
+- `GET /api/migrate/dry-run` lists the stored v1 dry-run reports and says which can be applied now, and why not.
+- `GET /api/apps/{app}/takeover` says whether an install's route takeover can be undone, until when, and why not.
+- `GET /api/dns/pending` marks the rows that only rewrite a previous owner's note (`restamp`).
 
 ### Changed
 
@@ -18,12 +21,19 @@ All notable changes to StackHull are documented here. The format follows
 - Log out is now in the account menu, behind the button with your initial at the end of the top bar.
 - A confirmation can no longer be closed while its action runs, so its result is always shown.
 - "Self-update" is now called "StackHull updates" in the menu, and "Auth" is "Sign-in & security".
+- The core network's gateways can no longer be changed once the network exists, like its subnets. The manager listens on the gateway, so another value would have cut off the edge and the sign-in in front of apps. A wrong value stored before can still be corrected to the network's own gateway, or to `null` when that is the default.
+- `network.probe_target` is checked when it is saved: it must be `host:port` with a host name and a port from 1 to 65535. An IPv4 address is refused, because the IPv6 check could never pass with it. A value stored before is kept.
+- Undoing a route takeover is refused while another job of the app is queued or running, and before the app is removed when the old route could not be put back or another app needs this one.
 
 ### Fixed
 
 - Signing in returns to the exact address you opened, including the part after `#`.
 - An app's update profile and the DNS settings show what was saved right after a save, instead of the old value.
 - A dialog stays open while its action runs, so its result or error is not lost.
+- Applying a v1 migration accepts the phrase the panel and the guide show, `migrate stackhull`. The API and `hull migrate --apply` still asked for the product's old name, so an apply from the panel was always refused. The old phrase is no longer accepted.
+- Switching away from an app that took over an external route ends the undo of that takeover, like removing the app does. A switch that fails and puts the old app back keeps it. Before, the old route could come back on its own at the next start.
+- A CrossSeed that is installed again after it moved back to the shared data root gets its `cross-seeds` folder there too. Without the folder it could not start.
+- The migration dry run compares SFTPGo's own data source with the v1 folder, as the migration itself does. It looked at the shared data root only, so the two could disagree.
 
 ## [2.3.0] - 2026-12-23
 

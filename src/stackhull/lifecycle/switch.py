@@ -57,6 +57,7 @@ from stackhull.lifecycle.order import install_plan, removal_blockers
 from stackhull.lifecycle.ownership import config_owner
 from stackhull.lifecycle.redeploy import LifecycleError, redeploy_app, start_app, stop_app
 from stackhull.lifecycle.remove import remove_app
+from stackhull.lifecycle.route_takeover import close_open, reopen
 from stackhull.lifecycle.transfer import apply_recipe, hash_files
 from stackhull.links import reconcile
 from stackhull.notify import emit
@@ -89,6 +90,7 @@ class _Run:
     key: dict[str, str] = field(default_factory=dict)  # src -> sha256 of the required files
     report: dict[str, Any] = field(default_factory=dict)
     restored: bool = False
+    takeovers: list[int] = field(default_factory=list)  # the route takeover rows of ``from`` this switch closed
     acknowledged: tuple[str, ...] = ()  # the apps whose risk the confirm acknowledged
 
 
@@ -400,6 +402,7 @@ def _restore_from(ctx: JobContext, run: _Run) -> list[str]:
         records.upsert_app(rt.db, run.from_id, options=r["options"], exposure=r["exposure"],
                            auth_mode=r["auth_mode"])  # fmt: skip  (mark_removed dropped workspace_configs)
         redeploy_app(ctx, run.from_id, installing=True, images=r.get("images") or None)
+        reopen(rt, run.takeovers)  # `from` is installed again: its takeover can be undone as before
         if not r["desired_running"]:
             stop_app(ctx, run.from_id)
         run.restored = True
@@ -476,6 +479,8 @@ def _core(ctx: JobContext, run: _Run) -> None:
     try:
         _phase(ctx, run, "remove")
         remove_app(ctx, run.from_id)
+        # like a normal removal: an open takeover row of a removed app is restored at the next start
+        run.takeovers = close_open(ctx.runtime, run.from_id)
         _phase(ctx, run, "install")
         run.dst_existed = run.dst_root.exists()
         install._install_one(ctx, run.to_id, None, pre_up=lambda c: _transfer(c, run), acknowledged=run.acknowledged)

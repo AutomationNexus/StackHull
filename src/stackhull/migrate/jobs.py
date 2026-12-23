@@ -41,7 +41,7 @@ def dryrun(ctx: JobContext, params: dict[str, Any]) -> None:
                              backup_target=rt.settings.paths.backup_target,
                              include_manager_db=rt.settings.backups.include_manager_db,
                              cs_hosts=external_routes.app_owners(rt.db, rt.registry),
-                             certs=rt.settings.certs)  # fmt: skip
+                             certs=rt.settings.certs, paths=rt.settings.paths)  # fmt: skip
     except ValueError:
         raise DryRunError("the v1 state could not be read") from None
     data = report.to_dict()

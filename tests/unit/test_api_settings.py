@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import sys
 
 import pytest
@@ -41,7 +42,7 @@ def test_every_read_only_field_carries_a_reason_on_get_and_put(api):
     assert set(net["read_only_reasons"]) == set(net["read_only"])
     assert "Worked out" in net["read_only_reasons"]["trusted_proxy_cidrs"]
     assert "Docker network already exists" in net["read_only_reasons"]["v4_subnet"]
-    put = c.put("/api/settings/network", json={"probe_target": "example.com"}).json()
+    put = c.put("/api/settings/network", json={"probe_target": "example.com:443"}).json()
     assert put["read_only_reasons"] == net["read_only_reasons"]
     records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "base", 1)
@@ -148,11 +149,104 @@ def test_paths_are_read_only_once_an_app_is_installed(api):
 def test_network_subnets_are_read_only_once_the_network_exists(api):
     c = api.client()
     assert set(c.get("/api/settings/network").json()["read_only"]) >= {
-        "name", "v4_subnet", "v6_mode", "v6_subnet", "trusted_proxy_cidrs",
+        "name", "v4_subnet", "v4_gateway", "v6_mode", "v6_subnet", "v6_gateway", "trusted_proxy_cidrs",
     }
     r = c.put("/api/settings/network", json={"v4_subnet": "10.99.0.0/24", "v4_gateway": "10.99.0.1"})
-    assert r.status_code == 409 and r.json()["detail"] == {"fields": ["v4_subnet"]}
-    assert c.put("/api/settings/network", json={"probe_target": "example.com"}).status_code == 200
+    assert r.status_code == 409 and r.json()["detail"] == {"fields": ["v4_gateway", "v4_subnet"]}
+    assert c.put("/api/settings/network", json={"probe_target": "example.com:443"}).status_code == 200
+
+
+def test_the_gateways_are_read_only_once_the_network_exists(api):
+    """The manager listens on the stored gateway, so a value the live bridge does not have would cut the edge off."""
+    c = api.client()
+    now = c.get("/api/settings/network").json()["values"]
+    other = str(ipaddress.ip_network(now["v4_subnet"])[77])
+    r = c.put("/api/settings/network", json={"v4_gateway": other})
+    assert r.status_code == 409 and (r.json()["code"], r.json()["detail"]) == ("read_only", {"fields": ["v4_gateway"]})
+    r = c.put("/api/settings/network", json={"v6_gateway": "fd00:1234::1"})
+    assert r.status_code == 409 and r.json()["detail"] == {"fields": ["v6_gateway"]}
+    # sending the unchanged values is not a change
+    same = {k: now[k] for k in ("v4_gateway", "v6_gateway")}
+    assert c.put("/api/settings/network", json=same).status_code == 200
+
+
+def live_network(api, *, v4="172.30.0.1", v6="2001:db8:30::1"):
+    """Give the fake network the pools a real one has; ``None`` leaves the gateway out, as Docker does for a default."""
+    pools = [("172.30.0.0/24", v4), ("2001:db8:30::/64", v6)]
+    api.rt.docker.networks[api.rt.settings.network.name]["IPAM"]["Config"] = [
+        {"Subnet": s, **({"Gateway": g} if g else {})} for s, g in pools]
+
+
+WRONG = {"v4_gateway": "172.30.0.77", "v6_gateway": "2001:db8:30::77"}  # inside the subnets, not on the bridge
+
+
+@pytest.mark.parametrize(("field", "right"), [("v4_gateway", "172.30.0.1"), ("v6_gateway", "2001:db8:30::1"),
+                                              ("v4_gateway", None), ("v6_gateway", None)])  # fmt: skip
+def test_a_wrong_stored_gateway_can_be_put_right_and_nothing_else(api, field, right):
+    live_network(api)
+    api.rt.store.update("network", WRONG, actor="operator")  # stored before the field was locked
+    c = api.client()
+    third = WRONG[field].replace("77", "78")
+    r = c.put("/api/settings/network", json={field: third})
+    assert r.status_code == 409 and r.json()["detail"] == {"fields": [field]}
+    r = c.put("/api/settings/network", json={field: right})
+    assert r.status_code == 200 and r.json()["values"][field] == right
+    r = c.put("/api/settings/network", json={field: WRONG[field]})  # and not back again
+    assert r.status_code == 409
+
+
+def test_a_null_gateway_is_refused_when_the_live_one_is_not_the_default(api):
+    live_network(api, v4="172.30.0.77")
+    c = api.client()  # the settings say .1
+    assert c.put("/api/settings/network", json={"v4_gateway": None}).status_code == 409
+    assert c.put("/api/settings/network", json={"v4_gateway": "172.30.0.77"}).status_code == 200
+
+
+def test_a_right_gateway_does_not_unlock_the_other_fields(api):
+    live_network(api)
+    api.rt.store.update("network", WRONG, actor="operator")
+    r = api.client().put("/api/settings/network", json={"v4_gateway": "172.30.0.1", "v4_subnet": "172.30.0.0/25",
+                                                        "v6_gateway": "2001:db8:30::5"})  # fmt: skip
+    assert r.status_code == 409 and r.json()["detail"] == {"fields": ["v4_subnet", "v6_gateway"]}
+    assert str(api.rt.settings.network.v4_gateway) == WRONG["v4_gateway"]
+
+
+def test_a_gateway_stays_locked_while_docker_cannot_say(api, monkeypatch):
+    api.rt.store.update("network", WRONG, actor="operator")
+
+    def down(name):
+        raise DockerUnavailable("The Docker daemon is not reachable.")
+
+    monkeypatch.setattr(api.rt.docker, "network_inspect", down)
+    assert api.client().put("/api/settings/network", json={"v4_gateway": "172.30.0.1"}).status_code == 409
+
+
+@pytest.mark.parametrize("bad", ["example.com", "example.com:0", "example.com:65536", "example.com:", ":443", "",
+                                 "https://example.com:443", "exa mple.com:443", "[2001:db8::1]:443",
+                                 "example.com:443\n", "a" * 254 + ":443",
+                                 # an IPv4 address, in any spelling, has no AAAA record: the IPv6 check could never pass
+                                 "192.0.2.10:8443", "192.0.2.10.:443", "127.1:443", "0x7f000001:443"])  # fmt: skip
+def test_a_probe_target_that_no_probe_could_use_is_422(api, bad):
+    c = api.client()
+    r = c.put("/api/settings/network", json={"probe_target": bad})
+    assert r.status_code == 422 and r.json()["detail"]["errors"][0]["loc"] == ["probe_target"]
+    if bad:
+        assert bad not in r.json()["message"]  # never echo the input
+    assert api.rt.settings.network.probe_target is None
+
+
+def test_a_probe_target_can_be_set_kept_and_cleared(api):
+    c = api.client()
+    for good in ("example.com:443", "4.example.com:8443", "example.com:65535"):
+        assert c.put("/api/settings/network", json={"probe_target": good}).status_code == 200
+        assert api.rt.settings.network.probe_target == good
+    assert c.put("/api/settings/network", json={"probe_target": None}).status_code == 200
+    assert api.rt.settings.network.probe_target is None
+    # a value an older version stored without the check still loads, and sending it back unchanged is no change
+    for old in ("example.com", "192.0.2.10:8443"):
+        api.rt.store.update("network", {"probe_target": old}, actor="operator")
+        assert c.get("/api/settings/network").json()["values"]["probe_target"] == old
+        assert c.put("/api/settings/network", json={"probe_target": old}).status_code == 200
 
 
 def test_settings_stay_readable_without_docker_and_the_subnets_stay_fixed(api, monkeypatch):

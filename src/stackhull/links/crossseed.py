@@ -99,6 +99,11 @@ def ensure_link_dir(data_root: str, uid: int, gid: int) -> str:
     return os.path.join(data_root, LINK_SUBDIR)
 
 
+def link_dir_is_link(data_root: str | None) -> bool:
+    """Return whether the operator made ``<data_root>/cross-seeds`` a symbolic link."""
+    return data_root is not None and os.path.islink(os.path.join(data_root, LINK_SUBDIR))
+
+
 def region(block: dict[str, Any]) -> str:
     """Return the text between the markers: the members of the JSON object, one per line."""
     return json.dumps(block, sort_keys=True, indent=2)[1:-1]
