@@ -5,17 +5,21 @@
 /* A form sits in a Panel here, so it drops the legacy `.content form` card. */
 .nu-page form.nu-form { margin: 0; padding: 0; border: 0; background: none; }
 
-.nu-list { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.nu-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .content .nu-list > li.nu-row {
-  display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset);
+  display: grid; gap: var(--sp-1); padding: var(--sp-3) 0; border: 0; border-top: 1px solid var(--edge);
 }
+.content .nu-list > li.nu-row:first-child { border-top: 0; }
 .nu-row[data-enabled="false"] { opacity: 0.75; }
-.nu-row[data-available] { border-left: 3px solid var(--status-info); }
+/* An update waits here: the whole row is tinted, a little wider than its text. */
+.content .nu-list > li.nu-row[data-available] {
+  margin-inline: calc(-1 * var(--sp-3)); padding-inline: var(--sp-3); border-top-color: transparent;
+  border-radius: var(--r-md); background: var(--status-info-tint);
+}
 .nu-row p { margin: 0; }
 .nu-row .actions { margin: 0; align-items: center; }
 /* Registries: the Edit/Delete pair sits beside the host line, not under it; stacked on a phone. */
-@media (min-width: 641px) {
+@media (min-width: 761px) {
   .content .nu-list > li.nu-row:has(> .nu-head + .actions) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .nu-row > .nu-confirm { grid-column: 1 / -1; }
 }
@@ -23,6 +27,7 @@
 .nu-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .nu-name { font-size: var(--fs-md); }
 .nu-head .nu-end { margin-left: auto; }
+.nu-head .row-actions { display: flex; gap: var(--sp-1); }
 .nu-meta { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* The app's own release notes, read on request: a small block in the row, one version per section. */
 .nu-notes { display: grid; gap: var(--sp-1); justify-items: start; }
@@ -35,7 +40,7 @@
 /* The confirm is an inline alertdialog, so it sits in the row instead of covering the page. */
 .nu-confirm {
   display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--edge-strong); border-left: 3px solid var(--status-fail);
+  border: 1px solid color-mix(in srgb, var(--status-fail) 45%, transparent);
   border-radius: var(--r-sm); background: var(--status-fail-tint);
 }
 .nu-confirm p { font-size: var(--fs-sm); }

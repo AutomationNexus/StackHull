@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
@@ -33,7 +33,7 @@ test('adding sends the host, username and password; the password is gone from th
   await userEvent.type(screen.getByLabelText('Password'), 'S3CRET-PW')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(body(f, 'PUT /api/registries/ghcr.io')).toEqual({ username: 'bob', password: 'S3CRET-PW' })
-  await screen.findByRole('button', { name: 'Add registry' })
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(document.body).not.toHaveTextContent('S3CRET-PW')
 })
 
@@ -61,7 +61,8 @@ test('deleting asks first and then calls DELETE with the encoded host', async ()
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Delete localhost:5000' }))
   expect(sent(f, 'DELETE /api/registries/localhost%3A5000')).toBeUndefined()
-  await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+  expect(screen.getByRole('dialog', { name: 'Delete localhost:5000?' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete login' }))
   expect(await screen.findByText('No registry logins yet.')).toBeInTheDocument()
 })
 
@@ -111,5 +112,23 @@ test('Save is busy while the request is out, so a double click saves once', asyn
   expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await put.answer()
-  expect(await screen.findByRole('button', { name: 'Add registry' })).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
+test('a refused save without a field stays in the dialog; a refused delete says why', async () => {
+  stubFetch({
+    'GET /api/registries': res([{ host: 'ghcr.io', username: 'bob', password_set: true }]),
+    'PUT /api/registries/ghcr.io': res({ code: 'conflict', message: 'Docker login failed' }, 409),
+    'DELETE /api/registries/ghcr.io': res({ code: 'conflict', message: 'still in use' }, 409),
+  })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit ghcr.io' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText(/Docker login failed/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Delete ghcr.io' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Delete login' }))
+  expect(await screen.findByText(/still in use/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Keep' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
