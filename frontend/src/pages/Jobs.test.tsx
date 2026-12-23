@@ -36,7 +36,7 @@ const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 test('lists the jobs newest first with every column', async () => {
   stubFetch({
     'GET /api/jobs?limit=50': list([
-      row(12, { kind: 'app.update', status: 'failed', actor: 'scheduler', error: 'pull access denied for example.com/img' }),
+      row(12, { kind: 'update.apply', status: 'failed', actor: 'scheduler', error: 'pull access denied for example.com/img' }),
       row(11, { status: 'running', finished_at: null }),
       row(10, { app_id: null, status: 'queued', started_at: null, finished_at: null }),
     ]),
@@ -44,15 +44,20 @@ test('lists the jobs newest first with every column', async () => {
   at()
   expect(await screen.findByRole('link', { name: 'Job 12' })).toHaveAttribute('href', '/jobs/12')
   expect(screen.getAllByRole('columnheader').map((h) => h.textContent))
-    .toEqual(['Id', 'Kind', 'App', 'Status', 'Actor', 'Started', 'Duration', 'Error'])
+    .toEqual(['Id', 'Job', 'App', 'Status', 'Actor', 'Started', 'Duration', 'Error'])
   const rows = bodyRows()
   expect(rows.map((r) => within(r).getByRole('link').textContent)).toEqual(['12', '11', '10'])
   const failed = within(rows[0])
-  expect(failed.getByText('app.update')).toBeInTheDocument()
+  expect(failed.getByText('Updating sonarr failed')).toBeInTheDocument() // plain words, with the raw kind under them
+  expect(failed.getByText('update.apply')).toBeInTheDocument()
   expect(failed.getByText('sonarr')).toBeInTheDocument()
   expect(failed.getByText('failed')).toBeInTheDocument()
   expect(failed.getByText('scheduler')).toBeInTheDocument()
-  expect(failed.getByText('2026-12-04 10:00 UTC')).toBeInTheDocument()
+  const started = failed.getByText(/ago$/)
+  expect(started).toHaveAttribute('datetime', '2026-12-04T10:00:01Z')
+  fireEvent.focus(started)
+  expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('2026-12-04 10:00 UTC')
+  fireEvent.blur(started)
   expect(failed.getByText('1 min 4 s')).toBeInTheDocument()
   // The error is cut to one line in the cell and whole in its tooltip.
   expect(failed.getByText(/pull access denied/)).toHaveAttribute('title', 'pull access denied for example.com/img')
@@ -92,6 +97,20 @@ test('reads its filters from the address, sends them to the API and writes new o
   expect(screen.queryByRole('link', { name: 'Job 7' })).not.toBeInTheDocument() // a filter change resets the list
   expect(screen.getByTestId('where')).toHaveTextContent('/jobs?status=failed&kind=app.install&actor=scheduler&app_id=sonarr')
   expect(asked(f, '/api/jobs?status=failed&kind=app.install&actor=scheduler&app_id=sonarr&limit=50')).toBe(1)
+})
+
+test('Clear filters is offered only while a filter is set, and empties the address and the form', async () => {
+  stubFetch({
+    'GET /api/jobs?status=failed&limit=50': list([row(7, { status: 'failed' })]),
+    'GET /api/jobs?limit=50': list([row(1)]),
+  })
+  at('?status=failed')
+  expect(await screen.findByRole('link', { name: 'Job 7' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(await screen.findByRole('link', { name: 'Job 1' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Status')).toHaveValue('')
+  expect(screen.getByTestId('where').textContent).toBe('/jobs')
+  expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
 })
 
 test('an address with an unknown status or actor asks for the plain list', async () => {

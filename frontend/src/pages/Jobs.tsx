@@ -6,12 +6,13 @@ import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Select } from '../components/ui/Field'
+import { FilterBar } from '../components/ui/FilterBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
+import { RelativeTime } from '../components/ui/RelativeTime'
 import { Table, type Column } from '../components/ui/Table'
-import { Toolbar } from '../components/ui/Toolbar'
 import { JOB_ACTORS, JOB_FILTERS, JOB_STATUSES, JOB_TONES, jobFilters } from '../lib/jobStatus'
-import { when } from './dashboard/format'
+import { jobWords } from './jobWords'
 import { seconds } from './system/format'
 
 const options = (values: readonly string[]) => [{ value: '', label: 'Any' }, ...values.map((v) => ({ value: v, label: v }))]
@@ -26,11 +27,11 @@ const took = (j: Job): string => {
 /** The columns; the id links to the detail page, which keeps the list's filters in its own address. */
 const columns = (search: string): Column<Job>[] => [
   { key: 'id', label: 'Id', num: true, render: (j) => <Link to={{ pathname: `/jobs/${String(j.id)}`, search }} aria-label={`Job ${String(j.id)}`}>{j.id}</Link> },
-  { key: 'kind', label: 'Kind', render: (j) => <code>{j.kind}</code> },
+  { key: 'kind', label: 'Job', render: (j) => <span className="job-what">{jobWords(j)}<code>{j.kind}</code></span> },
   { key: 'app_id', label: 'App', render: (j) => j.app_id ?? '' },
   { key: 'status', label: 'Status', render: (j) => <Badge tone={JOB_TONES[j.status] ?? 'info'} dot>{j.status}</Badge> },
   { key: 'actor', label: 'Actor' },
-  { key: 'started_at', label: 'Started', render: (j) => (j.started_at ? <time dateTime={j.started_at} title={j.started_at}>{when(j.started_at)}</time> : '—') },
+  { key: 'started_at', label: 'Started', render: (j) => <RelativeTime at={j.started_at} empty="—" /> },
   { key: 'duration', label: 'Duration', num: true, render: took },
   { key: 'error', label: 'Error', render: (j) => (j.error ? <span className="job-error" title={j.error}>{j.error}</span> : '') },
 ]
@@ -66,17 +67,17 @@ export function Jobs() {
   return (
     <div className="jobs-page">
       <PageHeader title="Jobs" summary="Every job, newest first. Filters live in the address, so a view can be shared." />
-      <Toolbar label="Job filters">
-        <form className="filters" onSubmit={apply} aria-label="Filters">
-          <label>Status<Select options={STATUS_OPTIONS} {...field('status')} /></label>
-          <label>Kind<input placeholder="exact, e.g. app.install" title="An exact job kind" {...field('kind')} /></label>
-          <label>Actor<Select options={ACTOR_OPTIONS} {...field('actor')} /></label>
-          <label>App<input placeholder="app id" title="An app id" {...field('app_id')} /></label>
-          <Button type="submit" variant="primary">Apply</Button>
-        </form>
-      </Toolbar>
       {list.error && <Alert tone="fail">{list.error}</Alert>}
-      <Panel title="Job list" actions={<span className="jobs-count">{list.loaded ? count : 'Loading'}</span>} loading={!list.loaded}>
+      <form onSubmit={apply} aria-label="Filters">
+        <FilterBar label="Job filters" count={list.loaded ? count : 'Loading'} onClear={key ? () => setParams({}) : undefined}>
+          <label className="inline-field">Status<Select options={STATUS_OPTIONS} {...field('status')} /></label>
+          <label className="inline-field">Kind<input placeholder="exact, e.g. app.install" title="An exact job kind" {...field('kind')} /></label>
+          <label className="inline-field">Actor<Select options={ACTOR_OPTIONS} {...field('actor')} /></label>
+          <label className="inline-field">App<input placeholder="app id" title="An app id" {...field('app_id')} /></label>
+          <Button type="submit" variant="primary">Apply</Button>
+        </FilterBar>
+      </form>
+      <Panel title="Job list" loading={!list.loaded}>
         {list.rows.length > 0 && <Table columns={columns(key ? `?${key}` : '')} rows={list.rows} rowKey={(j) => String(j.id)} />}
         {list.rows.length === 0 && !list.error && <EmptyState title="No jobs match">Change the filters, or start an install, backup or update.</EmptyState>}
         {list.more && (
@@ -85,6 +86,7 @@ export function Jobs() {
           </div>
         )}
       </Panel>
+      {/* The scheduled tasks go here, under the job list. */}
     </div>
   )
 }
