@@ -1,13 +1,15 @@
-import { useId, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { JobView } from '../JobView'
-import { Setting } from '../settings/Setting'
+import { useModal } from '../useModal'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
-import { Field, Select, Toggle } from '../ui/Field'
+import { EmptyState } from '../ui/EmptyState'
+import { Input, Select, Toggle } from '../ui/Field'
 import { Panel } from '../ui/Panel'
+import { SettingRow } from '../ui/SettingRow'
 
 type Extra = Schemas['ExtraOut']
 type Preview = Schemas['ExtraPreview']
@@ -27,103 +29,141 @@ const findingTone = (status: string) =>
   status === 'blocked' || status === 'fail' ? 'fail' : status === 'warn' ? 'warn' : status === 'ok' ? 'ok' : 'neutral'
 
 /**
- * Extra networks (compact rows with inline Edit and Delete). Every change is a preview
- * first, validated by the server; Apply queues the job and the list comes from a reload after it.
+ * Extra networks. Every change, also a removal, is a preview in a dialog first, worked out by the server; Apply
+ * queues the job, which runs under the list, and the list is read again when it ends.
  */
 export function ExtraNetworks() {
   const list = useApi<{ extras: Extra[] }>('/api/network/extra')
-  const [editing, setEditing] = useState<string | null>(null) // null: creating
-  const [name, setName] = useState('')
-  const [driver, setDriver] = useState<Extra['driver']>('bridge')
-  const [mode, setMode] = useState<Extra['ipvlan_mode']>('l2')
-  const [d, setD] = useState<Draft>(blank())
-  const [detach, setDetach] = useState(false)
-  const [preview, setPreview] = useState<{ p: Preview; apply: () => Promise<void> } | null>(null)
+  const [open, setOpen] = useState<{ kind: 'edit'; extra: Extra | null } | { kind: 'delete'; name: string } | null>(null)
   const [jobId, setJobId] = useState<number | null>(null)
   const [running, setRunning] = useState(false)
-  const { error, run } = useAction()
-  const ids = { driver: useId(), mode: useId() }
-
-  const spec = () => ({
-    name, driver, ipvlan_mode: driver === 'ipvlan' ? mode : 'l2',
-    ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.trim() || null])),
-  })
-  const show = (call: (apply: boolean) => Promise<Preview>) =>
-    run(async () => {
-      setPreview(null)
-      const p = await call(false)
-      setPreview({ p, apply: async () => { setPreview(null); const r = await call(true); setJobId(r.job_id ?? null); setRunning(r.job_id != null) } })
-    })
-  const send = (apply: boolean) =>
-    api<Preview>(editing ? `/api/network/extra/${editing}` : '/api/network/extra', {
-      method: editing ? 'PUT' : 'POST', body: { network: spec(), apply },
-    })
-  const edit = (e: Extra) => {
-    setEditing(e.name); setName(e.name); setDriver(e.driver); setMode(e.ipvlan_mode); setPreview(null)
-    setD(Object.fromEntries(FIELDS.map(([k]) => [k, e[k] ?? ''])) as Draft)
+  const applied = (r: Preview) => {
+    setOpen(null)
+    setJobId(r.job_id ?? null)
+    setRunning(r.job_id != null)
+    if (r.job_id == null) list.reload()
   }
-  const reset = () => { setEditing(null); setName(''); setDriver('bridge'); setD(blank()); setPreview(null) }
+  const close = () => setOpen(null)
 
   return (
     <>
-      <Panel title="Extra networks" loading={!list.data && !list.error}>
+      <Panel title="Extra networks" id="extra-networks" loading={!list.data && !list.error}
+        description="Networks next to the default one, for apps that need their own range or an address on your LAN."
+        actions={<Button disabled={running} onClick={() => setOpen({ kind: 'edit', extra: null })}>New network</Button>}>
         {list.error && <p role="alert">{list.error}</p>}
-        <ul className="compact-rows" aria-label="Extra networks">
-          {list.data?.extras.length === 0 && <li className="muted">No extra networks.</li>}
-          {list.data?.extras.map((e) => (
-            <li key={e.name} data-editing={editing === e.name || undefined}>
-              <span className="row-name">{e.name}</span>
-              <Badge>{e.driver}</Badge>
-              <span className="muted row-detail">
-                {[e.parent, e.v4_subnet, e.v6_subnet].filter(Boolean).join(', ')}
-                {e.attached_apps.length ? ` · used by ${e.attached_apps.join(', ')}` : ''}
-              </span>
-              {e.warnings.map((w) => <span key={w.code} className="row-warn" role="status" data-tone="warn">{w.message}</span>)}
-              <span className="row-actions">
-                <Button size="sm" disabled={running} onClick={() => edit(e)}>{`Edit ${e.name}`}</Button>
-                <Button size="sm" variant="danger" disabled={running}
-                  onClick={() => void show((apply) => api<Preview>(`/api/network/extra/${e.name}?detach=${detach}&apply=${apply}`, { method: 'DELETE' }))}>
-                  {`Delete ${e.name}`}
-                </Button>
-              </span>
-            </li>
-          ))}
-        </ul>
-        <Toggle label="Detach attached apps when deleting" checked={detach} onChange={(ev) => setDetach(ev.target.checked)} />
+        {list.data?.extras.length === 0 && <EmptyState title="No extra networks" />}
+        {!!list.data?.extras.length && (
+          <ul className="compact-rows" aria-label="Extra networks">
+            {list.data.extras.map((e) => (
+              <li key={e.name}>
+                <span className="row-name">{e.name}</span>
+                <Badge>{e.driver}</Badge>
+                <span className="muted row-detail">
+                  {[e.parent, e.v4_subnet, e.v6_subnet].filter(Boolean).join(', ')}
+                  {e.attached_apps.length ? ` · used by ${e.attached_apps.join(', ')}` : ''}
+                </span>
+                {e.warnings.map((w) => <span key={w.code} className="row-warn" role="status" data-tone="warn">{w.message}</span>)}
+                <span className="row-actions">
+                  <Button size="sm" disabled={running} onClick={() => setOpen({ kind: 'edit', extra: e })}>{`Edit ${e.name}`}</Button>
+                  <Button size="sm" variant="danger" disabled={running} onClick={() => setOpen({ kind: 'delete', name: e.name })}>{`Delete ${e.name}`}</Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Panel>
-      <Panel title={editing ? `Change ${editing}` : 'New network'}>
-        <form className="extra-form" onSubmit={(ev) => { ev.preventDefault(); void show(send) }}>
-          <Setting label="Extra network name" value={name} reason={editing ? 'A network cannot be renamed.' : undefined} onChange={setName} />
-          <div className="setting-row">
-            <Field label="Driver" id={ids.driver}>
-              <Select value={driver} options={DRIVERS} onChange={(ev) => setDriver(ev.target.value as Extra['driver'])} />
-            </Field>
-          </div>
-          {driver === 'ipvlan' && (
-            <div className="setting-row">
-              <Field label="IPvlan mode" id={ids.mode}>
-                <Select value={mode} options={MODES} onChange={(ev) => setMode(ev.target.value as Extra['ipvlan_mode'])} />
-              </Field>
-            </div>
-          )}
-          {FIELDS.map(([k, label]) => <Setting key={k} label={label} value={d[k]} onChange={(v) => setD({ ...d, [k]: v })} />)}
-          <div className="save-bar">
-            {editing && <Button onClick={reset}>Cancel</Button>}
-            <Button type="submit" variant="primary" disabled={running || !name.trim()}>Preview</Button>
-          </div>
-        </form>
-      </Panel>
-      {error && <p role="alert">{error}</p>}
-      {preview && (
-        <div className="change-preview" aria-label="Change preview">
-          <pre>{preview.p.lines.join('\n')}</pre>
-          {preview.p.findings.map((f) => <p key={f.code + f.path} role="status" data-tone={findingTone(f.status)}>{`${f.status}: ${f.message}${f.hint ? ` (${f.hint})` : ''}`}</p>)}
-          <div className="actions">
-            <Button variant="primary" disabled={running} onClick={() => void run(preview.apply)}>Apply</Button>
-          </div>
-        </div>
-      )}
-      {jobId !== null && <JobView key={jobId} jobId={jobId} onEnd={() => { setRunning(false); list.reload(); reset() }} />}
+      {open?.kind === 'edit' && <NetworkDialog extra={open.extra} onApplied={applied} onClose={close} />}
+      {open?.kind === 'delete' && <DeleteDialog name={open.name} onApplied={applied} onClose={close} />}
+      {jobId !== null && <JobView key={jobId} jobId={jobId} onEnd={() => { setRunning(false); list.reload() }} />}
     </>
+  )
+}
+
+/** What the server says the change does: the lines of the plan, then its findings. */
+function ChangePreview({ preview }: { preview: Preview }) {
+  return (
+    <div className="change-preview" role="group" aria-label="Change preview">
+      <pre>{preview.lines.join('\n')}</pre>
+      {preview.findings.map((f) => <p key={f.code + f.path} role="status" data-tone={findingTone(f.status)}>{`${f.status}: ${f.message}${f.hint ? ` (${f.hint})` : ''}`}</p>)}
+    </div>
+  )
+}
+
+type DialogProps = { onApplied: (r: Preview) => void; onClose: () => void }
+
+/** The form for a new or changed network. An edit after the preview drops it: Apply only sends what was previewed. */
+function NetworkDialog({ extra, onApplied, onClose }: DialogProps & { extra: Extra | null }) {
+  const ref = useModal()
+  const id = useId()
+  const [name, setName] = useState(extra?.name ?? '')
+  const [driver, setDriver] = useState<Extra['driver']>(extra?.driver ?? 'bridge')
+  const [mode, setMode] = useState<Extra['ipvlan_mode']>(extra?.ipvlan_mode ?? 'l2')
+  const [d, setD] = useState<Draft>(extra ? Object.fromEntries(FIELDS.map(([k]) => [k, extra[k] ?? ''])) as Draft : blank())
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const { error, pending, run } = useAction()
+  const send = (apply: boolean) => {
+    // a bridge has no parent interface: the server refuses one, so a value typed for another driver is left out
+    const values = Object.entries(d).map(([k, v]) => [k, (k === 'parent' && driver === 'bridge') ? null : v.trim() || null])
+    const network = { name, driver, ipvlan_mode: driver === 'ipvlan' ? mode : 'l2', ...Object.fromEntries(values) }
+    return api<Preview>(extra ? `/api/network/extra/${extra.name}` : '/api/network/extra', { method: extra ? 'PUT' : 'POST', body: { network, apply } })
+  }
+  const edited = <A,>(apply: (value: A) => void) => (value: A) => { setPreview(null); apply(value) }
+  return (
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onClose}>
+      <h2 id={id}>{extra ? `Change ${extra.name}` : 'New network'}</h2>
+      <form onSubmit={(ev) => { ev.preventDefault(); void run(async () => { setPreview(null); setPreview(await send(false)) }) }}>
+        <SettingRow label="Extra network name" id="extra-name" locked={extra !== null} help={extra ? 'A network cannot be renamed.' : undefined}>
+          <Input value={name} disabled={extra !== null} onChange={(ev) => edited(setName)(ev.target.value)} />
+        </SettingRow>
+        <SettingRow label="Driver" id="extra-driver" help="Bridge stays inside this host. Macvlan and ipvlan give apps an address on your LAN.">
+          <Select value={driver} options={DRIVERS} onChange={(ev) => edited(setDriver)(ev.target.value as Extra['driver'])} />
+        </SettingRow>
+        {driver === 'ipvlan' && (
+          <SettingRow label="IPvlan mode" id="extra-mode">
+            <Select value={mode} options={MODES} onChange={(ev) => edited(setMode)(ev.target.value as Extra['ipvlan_mode'])} />
+          </SettingRow>
+        )}
+        {FIELDS.filter(([k]) => k !== 'parent' || driver !== 'bridge').map(([k, label]) => (
+          <SettingRow key={k} label={label} id={`extra-${k}`} help={k === 'parent' ? 'The network card of this host, or a VLAN of it.' : undefined}>
+            <Input value={d[k]} onChange={(ev) => edited(setD)({ ...d, [k]: ev.target.value })} />
+          </SettingRow>
+        ))}
+        {error && <p role="alert">{error}</p>}
+        {preview && <ChangePreview preview={preview} />}
+        <div className="actions">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant={preview ? 'secondary' : 'primary'} busy={pending && !preview} disabled={!name.trim()}>Preview</Button>
+          {preview && <Button variant="primary" busy={pending} onClick={() => void run(async () => onApplied(await send(true)))}>Apply</Button>}
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+/** Removing a network: the preview is there when the dialog opens, and is worked out again when the choice changes. */
+function DeleteDialog({ name, onApplied, onClose }: DialogProps & { name: string }) {
+  const ref = useModal()
+  const id = useId()
+  const [detach, setDetach] = useState(false)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const { error, pending, run } = useAction()
+  const send = useCallback((apply: boolean) =>
+    api<Preview>(`/api/network/extra/${name}?detach=${detach}&apply=${apply}`, { method: 'DELETE' }), [name, detach])
+  useEffect(() => {
+    let gone = false
+    void run(async () => { const p = await send(false); if (!gone) setPreview(p) })
+    return () => { gone = true }
+  }, [run, send])
+  return (
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onClose}>
+      <h2 id={id}>{`Delete ${name}?`}</h2>
+      <Toggle label="Detach attached apps when deleting" checked={detach} onChange={(ev) => { setPreview(null); setDetach(ev.target.checked) }} />
+      {error && <p role="alert">{error}</p>}
+      {preview && <ChangePreview preview={preview} />}
+      <div className="actions">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="danger" busy={pending} disabled={!preview} onClick={() => void run(async () => onApplied(await send(true)))}>Apply</Button>
+      </div>
+    </dialog>
   )
 }

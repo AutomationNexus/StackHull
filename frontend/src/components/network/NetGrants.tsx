@@ -2,9 +2,13 @@ import { useEffect, useId, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
+import { useModal } from '../useModal'
 import { Button } from '../ui/Button'
-import { Field, Select } from '../ui/Field'
+import { Disclosure } from '../ui/Disclosure'
+import { EmptyState } from '../ui/EmptyState'
+import { Select } from '../ui/Field'
 import { Panel } from '../ui/Panel'
+import { SettingRow } from '../ui/SettingRow'
 
 type Grant = Schemas['GrantOut']
 
@@ -36,29 +40,21 @@ function Left({ expiresAt }: { expiresAt: string }) {
 
 /**
  * Temporary access: a timed grant lets an installed tool reach every app on one stack network for 1m..24h.
- * The list shows each grant with its countdown and a Revoke; the form takes an installed tool, an app and a duration.
+ * The list shows each grant with its countdown and a Revoke; "Grant access" opens the form in a dialog.
  * The server checks every guard, so a refusal arrives as its own message; here only an empty form is blocked.
  */
 export function NetGrants() {
   const list = useApi<Schemas['GrantList']>('/api/network/grants')
-  const apps = useApi<Schemas['AppList']>('/api/apps?installed=true')
-  const [tool, setTool] = useState('')
-  const [app, setApp] = useState('')
-  const [minutes, setMinutes] = useState('60')
+  const [adding, setAdding] = useState(false)
   const [ok, setOk] = useState<string | null>(null)
   const { error, run } = useAction()
-  const ids = { tool: useId(), app: useId(), dur: useId() }
-  const options = [{ value: '', label: 'Choose an app' }, ...(apps.data?.apps ?? []).map((a) => ({ value: a.id, label: a.id }))]
-  const invalid = tool !== '' && tool === app
 
-  const grant = () =>
-    run(async () => {
-      setOk(null)
-      const g = await api<Grant>('/api/network/grants', { method: 'POST', body: { tool, app, minutes: Number(minutes) } })
-      const reach = g.reachable_apps.join(', ') || 'no running app'
-      setOk(`${g.tool} can now reach every app on ${g.network} (${reach}) until ${clock(g.expires_at)}`)
-      list.reload()
-    })
+  const done = (g: Grant) => {
+    const reach = g.reachable_apps.join(', ') || 'no running app'
+    setOk(`${g.tool} can now reach every app on ${g.network} (${reach}) until ${clock(g.expires_at)}`)
+    setAdding(false)
+    list.reload()
+  }
   const revoke = (g: Grant) =>
     run(async () => {
       setOk(null)
@@ -67,45 +63,72 @@ export function NetGrants() {
     })
 
   return (
-    <Panel title="Temporary access" loading={!list.data && !list.error}>
-      <p className="setting-note">
-        A grant lets one installed tool reach every app on another app&apos;s stack network for a bounded time — raw
-        internal access, both ways, for the whole network. It ends at revocation or at its expiry.
-      </p>
+    <Panel title="Temporary access" id="temporary-access" loading={!list.data && !list.error}
+      description="Let one app reach the apps of another stack for a while."
+      actions={<Button onClick={() => { setOk(null); setAdding(true) }}>Grant access</Button>}>
       {list.error && <p role="alert">{list.error}</p>}
-      <ul className="compact-rows" aria-label="Temporary access grants">
-        {list.data?.grants.length === 0 && <li className="muted">No active grants.</li>}
-        {list.data?.grants.map((g) => (
-          <li key={g.id}>
-            <span className="row-name">{`${g.tool} → ${g.app}`}</span>
-            <span className="muted row-detail">{`every app on ${g.network}`}</span>
-            <Left expiresAt={g.expires_at} />
-            <span className="row-actions">
-              <Button size="sm" variant="danger" aria-label={`Revoke ${g.tool} on ${g.network}`}
-                onClick={() => void revoke(g)}>Revoke</Button>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <form className="field-grid" onSubmit={(ev) => { ev.preventDefault(); void grant() }}>
-        <Field label="Tool" id={ids.tool} help="The installed app that gets access.">
-          <Select id={ids.tool} value={tool} options={options}
-            onChange={(ev) => { setOk(null); setTool(ev.target.value) }} />
-        </Field>
-        <Field label="App" id={ids.app} help="Its whole stack network becomes reachable.">
-          <Select id={ids.app} value={app} options={options}
-            onChange={(ev) => { setOk(null); setApp(ev.target.value) }} />
-        </Field>
-        <Field label="For" id={ids.dur}>
-          <Select id={ids.dur} value={minutes} options={DURATIONS} onChange={(ev) => setMinutes(ev.target.value)} />
-        </Field>
-        <div className="save-bar">
-          {invalid && <p role="alert">The tool and the app must be different apps.</p>}
-          {error && <p role="alert">{error}</p>}
-          {ok && <p role="status">{ok}</p>}
-          <Button type="submit" variant="primary" disabled={!tool || !app || invalid}>Grant access</Button>
+      {error && <p role="alert">{error}</p>}
+      {ok && <p role="status">{ok}</p>}
+      {list.data?.grants.length === 0 && <EmptyState title="No active grants" />}
+      {!!list.data?.grants.length && (
+        <ul className="compact-rows" aria-label="Temporary access grants">
+          {list.data.grants.map((g) => (
+            <li key={g.id}>
+              <span className="row-name">{`${g.tool} → ${g.app}`}</span>
+              <span className="muted row-detail">{`every app on ${g.network}`}</span>
+              <Left expiresAt={g.expires_at} />
+              <span className="row-actions">
+                <Button size="sm" variant="danger" aria-label={`Revoke ${g.tool} on ${g.network}`}
+                  onClick={() => void revoke(g)}>Revoke</Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Disclosure title="What a grant opens">
+        <p>
+          A grant lets one installed tool reach every app on another app&apos;s stack network for a bounded time: raw
+          internal access, both ways, for the whole network. It ends when you revoke it or when its time is up.
+        </p>
+      </Disclosure>
+      {adding && <GrantDialog onDone={done} onClose={() => setAdding(false)} />}
+    </Panel>
+  )
+}
+
+function GrantDialog({ onDone, onClose }: { onDone: (g: Grant) => void; onClose: () => void }) {
+  const apps = useApi<Schemas['AppList']>('/api/apps?installed=true')
+  const ref = useModal()
+  const id = useId()
+  const [tool, setTool] = useState('')
+  const [app, setApp] = useState('')
+  const [minutes, setMinutes] = useState('60')
+  const { error, pending, run } = useAction()
+  const options = [{ value: '', label: 'Choose an app' }, ...(apps.data?.apps ?? []).map((a) => ({ value: a.id, label: a.id }))]
+  const invalid = tool !== '' && tool === app
+  const grant = () =>
+    run(async () => onDone(await api<Grant>('/api/network/grants', { method: 'POST', body: { tool, app, minutes: Number(minutes) } })))
+
+  return (
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} onCancel={onClose}>
+      <h2 id={id}>Grant temporary access</h2>
+      <form onSubmit={(ev) => { ev.preventDefault(); void grant() }}>
+        <SettingRow label="Tool" id="grant-tool" help="The installed app that gets access.">
+          <Select value={tool} options={options} onChange={(ev) => setTool(ev.target.value)} />
+        </SettingRow>
+        <SettingRow label="App" id="grant-app" help="Its whole stack network becomes reachable."
+          error={invalid ? 'The tool and the app must be different apps.' : undefined}>
+          <Select value={app} options={options} onChange={(ev) => setApp(ev.target.value)} />
+        </SettingRow>
+        <SettingRow label="For" id="grant-time">
+          <Select value={minutes} options={DURATIONS} onChange={(ev) => setMinutes(ev.target.value)} />
+        </SettingRow>
+        {(error ?? apps.error) && <p role="alert">{error ?? apps.error}</p>}
+        <div className="actions">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={pending} disabled={!tool || !app || invalid}>Grant access</Button>
         </div>
       </form>
-    </Panel>
+    </dialog>
   )
 }
