@@ -132,6 +132,7 @@ test('on a wide window the menu and the actions never overlap, with jobs of both
   await expect(menu.getByRole('link', { name: 'Fleet' })).toBeVisible()
   await expect(bar.getByRole('link', { name: 'Jobs: 12 running, 3 interrupted' })).toBeVisible()
 
+  const tight: string[] = []
   for (const width of [961, 1024, 1240, 1241, 1280, 1366, 1439, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 })
     await settle(page)
@@ -141,6 +142,7 @@ test('on a wide window the menu and the actions never overlap, with jobs of both
         .map(box)
       return [parts[0].left - box(deck).left, ...parts.slice(1).map((p, i) => p.left - parts[i].right), box(deck).right - parts.at(-1)!.right]
     })
-    expect(Math.min(...gaps), `smallest gap in the bar at ${width} px (${gaps.map(Math.round).join(' ')})`).toBeGreaterThanOrEqual(0)
+    if (Math.min(...gaps) < 0) tight.push(`${width} px: ${gaps.map(Math.round).join(' ')}`)
   }
+  expect(tight, 'gaps between the parts of the bar, where one is negative').toEqual([])
 })
