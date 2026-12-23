@@ -473,6 +473,9 @@ Every app runs in its own compose project. `hull remove <app>` takes the app dow
 config, data and secrets are kept, and it is refused while another app requires it. Once an app is gone for good,
 `hull credentials forget <app>` deletes its stored secrets (a reinstall then starts with new values).
 
+A bundled app's folders are fixed by its manifest: the Folders panel on its Settings tab shows them. What
+can be changed, and how to move a folder, is in [storage.md](storage.md#what-can-be-changed-and-when).
+
 ## Exposure
 
 | Exposure | Reachable from |
@@ -752,6 +755,8 @@ hull custom add --file myapp.yml --acknowledge privileged
 hull custom edit custom-myapp --file myapp.yml
 hull custom rm custom-myapp
 ```
+
+Unlike a bundled app, a custom app's mounts are yours to choose and to edit later in its definition.
 
 A custom app's id is `custom-<slug>`, so it can never shadow a bundled app. Custom apps get no
 hooks and no links. **Guardrails:** these settings hand the container part of the host, and each one
