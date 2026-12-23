@@ -1,5 +1,5 @@
 import type { SettingEntry } from '..'
 
 export default [
-  { label: 'App packs', to: '/settings/app-packs', words: 'catalog extra apps' },
+  { label: 'Loaded packs', to: '/settings/app-packs#loaded-packs', words: 'app packs catalog extra apps' },
 ] satisfies SettingEntry[]
