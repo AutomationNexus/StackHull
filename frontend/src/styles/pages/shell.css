@@ -43,7 +43,7 @@
 }
 .deck :is(.btn-icon, .jobs):not(.popover *, dialog *):hover:not(:disabled) { color: #ffffff; background: rgba(5, 8, 24, 0.3); text-decoration: none; }
 .deck :is(.btn-icon, .jobs) svg { width: 19px; height: 19px; flex: none; }
-.deck .jobs:has(> span) { padding: 0 14px; }
+.deck .deck-actions .jobs:has(> span) { padding: 0 14px; }
 /* One text at a time: beside a full menu there is no room for both, and what was interrupted matters more. */
 .deck .jobs:has(> .jobs-stopped) > span:not([class]) { display: none; }
 .jobs-stopped { padding: 2px 8px; border-radius: var(--r-pill); color: #ffffff; background: #c42f3b; font-size: 11px; font-weight: var(--fw-bold); }
@@ -155,7 +155,7 @@ dialog.drawer {
   .deck > .mainmenu a { min-width: 0; padding: 0 clamp(4px, calc(2.4vw - 19px), 9px); font-size: 11px; }
   .deck-actions { gap: 6px; }
   .deck .jobs > span:not([class]) { display: none; }
-  .deck .jobs:has(> span) { padding: 0; }
+  .deck .deck-actions .jobs:has(> span) { padding: 0; }
   .deck .jobs-stopped { width: 10px; height: 10px; padding: 0; overflow: hidden; text-indent: 20px; position: absolute; top: 4px; right: 4px; }
 }
 @media (max-width: 960px) {
