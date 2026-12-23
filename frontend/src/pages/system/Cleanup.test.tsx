@@ -53,9 +53,25 @@ test('Apply posts the preview id and opens the job view; the button is disabled 
   render(<Cleanup />)
   await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+  expect(screen.getByRole('dialog', { name: 'Remove 2 images?' })).toHaveTextContent('about 3.0 KiB')
+  expect(sent(f, 'POST /api/system/cleanup/apply')).toBeUndefined() // asking is not removing
+  await userEvent.click(screen.getByRole('button', { name: 'Remove images' }))
   expect(await screen.findByRole('region', { name: 'Job 9' })).toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(JSON.parse(sent(f, 'POST /api/system/cleanup/apply')!.body as string)).toEqual({ preview_id: 'p1' })
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+})
+
+test('Cancel in the question removes nothing', async () => {
+  const f = stubFetch({ 'POST /api/system/cleanup/preview': res(preview()) })
+  render(<Cleanup />)
+  expect(screen.getByRole('heading', { name: 'No preview yet' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  expect(screen.queryByRole('heading', { name: 'No preview yet' })).not.toBeInTheDocument()
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(sent(f, 'POST /api/system/cleanup/apply')).toBeUndefined()
 })
 
 test('nothing to remove offers no Apply', async () => {
@@ -71,6 +87,7 @@ test('an expired preview shows the API message and re-enables Apply', async () =
   render(<Cleanup />)
   await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove images' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('unknown or expired')
   expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
 })
