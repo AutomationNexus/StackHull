@@ -7,7 +7,7 @@ test('@fake-only Domain refuses a bad hostname, then saves a good one from the s
   await page.goto('/settings/domain')
   await expect(page.getByRole('heading', { name: 'Domain', level: 1 })).toBeVisible()
 
-  const host = page.getByRole('textbox', { name: 'Panel host' })
+  const host = page.getByRole('textbox', { name: 'Panel host', exact: true })
   await host.fill('bad_host')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   // The server's validation wording is shown on the page; nothing is saved.
