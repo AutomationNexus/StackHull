@@ -203,7 +203,8 @@ def test_a_saved_route_that_is_no_longer_valid_is_refused(api):
     with api.rt.db.transaction() as conn:
         row = json.loads(conn.execute("SELECT row_json FROM external_route_takeovers").fetchone()[0])
         conn.execute("UPDATE external_route_takeovers SET row_json = ?", (json.dumps({**row, "auth": "bogus"}),))
-    refused(api, "login must be")
+    refused(api, "the saved route of the host 'web' is not valid any more")
+    assert state(api)["refused_reason"] == "the saved route of the host 'web' is not valid any more"  # the detail is only logged
 
 
 def test_another_installed_app_on_the_host_is_seen_behind_the_leaving_one(cli, cheap_hash, monkeypatch):
