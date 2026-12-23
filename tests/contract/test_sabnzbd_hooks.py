@@ -12,7 +12,7 @@ import os
 import re
 from pathlib import Path
 
-from _links_helpers import LinkCtx
+from _links_helpers import LinkCtx, own_data_source
 from fakes.sabnzbd import STOCK
 
 from stackhull.apps.manifest import load_manifest
@@ -228,6 +228,32 @@ def test_preseed_with_a_file_where_usenet_belongs_fails_and_names_the_path(pilot
     res = phase(env, "harvest", stage="preseed", mode="install")
     assert not res.ok and "download folders" in res.message and "usenet" in res.message
     assert not ini(env).exists()  # nothing half-written
+
+
+def test_preseed_makes_the_usenet_folders_in_the_apps_own_data_source(pilot, tmp_path):
+    env = pilot("sabnzbd")
+    own = tmp_path / "own"
+    own.mkdir()
+    own_data_source(env, "sabnzbd", own)
+    preseed(env)
+    assert sorted(p.name for p in (own / "usenet").iterdir()) == ["complete", "incomplete"]
+    assert not usenet(env).exists()  # nothing is made under the shared data root
+    assert misc(env, "complete_dir") == "/homeserver/data/usenet/complete"  # the path in the container stays
+
+
+def test_another_apps_data_source_leaves_sabnzbd_on_the_data_root(pilot, tmp_path):
+    env = pilot("sabnzbd")
+    own_data_source(env, "immich", tmp_path / "own")
+    preseed(env)
+    assert (usenet(env) / "complete").is_dir() and not (tmp_path / "own").exists()
+
+
+def test_preseed_with_an_absent_own_data_source_fails_names_it_and_creates_nothing(pilot, tmp_path):
+    env = pilot("sabnzbd")
+    own_data_source(env, "sabnzbd", tmp_path / "own")
+    res = phase(env, "harvest", stage="preseed", mode="install")
+    assert not res.ok and "own/usenet" in res.message
+    assert not (tmp_path / "own").exists() and not usenet(env).exists() and not ini(env).exists()
 
 
 # -- configure: whitelist follows the domain, login, categories -------------------------------------------------------

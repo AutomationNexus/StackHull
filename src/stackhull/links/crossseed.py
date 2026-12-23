@@ -35,7 +35,7 @@ _TOKEN = re.compile(r"""\s+|,|//[^\n]*|/\*.*?\*/|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n
 _API_KEY = re.compile(r"""\bapiKey\s*:\s*(['"])([^'"\\\n]+)\1""")
 TORRENT_DIR = "/torrents"  # the read-only BT_backup mount; ``null`` while a client is linked
 LINK_DIR = "/homeserver/data/cross-seeds"  # same filesystem as the data; set only with action inject
-LINK_SUBDIR = "cross-seeds"  # LINK_DIR on the host: <data_root>/cross-seeds (the app's data mount is /homeserver/data)
+LINK_SUBDIR = "cross-seeds"  # LINK_DIR on the host: <the app's data source>/cross-seeds (mounted at /homeserver/data)
 SEASON = "seasonFromEpisodes"
 _DIR_KEY = re.compile(r"\b(dataDirs|linkDirs)\s*:\s*")
 _SEASON = re.compile(r"\bseasonFromEpisodes\b")
@@ -87,6 +87,8 @@ def settle(block: dict[str, Any], text: str) -> None:
 
 def ensure_link_dir(data_root: str, uid: int, gid: int) -> str:
     """Make sure ``LINK_DIR`` exists on the host as ``<data_root>/cross-seeds``, ``uid:gid`` 0775 when created.
+
+    ``data_root`` is the app's data source: the shared root, or its own.
 
     A directory that is already there is left as it is. ``data_root`` itself is never created. The owner is
     set only when the daemon runs as root (as ``ctx.files`` does). Returns the host path; raises ``OSError`` or

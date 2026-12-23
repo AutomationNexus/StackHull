@@ -117,14 +117,17 @@ def _rotate(ctx, text):
 
 
 def _folders(ctx):
-    """Make the usenet folders under the data root when they are absent (an older host has none)."""
+    """Make the usenet folders in the app's data source when they are absent (an older host has none)."""
     ctx.writable("sabnzbd: create the download folders")
+    root = ctx.paths.data_dir
+    if root is None:
+        raise LinkFailed("sabnzbd's data source names no path")
     try:
-        ensure_dirs(ctx.settings.data_root, ctx.settings.puid, ctx.settings.pgid)
+        ensure_dirs(root, ctx.settings.puid, ctx.settings.pgid)
     except (OSError, ValueError) as exc:
         reason = getattr(exc, "strerror", None) or str(exc)
         raise LinkFailed(
-            f"sabnzbd's download folders under {ctx.settings.data_root.rstrip('/')}/{SUBDIR} could not be "
+            f"sabnzbd's download folders under {root.rstrip('/')}/{SUBDIR} could not be "
             f"created as {ctx.settings.puid}:{ctx.settings.pgid}: {reason}"
         ) from None
 
