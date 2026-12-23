@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { res, sent, stubFetch } from '../../test/helpers'
@@ -28,8 +28,10 @@ test('lists a grant with its countdown and the whole network it opens, and revok
 test('the form needs a tool and an app, and refuses the same app twice', async () => {
   stubFetch({ 'GET /api/network/grants': res({ grants: [] }), 'GET /api/apps?installed=true': res(APPS) })
   render(<NetGrants />)
-  const submit = await screen.findByRole('button', { name: 'Grant access' })
+  await userEvent.click(await screen.findByRole('button', { name: 'Grant access' }))
+  const submit = within(screen.getByRole('dialog', { name: 'Grant temporary access' })).getByRole('button', { name: 'Grant access' })
   expect(submit).toBeDisabled()
+  await screen.findAllByRole('option', { name: 'firefox' })
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tool' }), 'firefox')
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'App' }), 'firefox')
   expect(await screen.findByText('The tool and the app must be different apps.')).toBeInTheDocument()
@@ -47,11 +49,12 @@ test('granting posts the duration and says what it opened until', async () => {
     'POST /api/network/grants': res(created),
   })
   render(<NetGrants />)
-  await screen.findByRole('button', { name: 'Grant access' })
+  await userEvent.click(await screen.findByRole('button', { name: 'Grant access' }))
+  await screen.findAllByRole('option', { name: 'firefox' })
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tool' }), 'firefox')
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'App' }), 'plex')
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'For' }), '60')
-  await userEvent.click(screen.getByRole('button', { name: 'Grant access' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Grant access' }))
   expect(await screen.findByText(/firefox can now reach every app on hull-media \(plex, tautulli\) until /))
     .toBeInTheDocument()
   expect(JSON.parse(String(sent(f, 'POST /api/network/grants')?.body))).toEqual({ tool: 'firefox', app: 'plex', minutes: 60 })

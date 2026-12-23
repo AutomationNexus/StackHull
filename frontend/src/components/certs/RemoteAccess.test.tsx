@@ -1,8 +1,9 @@
 /* Remote access card: the live status, the form that edits `edge.remote_access`, and the one partial PUT it saves with. */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
 import { res, sent, sentCount, stubFetch } from '../../test/helpers'
+import { renderAt } from '../../test/render'
 import { RemoteAccess } from './RemoteAccess'
 
 const HINT = 'hull routes add hull http://192.168.1.20:9444 --auth sso   # serves hull.example.com on an edge site whose domain is example.com'
@@ -22,7 +23,7 @@ const stored = (ra: Record<string, unknown>) => res({ values: { remote_access: r
 const body = (f: ReturnType<typeof stubFetch>) => JSON.parse(String(sent(f, PUT)?.body))
 const typeIn = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
 const rows = () => within(screen.getByRole('list', { name: 'Allowed edge addresses' })).queryAllByRole('listitem')
-const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save remote access' }))
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 const addEdge = (value: string) => {
   typeIn('New edge address', value)
   fireEvent.click(screen.getByRole('button', { name: 'Add edge address' }))
@@ -30,13 +31,19 @@ const addEdge = (value: string) => {
 
 function open(routes: Record<string, ReturnType<typeof res> | ((init: RequestInit) => ReturnType<typeof res>)> = {}) {
   const f = stubFetch({ [GET]: res(status()), 'GET /api/settings/edge': settings(), ...routes })
-  render(<RemoteAccess />)
+  renderAt(<RemoteAccess />, '/settings/remote-access')
   return f
 }
 
 afterEach(() => {
   vi.unstubAllGlobals()
   configureClient({ onUnauthorized: () => {}, requestReauth: async () => false })
+})
+
+/** The field, its section and the save bar may each say it: one of the alerts has the message. */
+const alertSays = (message: string | RegExp) => waitFor(() => {
+  const said = screen.getAllByRole('alert').map((a) => a.textContent)
+  expect(said).toContainEqual(typeof message === 'string' ? expect.stringContaining(message) : expect.stringMatching(message))
 })
 
 test('a listening site shows where, which names it serves, and the command to run on the edge site', async () => {
@@ -47,9 +54,9 @@ test('a listening site shows where, which names it serves, and the command to ru
   expect(screen.getByLabelText('Port')).toHaveValue('9444')
   expect(rows().map((r) => r.textContent)).toEqual(['192.168.1.1Remove'])
   expect(screen.getByText('hull.example.com')).toBeInTheDocument()
-  expect(screen.getByText(/To serve more names, add them in Panel hosts above\./)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Panel hosts' })).toBeInTheDocument()
   expect(screen.getByText(SHOWN)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save remote access' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 })
 
 test('enabled but not bound says so and gives the reason', async () => {
@@ -69,7 +76,7 @@ test('off: the address is filled in from the suggestion, nothing is claimed abou
   expect(screen.getByLabelText('Allow public addresses')).not.toBeChecked()
   expect(screen.queryByText(SHOWN)).not.toBeInTheDocument()
   expect(screen.getByText(/Turn remote access on and save to get the command/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save remote access' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   expect(sentCount(f, PUT)).toBe(0)
 })
 
@@ -102,7 +109,7 @@ test('enabling sends one partial body with the whole remote_access object, then 
   expect(body(f)).toEqual({ remote_access: { enabled: true, bind: '192.168.1.20', port: 9444, allow: ['192.168.1.1'], allow_public: false } })
   expect(sent(f, PUT)?.method).toBe('PUT')
   expect(sentCount(f, GET)).toBe(2)
-  expect(screen.getByRole('button', { name: 'Save remote access' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 })
 
 test('the status after a save is the one the API reports, not what was typed', async () => {
@@ -148,6 +155,7 @@ test('Remove drops an edge address, and an address typed but not added is saved 
   await screen.findByText('Listening on 192.168.1.20:9444')
   fireEvent.click(screen.getByRole('button', { name: 'Remove 192.168.1.1' }))
   typeIn('New edge address', '192.168.1.3')
+  fireEvent.blur(screen.getByLabelText('New edge address')) // the click on Save leaves the field
   save()
   await screen.findByText('Saved.')
   expect(body(f).remote_access.allow).toEqual(['192.168.1.2', '192.168.1.3'])
@@ -207,11 +215,11 @@ test.each([
   if ('bind' in change) typeIn('Listen address', change.bind as string)
   if ('port' in change) typeIn('Port', change.port as string)
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  await alertSays(message)
   const target = field === 'New edge address' ? screen.getByRole('list', { name: 'Allowed edge addresses' }) : screen.getByLabelText(field)
   expect(target).toBeInTheDocument()
   expect(sentCount(f, PUT)).toBe(0)
-  expect(screen.getByRole('button', { name: 'Save remote access' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
 })
 
 test('turning it on with no edge address is refused, and a public edge address needs the checkbox', async () => {
@@ -219,18 +227,18 @@ test('turning it on with no edge address is refused, and a public edge address n
   await screen.findByText('Off')
   fireEvent.click(screen.getByLabelText('Enable remote access'))
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent('Add at least one edge address.')
+  await alertSays('Add at least one edge address.')
   expect(sentCount(f, PUT)).toBe(0)
 
   addEdge('203.0.113.7')
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent(/203\.0\.113\.7 is not private\. .*Allow public addresses/)
+  await alertSays(/203\.0\.113\.7 is not private\. .*Allow public addresses/)
   expect(sentCount(f, PUT)).toBe(0)
 
   fireEvent.click(screen.getByLabelText('Allow public addresses'))
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   save()
   await screen.findByText('Saved.')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(body(f).remote_access).toEqual({ enabled: true, bind: '192.168.1.20', port: 9444, allow: ['203.0.113.7'], allow_public: true })
 })
 
@@ -245,12 +253,13 @@ test("the API's field messages are shown beside the field they name, and the typ
   await screen.findByText('Listening on 192.168.1.20:9444')
   addEdge('192.168.1.2')
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent('an address is listed twice')
-  expect(screen.getByRole('alert')).not.toHaveTextContent('remote_access.allow:')
-  expect(screen.getByRole('alert')).toHaveAttribute('id', expect.stringMatching(/-allow-problem$/))
+  await alertSays('an address is listed twice')
+  const field = document.getElementById('edge-addresses-error')
+  expect(field).toHaveTextContent('an address is listed twice')
+  expect(field).not.toHaveTextContent('remote_access.allow:')
   expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
   expect(rows()).toHaveLength(2)
-  expect(screen.getByRole('button', { name: 'Save remote access' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
 })
 
 test('a port the API rejects shows under Port', async () => {
@@ -263,7 +272,7 @@ test('a port the API rejects shows under Port', async () => {
   await screen.findByText('Listening on 192.168.1.20:9444')
   typeIn('Port', '9445')
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent('Input should be less than or equal to 65535')
+  await alertSays('Input should be less than or equal to 65535')
   expect(screen.getByLabelText('Port')).toBeInvalid()
 })
 
@@ -275,7 +284,7 @@ test("a clash the API finds with this host's own ports and networks shows under 
   await screen.findByText('Listening on 192.168.1.20:9444')
   typeIn('Port', '8080')
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent("port 8080 is the manager's own port")
+  await alertSays("port 8080 is the manager's own port")
   expect(screen.getByLabelText('Port')).toBeInvalid()
   expect(screen.getByLabelText('Listen address')).not.toBeInvalid()
 })
@@ -288,7 +297,7 @@ test('a bind clash shows under Listen address', async () => {
   await screen.findByText('Listening on 192.168.1.20:9444')
   typeIn('Listen address', '172.17.0.1')
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent('is a Docker bridge address')
+  await alertSays('is a Docker bridge address')
   expect(screen.getByLabelText('Listen address')).toBeInvalid()
 })
 
@@ -300,7 +309,7 @@ test('a refusal without field detail is an alert with the API message', async ()
   await screen.findByText('Listening on 192.168.1.20:9444')
   fireEvent.click(screen.getByLabelText('Enable remote access'))
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent('could not write the settings')
+  await alertSays('could not write the settings')
   expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
 })
 
@@ -337,11 +346,11 @@ test('cancelling the password prompt is shown, keeps the form and sends nothing 
   await screen.findByText('Listening on 192.168.1.20:9444')
   fireEvent.click(screen.getByLabelText('Enable remote access'))
   save()
-  expect(await screen.findByRole('alert')).toHaveTextContent('Re-authentication was cancelled')
+  await alertSays('Re-authentication was cancelled')
   expect(sentCount(f, PUT)).toBe(1)
   expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
   expect(screen.getByLabelText('Enable remote access')).not.toBeChecked()
-  expect(screen.getByRole('button', { name: 'Save remote access' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
 })
 
 test('a read-only setting is disabled everywhere and says why', async () => {
@@ -353,7 +362,7 @@ test('a read-only setting is disabled everywhere and says why', async () => {
   }
   expect(screen.getByRole('button', { name: 'Add edge address' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Remove 192.168.1.1' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Save remote access' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   expect(sentCount(f, PUT)).toBe(0)
 })
 
@@ -389,6 +398,6 @@ test('Check again reads the status once more', async () => {
 
 test('a failed status read is an alert and shows no form', async () => {
   open({ [GET]: res({ code: 'internal', message: 'the status is unreadable' }, 500) })
-  expect(await screen.findByRole('alert')).toHaveTextContent('the status is unreadable')
+  await alertSays('the status is unreadable')
   expect(screen.queryByLabelText('Listen address')).not.toBeInTheDocument()
 })

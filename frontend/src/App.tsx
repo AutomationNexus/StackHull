@@ -24,7 +24,9 @@ const SettingsHub = lazyPage(() => import('./pages/settings/Hub'), 'Hub')
 const Auth = lazyPage(() => import('./pages/settings/Auth'), 'Auth')
 const Site = lazyPage(() => import('./pages/settings/Site'), 'Site')
 const Observe = lazyPage(() => import('./pages/settings/Observe'), 'Observe')
-const DomainCerts = lazyPage(() => import('./pages/settings/DomainCerts'), 'DomainCerts')
+const Domain = lazyPage(() => import('./pages/settings/Domain'), 'Domain')
+const Certificates = lazyPage(() => import('./pages/settings/Certificates'), 'Certificates')
+const RemoteAccessPage = lazyPage(() => import('./pages/settings/RemoteAccessPage'), 'RemoteAccessPage')
 const Dns = lazyPage(() => import('./pages/settings/Dns'), 'Dns')
 const ExternalRoutes = lazyPage(() => import('./pages/settings/ExternalRoutes'), 'ExternalRoutes')
 const General = lazyPage(() => import('./pages/settings/General'), 'General')
@@ -93,7 +95,9 @@ export function App() {
           <Route path="settings/network" element={<Network />} />
           <Route path="network/map" element={<NetworkMap />} />
           <Route path="settings/vpn" element={<SharedVpn />} />
-          <Route path="settings/domain" element={<DomainCerts />} />
+          <Route path="settings/domain" element={<Domain />} />
+          <Route path="settings/certificates" element={<Certificates />} />
+          <Route path="settings/remote-access" element={<RemoteAccessPage />} />
           <Route path="settings/dns" element={<Dns />} />
           <Route path="settings/external-routes" element={<ExternalRoutes />} />
           <Route path="settings/notifications" element={<Notifications />} />

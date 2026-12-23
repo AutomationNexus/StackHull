@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { EmptyState } from '../../components/ui/EmptyState'
 import { Panel } from '../../components/ui/Panel'
 import { Table, type Column } from '../../components/ui/Table'
 import { AppLinks, Wildcard } from './AppLinks'
@@ -41,10 +42,10 @@ function HostLine({ host }: { host: MapHost }) {
 /** Every network the server lists, who is at home on it and who visits it. Sorted as the server sends it. */
 export function NetworksTable({ networks, host }: { networks: MapNetwork[]; host: MapHost }) {
   return (
-    <Panel title="Networks">
+    <Panel title="Networks" description="Each network with the apps that live on it and the apps that only visit.">
       {networks.length === 0
-        ? <p className="muted">No networks are set up yet. Finish the <Link to="/">Setup checklist</Link> on the dashboard first.</p>
-        : <Table columns={COLUMNS} rows={networks} rowKey={(n) => n.name} />}
+        ? <EmptyState title="No networks are set up yet.">Finish the <Link to="/">Setup checklist</Link> on the dashboard first.</EmptyState>
+        : <Table label="Networks and their apps" columns={COLUMNS} rows={networks} rowKey={(n) => n.name} />}
       <HostLine host={host} />
     </Panel>
   )

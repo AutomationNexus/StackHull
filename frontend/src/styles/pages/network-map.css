@@ -4,6 +4,7 @@
    a bare class, so the lists below name `ul` and `li` too. */
 .netmap { min-width: 0; }
 .netmap .alert { margin: 0; }
+.netmap .filterbar { margin-bottom: var(--sp-4); }
 .netmap-asof { display: block; }
 
 .netmap-phase { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-3); }
@@ -37,7 +38,4 @@
 .netmap-ports summary { cursor: pointer; }
 .content ul.netmap-portlist { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 
-.netmap-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); margin: 0; }
-.netmap-facts dt { color: var(--fg-muted); }
-.netmap-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .netmap-foot { margin: var(--sp-3) 0 0; }

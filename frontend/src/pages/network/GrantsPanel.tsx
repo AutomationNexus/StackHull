@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import type { Schemas } from '../../api/client'
+import { EmptyState } from '../../components/ui/EmptyState'
 import { Panel } from '../../components/ui/Panel'
 import { Table, type Column } from '../../components/ui/Table'
 import { when } from '../dashboard/format'
@@ -22,10 +23,10 @@ const COLUMNS: Column<Grant>[] = [
 /** The timed grants as they stand. Read-only: creating and revoking stay on Networks & ports. */
 export function GrantsPanel({ grants }: { grants: Grant[] }) {
   return (
-    <Panel title="Timed access grants">
+    <Panel title="Timed access grants" description="Which tool may reach which app for now, and until when.">
       {grants.length === 0
-        ? <p className="muted">No active grants.</p>
-        : <Table columns={COLUMNS} rows={grants} rowKey={(g) => String(g.id)} />}
+        ? <EmptyState title="No active grants.">A grant lets a tool reach an app&apos;s network for a set time.</EmptyState>
+        : <Table label="Access grants" columns={COLUMNS} rows={grants} rowKey={(g) => String(g.id)} />}
       <p className="netmap-foot"><Link to="/settings/network">Create or revoke grants on Networks &amp; ports</Link></p>
     </Panel>
   )

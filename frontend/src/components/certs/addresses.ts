@@ -17,6 +17,18 @@ export function checkUnicastV4(raw: string): Checked {
   return { value }
 }
 
+// The API's own host name rule: at most 253 characters, labels of 1-63 letters, digits and inner hyphens.
+const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/
+
+/** A fully qualified host name, lower-cased and without a trailing dot, as the API stores it. */
+export function checkHost(raw: string): Checked {
+  const value = raw.trim().toLowerCase().replace(/\.$/, '')
+  if (!value.includes('.') || !HOSTNAME.test(value)) {
+    return { error: 'Enter a fully qualified host name such as panel.example.com.' }
+  }
+  return { value }
+}
+
 /** The API's messages for a refused save, without pydantic's `Value error, ` prefix; empty when it sent none. */
 export function refusals(failure: unknown): string[] {
   const all = Object.values(fieldErrors(failure)).flat().map((m) => m.replace(/^Value error, /, ''))
