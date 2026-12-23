@@ -638,7 +638,7 @@ StackHull sign-in stays on, and `hull doctor` lists the app under `auth.login_po
 domain nothing is reachable without a login in that window. The check runs right after the install, then every
 15 minutes, and moves the app to its own login once the password is set.
 
-Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
+Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without
 terminating TLS. The direct host port (64209 at install) keeps working beside it until you remove it; the route
 has no StackHull sign-in, so Plex's own login is the only gate

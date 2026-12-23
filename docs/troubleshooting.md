@@ -108,7 +108,7 @@ full matrix is in [install.md](install.md).
 | `net.default_network` | The StackHull Docker network is missing, or differs from the settings (fail) | A missing network: run `hull setup`. A different one is never recreated: fix it by hand, or migrate. |
 | `net.bridge_host` | A container on the bridge cannot reach the manager on the bridge gateway and the panel port (fail) | Allow the Docker bridge to reach that port in the host firewall. |
 | `net.forwards` | A required port forward is open or broken, a port is misconfigured on this host (`config_bad`: not listening on a public address, or the host firewall drops it), or a port could not be proven live for more than 7 days (warn) | Forward the port at your router; `hull forwards list` shows each port's cells and reasons; `hull forwards confirm <id>` once you checked it by hand. The live probe needs Linux and root (`CAP_NET_RAW`). |
-| `net.privileged_ports` | Another process holds the edge ports 80 or 443, or a bound app port (fail) | Stop the process holding the port, or move the edge or the app to another port (Networking, Networks & ports; `hull network ports --check`). |
+| `net.privileged_ports` | Another process holds the edge ports 80 or 443, or a bound app port (fail) | Stop the process holding the port, or move the edge or the app to another port (Settings, Networks & ports; `hull network ports --check`). |
 | `net.stack_networks` | A stack network `hull-<stack>` is missing, is not StackHull's, or differs from its stored subnet, IPv6 or `internal` setting (fail); an app is not on it, or a shared-VPN member has no alias on `hull-vpn-gluetun` there (fail); a container that is neither a member, a linked consumer, Traefik nor gluetun is on it (isolation drift, fail); an app is still on the core network after the migration is done (fail). A missing network, or an app not on it, is a warn when the app was **not redeployed since an update**; so is a stored static address that is not the live one. Before the migration (no stored stack networks) it checks the `hull-observe` link network only, as before | For a fail or a "not redeployed" warn: `hull redeploy <app>` for the app it names. For a container it names: `docker network disconnect <network> <container>`. A network that differs is never recreated while apps are attached: stop its apps, `docker network rm <network>`, then redeploy them. |
 | `net.segmentation` | The stack-network migration has not run, is running (`done/total` apps), is partial (names the apps not moved), or is in a phase this version does not know (warn); an app's move failed (fail, with the stored reason). Silent once the migration is done | Re-run the migration job (`hull net segment`); it retries the apps that failed. |
 
@@ -165,13 +165,13 @@ See [storage.md](storage.md).
 
 | Check | Meaning | Fix |
 |---|---|---|
-| `edge.running` | Something is routed through the edge (an installed app on `domain` exposure or an enabled external route, with `edge.domain` set) and Traefik is absent, stopped, kept off ports 80/443 by another program, or does not answer `/ping` (fail). Silent while nothing is routed, and while an edge apply is queued or running | `hull edge repair` (or apply the edge from Settings > Domain & certs); `hull edge status` names the reason, for example the program holding port 80 or 443. |
-| `edge.panel_proxy_refused` | The panel answers a forwarded host name (`edge.panel_hosts`) and, in the last hour, the bridge listener refused panel requests from a non-public address that is not a trusted panel proxy (warn). With Docker's masquerade rule the address can be this host's own LAN address. Addresses inside any Docker network on this host are never named | If that address is your reverse proxy, `hull edge panel-proxy add <address>` (or Settings > Domain & certs > Panel proxies). Never add an address you do not control. |
+| `edge.running` | Something is routed through the edge (an installed app on `domain` exposure or an enabled external route, with `edge.domain` set) and Traefik is absent, stopped, kept off ports 80/443 by another program, or does not answer `/ping` (fail). Silent while nothing is routed, and while an edge apply is queued or running | `hull edge repair` (or apply the edge from Settings > Domain); `hull edge status` names the reason, for example the program holding port 80 or 443. |
+| `edge.panel_proxy_refused` | The panel answers a forwarded host name (`edge.panel_hosts`) and, in the last hour, the bridge listener refused panel requests from a non-public address that is not a trusted panel proxy (warn). With Docker's masquerade rule the address can be this host's own LAN address. Addresses inside any Docker network on this host are never named | If that address is your reverse proxy, `hull edge panel-proxy add <address>` (or Settings > Domain > Panel proxies). Never add an address you do not control. |
 | `edge.remote_access` | Remote access is on but its listener is not bound: the address is not on this host, the port is taken (often by a hand-made panel proxy) or it clashes with the manager's own listeners (warn); or a hand-made `hull-panel-proxy.service` still runs (info) | `hull edge remote-access status` names the reason. Stop a hand-made proxy with `systemctl disable --now hull-panel-proxy.service`; otherwise pick another address or port with `hull edge remote-access enable --bind <lan-ip> --port <port>`. The panel retries every 30 s. |
 | `edge.external_routes` | An external route is not served because its host is taken by the panel or an app, or its backend no longer validates (fail); or an enabled route has no StackHull login (warn) | Remove the route with `hull routes remove <host>`, fix it with `hull routes set`, or switch it to SSO with `hull routes set <host> --auth sso` (`hull routes list` shows them). |
 | `edge.app_login_only` | An app is published on the domain behind its own login only (warn) | Turn "Require StackHull login" on in app detail, Settings, Login, unless that is what you want (new installs now start behind it). |
 | `edge.app_login_off` | An app set to its own login has that login turned off (fail) | Turn the app's own login on; the login guard has already switched it back to panel SSO. |
-| `edge.raw_tcp` | Raw TCP routes are on but an entrypoint, router or Traefik publish is missing (fail); or an app still publishes its direct host port beside the raw route (warn) | Apply the edge again from Settings > Domain & certs; remove the direct host port once the raw route works. |
+| `edge.raw_tcp` | Raw TCP routes are on but an entrypoint, router or Traefik publish is missing (fail); or an app still publishes its direct host port beside the raw route (warn) | Apply the edge again from Settings > Domain; remove the direct host port once the raw route works. |
 | `apps.drift` | An app's running containers, or its stack files (`compose.yml`, `.env`, `files/`), differ from its active deployment (warn). A deployment from before the check has no file baseline and reads unchecked (not a warning). Stale after 48 hours | `hull redeploy <app>`; `hull schedule run system.drift_check` checks again now. |
 | `apps.restarts` | A container restarted 3 or more times | Read `hull logs <app>`. |
 | `apps.pending_redeploy` | An app runs what an older StackHull rendered: its definition gained a container or a setting since its last deploy (warn). It lists names only, and says whether an app is pending because its definition changed or because it was deployed before the edge domain was set (an app that embeds its own URL, such as Grafana or ntfy, keeps the old URL until redeployed). Traefik is not listed, because the nightly edge check redeploys it | `hull redeploy <app>` for each app listed. An update never redeploys apps by itself, so a container it adds (for example a metrics exporter) only appears at the app's next redeploy, and the app's metrics link shows a checklist step until then. |
@@ -204,8 +204,8 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 | Check | Meaning | Fix |
 |---|---|---|
 | `backups.recovery_key_unsaved` | The backup recovery key was never acknowledged (warn), the first-admin setup is not done so the key does not exist yet (warn), or `backups.key` is missing after setup while encryption is on (fail) | Before the first-admin setup, finish it in the panel (the key is created then). Then `hull backup recovery-key`, store it offline, then `hull backup recovery-key --ack`. See [updates-and-backups.md](updates-and-backups.md). |
-| `auth.totp_off_domain_mode` | The panel is published on a domain and the second factor is off (warn) | Enrol it in Settings, Auth; `hull auth totp status` shows it. |
-| `auth.session_caps` | A stored session setting is above its cap and is clamped (warn) | Save Settings, Auth once. |
+| `auth.totp_off_domain_mode` | The panel is published on a domain and the second factor is off (warn) | Enrol it in Settings, Sign-in & security; `hull auth totp status` shows it. |
+| `auth.session_caps` | A stored session setting is above its cap and is clamped (warn) | Save Settings, Sign-in & security once. |
 | `dev.fixture_apps` | `[dev] fixture_apps_dir` is set in `hull.toml` | Remove it; it is for development only. |
 
 ## Generation upgrades (`hull app upgrade`)
@@ -323,14 +323,15 @@ could not run; the cause is in the manager log, never in the response). The answ
 polling it is cheap; it writes nothing and never asks the network.
 
 **In the panel.** The panel asks that route once every 30 seconds (and when you return to its window) and shows the
-answer in three places. The first block of the Dashboard is a "Needs attention" panel listing the critical and
-warning items, six at most, with "Show all" when there are more; with nothing urgent it reads "Nothing needs
-attention" and links to any informational notes. The main menu's "Needs attention" entry (right after Dashboard) opens
-the full page, which groups every item under Critical, Warning and Info, and carries a count badge for the critical
-plus warning items (info never raises it; the link's name reads, for example, "Needs attention, 3 need attention").
-Each row names the app, says how long ago it began, and links to the page that fixes it; nothing on these pages
-changes anything. A refresh that fails keeps the last list and says so above it; a first load that fails shows the
-error and its error id, never "nothing needs attention".
+answer in three places. The first block of the Dashboard says in one sentence how the server is, for example "2 things
+need you" or "Everything is running", and the critical and warning items follow under it as cards, four at most, with
+"Show all" in the first block when there are more; with nothing urgent there are no cards, and the first block links to
+any informational notes. The main menu's "Needs attention" entry (right after Dashboard) opens the full page, which
+groups every item under Critical, Warning and Info, and carries a count badge for the critical plus warning items (info
+never raises it; the link's name reads, for example, "Needs attention, 3 need attention"). Each item names the app, says
+how long ago it began, and has one button or link to the step that helps. These pages change nothing by themselves; only
+"Safe updates…" on the app updates item can queue updates, after you confirm them. A refresh that fails keeps the last
+items and says so beside them; a first load that fails shows the error and its error id, never that all is well.
 
 A later change adds a kind by calling `stackhull.lifecycle.attention.register(name, fn)` from its own module,
 where `fn(ctx)` returns a list of `attention.Item` (`ctx.rt`, `ctx.now`). A source that raises becomes one

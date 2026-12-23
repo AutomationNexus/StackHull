@@ -82,8 +82,8 @@ nothing remembered; clean that old zone up in Cloudflare by hand.
 ## The token
 
 Create a Cloudflare API token with **Zone: Read** and **DNS: Edit** for the one zone. There is no separate
-DNSSEC permission: the status read used by TLSA is covered by DNS Read/Edit. Store it under Settings → Domain &
-certs or with `hull cert cloudflare-token` (reads stdin; the Cloudflare
+DNSSEC permission: the status read used by TLSA is covered by DNS Read/Edit. Store it under Settings → Certificates
+or with `hull cert cloudflare-token` (reads stdin; the Cloudflare
 token also used by the DNS-01 certificate challenge, secret `cloudflare.dns_token`), then check it with `hull dns verify`. It is never shown or logged. A token with
 DNS write on the zone can change every record in it: scope it to this one zone and keep it out of other tools.
 Doctor `dns.token_scope` verifies it and reports a 403 on a write (DNS:Edit missing).

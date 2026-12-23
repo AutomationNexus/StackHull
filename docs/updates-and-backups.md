@@ -174,7 +174,7 @@ hull self-update --notes              # what changed since the last update (mark
 hull self-update --rollback --confirm # return to the version the last update replaced
 ```
 
-Or from the panel (System, Updates; asks for re-auth). An update installs exactly the version shown
+Or from the panel (Updates; asks for re-auth). An update installs exactly the version shown
 (`current -> target`, pinned), never "whatever is newest when the job runs". The steps:
 
 1. Install the new release into a **new venv**, hash-checked against PyPI.

@@ -79,7 +79,7 @@ provides a `stackhull` command (a foreign file or link is never replaced). If th
 3. The setup wizard walks through the storage roots, the network (IPv4 subnet and IPv6 mode), the
    domain and certificates (staging first), and the first apps. `hull setup` does the paths and the
    network from the CLI instead.
-4. Enrol the second factor (Settings, Auth) before publishing the panel on a domain, and save the
+4. Enrol the second factor (Settings, Sign-in & security) before publishing the panel on a domain, and save the
    backup recovery key (`hull backup recovery-key`).
 
 ## Running it again

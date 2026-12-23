@@ -190,7 +190,7 @@ stops and undoes that step only, and `--apply` can be run again:
 3. **Adopt the network** as it is (`external`); nothing changes on it.
 4. **Import** the secrets, keys, registry logins and certificates. No certificate is re-issued.
    v1 Traefik's ACME challenge (Cloudflare DNS-01 or HTTP-01), account email, wildcard and
-   production choice carry into Settings → Domain & certs, each only while still at its default,
+   production choice carry into Settings → Certificates, each only while still at its default,
    so StackHull can renew the imported certificate. Anything that cannot carry (TLS-ALPN-01, another
    DNS provider, no email) is a checklist item and a `certs.renewal` doctor warning.
 5. **Ownership** of `data_root` and each app's config dir moves to `911:911`.
@@ -312,7 +312,7 @@ preconditions.
 
 ## 8. After finalize
 
-- **Enrol the second factor** (Settings, Auth; TOTP with recovery codes). It is optional, but with
+- **Enrol the second factor** (Settings, Sign-in & security; TOTP with recovery codes). It is optional, but with
   a domain set and no second factor, a guessed password opens the panel. See
   [security.md](security.md).
 - **Two images need a one-time, operator-run upgrade**, because the migration kept them on their v1
@@ -331,7 +331,7 @@ preconditions.
 - Day-to-day operation from here is in [updates-and-backups.md](updates-and-backups.md) and
   [troubleshooting.md](troubleshooting.md).
 
-The migration never enables a VPN. Afterwards, set the shared tunnel up (Networking, Shared VPN), turn it on per app, then
+The migration never enables a VPN. Afterwards, set the shared tunnel up (Settings, Shared VPN), turn it on per app, then
 run `hull vpn verify`.
 
 ## What not to do
