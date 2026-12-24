@@ -9,4 +9,5 @@ export default [
   { label: 'Silent after', to: '/settings/observe#observe-silent', words: 'observe hub agent alert seconds' },
   { label: 'Keep metrics (days)', to: '/settings/observe#observe-retention-metrics', words: 'observe retention prometheus' },
   { label: 'Keep logs (days)', to: '/settings/observe#observe-retention-logs', words: 'observe retention loki' },
+  { label: 'Old 1.x credentials', to: '/settings/observe#observe-legacy', words: 'purge delete legacy upgrade' },
 ] satisfies SettingEntry[]

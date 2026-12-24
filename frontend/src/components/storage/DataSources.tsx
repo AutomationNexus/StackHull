@@ -158,13 +158,17 @@ function DataSourceDialog({ entry, mounts, onSaved, onCancel }: {
   const [majorMinor, setMajorMinor] = useState(identity?.major_minor ?? '')
   const [source, setSource] = useState(identity?.source ?? '')
   const [root, setRoot] = useState(identity?.root ?? '')
+  const [noIdentity, setNoIdentity] = useState(false)
   const { error, failure, pending, run } = useAction()
   const mountsError = fieldMessage(failure, 'mounts')
   // a new bind is a data source; an existing bind without a path is a config bind, which takes none
   const pathRequired = entry === null || Boolean(entry.requirement.path)
 
-  const save = () =>
-    run(async () => {
+  const save = () => {
+    const missing = policy === 'required_external' && [fstype, majorMinor, source, root].every(blank)
+    setNoIdentity(missing)
+    if (missing) return
+    void run(async () => {
       const requirement: Requirement = { policy }
       if (!blank(path)) requirement.path = path.trim()
       if (!blank(sentinel)) requirement.sentinel = sentinel.trim()
@@ -177,10 +181,11 @@ function DataSourceDialog({ entry, mounts, onSaved, onCancel }: {
       await api('/api/settings/paths', { method: 'PUT', body: { mounts: next } })
       onSaved()
     })
+  }
 
   return (
     <FormDialog title={entry ? 'Edit data source' : 'Add data source'} submitLabel="Save data source" wide busy={pending}
-      error={mountsError ?? error} onSubmit={() => void save()} onCancel={onCancel}>
+      error={noIdentity ? 'A required source needs at least one field under Mount identity, so StackHull can tell the right mount from another one.' : mountsError ?? error} onSubmit={save} onCancel={onCancel}>
       <Text id="app" label="App" value={app} placeholder="immich" required help="The app's id, in lower case." onChange={setApp} />
       <Text id="container" label="Container" value={container} placeholder="main" required onChange={setContainer} />
       <Text id="target" label="Target directory" value={target} placeholder="/homeserver/data" required
@@ -190,7 +195,7 @@ function DataSourceDialog({ entry, mounts, onSaved, onCancel }: {
           ? 'A full path on this host; the container gets it at the target instead of the data root.'
           : 'A bind without a source path is a config bind; leave it empty unless the target is a data mount.'}
         onChange={setPath} />
-      <Field label="Policy" id="source-policy" help="A required source must be mounted and match its identity; an optional one may be missing.">
+      <Field label="Policy" id="source-policy" help="With a required source the app does not install or start while the mount is missing or is another one. An optional one may be missing. StackHull never mounts anything itself.">
         <Select options={policyOptions} value={policy} onChange={(e) => setPolicy(e.target.value as Policy)} />
       </Field>
       <Text id="sentinel" label="Sentinel" value={sentinel} placeholder="optional"
