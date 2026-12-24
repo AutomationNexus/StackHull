@@ -24,7 +24,7 @@ test.each([{ installed: false }, { applicable: false }])('hidden where it does n
   expect(screen.queryByRole('heading')).toBeNull()
 })
 
-test('the switch starts a job at once and says what it costs', async () => {
+test('turning it on asks first and says what it costs', async () => {
   const f = stubFetch({ [`GET ${PATH}`]: res(state({ roles_current: false })), [`POST ${PATH}`]: res({ job_id: 4 }, 202) })
   const onJob = show()
   const toggle = await screen.findByRole('checkbox', { name: /Exchange \(ActiveSync\)/ })
@@ -32,6 +32,10 @@ test('the switch starts a job at once and says what it costs', async () => {
   expect(screen.getByText(/Stalwart restarts once/)).toBeVisible()
   expect(screen.getByText(/permissions Exchange needs are not up to date/)).toBeVisible()
   await userEvent.click(toggle)
+  expect(screen.getByRole('dialog', { name: 'Turn on Exchange?' })).toHaveTextContent('open to the internet')
+  expect(sent(f, `POST ${PATH}`)).toBeUndefined()
+  expect(toggle).not.toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Turn on Exchange' }))
   await waitFor(() => expect(onJob).toHaveBeenCalledWith(4))
   expect(body(f)).toEqual({ enabled: true })
 })

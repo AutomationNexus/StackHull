@@ -8,7 +8,7 @@ import { TakeoverUndo } from './TakeoverUndo'
 const PATH = '/api/apps/whoami/takeover'
 const app = (installed = true) => ({ id: 'whoami', name: 'Whoami', installed }) as Schemas['AppDetail']
 const state = (o: Partial<Schemas['TakeoverState']> = {}) => ({
-  app: 'whoami', host: 'who.example.com', taken_at: '2026-12-01T10:00:00Z', undo_until: '2026-12-31T10:00:00Z', available: true, refused_reason: null, ...o,
+  app: 'whoami', host: 'who.example.com', taken_at: '2026-12-01T10:00:00Z', undo_until: '2026-12-31T10:00:00Z', available: true, refused_reason: null, public: false, ...o,
 })
 const show = (o: { installed?: boolean; busy?: boolean } = {}) => {
   const onJob = vi.fn()
@@ -35,6 +35,7 @@ test('undo says that the app goes and its data stays, and starts only after that
   const dialog = screen.getByRole('dialog', { name: 'Undo the route takeover?' })
   expect(dialog).toHaveTextContent('This removes Whoami. Its config and data are kept.')
   expect(dialog).toHaveTextContent('The old route for who.example.com is put back')
+  expect(dialog).not.toHaveTextContent('no StackHull login')
   expect(sent(f, `POST ${PATH}/undo`)).toBeUndefined()
   await userEvent.click(screen.getByRole('button', { name: 'Remove Whoami and restore the route' }))
   await waitFor(() => expect(onJob).toHaveBeenCalledWith(7))
@@ -56,6 +57,13 @@ test('for an app that is not installed only the route comes back, with no deadli
   await userEvent.click(screen.getByRole('button', { name: 'Undo takeover' }))
   expect(screen.getByRole('dialog')).not.toHaveTextContent('This removes')
   expect(screen.getByRole('button', { name: 'Restore the route' })).toBeVisible()
+})
+
+test('it says when the old route comes back without the StackHull login', async () => {
+  stubFetch({ [`GET ${PATH}`]: res(state({ public: true })) })
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo takeover' }))
+  expect(screen.getByRole('dialog')).toHaveTextContent('The old route has no StackHull login.')
 })
 
 test('a refused undo stays in the dialog', async () => {

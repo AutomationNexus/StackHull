@@ -34,7 +34,7 @@ export interface BulkItem {
 
 async function lifecycle(verb: 'restart' | 'stop', app: Tile): Promise<BulkItem> {
   const item = { id: app.id, name: app.name }
-  // The server's restart starts a stopped app without recording that it should run, so nothing would watch it.
+  // A restart would start an app that was stopped on purpose, so a stopped one is left to Start.
   if (app.state === 'stopped' || app.state === 'absent') {
     return { ...item, warnings: [], skip: verb === 'restart' ? 'not running; use Start' : app.state === 'stopped' ? 'already stopped' : 'not running' }
   }

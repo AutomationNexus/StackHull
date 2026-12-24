@@ -265,6 +265,7 @@ class TakeoverState(BaseModel):
     taken_at: str | None
     undo_until: str | None  # null too while the app is not installed: the saved route is then kept until restored
     refused_reason: str | None
+    public: bool  # the saved route has no StackHull login, so an undo makes it public again
 
 
 class RemovePreview(BaseModel):

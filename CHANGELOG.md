@@ -26,7 +26,8 @@ All notable changes to StackHull are documented here. The format follows
 - The core network's gateways can no longer be changed once the network exists, like its subnets. The manager listens on the gateway, so another value would have cut off the edge and the sign-in in front of apps. A wrong value stored before can still be corrected to the network's own gateway, or to `null` when that is the default.
 - `network.probe_target` is checked when it is saved: it must be `host:port` with a host name and a port from 1 to 65535. An IPv4 address is refused, because the IPv6 check could never pass with it. A value stored before is kept.
 - Undoing a route takeover is refused while another job of the app is queued or running, and before the app is removed when the old route could not be put back or another app needs this one.
-- Undoing the takeover of a route without the StackHull login asks for the password again, like creating such a route.
+- Undoing the takeover of a route without the StackHull login asks for the password again, like creating such a route. The question says that the route becomes public again (`public` in `GET /api/apps/{app}/takeover`).
+- Turning on Exchange for Stalwart from the panel asks first and needs the password again, because it opens addresses to the internet. Turning it off and the command line work as before.
 
 ### Fixed
 

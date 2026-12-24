@@ -88,7 +88,7 @@ const PINNED: [name: string, path: string, reads: [string, unknown][], ready: (p
   ], (page) => expect(page.getByRole('radio')).toHaveCount(2)],
   ['app-takeover-undo', '/apps/sonarr', [
     ['**/api/apps/*/takeover', {
-      app: 'sonarr', host: 'sonarr.example.com', taken_at: '2026-12-01T03:00:00Z', undo_until: '2026-12-08T03:00:00Z', available: false, refused_reason: 'the takeover is older than 7 days',
+      app: 'sonarr', host: 'sonarr.example.com', taken_at: '2026-12-01T03:00:00Z', undo_until: '2026-12-08T03:00:00Z', available: false, refused_reason: 'the takeover is older than 7 days', public: false,
     }],
   ], async (page) => {
     await page.getByRole('tab', { name: 'Actions' }).click()

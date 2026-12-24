@@ -146,7 +146,7 @@ export function Migration() {
     const confirm = PHRASES[kind]
     // A new run names the report on the screen, so a newer one made meanwhile is never applied unseen. Resume keeps its own.
     const body = kind === 'finalize' ? { confirm, move_panel_port: movePort }
-      : kind === 'apply' && fresh && report && rows.length > 0 ? { confirm, report_id: report.id } : { confirm }
+      : kind === 'apply' && fresh && report ? { confirm, report_id: report.id } : { confirm }
     const out = await post<Schemas['JobAccepted']>(`/api/migrate/${kind}`, body)
     setAsk(null)
     setJob({ id: out.job_id, ended: false })

@@ -78,6 +78,7 @@ confirmed it within `auth.reauth_window`:
   secret;
 - changing the VPN credentials or endpoint;
 - starting a self-update from the panel;
+- turning on Exchange for Stalwart, and undoing a route takeover when the old route has no StackHull login;
 - changing the password while the second factor is on (needs a code).
 
 The CLI on the host uses a local token that only root can read; it counts as re-authenticated,

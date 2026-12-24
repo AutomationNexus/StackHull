@@ -142,7 +142,7 @@ test('13b/13d: Apply lists the four operator preconditions above the phrase; a w
   await userEvent.type(phrase, 'migrate stackhull')
   await userEvent.click(within(dlg).getByRole('button', { name: 'Apply' }))
   expect(await within(dlg).findByRole('alert')).toHaveTextContent('the phrase does not match')
-  expect(JSON.parse(sent(f, 'POST /api/migrate/apply')!.body as string)).toEqual({ confirm: 'migrate stackhull' })
+  expect(JSON.parse(sent(f, 'POST /api/migrate/apply')!.body as string)).toEqual({ confirm: 'migrate stackhull', report_id: 'r1' })
 })
 
 test('13b: the right phrase queues the apply and follows the job; a 409 migration_running renders in the dialog', async () => {
@@ -158,7 +158,7 @@ test('13b: the right phrase queues the apply and follows the job; a 409 migratio
   expect(await within(dlg).findByRole('alert')).toHaveTextContent('a migration is running')
   await userEvent.click(within(dlg).getByRole('button', { name: 'Apply' }))
   expect(await screen.findByRole('region', { name: 'Job 4' })).toBeInTheDocument()
-  expect(JSON.parse(sent(f, 'POST /api/migrate/apply')!.body as string)).toEqual({ confirm: 'migrate stackhull' })
+  expect(JSON.parse(sent(f, 'POST /api/migrate/apply')!.body as string)).toEqual({ confirm: 'migrate stackhull', report_id: 'r1' })
 })
 
 test('13b: a sensitive POST that answers reauth_required opens the re-auth dialog and is retried after it', async () => {
@@ -354,6 +354,13 @@ test('a stored report can be chosen: it is shown, and Apply names it', async () 
   await applyNow()
   expect(await screen.findByRole('region', { name: 'Job 4' })).toBeInTheDocument()
   expect(sentBody(f)).toEqual({ confirm: 'migrate stackhull', report_id: 'r2' })
+})
+
+test('Apply names the report on the screen also when the list cannot be read', async () => {
+  const f = stubFetch(ok({ [LIST]: res({ code: 'internal', message: 'it broke' }, 500), 'POST /api/migrate/apply': res({ job_id: 4 }, 202) }))
+  open()
+  await applyNow()
+  await waitFor(() => expect(sentBody(f)).toEqual({ confirm: 'migrate stackhull', report_id: 'r1' }))
 })
 
 test('without a choice Apply names the report on the screen; one the server would refuse turns it off', async () => {

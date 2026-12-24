@@ -18,7 +18,7 @@ hull stalwart exchange disable
 same step the update runs), then sets the service and restarts Stalwart once so it takes effect. Running it again when
 nothing needs to change writes nothing and restarts nothing. Below 1.2 the toggle refuses (`Stalwart 1.2 is needed for
 Exchange: run 'hull update stalwart' first`). The API is `GET` and `POST /api/stalwart/exchange` (`{"enabled": true}`);
-it needs no re-authentication, like the app options.
+turning it on opens the Exchange addresses to the internet, so in the panel it asks for the password again.
 
 ## Clients
 

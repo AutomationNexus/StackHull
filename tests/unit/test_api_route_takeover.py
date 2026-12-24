@@ -135,7 +135,7 @@ def test_takeover_state_needs_a_session_and_a_known_app(api):
 
 def test_takeover_state_without_one(api):
     assert state(api) == {"app": "web", "available": False, "host": None, "taken_at": None, "undo_until": None,
-                          "refused_reason": None}
+                          "refused_reason": None, "public": False}
 
 
 def test_takeover_state_names_the_host_and_the_deadline_but_never_the_backend(api):
@@ -208,6 +208,7 @@ def test_an_undo_that_makes_a_route_public_again_needs_recent_reauth(api, monkey
 
     monkeypatch.setattr(apps, "require_recent_reauth", refuse)
     take(api, auth=auth)
+    assert state(api)["public"] is (auth == "none")  # the panel says so before it asks
     r = api.client().post("/api/apps/web/takeover/undo")
     assert r.status_code == status
     queued = api.rt.db.connection().execute("SELECT COUNT(*) FROM jobs WHERE kind = 'app.takeover_undo'").fetchone()[0]

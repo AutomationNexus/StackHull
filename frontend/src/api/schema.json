@@ -16134,6 +16134,10 @@
             ],
             "title": "Host"
           },
+          "public": {
+            "title": "Public",
+            "type": "boolean"
+          },
           "refused_reason": {
             "anyOf": [
               {
@@ -16174,7 +16178,8 @@
           "host",
           "taken_at",
           "undo_until",
-          "refused_reason"
+          "refused_reason",
+          "public"
         ],
         "title": "TakeoverState",
         "type": "object"
@@ -25360,7 +25365,7 @@
         "summary": "Exchange State"
       },
       "post": {
-        "description": "Queue ``stalwart.exchange`` (no re-auth: it only turns a service on or off, like ``PUT .../options``).",
+        "description": "Queue ``stalwart.exchange``; turning it on opens public addresses, so that needs a recent re-auth.",
         "operationId": "exchange_set_api_stalwart_exchange_post",
         "requestBody": {
           "content": {
