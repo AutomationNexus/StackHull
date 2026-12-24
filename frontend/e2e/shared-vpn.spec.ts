@@ -4,7 +4,7 @@ import { expect, reauthIfAsked, test } from './fixtures'
 // No app joins: a join recreates hull-vpn and restarts members, which the other specs' seeded apps must not see.
 test('@fake-only the shared VPN: not set up, then a WireGuard tunnel saved with a write-only key', async ({ page }) => {
   await page.goto('/settings/vpn')
-  await expect(page.getByRole('heading', { name: 'Shared VPN' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Shared VPN', exact: true })).toBeVisible()
   await expect(page.getByText('not running')).toBeVisible()
   await expect(page.getByText('No app is on the shared VPN yet.')).toBeVisible()
   await expect(page.getByRole('list', { name: 'Not set up yet' })).toBeVisible()

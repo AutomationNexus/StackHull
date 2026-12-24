@@ -209,6 +209,22 @@ def test_undo_refreshes_the_watchers_tiles_once_the_app_is_gone(life, server, tm
     assert seen == [({"web"}, [])]  # run after the removal, told what the set was when the job began
 
 
+@pytest.mark.parametrize("asked_installed", [True, False])
+def test_an_undo_is_refused_when_the_app_changed_after_it_was_asked_for(life, server, tmp_path, applies,
+                                                                         asked_installed):
+    """An install queued between the request's check and its job must not be undone by that job."""
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    job = {"app": "web", "installed": asked_installed}
+    if asked_installed:
+        route_takeover._undo_job(JobCtx(rt), job)
+        assert "web" not in records.installed_apps(rt.db)
+        return
+    with pytest.raises(LifecycleError, match="was installed after this undo was asked for"):
+        route_takeover._undo_job(JobCtx(rt), job)
+    assert "web" in records.installed_apps(rt.db) and takeovers(rt)[0]["restored_at"] is None
+
+
 def test_undo_refuses_when_the_host_is_held_by_something_else_or_expired(life, server, tmp_path, applies):
     rt = build(life, server, tmp_path)
     run(rt, take_over_route="web")
@@ -378,6 +394,30 @@ def test_a_normal_removal_closes_the_open_takeover(life, server, tmp_path, appli
         route_takeover.check_undo(rt, "web")
 
 
+@pytest.mark.parametrize("gone", [True, False])
+def test_a_remove_that_dies_inside_the_removal_keeps_the_undo_only_of_an_app_that_stays(
+        life, server, tmp_path, applies, monkeypatch, gone):  # fmt: skip
+    """The undo ends before the app leaves, so no start in between finds an open row of an app that is gone."""
+    from stackhull.lifecycle import records, remove
+
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    seen = []
+
+    def died(ctx, app):
+        seen.append(takeovers(rt)[0]["restored_at"] is not None)
+        if gone:
+            records.mark_removed(rt.db, app)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(remove, "remove_app", died)
+    with pytest.raises(KeyboardInterrupt):
+        remove._remove_job(JobCtx(rt), {"app": "web"})
+    assert seen == [True] and (takeovers(rt)[0]["restored_at"] is None) is not gone
+    route_takeover.recover(rt)
+    assert row(rt) is None
+
+
 def test_a_remove_that_dies_after_the_app_is_gone_never_gets_its_route_restored(life, server, tmp_path, applies,
                                                                                   monkeypatch):
     from stackhull.lifecycle import remove, watchers
@@ -468,3 +508,22 @@ def test_a_failed_import_stops_the_app_before_its_files_go(life, server, tmp_pat
         run(rt, take_over_route="web", **{"import": "d.tar"})
     assert seen and seen[0] == ["conf"]  # stopped while the imported files were still there
     assert list((tmp_path / "cfg" / "Web").iterdir()) == []
+
+
+def test_an_undo_that_could_not_restore_the_route_never_removes_the_app(life, server, tmp_path, applies, monkeypatch):
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    monkeypatch.setattr(external_routes, "_held_by_group", lambda rt, host: "the group media")
+    with pytest.raises(LifecycleError, match="held by the group media"):
+        route_takeover._undo_job(JobCtx(rt), {"app": "web"})
+    assert "web" in records.installed_apps(rt.db) and takeovers(rt)[0]["restored_at"] is None
+
+
+def test_the_undo_job_is_not_stopped_by_its_own_job_row(life, server, tmp_path, applies):
+    rt = build(life, server, tmp_path)
+    run(rt, take_over_route="web")
+    with rt.db.transaction() as conn:
+        conn.execute("INSERT INTO jobs (kind, app_id, status, params_json, actor, created_at, log_path) VALUES"
+                     " ('app.takeover_undo', 'web', 'running', '{}', 'operator', '2026-01-01T00:00:00Z', 'x')")
+    route_takeover._undo_job(JobCtx(rt), {"app": "web"})
+    assert row(rt) is not None and "web" not in records.installed_apps(rt.db)

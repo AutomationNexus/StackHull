@@ -118,7 +118,7 @@ def fake_client(monkeypatch, zone):
 def test_token_scope_paths(rt, monkeypatch):
     res = doctor.check_token_scope(ctx(rt))
     assert res.status == "fail" and "no Cloudflare token" in res.summary and "DNS:Edit" in res.hint
-    assert "hull cert cloudflare-token" in res.hint and "Domain & certs" in res.hint  # commands that exist
+    assert "hull cert cloudflare-token" in res.hint and "Settings → Certificates" in res.hint  # commands that exist
     assert "hull dns token" not in res.hint
     rt.secrets.set(TOKEN_SECRET, TOKEN, kind="token")
     zone = Zone()

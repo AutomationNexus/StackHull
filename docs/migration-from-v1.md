@@ -31,7 +31,7 @@ The whole procedure, in order:
 6. [Finalize](#7-finalize): the point of no return.
 7. [After finalize](#8-after-finalize): the second factor, and two one-time image upgrades.
 
-Everything here also works from the panel (System → v1 import). The CLI verbs are listed in
+Everything here also works from the panel (Settings → v1 import). The CLI verbs are listed in
 [cli.md](cli.md).
 
 ## 1. Preconditions
@@ -75,7 +75,7 @@ sudo bash install.sh --port 8801
 - The installer never touches v1's venv, units or state.
 
 Open the panel on the new port and create the admin account. The setup wizard detects v1 and
-sends you to **System → v1 import**. It skips the storage, network, domain and apps steps, because
+sends you to **Settings → v1 import**. It skips the storage, network, domain and apps steps, because
 the migration adopts them.
 
 ## 3. Dry-run
@@ -171,7 +171,8 @@ See [storage.md](storage.md) for the mount contract and boot ordering.
 Run the apply **within one hour** of a dry-run with no blockers; an older report is refused
 (`report_stale`). A report starts one run only: after a rollback, the report that run used is
 refused (`report_used`), so run the dry-run again. The newest stored report is used; `--report-id ID`
-picks another.
+picks another, and in the panel you pick it under **Dry-run reports**. `GET /api/migrate/dry-run` lists the stored reports (the newest 20) and says for each one
+whether it can be applied now, and why not.
 
 ```
 sudo hull migrate --dry-run
@@ -190,7 +191,7 @@ stops and undoes that step only, and `--apply` can be run again:
 3. **Adopt the network** as it is (`external`); nothing changes on it.
 4. **Import** the secrets, keys, registry logins and certificates. No certificate is re-issued.
    v1 Traefik's ACME challenge (Cloudflare DNS-01 or HTTP-01), account email, wildcard and
-   production choice carry into Networking → Domain & certs, each only while still at its default,
+   production choice carry into Settings → Certificates, each only while still at its default,
    so StackHull can renew the imported certificate. Anything that cannot carry (TLS-ALPN-01, another
    DNS provider, no email) is a checklist item and a `certs.renewal` doctor warning.
 5. **Ownership** of `data_root` and each app's config dir moves to `911:911`.
@@ -205,7 +206,7 @@ stops and undoes that step only, and `--apply` can be run again:
    step that affects every route at once, and it takes under a minute.
 8. **Links, subnet-dependent settings, leftovers and a final verify.**
 
-`hull migrate --status` (or System → v1 import) shows the run. When it ends, the run is `applied`.
+`hull migrate --status` (or Settings → v1 import) shows the run. When it ends, the run is `applied`.
 
 **Never run** `docker compose -p stackhull down`, any compose command with
 `--remove-orphans` against the v1 project, or `docker compose … -v`. Every v1 container shares one
@@ -214,7 +215,7 @@ project, so these remove every v1 container, including what rollback needs.
 ## 5. The rollback window
 
 After the apply, rollback stays possible until you finalize. **Wait 7 clean days.**
-`hull migrate --status` and System → v1 import show the day count and warn after day 7; nothing
+`hull migrate --status` and Settings → v1 import show the day count and warn after day 7; nothing
 finalizes or rolls back on its own.
 
 During the window:
@@ -312,7 +313,7 @@ preconditions.
 
 ## 8. After finalize
 
-- **Enrol the second factor** (Settings, Auth; TOTP with recovery codes). It is optional, but with
+- **Enrol the second factor** (Settings, Sign-in & security; TOTP with recovery codes). It is optional, but with
   a domain set and no second factor, a guessed password opens the panel. See
   [security.md](security.md).
 - **Two images need a one-time, operator-run upgrade**, because the migration kept them on their v1
@@ -331,7 +332,7 @@ preconditions.
 - Day-to-day operation from here is in [updates-and-backups.md](updates-and-backups.md) and
   [troubleshooting.md](troubleshooting.md).
 
-The migration never enables a VPN. Afterwards, set the shared tunnel up (Networking, Shared VPN), turn it on per app, then
+The migration never enables a VPN. Afterwards, set the shared tunnel up (Settings, Shared VPN), turn it on per app, then
 run `hull vpn verify`.
 
 ## What not to do

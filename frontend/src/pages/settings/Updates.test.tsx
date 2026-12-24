@@ -30,7 +30,7 @@ const open = () => renderAt(<Updates />, '/settings/updates')
 const body = (f: ReturnType<typeof stubFetch>, key: string) => JSON.parse(sent(f, key)!.body as string)
 
 test('the nav has an Updates entry', () => {
-  expect(NAV).toContainEqual({ path: '/settings/updates', label: 'Updates', section: 'Settings' })
+  expect(NAV).toContainEqual({ path: '/settings/updates', label: 'Updates', section: 'Updates' })
 })
 
 test('rows show shortened digests; a held row carries the hold note', async () => {
@@ -175,8 +175,10 @@ test('a read-only field is disabled with the API reason and not sent', async () 
     'PUT /api/settings/updates': policy(),
   })
   open()
-  expect(await screen.findByLabelText(/Check schedule/)).toBeDisabled()
+  expect(await screen.findByRole('group', { name: 'Check schedule' })).toHaveTextContent('6h')
+  expect(screen.queryByRole('textbox', { name: 'Check schedule' })).not.toBeInTheDocument()
   expect(screen.getByText('Set by the environment.')).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('Update window'), '02:00-04:00')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(body(f, 'PUT /api/settings/updates')).not.toHaveProperty('schedule')
 })

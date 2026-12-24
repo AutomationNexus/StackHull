@@ -7,7 +7,9 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import type { Schemas } from '../../api/client'
 import { useApi } from '../../api/useApi'
+import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/EmptyState'
 import { Select } from '../../components/ui/Field'
 import { Meter } from '../../components/ui/Meter'
 import { PageHeader } from '../../components/ui/PageHeader'
@@ -157,12 +159,11 @@ function History() {
         </span>
       }
     >
-      {error && <p role="alert">{error}</p>}
+      {error && <Alert tone="fail">{error}</Alert>}
       {data && host.length === 0 && (
-        <p className="muted">
-          No samples yet. The sampler records one reading a minute, so the chart fills in shortly after the
-          manager starts.
-        </p>
+        <EmptyState title="No samples yet">
+          The sampler records one reading a minute, so the chart fills in shortly after the manager starts.
+        </EmptyState>
       )}
       {host.length > 0 && (
         <>
@@ -186,12 +187,12 @@ export function Stats() {
   return (
     <div className="stack system-ops">
       <PageHeader title="Stats" summary={sampled ?? 'The host and every managed container.'} />
-      {error && <p role="alert">{error}</p>}
+      {error && <Alert tone="fail">{error}</Alert>}
       {!data && !error && <Panel title="Host" loading>{null}</Panel>}
       {h && !h.available && (
-        <p role="status" data-tone="warn">
+        <Alert tone="warn">
           Host figures are not available: this manager is not running on Linux, or /proc cannot be read.
-        </p>
+        </Alert>
       )}
       {h?.available && (
         <Panel title="Host">

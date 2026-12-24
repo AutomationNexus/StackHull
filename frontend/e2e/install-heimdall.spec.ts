@@ -9,6 +9,9 @@ test('install heimdall from the store, see it healthy, then remove it', async ({
   await install.click()
 
   const dialog = page.getByRole('dialog', { name: 'Install summary' })
+  // the button is on screen without scrolling; the exact lists are one click away
+  await expect(dialog.getByRole('button', { name: 'Confirm install' })).toBeInViewport({ ratio: 1 })
+  await dialog.getByText('Details', { exact: true }).click()
   for (const h of ['Requires', 'Will connect to', 'Storage', 'Exposure', 'Auth']) {
     await expect(dialog.getByRole('heading', { name: h })).toBeVisible()
   }

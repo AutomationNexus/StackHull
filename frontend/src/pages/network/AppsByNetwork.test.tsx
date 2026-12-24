@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { mapApp, mapDoc, mapPort, membership } from '../../test/networkMap'
@@ -92,4 +92,21 @@ test('the VPN panel shows members, who is deployed, networks and port forwarding
   rerender(<MemoryRouter><VpnPanel vpn={vpn({ port_forwarding: null as unknown as boolean })} /></MemoryRouter>)
   expect(screen.getByText('Port forwarding').nextElementSibling).toHaveTextContent('not reported')
   expect(container.textContent).not.toMatch(/undefined|null/)
+})
+
+test('the filter finds an app by name, network or port, says how many, and can be cleared', () => {
+  const apps = [mapApp({ id: 'sonarr' }), mapApp({ id: 'gitea', home: 'hull-tools', memberships: [membership({ network: 'hull-tools' })], ports: [mapPort({ host_port: 3000 })] })]
+  wrap(<AppsByNetwork networks={mapDoc().networks} apps={apps} />)
+  const box = screen.getByRole('searchbox', { name: 'Search app, network or port' })
+  expect(screen.getByText('2 apps')).toBeInTheDocument()
+  for (const word of ['GIT', 'hull-tools', '3000']) {
+    fireEvent.change(box, { target: { value: word } })
+    expect(screen.getByText('1 app')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'gitea' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'sonarr' })).toBeNull()
+  }
+  fireEvent.change(box, { target: { value: 'nothing' } })
+  expect(screen.getByRole('heading', { name: 'No app matches' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(screen.getByRole('link', { name: 'sonarr' })).toBeInTheDocument()
 })

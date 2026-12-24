@@ -128,7 +128,7 @@ const DOCTOR = {
 }
 
 // The shell around every shot: an operator called "admin" (not the fake backend's e2e account) and one attention
-// item, the same recovery-key warning the doctor shot shows, so the sidebar badge agrees with the pages.
+// item, the same recovery-key warning the doctor shot shows, so the count in the menu agrees with the pages.
 const ATTENTION = {
   generated_at: '2026-12-09T03:00:00Z',
   counts: { critical: 0, warning: 1, info: 0 },

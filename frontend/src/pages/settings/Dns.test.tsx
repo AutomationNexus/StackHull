@@ -58,7 +58,7 @@ test('renders the mode, token, facts and records', async () => {
   expect(within(table).getByText('will create')).toBeInTheDocument()
   expect(within(table).getByText('waits for review')).toBeInTheDocument()
   expect(within(table).getByText('not StackHull')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /Domain & certs/ })).toHaveAttribute('href', '/settings/domain')
+  expect(screen.getByRole('link', { name: /Cloudflare token in Certificates/ })).toHaveAttribute('href', '/settings/certificates#cloudflare-token')
 })
 
 test('the owner filter narrows the records and a fresh preview asks for fresh=true', async () => {
@@ -119,7 +119,7 @@ test('switching to auto asks first and then patches the dns group', async () => 
   const f = stubFetch(base({ 'PUT /api/settings/dns': res({}) }))
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Auto' }))
-  expect(screen.getByRole('alertdialog')).toHaveTextContent('deletes and changes to records it does not own still wait for you')
+  expect(screen.getByRole('dialog')).toHaveTextContent('deletes and changes to records it does not own still wait for you')
   expect(sent(f, 'PUT /api/settings/dns')).toBeUndefined()
   await userEvent.click(screen.getByRole('button', { name: 'Switch to auto' }))
   expect(body(f, 'PUT /api/settings/dns')).toEqual({ mode: 'auto' })
@@ -136,6 +136,9 @@ test('LAN rewrites is off by default, explains the scope and the switch sends la
   expect(box).not.toBeChecked()
   expect(screen.getByText(/remote AdGuard clients \(DoT, DoQ, DoH\) keep the public answers/)).toBeInTheDocument()
   await userEvent.click(box)
+  expect(sent(f, 'PUT /api/settings/dns')).toBeUndefined()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Saved.')
   expect(body(f, 'PUT /api/settings/dns')).toEqual({ lan_rewrites: true })
   await vi.waitFor(() => expect(screen.getByRole('checkbox', { name: 'LAN rewrites' })).toBeChecked())
 })
@@ -243,6 +246,8 @@ test('a non-host row takes a value and a priority, and a row can be removed', as
   await vi.waitFor(() => expect(sent(f, 'POST /api/dns/manual')).toBeDefined())
   expect(body(f, 'POST /api/dns/manual')).toMatchObject({ name: '@', kind: 'mx', value: 'mail.example.com', priority: 10 })
   await userEvent.click(screen.getByRole('button', { name: 'Remove nas' }))
+  expect(sent(f, 'DELETE /api/dns/manual/3')).toBeUndefined()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove record' }))
   await vi.waitFor(() => expect(sent(f, 'DELETE /api/dns/manual/3')).toBeDefined())
 })
 

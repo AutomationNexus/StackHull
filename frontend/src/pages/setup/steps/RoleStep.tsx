@@ -5,6 +5,7 @@ import { useAction } from '../../../api/useAction'
 import { useApi } from '../../../api/useApi'
 import { Field, Input } from '../../../components/ui/Field'
 import { Button } from '../../../components/ui/Button'
+import { ChoiceCards } from '../../../components/ui/ChoiceCards'
 import { baseUrlError } from '../../../lib/observe'
 import { put, type Shared, type StepProps } from '../steps'
 
@@ -30,6 +31,12 @@ const CHOICES: { value: RoleChoice; title: string; description: string; diagram:
     diagram: 'this site  →  hub',
   },
 ]
+
+const OPTIONS = CHOICES.map((c) => ({
+  value: c.value,
+  label: c.title,
+  help: <>{c.description}<span className="role-diagram" aria-hidden="true">{c.diagram}</span></>,
+}))
 
 export function RoleSummary({ shared }: { shared: Shared }) {
   const fed = shared.federation
@@ -78,18 +85,8 @@ export function RoleStep({ shared, onDone, onBack }: StepProps) {
     <form onSubmit={submit}>
       <fieldset className="setup-choice">
         <legend>How should this install take part in federation?</legend>
-        {CHOICES.map((c) => (
-          <div key={c.value} className="role-option">
-            <label>
-              <input type="radio" name={`${id}-role`} value={c.value} checked={choice === c.value}
-                disabled={pending} aria-describedby={`${id}-${c.value}-desc`}
-                onChange={() => { setChoice(c.value); setProblem(null) }} />
-              {c.title}
-            </label>
-            <p className="field-help" id={`${id}-${c.value}-desc`}>{c.description}</p>
-            <p className="role-diagram" aria-hidden="true">{c.diagram}</p>
-          </div>
-        ))}
+        <ChoiceCards label="Federation role" value={choice} options={OPTIONS} disabled={pending}
+          onChange={(v) => { setChoice(v); setProblem(null) }} />
       </fieldset>
 
       {choice === 'hub' && (

@@ -2,9 +2,9 @@ import { useState, type ReactNode } from 'react'
 import { useApi } from '../../api/useApi'
 import { BackupsPanel } from '../../components/dns/BackupsPanel'
 import { DnsHeader } from '../../components/dns/DnsHeader'
+import { DnsSettings } from '../../components/dns/DnsSettings'
 import { FactsCard } from '../../components/dns/FactsCard'
 import { ImportPanel } from '../../components/dns/ImportPanel'
-import { LanRewrites } from '../../components/dns/LanRewrites'
 import { ManualEditor } from '../../components/dns/ManualEditor'
 import { RecordsTable } from '../../components/dns/RecordsTable'
 import { ReviewPanel } from '../../components/dns/ReviewPanel'
@@ -14,7 +14,7 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import { Tabs, type TabItem } from '../../components/ui/Tabs'
 
-/** Settings → DNS: mode, facts, then the plan, review queue, manual rows, import and backups as tabs.
+/** Settings → DNS: mode, facts, then the plan, review queue, manual rows, import and backups as tabs, then the settings.
  *  Every panel mounts once and is only hidden when its tab is inactive, so drafts and fetched lists survive a
  *  tab switch. The plan remount counters (`plan`, `side`) keep their exact meaning. */
 export function Dns() {
@@ -32,7 +32,7 @@ export function Dns() {
     // The badge reads the count the status call already carries (no extra request); approving or rejecting
     // reloads status through `own()`, so it stays current.
     { id: 'review', label: pending > 0
-      ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--sp-1)' }}>Review<Badge tone="info">{pending}</Badge></span>
+      ? <>Review <Badge tone="info">{pending}</Badge></>
       : 'Review' },
     { id: 'manual', label: 'Manual' },
     { id: 'import', label: 'Import' },
@@ -53,14 +53,12 @@ export function Dns() {
           <DnsHeader status={status.data} onChanged={changed} />
           <FactsCard status={status.data} />
           <Tabs label="DNS sections" tabs={tabs} value={tab} onChange={setTab} idPrefix="dns" />
-          {panel('plan', <>
-            <LanRewrites />
-            <RecordsTable key={`plan-${plan}`} off={status.data.mode === 'off'} />
-          </>)}
+          {panel('plan', <RecordsTable key={`plan-${plan}`} off={status.data.mode === 'off'} />)}
           {panel('review', <ReviewPanel key={`review-${side}`} onChanged={own} />)}
           {panel('manual', <ManualEditor hostV6={status.data.facts.host_v6} onChanged={changed} />)}
           {panel('import', <ImportPanel onChanged={changed} off={status.data.mode === 'off'} />)}
           {panel('backups', <BackupsPanel key={`backups-${side}`} onChanged={own} />)}
+          <DnsSettings />
         </>
       )}
     </div>

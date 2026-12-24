@@ -23,6 +23,8 @@ const doc = (checks: Schemas['CheckOut'][]): Schemas['Doctor'] => ({
     fail: 0,
   },
 })
+/** The row of one check, by its id. */
+const rowOf = async (id: string) => within((await screen.findByText(id)).closest('li') as HTMLElement)
 const show = () => render(<MemoryRouter><Doctor /></MemoryRouter>)
 const CHECKS = [
   check('storage.roots', 'ok', 'roots are writable'),
@@ -32,16 +34,30 @@ const CHECKS = [
   }),
 ]
 
-test('checks are grouped by id prefix with status, summary and hint', async () => {
-  stubFetch({ 'POST /api/system/doctor': res(doc(CHECKS)) })
+test('failures and warnings come first, and the checks that passed are folded per group', async () => {
+  stubFetch({ 'POST /api/system/doctor': res(doc([...CHECKS, check('dns.zone', 'fail', 'the zone does not answer', 'check the token'),
+    check('storage.space', 'ok', 'enough free space'), check('os.kernel', 'ok', 'kernel 6.8')])) })
   show()
-  const storage = within(await screen.findByRole('region', { name: 'Storage' }))
-  expect(storage.getByText('roots are writable', { exact: false })).toBeInTheDocument()
-  expect(storage.getByText('ok')).toBeInTheDocument()
-  const apps = within(screen.getByRole('region', { name: 'Apps' }))
-  expect(apps.getByText(/drift: a \(digest\)/)).toBeInTheDocument()
-  expect(apps.getByText('redeploy a, b to restore the managed state')).toBeInTheDocument()
-  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Storage', 'IPv6', 'Apps'])
+  const problems = within(await screen.findByRole('region', { name: 'Needs a look (3)' }))
+  expect(problems.getAllByRole('listitem').map((li) => within(li).getByText(/^(Failed|Warning)$/).textContent)).toEqual(['Failed', 'Warning', 'Warning'])
+  expect(problems.getAllByRole('listitem')[0]).toHaveTextContent('the zone does not answer')
+  expect(problems.getByText(/drift: a \(digest\)/)).toBeInTheDocument()
+  expect(problems.getByText('redeploy a, b to restore the managed state')).toBeInTheDocument()
+  expect(problems.queryByText(/roots are writable/)).toBeNull()
+  const passed = screen.getByRole('region', { name: 'Passed (3)' })
+  const groups = [...passed.querySelectorAll('details')]
+  expect(groups.map((d) => d.querySelector('summary')?.textContent)).toEqual(['Storage2 passed', 'OS1 passed'])
+  expect(groups.every((d) => !d.open)).toBe(true) // folded until asked for
+  expect(within(groups[0]).getByText('roots are writable')).toBeInTheDocument()
+  expect(within(groups[0]).getByText('storage.roots').tagName).toBe('CODE')
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Needs a look (3)', 'Passed (3)'])
+})
+
+test('with nothing wrong the page says so', async () => {
+  stubFetch({ 'POST /api/system/doctor': res(doc([check('storage.roots', 'ok', 'roots are writable')])) })
+  show()
+  expect(await screen.findByRole('heading', { name: 'Nothing needs a look.' })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Passed (1)' })).toBeInTheDocument()
 })
 
 test('Run again runs the doctor again and shows the new result', async () => {
@@ -62,9 +78,9 @@ test('Run again runs the doctor again and shows the new result', async () => {
 test('the apps.drift row links each app to its detail page', async () => {
   stubFetch({ 'POST /api/system/doctor': res(doc(CHECKS)) })
   show()
-  const apps = within(await screen.findByRole('region', { name: 'Apps' }))
-  expect(apps.getByRole('link', { name: 'a' })).toHaveAttribute('href', '/apps/a')
-  expect(apps.getByRole('link', { name: 'b' })).toHaveAttribute('href', '/apps/b')
+  const drift = await rowOf('apps.drift')
+  expect(drift.getByRole('link', { name: 'a' })).toHaveAttribute('href', '/apps/a')
+  expect(drift.getByRole('link', { name: 'b' })).toHaveAttribute('href', '/apps/b')
 })
 
 test('a CLI-only fix is shown as the command text and is not a button', async () => {
@@ -82,23 +98,25 @@ test('an error from the doctor is shown', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('already in progress')
 })
 
-test('an unknown doctor key renders as an ordinary row in its own group', async () => {
+test('an unknown doctor key renders as an ordinary row, named by its own group', async () => {
   const unknown = check('future.brand_new_check', 'fail', 'something new is wrong', 'look at the new thing', { anything: [1, 2] })
   stubFetch({ 'POST /api/system/doctor': res(doc([...CHECKS, check('os.time_sync', 'warn', 'clock is not synchronised'), unknown])) })
   show()
-  const future = within(await screen.findByRole('region', { name: 'Future' }))
-  const row = within(future.getByRole('row', { name: /future\.brand_new_check/ }))
-  expect(row.getByText('fail')).toBeInTheDocument()
+  const row = await rowOf('future.brand_new_check')
+  expect(row.getByText('Failed')).toBeInTheDocument()
   expect(row.getByText('something new is wrong')).toBeInTheDocument()
   expect(row.getByText('look at the new thing')).toBeInTheDocument()
-  expect(within(screen.getByRole('region', { name: 'OS' })).getByText('clock is not synchronised')).toBeInTheDocument()
+  expect(row.getByText(/^Future/)).toBeInTheDocument()
+  const os = await rowOf('os.time_sync')
+  expect(os.getByText('clock is not synchronised')).toBeInTheDocument()
+  expect(os.getByText(/^OS/)).toBeInTheDocument()
   expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Run again'])
 })
 
 test('a hull hint is text in its row, not a button or a link', async () => {
   stubFetch({ 'POST /api/system/doctor': res(doc(CHECKS)) })
   show()
-  const row = within((await screen.findAllByRole('row', { name: /ipv6\.accept_ra/ }))[0])
+  const row = await rowOf('ipv6.accept_ra')
   expect(row.getByText('hull doctor --fix ipv6.accept_ra').tagName).toBe('CODE')
   expect(row.queryByRole('button')).toBeNull()
   expect(row.queryByRole('link')).toBeNull()
@@ -112,9 +130,9 @@ test('an info note is its own category: shown, counted, and never a Fix it link'
     ])),
   })
   show()
-  const storage = within(await screen.findByRole('region', { name: 'Storage' }))
-  const row = within(storage.getAllByRole('row')[2])
-  expect(row.getByText('info')).toBeInTheDocument()
+  const notes = within(await screen.findByRole('region', { name: 'Good to know (1)' }))
+  const row = within(notes.getByRole('listitem'))
+  expect(row.getByText('Note')).toBeInTheDocument()
   expect(row.getByText(/a network share/)).toBeInTheDocument()
   expect(row.queryByText(/mount it locally to silence this/)).toBeNull()
   expect(row.queryByRole('link', { name: 'Fix it' })).toBeNull()
@@ -135,10 +153,9 @@ test('a warn or fail with a fix page offers "Fix it"; an ok check never does', a
     ])),
   })
   show()
-  const storage = within(await screen.findByRole('region', { name: 'Storage' }))
-  const warn = within(storage.getAllByRole('row')[1])
+  const warn = await rowOf('storage.free_space')
   expect(warn.getByRole('link', { name: 'Fix it' })).toHaveAttribute('href', '/settings/storage')
-  const ok = within(storage.getAllByRole('row')[2])
+  const ok = await rowOf('storage.roots')
   expect(ok.queryByRole('link', { name: 'Fix it' })).toBeNull()
 })
 
@@ -150,6 +167,6 @@ test('a fix target that is not a plain in-app path is never linked', async () =>
     ])),
   })
   show()
-  await screen.findByRole('region', { name: 'Storage' })
+  await screen.findByText('storage.free_space')
   expect(screen.queryByRole('link', { name: 'Fix it' })).toBeNull()
 })

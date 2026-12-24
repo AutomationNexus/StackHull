@@ -81,12 +81,15 @@ test('a second click on Load more while a page is loading asks for it once', asy
   expect(screen.getAllByRole('row')).toHaveLength(3)
 })
 
-test('the filters sit in a toolbar and each row is a time, actor, action and target cell', async () => {
+test('the filters sit in one bar and each row is a time, actor, action and target cell', async () => {
   stubFetch({ [`GET /api/activity?${EX}&limit=100`]: res({ items: [item(2)], next_cursor: null }) })
   at()
-  expect(screen.getByRole('toolbar', { name: 'Audit log filters' })).toContainElement(screen.getByRole('form', { name: 'Filters' }))
-  expect(await screen.findByRole('cell', { name: 'app.install' })).toBeInTheDocument()
-  expect(screen.getByRole('cell', { name: '2026-10-18 10:00 UTC' })).toBeInTheDocument()
+  expect(screen.getByRole('form', { name: 'Filters' })).toContainElement(screen.getByRole('group', { name: 'Audit log filters' }))
+  expect(await screen.findByRole('cell', { name: /app\.install$/ })).toHaveTextContent(/^App install: sonarrapp\.install$/)
+  const time = screen.getByText(/ago$/)
+  expect(time).toHaveAttribute('datetime', '2026-10-18T10:00:02Z')
+  await userEvent.hover(time)
+  expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('2026-10-18 10:00 UTC')
   expect(screen.getByRole('cell', { name: 'operator' })).toBeInTheDocument()
   expect(screen.getByRole('cell', { name: 'sonarr' })).toBeInTheDocument()
   expect(screen.getByText('1 entry')).toBeInTheDocument()
@@ -179,6 +182,28 @@ test('Apply keeps all=1, and the exclusion rides along with the other filters an
   await userEvent.type(screen.getByLabelText('Target'), 'sonarr')
   await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
   expect(screen.getByTestId('where')).toHaveTextContent('/audit?target=sonarr&all=1') // Apply did not drop all=1
+})
+
+test('Clear filters empties the filters and keeps the scheduler toggle', async () => {
+  stubFetch({
+    'GET /api/activity?target=sonarr&limit=100': res({ items: [item(2)], next_cursor: null }),
+    'GET /api/activity?limit=100': res({ items: [item(3, 'app.remove')], next_cursor: null }),
+  })
+  at('?target=sonarr&all=1')
+  expect(await screen.findByText('app.install')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(await screen.findByText('app.remove')).toBeInTheDocument()
+  expect(screen.getByLabelText('Target')).toHaveValue('')
+  expect(screen.getByTestId('where')).toHaveTextContent('/audit?all=1')
+  expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
+})
+
+test('an entry reads as a sentence; one the feed leaves out still has a readable line', async () => {
+  stubFetch({ 'GET /api/activity?limit=100': res({ items: [item(3, 'apps.drift'), item(2, 'schedule.run')], next_cursor: null }) })
+  at('?all=1')
+  expect(await screen.findByText('Sonarr was changed by hand')).toBeInTheDocument()
+  expect(screen.getByText('Schedule run')).toBeInTheDocument()
+  expect(screen.getByText('schedule.run')).toBeInTheDocument()
 })
 
 const HIDDEN = 'Scheduler entries are hidden.'

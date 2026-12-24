@@ -103,10 +103,10 @@ def test_the_plan_sets_only_keys_still_at_their_default():
 
 def test_missing_names_each_gap_and_where_to_fix_it():
     lines = cert_settings.missing(CertsSettings(), token_set=False)
-    assert len(lines) == 2 and all("Networking → Domain & certs" in x for x in lines)
+    assert len(lines) == 2 and all("Settings → Certificates" in x for x in lines)
     dns = cert_settings.missing(CertsSettings(challenge="dns01_cloudflare", email=EMAIL), token_set=False)
     assert dns == ["certificates: DNS-01 needs the Cloudflare token (cloudflare.dns_token); store it under "
-                   "Networking → Domain & certs"]  # fmt: skip
+                   "Settings → Certificates"]  # fmt: skip
     assert cert_settings.missing(CertsSettings(challenge="dns01_cloudflare", email=EMAIL), token_set=True) == []
 
 
@@ -204,7 +204,7 @@ def test_the_dry_run_warns_about_what_cannot_be_derived():
     data, lines, warns = cert_settings.dry_run(info("--certificatesresolvers.ws.acme.tlschallenge=true"), [],
                                                _acme_rows(staging=True), "example.com")  # fmt: skip
     assert "challenge=not derived, email=not found, wildcard=False, staging=unchanged" in lines[1]
-    assert len(warns) == 2 and "TLS-ALPN-01" in warns[0] and "Networking → Domain & certs" in warns[1]
+    assert len(warns) == 2 and "TLS-ALPN-01" in warns[0] and "Settings → Certificates" in warns[1]
     assert data["derived"] == {}
 
 
@@ -285,7 +285,7 @@ def test_doctor_warns_with_key_names_when_the_certificate_in_use_cannot_renew(cr
     _certs(crt, challenge=None, email=None)
     got = doctor(crt)
     assert got.status == "warn" and "default: certs.challenge, certs.email" in got.summary
-    assert "Networking → Domain & certs" in got.hint
+    assert "Settings → Certificates" in got.hint
     _certs(crt, challenge="dns01_cloudflare", email=EMAIL)
     got = doctor(crt)
     assert got.status == "warn" and got.data["missing"] == {"default": ["cloudflare.dns_token"]}

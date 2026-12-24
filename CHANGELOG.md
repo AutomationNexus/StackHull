@@ -6,6 +6,43 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-24
+
+### Added
+
+- Colours, in the account menu: nine palettes, each dark and light, with Match device, Dark or Light, and a Calm motion switch that turns decorative movement off. The choice is kept per browser, and the sign-in page and the setup wizard use it too.
+- A Settings page that lists every settings page by topic, with a search over the single settings. The command palette (Ctrl+K) finds single settings as well.
+- `GET /api/migrate/dry-run` lists the stored v1 dry-run reports and says which can be applied now, and why not.
+- `GET /api/apps/{app}/takeover` says whether an install's route takeover can be undone, until when, and why not.
+- `GET /api/dns/pending` marks the rows that only rewrite a previous owner's note (`restamp`).
+- The panel can now do what only the command line could: undo a route takeover, forget the credentials of a removed app, switch Exchange for Stalwart, rewrite DNS owner notes, choose the v1 dry-run report to apply, install a specific StackHull version, and check the VPN with your own test address.
+- Settings > Domain shows the state of the edge (Traefik), with a Repair edge button. Networks & ports shows the gateways of the default network.
+
+### Changed
+
+- The panel has a new look: a floating top bar with a short menu instead of the sidebar, larger controls and clearer cards. On a phone the menu opens from a button. Pages that belong together are tabs (Jobs, Logs and Audit log under Activity; Doctor, Stats and Cleanup under Health), and all addresses stay the same.
+- "Domain & certs" is now three pages in the menu: Domain, Certificates and Remote access.
+- Log out is now in the account menu, behind the button with your initial at the end of the top bar.
+- A confirmation can no longer be closed while its action runs, so its result is always shown.
+- "Self-update" is now called "StackHull updates" in the menu, and "Auth" is "Sign-in & security".
+- The core network's gateways can no longer be changed once the network exists, like its subnets. The manager listens on the gateway, so another value would have cut off the edge and the sign-in in front of apps. A wrong value stored before can still be corrected to the network's own gateway, or to `null` when that is the default.
+- `network.probe_target` is checked when it is saved: it must be `host:port` with a host name and a port from 1 to 65535. An IPv4 address is refused, because the IPv6 check could never pass with it. A value stored before is kept.
+- Undoing a route takeover is refused while another job of the app is queued or running, and before the app is removed when the old route could not be put back or another app needs this one.
+- Undoing the takeover of a route without the StackHull login asks for the password again, like creating such a route. The question says that the route becomes public again (`public` in `GET /api/apps/{app}/takeover`).
+- Turning on Exchange for Stalwart from the panel asks first and needs the password again, because it opens addresses to the internet. Turning it off and the command line work as before.
+
+### Fixed
+
+- Signing in returns to the exact address you opened, including the part after `#`.
+- An app's update profile and the DNS settings show what was saved right after a save, instead of the old value.
+- Restarting a stopped app now also records that it should run. Before, it ran but was treated as stopped on purpose: it did not come back after a server restart.
+- A dialog stays open while its action runs, so its result or error is not lost.
+- Resume on the v1 import page continues only the stopped import it shows. From an old browser tab it could start a new import with a newer report nobody had looked at.
+- Applying a v1 migration accepts the phrase the panel and the guide show, `migrate stackhull`. The API and `hull migrate --apply` still asked for the product's old name, so an apply from the panel was always refused. The old phrase is no longer accepted.
+- Switching away from an app that took over an external route ends the undo of that takeover, like removing the app does. A switch that fails and puts the old app back keeps it. Before, the old route could come back on its own at the next start. That is also so when the manager stops in the middle of the switch or of a normal removal.
+- A CrossSeed that is installed again after it moved back to the shared data root gets its `cross-seeds` folder there too. Without the folder it could not start.
+- The migration dry run compares SFTPGo's own data source with the v1 folder, as the migration itself does. It looked at the shared data root only, so the two could disagree.
+
 ## [2.3.0] - 2026-12-23
 
 ### Added

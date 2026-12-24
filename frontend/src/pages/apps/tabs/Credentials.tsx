@@ -4,6 +4,7 @@ import { useAction } from '../../../api/useAction'
 import { useApi } from '../../../api/useApi'
 import { Button } from '../../../components/ui/Button'
 import { Panel } from '../../../components/ui/Panel'
+import { ForgetCredentials } from '../ForgetCredentials'
 
 type Cred = Schemas['CredentialOut']
 const SHOWN_MS = 30_000
@@ -45,7 +46,7 @@ export function Credentials({ app, busy, onJob }: Props) {
     check.run(async () => {
       onJob((await post<Schemas['JobAccepted']>(`/api/apps/${app.id}/credentials/verify`)).job_id)
     })
-  if (!app.installed) return <p>Install this app from the store to manage its credentials.</p>
+  if (!app.installed) return <div className="stack"><p>Install this app from the store to manage its credentials.</p><ForgetCredentials app={app} /></div>
   if (list.error) return <p role="alert">{list.error}</p>
   const creds = list.data?.credentials ?? []
   return (

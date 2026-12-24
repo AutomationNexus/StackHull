@@ -15,7 +15,8 @@ afterEach(() => vi.unstubAllGlobals())
 test('no backups says so instead of an empty table', async () => {
   stubFetch({ 'GET /api/dns/backups': res([]) })
   render(<BackupsPanel onChanged={vi.fn()} />)
-  expect(await screen.findByText('No backups yet. One is taken before every write.')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'No backups yet' })).toBeInTheDocument()
+  expect(screen.getByText('One is taken before every write.')).toBeInTheDocument()
   expect(screen.queryByRole('table')).toBeNull()
 })
 
@@ -27,7 +28,7 @@ test('restore asks first, then reports applied/failed/skipped and reloads the pa
   const onChanged = vi.fn()
   render(<BackupsPanel onChanged={onChanged} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Restore 2026-12-01 10:00' }))
-  const ask = screen.getByRole('alertdialog', { name: 'Restore 2026-12-01 10:00?' })
+  const ask = screen.getByRole('dialog', { name: 'Restore 2026-12-01 10:00?' })
   expect(ask).toHaveTextContent(/Records not owned by StackHull are left alone/)
   fireEvent.click(screen.getByRole('button', { name: 'Confirm restore' }))
   expect(await screen.findByRole('status')).toHaveTextContent('Restored: 2 applied, 0 failed, 1 skipped.')

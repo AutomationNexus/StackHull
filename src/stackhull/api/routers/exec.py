@@ -56,7 +56,7 @@ class TicketOut(BaseModel):
 
 def _shell_on(rt: Runtime) -> None:
     if not rt.settings.auth.shell_enabled:
-        raise ApiError(ErrorCode.SHELL_DISABLED, "the web shell is switched off (Settings > Auth)")
+        raise ApiError(ErrorCode.SHELL_DISABLED, "the web shell is switched off (Settings > Sign-in & security)")
 
 
 def _target(rt: Any, app_id: str, key: str) -> str:

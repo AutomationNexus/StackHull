@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { res, sent, stubFetch } from '../test/helpers'
+import { held, res, sent, stubFetch } from '../test/helpers'
 import { StopDialog } from './StopDialog'
 
 beforeEach(() => {
@@ -64,4 +64,19 @@ test('a refused confirm shows the server message and keeps the dialog open', asy
   expect(await screen.findByRole('alert')).toHaveTextContent('plex is needed by: overseerr')
   expect(onStarted).not.toHaveBeenCalled()
   expect(screen.getByRole('dialog', { name: 'Stop Plex' })).toBeInTheDocument()
+})
+
+test('while the stop is asked for, the dialog stays: a refusal must have somewhere to show', async () => {
+  const stop = held(res({ code: 'has_dependents', message: 'plex is needed by: overseerr' }, 409))
+  stubFetch({ 'POST /api/apps/plex/stop?confirm=true': stop.route })
+  const onClose = vi.fn()
+  render(<StopDialog appId="plex" name="Plex" verb="stop" dependents={dependents} onClose={onClose} onStarted={vi.fn()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Stop Plex' }))
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  expect(onClose).not.toHaveBeenCalled()
+  await stop.answer()
+  expect(screen.getByRole('alert')).toHaveTextContent('plex is needed by: overseerr')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(onClose).toHaveBeenCalledTimes(1)
 })

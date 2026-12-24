@@ -1,6 +1,6 @@
 /* What needs the operator: ONE `GET /api/system/attention` reader for the whole shell.
    `AttentionProvider` is mounted once in `AppShell`, so `/login` and `/setup` send nothing, and the dashboard
-   panel, the `/attention` page and the sidebar badge share one answer and one poller. It is built on `useApi`
+   panel, the `/attention` page and the menu badge share one answer and one poller. It is built on `useApi`
    (stale data survives a failed reload; the focus refresh is the debounced one), plus a 30 s timer here:
    skipped while the tab is hidden, never armed while a request is in flight, cleared on unmount.
    `useAttention` refuses to run outside the provider, so a second poller can never come back. */
@@ -29,7 +29,7 @@ export interface AttentionState {
   reload: () => void
   /** Critical and warning items: what the dashboard shows first. */
   urgent: Item[]
-  /** The sidebar count: critical plus warning. An info item never raises it. */
+  /** The menu count: critical plus warning. An info item never raises it. */
   badge: number
 }
 

@@ -37,7 +37,12 @@ test('shows the facts and replays the log of the job', async () => {
   expect(facts.getByText('operator')).toBeInTheDocument()
   expect(facts.getByRole('link', { name: 'sonarr' })).toHaveAttribute('href', '/apps/sonarr')
   expect(facts.getByText('image pull failed')).toBeInTheDocument()
-  expect(facts.getByText('2026-12-04 10:03 UTC')).toBeInTheDocument()
+  const finished = facts.getAllByText(/ago$/).at(-1)!
+  expect(finished).toHaveAttribute('datetime', '2026-12-04T10:03:00Z')
+  await userEvent.hover(finished)
+  expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('2026-12-04 10:03 UTC')
+  expect(screen.getByText('Installing sonarr failed')).toBeInTheDocument() // the header says it in plain words
+  expect(facts.getByRole('button', { name: 'Copy the error' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Job 12' })).toBeInTheDocument()
 
   await streamOpened()
@@ -166,7 +171,7 @@ test('a job that ended first is a warning, not an error: the 409 is shown, the p
   expect(asked(f, 'POST /api/jobs/12/cancel')).toBe(1)
 })
 
-test('any other cancel failure is an error banner with the API text', async () => {
+test('any other cancel failure is an error in the open dialog with the API text', async () => {
   stubFetch({
     'GET /api/jobs/12': res(job()),
     'POST /api/jobs/12/cancel': res({ code: 'internal', message: 'the runner did not answer' }, 500),
@@ -175,6 +180,8 @@ test('any other cancel failure is an error banner with the API text', async () =
   await userEvent.click(await screen.findByRole('button', { name: 'Cancel job' }))
   await userEvent.click(screen.getByRole('button', { name: 'Confirm cancel' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('the runner did not answer')
+  expect(screen.getByRole('dialog')).toContainElement(screen.getByRole('alert'))
+  expect(screen.getByRole('button', { name: 'Confirm cancel' })).toBeEnabled() // it can be tried again
   expect(screen.queryByText(/no longer be cancelled/)).not.toBeInTheDocument()
 })
 

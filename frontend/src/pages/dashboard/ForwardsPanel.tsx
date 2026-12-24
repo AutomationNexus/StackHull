@@ -2,7 +2,8 @@
    works. Rows come from `GET /api/system/forwards` and carry only app id, port/proto, state and a label —
    never an address or a domain. Every row not verified by StackHull gets a hand-tick (needed for UDP, and a way
    out when a TCP port cannot be proven from here), which toggles both ways; a ticked row is "done" and
-   never shown as broken. Hidden when there is nothing to show. */
+   never shown as broken. Shown while a port still needs a look; once ticked here it stays for the visit. With `all` it is
+   the plain full list under "About this host", so a proven port and an old tick (and its Untick) are never out of reach. */
 import { useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useApi } from '../../api/useApi'
@@ -83,7 +84,7 @@ function forwardState(f: Row): { text: string; tone: Tone } {
 /** The panel refreshes when the operator comes back to the dashboard. */
 const REFRESH_ON_FOCUS = { focusRefresh: true } as const
 
-export function ForwardsPanel() {
+export function ForwardsPanel({ all = false }: { all?: boolean }) {
   const fw = useApi<Schemas['ForwardsOut']>('/api/system/forwards', REFRESH_ON_FOCUS)
   // A hand-tick's local answer belongs to the answer it was made on: a refetched `fw.data` (focus refresh,
   // reload) replaces it with the server's fresh rows, exactly as the old focus hook did.
@@ -92,7 +93,8 @@ export function ForwardsPanel() {
   const [busy, setBusy] = useState<string | null>(null)
 
   const list = edited && edited.from === fw.data ? edited.rows : fw.data?.forwards ?? []
-  if (list.length === 0) return null
+  // `edited` outlives the answer it was made on: the panel must not vanish under the operator's own click.
+  if (list.length === 0 || (!all && edited === null && !list.some((f) => f.state === 'open' || f.state === 'broken'))) return null
 
   const tick = async (f: Row, done: boolean) => {
     setBusy(f.id)
@@ -130,8 +132,8 @@ export function ForwardsPanel() {
     }
   }
 
-  return (
-    <Panel title="Port forwards">
+  const body = (
+    <>
       <ul className="checks">
         {list.map((f) => {
           const s = forwardState(f)
@@ -159,6 +161,9 @@ export function ForwardsPanel() {
         </Button>
       )}
       {error && <p role="alert">{error}</p>}
-    </Panel>
+    </>
   )
+  return all
+    ? <div className="dash-forwards" role="group" aria-label="All port forwards"><h3>Port forwards</h3>{body}</div>
+    : <Panel title="Port forwards">{body}</Panel>
 }

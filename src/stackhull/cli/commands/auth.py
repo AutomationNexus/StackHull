@@ -51,7 +51,7 @@ def _disable(client: LocalClient, a: Any) -> int:
             say("aborted; nothing was changed")
             return _common.DECLINED
     client.call("DELETE", TOTP)
-    say("TOTP: off; its recovery codes are gone. Enrol again from the panel (Settings, Auth)")
+    say("TOTP: off; its recovery codes are gone. Enrol again from the panel (Settings, Sign-in & security)")
     return 0
 
 

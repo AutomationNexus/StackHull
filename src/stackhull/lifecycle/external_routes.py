@@ -238,10 +238,12 @@ def manifest_hosts(manifest: Any) -> list[str]:
     return hosts
 
 
-def app_owners(db: Any, registry: Any) -> dict[str, str]:
-    """Return ``{label: app_id}`` for every host an installed app serves (``manifest_hosts``)."""
+def app_owners(db: Any, registry: Any, leaving: str | None = None) -> dict[str, str]:
+    """Return ``{label: app_id}`` for every host an installed app serves (``manifest_hosts``), ``leaving`` left out."""
     owners: dict[str, str] = {}
     for app_id in records.installed_apps(db):
+        if app_id == leaving:
+            continue
         try:
             hosts = manifest_hosts(registry.get(app_id))
         except RegistryError:  # a removed custom app holds no host (install's guard does the same)
@@ -251,12 +253,13 @@ def app_owners(db: Any, registry: Any) -> dict[str, str]:
     return owners
 
 
-def host_owners(rt: Any) -> dict[str, str]:
+def host_owners(rt: Any, leaving: str | None = None) -> dict[str, str]:
     """Return ``{label: owner}`` for every host StackHull itself serves: the panel, then each installed app.
 
     ``rt`` needs ``settings``, ``db`` and ``registry`` (a check context works; without a registry
     only the panel counts). The registry's reserved ``PANEL_HOST`` is always the panel's. An app's
     hosts include its ``routes.tcp`` SNI labels: a TCP router on that name would shadow the route.
+    ``leaving`` is an app about to be removed: it counts as gone.
     """
     owners = {rt.settings.edge.panel_host: "the panel"}
     owners.setdefault(PANEL_HOST, "the panel")
@@ -264,7 +267,7 @@ def host_owners(rt: Any) -> dict[str, str]:
         owners.setdefault(TRAEFIK_DASHBOARD_HOST, "the Traefik dashboard")
     if getattr(rt, "db", None) is None or getattr(rt, "registry", None) is None:
         return owners
-    for h, app_id in app_owners(rt.db, rt.registry).items():
+    for h, app_id in app_owners(rt.db, rt.registry, leaving).items():
         owners.setdefault(h, app_id)
     return owners
 
@@ -363,19 +366,36 @@ def delete_route(rt: Any, host: str, *, actor: str = "operator", trigger: bool =
     return old
 
 
+def restore_refusal(rt: Any, route: ExternalRoute, leaving: str | None = None) -> str | None:
+    """Return why a saved row cannot be put back, or ``None``; it reads only.
+
+    The gates of a new route: valid fields, no group name or alias, no host a StackHull app or the panel serves.
+    ``leaving`` is the app an undo removes first, so its own hold on the host does not count.
+    """
+    host = route.host
+    if problem(route, {}) is not None:  # the saved fields still have to be valid
+        return f"the saved route of the host {host!r} is not valid any more"
+    if (who := _held_by_group(rt, host)) is not None:
+        return f"the host {host!r} is held by {who}"
+    if (owner := host_owners(rt, leaving).get(host)) is not None:
+        return f"the host {host!r} is used by {owner}"
+    return None
+
+
+def log_invalid(route: ExternalRoute) -> None:
+    """Log what is wrong with a saved row (``restore_refusal`` answers a read and only says that it is not valid)."""
+    if (why := problem(route, {})) is not None:
+        log.warning("the saved external route %s is not valid: %s", route.host, why)
+
+
 def restore_route(rt: Any, route: ExternalRoute, *, actor: str = "system", trigger: bool = True) -> str | None:
     """Put a saved row back as it was; return ``None``, or why it was not (nothing is written then).
 
-    The row goes through the same gates as a new route: valid fields, no group name or alias, no host a StackHull app or
-    the panel serves, no route on the host already.
+    The row goes through ``restore_refusal``, and there must be no route on the host already.
     """
     host = route.host
-    why = problem(route, {})  # the saved fields still have to be valid
-    if why is None and (who := _held_by_group(rt, host)) is not None:
-        why = f"the host {host!r} is held by {who}"
-    if why is None and (owner := host_owners(rt).get(host)) is not None:
-        why = f"the host {host!r} is used by {owner}"
-    if why is not None:
+    if (why := restore_refusal(rt, route)) is not None:
+        log_invalid(route)
         return why
     try:
         with rt.db.transaction() as conn:

@@ -2,16 +2,16 @@ import { useEffect, useState } from 'react'
 import { ApiError, api, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { JobView } from '../../components/JobView'
-import { PhraseDialog } from '../../components/PhraseDialog'
 import { RISK_LABEL, bumpTone } from '../../components/updates/versions'
 import { Alert } from '../../components/ui/Alert'
 import { Badge, type Tone } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Toggle } from '../../components/ui/Field'
 import { KeyValue } from '../../components/ui/KeyValue'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
-import { useModal } from '../../components/useModal'
+import { ChosenVersion } from '../../components/updates/ChosenVersion'
 import { NoteText } from '../../components/updates/NoteText'
 
 type Info = Schemas['SelfUpdateOut']
@@ -35,28 +35,20 @@ function problem(e: unknown): string {
   return e.message
 }
 
-function Confirm({ from, to, onYes, onNo }: { from: string; to: string; onYes: () => void; onNo: () => void }) {
-  const ref = useModal()
-  return (
-    <dialog ref={ref} aria-modal="true" aria-labelledby="su-title" onCancel={onNo}>
-      <h2 id="su-title">Update StackHull?</h2>
-      <p>{`${from} to ${to}. The service restarts and the panel is unavailable for a short while. If the new version does not start, the old one and its database are restored.`}</p>
-      <p>{RESTART_NOTE}</p>
-      <div className="actions">
-        <Button autoFocus onClick={onNo}>Cancel</Button>
-        <Button variant="primary" onClick={onYes}>Update</Button>
-      </div>
-    </dialog>
-  )
+/** A refusal is thrown as an ApiError, so the dialog shows its own words and stays open. */
+async function orProblem(action: () => Promise<void>): Promise<void> {
+  try {
+    await action()
+  } catch (e) {
+    throw new ApiError(0, 'refused', problem(e))
+  }
 }
 
 /** The rollback confirm: from and to, what the database restore costs, the warning; typed phrase when it restores. */
 function RollbackDialog({ r, onSubmit, onCancel }: { r: Rollback; onSubmit: () => Promise<void>; onCancel: () => void }) {
-  const ref = useModal()
-  const [err, setErr] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const body = (
-    <>
+  return (
+    <ConfirmDialog title="Roll back StackHull?" confirmLabel="Roll back" phrase={r.db_restore ? ROLLBACK_PHRASE : undefined}
+      onConfirm={() => orProblem(onSubmit)} onCancel={onCancel}>
       <p>{`Roll back from ${r.from_version ?? '?'} to ${r.to_version ?? '?'}.`}</p>
       <p>{r.db_restore ? 'The database will be restored to its state before the update.' : 'The database will not be restored.'}</p>
       {r.db_restore && r.changed_since && (
@@ -64,33 +56,7 @@ function RollbackDialog({ r, onSubmit, onCancel }: { r: Rollback; onSubmit: () =
       )}
       {r.warning && <p role="note" className="warn-text">{r.warning}</p>}
       <p>{RESTART_NOTE}</p>
-    </>
-  )
-  if (r.db_restore) {
-    // PhraseDialog shows an ApiError's message inline and stays open, so a refusal is re-thrown as one.
-    return (
-      <PhraseDialog title="Roll back StackHull?" phrase={ROLLBACK_PHRASE} confirmLabel="Roll back" requireExact onCancel={onCancel}
-        onSubmit={async () => {
-          try { await onSubmit() } catch (e) { throw new ApiError(0, 'rollback_failed', problem(e)) }
-        }}>
-        {body}
-      </PhraseDialog>
-    )
-  }
-  return (
-    <dialog ref={ref} aria-modal="true" aria-labelledby="su-rb-title" onCancel={onCancel}>
-      <h2 id="su-rb-title">Roll back StackHull?</h2>
-      {body}
-      {err && <p role="alert">{err}</p>}
-      <div className="actions">
-        <Button autoFocus onClick={onCancel}>Cancel</Button>
-        <Button variant="danger" busy={busy} disabled={busy} onClick={() => {
-          setBusy(true)
-          setErr(null)
-          onSubmit().catch((e: unknown) => { setErr(problem(e)); setBusy(false) })
-        }}>Roll back</Button>
-      </div>
-    </dialog>
+    </ConfirmDialog>
   )
 }
 
@@ -146,16 +112,11 @@ export function SelfUpdate() {
     setJob({ id: out.job_id, ts: out.ts })
   }
   // Send the confirmed version, so a release published after the page loaded is never installed unseen.
-  const start = (version: string) =>
-    run(async () => {
-      setAsk(false)
-      try {
-        const out = await post<Schemas['SelfUpdateAccepted']>('/api/system/self-update', { version })
-        setJob({ id: out.job_id, ts: out.ts })
-      } catch (e) {
-        throw new ApiError(0, 'update_failed', problem(e)) // a 409's refusals, shown inline
-      }
-    })
+  const start = async (version: string) => {
+    const out = await post<Schemas['SelfUpdateAccepted']>('/api/system/self-update', { version })
+    setAsk(false)
+    setJob({ id: out.job_id, ts: out.ts })
+  }
   const last = info?.last
   const target = info?.target ?? info?.latest ?? null
   const canUpdate = !!info?.update_available && !busy && !!target
@@ -170,10 +131,10 @@ export function SelfUpdate() {
         : info.latest ? <span>Up to date.</span> : <Badge tone="warn" dot>Unknown</Badge>
   return (
     <div className="self-update">
-      <PageHeader title="Self-update" summary="The StackHull program itself, from PyPI."
+      <PageHeader title="StackHull updates" summary="The StackHull program itself, from PyPI."
         actions={canUpdate ? <Button variant="primary" onClick={() => setAsk(true)}>{`Update to ${target}`}</Button> : undefined} />
-      {error && <p role="alert">{error}</p>}
-      {loadError && !info && <p role="alert">{loadError}</p>}
+      {error && <Alert tone="fail">{error}</Alert>}
+      {loadError && !info && <Alert tone="fail">{loadError}</Alert>}
       {(busy || job) && <p className="muted">{RESTART_NOTE}</p>}
       <Panel title="Version" loading={!info && !loadError}>
         {info && (
@@ -204,6 +165,7 @@ export function SelfUpdate() {
         <div className="actions row">
           <Button size="sm" busy={checking} disabled={checking || !info} onClick={() => void check()}>Check for updates</Button>
         </div>
+        {info && <ChosenVersion current={info.current} disabled={busy} onInstall={(v) => orProblem(() => start(v))} />}
       </Panel>
       {info && (
         <Panel title="Automatic updates">
@@ -240,7 +202,13 @@ export function SelfUpdate() {
         </Panel>
       )}
       {asRollback && rb && <RollbackDialog r={rb} onSubmit={rollback} onCancel={() => setAsRollback(false)} />}
-      {ask && target && info && <Confirm from={info.current} to={target} onYes={() => void start(target)} onNo={() => setAsk(false)} />}
+      {ask && target && info && (
+        <ConfirmDialog title="Update StackHull?" confirmLabel="Update" tone="primary"
+          onConfirm={() => orProblem(() => start(target))} onCancel={() => setAsk(false)}>
+          <p>{`${info.current} to ${target}. The service restarts and the panel is unavailable for a short while. If the new version does not start, the old one and its database are restored.`}</p>
+          <p>{RESTART_NOTE}</p>
+        </ConfirmDialog>
+      )}
       {job && <JobView key={job.id} jobId={job.id} />}
       {last && (
         <Panel title="Last result" actions={<Badge tone={TONES[last.state] ?? 'info'} dot>{WORDS[last.state] ?? last.state}</Badge>}>

@@ -64,6 +64,10 @@ test('next is an in-app path only', () => {
   }
   expect(loginUrl('//evil')).toBe('/login?next=%2F')
   expect(loginUrl('/store')).toBe('/login?next=%2Fstore')
+  // the setting an address points at survives; one that could not pass the check costs only itself
+  expect(loginUrl('/settings/general', '#timezone')).toBe('/login?next=%2Fsettings%2Fgeneral%23timezone')
+  expect(loginUrl('/store?q=1', '#a//b')).toBe('/login?next=%2Fstore%3Fq%3D1')
+  expect(loginUrl('//evil', '#x')).toBe('/login?next=%2F')
 })
 
 test('reauth_required opens the dialog and retries exactly once', async () => {

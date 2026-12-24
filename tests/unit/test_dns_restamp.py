@@ -75,3 +75,16 @@ def test_no_cloudflare_call_while_dns_is_off(world, zone):
     assert reconcile.apply_pending(rt, [p.id for p in store.list_pending(rt.db)], client=client(zone)).reason \
         == "dns is off"
     assert zone.calls[before:] == []
+
+
+def test_the_pending_list_flags_the_rows_a_restamp_accepts(world, zone):
+    """The panel offers a restamp for exactly the flagged rows; any other queued row is not one."""
+    rt, _ = world
+    c = Api(rt).client()
+    rows = c.get("/api/dns/pending").json()
+    assert [(r["action"], r["restamp"]) for r in rows] == [("adopt", True), ("adopt", True)]
+    store.queue_pending(rt.db, action="delete", record_json='{"item": "x", "restamp": true}', reason="r", live_id="f1")
+    store.queue_pending(rt.db, action="adopt", record_json='{"item": "y"}', reason="r", live_id="f2")
+    assert [r["restamp"] for r in c.get("/api/dns/pending").json()] == [True, True, False, False]
+    r = c.post("/api/dns/pending/restamp", json={"items": [r["item"] for r in rows]})
+    assert r.status_code == 200 and r.json()["applied"] == 2

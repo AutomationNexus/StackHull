@@ -36,7 +36,7 @@ PTR_TIMEOUT = 5.0
 LIVE_TIMEOUT = 3.0  # the live DNS probes' per-resolver timeout (s)
 TOKEN_FIX = ("a Cloudflare API token with Zone:Read and DNS:Edit for the zone "
              "(DNS Read/Edit also covers the DNSSEC status read used by TLSA)")  # fmt: skip
-TOKEN_SET = "store it with `hull cert cloudflare-token` (reads stdin) or under Networking → Domain & certs"
+TOKEN_SET = "store it with `hull cert cloudflare-token` (reads stdin) or under Settings → Certificates"
 PENDING_FIX = "review them with `hull dns pending` or under Settings → DNS"
 DS_FIX = "check the DS record at your registrar (Cloudflare's DNSSEC page shows what to publish)"
 MODES = {"off": "DNS management off (StackHull does not touch the zone)", "review": "review (StackHull plans, never writes)",

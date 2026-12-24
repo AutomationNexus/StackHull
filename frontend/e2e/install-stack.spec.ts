@@ -29,14 +29,16 @@ test('install the Management stack down to heimdall, follow its plan, see it on 
   await banner.getByRole('button', { name: 'Dismiss' }).click()
   await expect(banner).toBeHidden()
 
-  // the Installed page lists it under its stack with the roll-up
+  // the Installed page lists it under its stack with the roll-up; this browser remembers the layout
   await page.goto('/apps')
+  await page.getByRole('button', { name: 'By stack' }).click()
   await expect(page.getByRole('region', { name: 'Management' }).getByText(/^1 of \d+ installed/)).toBeVisible()
   await openApp(page, 'heimdall')
   await expect(page.getByText('Status: active')).toBeVisible()
   await expect(page.getByText('Management', { exact: true }).first()).toBeVisible() // the Stack line, not the id
 
   await page.goto('/apps')
+  await page.getByRole('button', { name: /^Actions for heimdall$/i }).click()
   await page.getByRole('button', { name: /^Remove… heimdall$/i }).click()
   const remove = page.getByRole('dialog', { name: 'Remove summary' })
   await expect(remove.getByText('Config and data stay.')).toBeVisible()

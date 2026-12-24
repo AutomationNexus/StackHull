@@ -74,8 +74,15 @@ test('rolled back: the last result is an alert that says the old version was res
   expect(screen.getByRole('button', { name: 'Update to 1.1.0' })).toBeInTheDocument()
 })
 
-test('the page is in the System nav', () => {
-  expect(NAV).toContainEqual({ path: '/system/self-update', label: 'Self-update', section: 'System' })
+test('the page is in the settings nav', () => {
+  expect(NAV).toContainEqual({ path: '/system/self-update', label: 'StackHull updates', section: 'Settings' })
+})
+
+test('the heading is the name the menu uses', async () => {
+  stubFetch({ [GET]: res(info()) })
+  render(<SelfUpdate />)
+  const label = NAV.find((n) => n.path === '/system/self-update')!.label
+  expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(label)
 })
 
 test('versions are a key-value list, and the last result is a badge beside its message', async () => {
@@ -104,4 +111,21 @@ test('a failed first load shows the server message instead of an endless placeho
   render(<SelfUpdate />)
   expect(await screen.findByRole('alert')).toHaveTextContent('the version check failed')
   expect(screen.getByRole('region', { name: 'Version' })).not.toHaveAttribute('aria-busy')
+})
+
+test('a specific version is installed after a confirm, and a refusal stays in the dialog', async () => {
+  let n = 0
+  const f = stubFetch({
+    [GET]: res(info()),
+    'POST /api/system/self-update': () => (++n === 1 ? res({ code: 'conflict', message: 'there is no release 1.2.0' }, 409) : res({ job_id: 6, ts: '20261224T100000Z' }, 202)),
+  })
+  render(<SelfUpdate />)
+  await userEvent.click(await screen.findByText('Choose a specific version'))
+  await userEvent.type(screen.getByRole('textbox', { name: /Version/ }), '1.2.0{Enter}')
+  const dialog = screen.getByRole('dialog', { name: 'Install StackHull 1.2.0?' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Install' }))
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('there is no release 1.2.0')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Install' }))
+  expect(await screen.findByRole('region', { name: 'Job 6' })).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'POST /api/system/self-update')!.body as string)).toEqual({ version: '1.2.0' })
 })

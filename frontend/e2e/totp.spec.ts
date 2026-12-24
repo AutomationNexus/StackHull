@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from './fixtures'
+import { expect, test, logOut, signedIn } from './fixtures'
 
 // The third fixture server (tests/e2e/server.py, mode "totp"): its own admin and state dir, so
 // enrolling a factor here never revokes the seeded admin the other specs share. @fake-only keeps it
@@ -68,7 +68,7 @@ test.setTimeout(120_000)
 
 test('enrol, log in with a code, re-auth, use a recovery code and disable @fake-only', async ({ page }) => {
   await signIn(page)
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  await signedIn(page)
 
   // The login stamped a 3 s re-auth window; let it lapse so enrolment asks for the password.
   await page.waitForTimeout(3500)
@@ -100,7 +100,7 @@ test('enrol, log in with a code, re-auth, use a recovery code and disable @fake-
   await expect(page.getByRole('button', { name: 'Turn off two-factor authentication' })).toBeVisible()
 
   // Log in with a code: the password alone now only earns the code step.
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await logOut(page)
   await signIn(page)
   const codeField = page.getByLabel('Code', { exact: true })
   await expect(codeField).toHaveAttribute('autocomplete', 'one-time-code')
@@ -109,15 +109,15 @@ test('enrol, log in with a code, re-auth, use a recovery code and disable @fake-
   last = loginCode.step
   await codeField.fill(loginCode.value)
   await page.getByRole('button', { name: 'Verify' }).click()
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  await signedIn(page)
 
   // A recovery code works once, in place of the app's code.
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await logOut(page)
   await signIn(page)
   await page.getByRole('checkbox', { name: 'Use a recovery code' }).check()
   await page.getByLabel('Recovery code', { exact: true }).fill(codes[0])
   await page.getByRole('button', { name: 'Verify' }).click()
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  await signedIn(page)
 
   // Disable behind a re-auth that needs a code.
   await page.waitForTimeout(3500) // the recovery login's re-auth window lapses

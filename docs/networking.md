@@ -47,7 +47,7 @@ exposure, with `edge.domain` set, checks the edge first. When Traefik is not ins
 installs or starts it as its own first step (`install edge (Traefik)`), under the edge's lock set, which is
 released before the app's own locks are taken. When the edge cannot come up (ports 80/443 held by another
 program, a Traefik that does not answer `/ping`, or a failed bring-up) the install stops before it writes
-anything and names the reason; `hull edge repair` (or Settings > Domain & certs) fixes the edge, or the app
+anything and names the reason; `hull edge repair` (or **Repair edge** under Settings > Domain, Edge (Traefik)) fixes the edge, or the app
 can go on `lan` instead. The install preview shows this as its `edge` block, and the install dialogs show it as
 an **Edge (Traefik)** line: *Running*, *Will be installed and started with this app*, or *Not running* with the
 reason, a **Repair edge** button and **Install on LAN instead**. `hull edge status` shows where the edge stands,
@@ -85,7 +85,7 @@ Every network StackHull creates, and what is on it. The detailed sections below 
 | `hull-<app>-vpn` | a VPN member's helper sidecars (paperless's gotenberg, tika and redis, trawl's redis) | created with the member's VPN; internal, with no gateway and no NAT | a `/24` from the same pool, kept | a `/80` only while IPv6 is on |
 | `hull-vpn-gluetun` (project `hull-vpn`) | the shared tunnel; it has no bridge of its own | it joins the core network, each member's `hull-<stack>`, and each member's `hull-<app>-vpn` | it uses those networks' addresses | follows `network.v6_mode` |
 
-`hull net` runs the stack-network migration (`hull net segment`) and manages the timed grants (`grant`/`grants`/`revoke`); the panel's Networking, Networks & ports page offers the same grants under "Temporary access". The networks themselves are inspected with `hull doctor`, which reports them with `net.stack_networks`, `net.segmentation`, `net.grants`, `vpn.trust_zone` and `vpn.port_filter`.
+`hull net` runs the stack-network migration (`hull net segment`) and manages the timed grants (`grant`/`grants`/`revoke`); the panel's Settings, Networks & ports page offers the same grants under "Temporary access". The networks themselves are inspected with `hull doctor`, which reports them with `net.stack_networks`, `net.segmentation`, `net.grants`, `vpn.trust_zone` and `vpn.port_filter`.
 
 ## The core network
 
@@ -106,12 +106,18 @@ Apps reach each other by name (`http://sonarr:8989`); nothing needs a host port 
 | `off` | IPv4 only. |
 
 The lower half of each subnet is Docker's dynamic pool; a pinned static address comes from the upper
-half. **The subnets are fixed once the network exists**: StackHull never recreates a network that has
-containers on it. The one exception is the upgrade that introduces the stack networks, which stops
+half. **The subnets and gateways are fixed once the network exists**: the manager itself listens on the gateway
+address, and StackHull never recreates a network that has containers on it. A stored gateway that differs from the
+running network's can still be corrected: `PUT /api/settings/network` accepts the network's own gateway, or `null`
+when that is the default (the first address of the subnet), and refuses any other value.
+The one exception is the upgrade that introduces the stack networks, which stops
 `hull-observe`'s members, recreates that network (a Docker network's subnets cannot change in place) and
 starts them again — see [updates-and-backups.md](updates-and-backups.md#the-stack-network-migration).
 The doctor checks the network and IPv6 egress (`net.default_network`, `ipv6.*`, see
-[troubleshooting.md](troubleshooting.md)).
+[troubleshooting.md](troubleshooting.md)). The IPv6 egress check connects to `network.probe_target`, a `host:port`
+(`www.google.com:443` when unset). Set another one under Settings, Networks & ports, Advanced
+(IPv6 test target; `PUT /api/settings/network`) if that name is blocked. It must
+be a host name with an IPv6 address (an AAAA record); an IPv4 address is refused, because the check could never pass.
 
 ## The stack networks
 
@@ -203,7 +209,7 @@ hull net grants                          # the active grants and their countdown
 hull net revoke 3                        # or: hull net revoke firefox plex
 ```
 
-The panel's Networking, Networks & ports page offers the same under "Temporary access". A grant connects the tool's
+The panel's Settings, Networks & ports page offers the same under "Temporary access". A grant connects the tool's
 containers to the network with **no extra aliases** (it is a visitor: Docker still registers the
 container's own name there, but none of the app's StackHull aliases), so the
 whole stack on that network becomes reachable in both directions, not just the app you named. It never
@@ -244,7 +250,7 @@ applied live: the join is added or dropped on a running container without re-ren
 | Roll back the stack-network migration | every app returns to the core network; the stack joins are removed | back to the flat core network | yes |
 
 `hull network show` lists the static addresses and host binds (`hull network ports` the latter); an app's
-Overview shows the live addresses and networks it is on, and Networking → Shared VPN shows the members.
+Overview shows the live addresses and networks it is on, and Settings → Shared VPN shows the members.
 `hull doctor` reports the result with `net.stack_networks`, `net.segmentation`, `net.grants`, `vpn.trust_zone`
 and `vpn.port_filter`.
 
@@ -297,7 +303,7 @@ host port of their own. An `internal` app publishes no host port at all (D52); s
 ### The publish address
 
 By default a `lan` or `domain` host port binds the wildcard (`0.0.0.0` and `::`). Set
-`network.publish_ip_v4` and/or `network.publish_ip_v6` (Networking, Networks & ports via
+`network.publish_ip_v4` and/or `network.publish_ip_v6` (Settings, Networks & ports via
 `PUT /api/settings/network`, for example `{"publish_ip_v4": "192.168.1.5"}`) and every bind that names no host
 IP of its own uses that address instead. A bind with its own `host_ip_v4`/`host_ip_v6` keeps it, and a family
 with no publish address stays on its wildcard. The address applies to app ports without a router forward. The
@@ -349,7 +355,7 @@ the edge's TCP passthrough on 465 and 993 do not change with the generation.
 ## Raw TCP routes
 
 Some apps ask for a **raw TCP route**: a whole port served by the edge instead of a `https://` host. It is
-opt-in per host in **Settings → Domain & certs → Raw TCP routes** (`edge.raw_tcp`, off by default), and an app
+opt-in per host in **Settings → Domain → Raw TCP routes** (`edge.raw_tcp`, off by default), and an app
 declares the route in its definition; the bundled Plex app declares one on 32400 (Plex's own client port). A
 raw route exists only while the app is exposed on the **domain**: on `lan` the app's direct host port is the
 path, and on `internal` nothing is published.
@@ -437,7 +443,7 @@ when a network's gateway or driver differs from its stored row.
 ## Keeping StackHull off a remote LAN
 
 The host only avoids ranges it can see: routes, interfaces and Docker networks. A LAN behind a VPN peer or a
-site-to-site link has no route on the host, so StackHull could pick a subnet inside it. List such ranges in Networking,
+site-to-site link has no route on the host, so StackHull could pick a subnet inside it. List such ranges in Settings,
 Networks & ports, "Keep StackHull off these ranges" (one CIDR per line), or `network.ipam_exclude` in the settings. Rules: at most 32
 entries, no duplicates, no host bits set, and nothing wider than /8 (IPv4) or /32 (IPv6). It only steers new picks;
 a network that exists keeps its subnet. If the list leaves no free /24 the pick fails with a message naming it.
@@ -504,7 +510,7 @@ the VPN.
 Apps that support it can run behind a WireGuard or OpenVPN tunnel (gluetun), with a kill switch: if
 the tunnel is down, the app has no network beyond the bridge and the LAN subnets you list.
 
-There is one tunnel (`hull-vpn`), configured once in Networking, Shared VPN. An app joins it when you turn its VPN
+There is one tunnel (`hull-vpn`), configured once in Settings, Shared VPN. An app joins it when you turn its VPN
 on and leaves when you turn it off. Turning it on is refused while the tunnel is not set up, when the
 app has a static address, or when its ports clash with another member's. To fix a clash, use the app's
 alternate port or turn one app's VPN off.
@@ -560,7 +566,7 @@ adguard, betterdesk); the panel shows why.
 - A WireGuard tunnel needs an IPv4 address. A list of WireGuard addresses with only IPv6 ones is refused
   on save (`vpn.wireguard_addresses`), because gluetun's health check dials over IPv4 and such a tunnel
   never turns healthy. IPv4-only and dual-stack lists are fine.
-- When you change the tunnel's settings and redeploy it (Networking, Shared VPN) but the new tunnel does not turn
+- When you change the tunnel's settings and redeploy it (Settings, Shared VPN) but the new tunnel does not turn
   healthy, the redeploy fails and the previous settings run again. Its log says so, and the new settings
   stay saved but not running (pending). The doctor warns (`vpn.pending`) until a redeploy with corrected
   settings succeeds, or you put the previous settings back. While settings are pending, `hull vpn verify`
@@ -616,7 +622,7 @@ namespace has one 8080, so it never runs behind the tunnel.
 
 Turn the VPN on or off in app detail, VPN (the panel); the CLI has `hull vpn verify` but no toggle.
 Turning it on is refused while the tunnel is not set up, when the app has a static address, or when its
-ports clash with another member's. Networking → Shared VPN lists the members, and an app's Overview shows
+ports clash with another member's. Settings → Shared VPN lists the members, and an app's Overview shows
 the networks and addresses it is on.
 
 ### Upgrading from a per-app tunnel
@@ -624,7 +630,7 @@ the networks and addresses it is on.
 Older releases could give an app its own tunnel. That mode is gone. After the upgrade:
 - an app that had one is a member of the shared tunnel, and its old settings are kept unused;
 - there is no outage at the upgrade: the app keeps running in its old own tunnel until you redeploy it
-  (`hull redeploy <app>`). Set the shared tunnel up first (Networking, Shared VPN), because the redeploy fails without
+  (`hull redeploy <app>`). Set the shared tunnel up first (Settings, Shared VPN), because the redeploy fails without
   it. Until the app has joined, its start, restore and secret rotation are refused, a link sync skips its
   restart and keeps the link pending (it syncs again once the join's health gate passed), and `hull doctor`
   lists it (`vpn.pending_join`);
@@ -682,7 +688,8 @@ Guarantees, checked at any time with `hull vpn verify` (and the cheap subset by 
 `hull vpn verify` prints an app by check table (applied, route, bypass, dns, public-ip, sidecars) and
 exits 1 on any failure. It prints no addresses; the tunnel's public IP is reported as present yes/no.
 The bypass connect needs a target: gluetun's own health target when it sets one, else
-`hull vpn verify --target host:port`; without one that check is skipped.
+`hull vpn verify --target host:port` (in the panel: Settings, Shared VPN, Check for leaks with your own test
+address); without one that check is skipped.
 
 Accepted caveats:
 
@@ -718,6 +725,10 @@ sudo hull routes remove nas
   to the internet with only its own login; it needs a recent re-auth in the panel, and `hull doctor` warns
   (`edge.external_routes`) while such a route is enabled.
 - The default certificate covers every enabled route's host that is served (no conflict, still valid).
+- An install can take over a route's host (`hull app install <app> --take-over-route <host>`). For 7 days
+  `hull app takeover-undo <app>` removes the app, keeps its data and puts the route back;
+  `GET /api/apps/<app>/takeover` says whether that is possible, until when, and why not. It is refused while another
+  job of the app or a migration runs.
 - Editing a route the migration imported makes it yours: a migration rollback no longer removes it.
 - A migration from v1 imports v1 Traefik's file-provider routes it can map, with `--auth none` as in v1; see
   [migration-from-v1.md](migration-from-v1.md).
@@ -812,10 +823,10 @@ trusted as the edge proxy, so its forwarded client address is believed. Keep `al
 the panel's own login (and TOTP) still applies to every request. The local token, the metrics scrape token and
 the detailed health answer are never accepted through this listener.
 `hull edge remote-access disable` closes the listener (the settings are kept). The panel has the same controls in
-**Settings → Domain & certs → Remote access**: the on/off switch, the listen address (filled in from the host's primary
+**Settings → Remote access**: the on/off switch, the listen address (filled in from the host's primary
 LAN address), the port, the edge addresses and **Allow public addresses**, the live listening state with the reason when
 it is not up, and the `hull routes add` line to copy for the edge site. The names it serves come from **Panel hosts**
-on the same page. The setting is also editable with
+under **Settings → Domain**. The setting is also editable with
 `PUT /api/settings/edge` (`remote_access`: `enabled`, `bind`, `port`, `allow`, `allow_public`; changing it from a
 browser session asks for your password again like the panel proxies, and each change is an `edge.remote_access`
 row in the activity log with the old and new values), and `GET /api/edge/remote-access` reports
@@ -848,7 +859,7 @@ Any reverse proxy you run still works. Two `edge` settings, both empty by defaul
   addresses are refused, and the bridge listener is IPv4-only. Only list an address you control; the panel
   does not prove the peer is the proxy you meant, and removing an entry revokes its trust at once.
 
-To trust such an address, run `hull edge panel-proxy add <address>` on this host (`hull edge panel-proxy list` shows the list, `hull edge panel-proxy rm <address>` removes one; `hull edge panel-host` does the same for `edge.panel_hosts`; both lists are also editable under Settings → Domain & certs in the panel). When the panel answers a forwarded host name and the bridge listener refused a non-public address in the last hour, `hull doctor` warns (`edge.panel_proxy_refused`) with the address it saw and that exact command. Nothing is trusted on its own: add an address only when it is your reverse proxy, because its forwarded headers are believed. Every edit, from the CLI or the panel, writes the whole list, so two edits made at the same time keep only the last one; changing either list from the panel asks for your password again when the last sign-in is older than the re-auth window.
+To trust such an address, run `hull edge panel-proxy add <address>` on this host (`hull edge panel-proxy list` shows the list, `hull edge panel-proxy rm <address>` removes one; `hull edge panel-host` does the same for `edge.panel_hosts`; both lists are also editable under Settings → Domain in the panel). When the panel answers a forwarded host name and the bridge listener refused a non-public address in the last hour, `hull doctor` warns (`edge.panel_proxy_refused`) with the address it saw and that exact command. Nothing is trusted on its own: add an address only when it is your reverse proxy, because its forwarded headers are believed. Every edit, from the CLI or the panel, writes the whole list, so two edits made at the same time keep only the last one; changing either list from the panel asks for your password again when the last sign-in is older than the re-auth window.
 
 Such a proxy runs on the site's own host and forwards to the bridge listener's core-gateway address
 (`http://<gateway>:<port>`), sending the public hostname as `Host` and `X-Forwarded-Proto: https`; it should

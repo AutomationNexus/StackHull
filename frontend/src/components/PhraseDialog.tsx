@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { Button } from './ui/Button'
-import { useModal } from './useModal'
+import { modalProps, useModal } from './useModal'
 
 /** Asks for a typed phrase; `onSubmit` sends it, and its failure (409, 422 ...) shows here, the dialog staying open. */
 export function PhraseDialog({ title, phrase, children, confirmLabel, requireExact = false, onSubmit, onCancel }: {
@@ -27,12 +27,12 @@ export function PhraseDialog({ title, phrase, children, confirmLabel, requireExa
       await onSubmit(typed.trim())
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Request failed')
-      setBusy(false)
     }
+    setBusy(false)
   }
 
   return (
-    <dialog ref={ref} className="wide app-dialog" aria-labelledby="phrase-title" onCancel={onCancel}>
+    <dialog ref={ref} className="wide app-dialog" aria-labelledby="phrase-title" {...modalProps(busy, onCancel)}>
       <form onSubmit={(e) => void submit(e)}>
         <h2 id="phrase-title">{title}</h2>
         {children}
@@ -42,7 +42,7 @@ export function PhraseDialog({ title, phrase, children, confirmLabel, requireExa
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          <Button onClick={onCancel}>Cancel</Button>
+          <Button onClick={onCancel} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="danger" disabled={requireExact ? typed.trim() !== phrase : !typed.trim()} busy={busy}>{confirmLabel}</Button>
         </div>
       </form>

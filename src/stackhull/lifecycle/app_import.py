@@ -65,11 +65,11 @@ def imports_dir(state_root: Path) -> Path:
 
 def resolve_file(state_root: Path, value: str) -> Path:
     """Return the tar ``value`` names (a path, or a bare name) inside the imports dir; ``LifecycleError`` otherwise."""
-    base = Path(os.path.realpath(imports_dir(state_root)))
-    raw = Path(value)
-    path = Path(os.path.realpath(raw if raw.is_absolute() else base / raw))
-    if base not in path.parents:
+    base = os.path.realpath(imports_dir(state_root))
+    real = os.path.realpath(os.path.join(base, value))  # an absolute ``value`` replaces ``base``; links are resolved
+    if not real.startswith(base + os.sep):
         raise LifecycleError(f"the import file must be inside {base}")
+    path = Path(real)
     if not path.is_file():
         raise LifecycleError(f"the import file {path.name} does not exist")
     if not path.name.endswith(SUFFIXES):
