@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-24
+
 ### Fixed
 
 - Stalwart (1.x) is no longer restarted at every start of the manager and in every link run. StackHull compared the trusted proxy networks of the SMTP, submissions and IMAPS listeners as text, and Stalwart returns a single address without its `/32` or `/128`, so the same values were written again and mail was interrupted for a few seconds each time.
