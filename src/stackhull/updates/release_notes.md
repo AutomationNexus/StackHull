@@ -4,6 +4,10 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.4.1
+
+- Fixed: Stalwart (1.x) is no longer restarted at every start of the manager and in every link run, which interrupted mail for a few seconds each time.
+
 ## 2.4.0
 
 - New: the panel has a new look, with a floating top bar and a short menu instead of the sidebar. On a phone the menu opens from a button. All addresses stay the same.

@@ -156,6 +156,20 @@ def test_a_changed_field_sends_only_that_update_and_a_dry_run_sends_nothing():
     assert next(iter(fake.data["NetworkListener"].values()))["overrideProxyTrustedNetworks"] == {"10.0.0.0/8": True}
 
 
+def test_single_address_networks_read_back_without_a_mask_are_no_change():
+    fake, jmap = make()
+    nets = ["10.0.0.0/8", "192.0.2.7/32", "2001:db8::/64", "2001:db8:1::7/128"]
+    jmap.set_listener("smtp", ["[::]:25"], "smtp", implicit_tls=False, proxy_trusted=nets)
+    assert set(jmap.listeners()["smtp"]["overrideProxyTrustedNetworks"]) == {
+        "10.0.0.0/8", "192.0.2.7", "2001:db8::/64", "2001:db8:1::7"}  # what the server answers
+    writes = fake.writes
+    assert not jmap.set_listener("smtp", ["[::]:25"], "smtp", implicit_tls=False, proxy_trusted=nets).changes
+    assert fake.writes == writes
+    for other in (nets[:-1], [*nets[:-1], "2001:db8:1::8/128"], ["10.0.0.0/9", *nets[1:]]):  # a real change is still sent
+        plan = jmap.set_listener("smtp", ["[::]:25"], "smtp", implicit_tls=False, proxy_trusted=other, apply=False)
+        assert plan.changes == ["listener smtp: set overrideProxyTrustedNetworks"]
+
+
 def test_accounts_create_set_password_and_never_read_the_secret_back():
     fake, jmap = make()
     did = jmap.ensure_domain("example.com").ids["example.com"]
