@@ -4,6 +4,18 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.4.0
+
+- New: the panel has a new look, with a floating top bar and a short menu instead of the sidebar. On a phone the menu opens from a button. All addresses stay the same.
+- New: nine colour palettes in the account menu, each dark and light, and a Calm motion switch. The choice is kept per browser.
+- New: a Settings page lists every settings page by topic and searches single settings. Ordinary edits on a page share one save bar.
+- New: the panel can undo a route takeover, forget the credentials of a removed app, switch Exchange for Stalwart, repair the edge, rewrite DNS owner notes, install a specific StackHull version and check the VPN with your own test address. Before, that needed the command line.
+- Changed: "Domain & certs" is now three pages: Domain, Certificates and Remote access. "Self-update" is now "StackHull updates", "Auth" is "Sign-in & security", and Log out is in the account menu.
+- Changed: the gateways of the core network are fixed once the network exists, and `network.probe_target` is checked when it is saved.
+- Fixed: a stopped app that you restart now comes back after a server restart.
+- Fixed: applying a v1 migration from the panel accepts the phrase it shows, `migrate stackhull`. The old phrase no longer works.
+- Fixed: switching away from an app that took over an external route ends the undo of that takeover, so the old route can no longer come back on its own.
+
 ## 2.3.0
 
 - New: Stalwart 1.3.2. `hull update stalwart` now offers 1.3.x; upstream withdrew 1.2.0 to 1.3.1. The update adds the new permissions to Stalwart's default roles with one brief extra restart and keeps the Exchange setting.
