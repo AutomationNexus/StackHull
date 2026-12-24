@@ -25,7 +25,6 @@
 
 .field-group { display: grid; gap: var(--sp-2); margin: 0; padding: var(--sp-3); border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset); }
 .field-group > legend { padding: 0 var(--sp-1); font-weight: var(--fw-semibold); }
-.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--sp-4); }
 .choices { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
 .choices label { display: inline-flex; align-items: center; gap: var(--sp-1); }
 /* The Address control: a radio and its label on one line, the meaning under both. */
@@ -44,8 +43,6 @@
 .legacy-ports h3, .legacy-ports p { margin: 0; }
 .legacy-ports .actions { margin: 0; }
 .tile > .badge { align-self: flex-start; }
-.field-grid > .port-forwarding { grid-column: 1 / -1; }
-.port-forwarding .field-help { margin: var(--sp-1) 0 0; }
 .gpu-field .field-help, .install-settings .field-help { margin-top: 0; }
 .install-settings { display: grid; gap: var(--sp-3); margin-top: var(--sp-2); }
 

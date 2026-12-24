@@ -49,7 +49,6 @@
    See docs/design-system.md. */
 
 /* Header: the status dot beside the group, muted. */
-.app-detail .app-summary { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 /* Notices that ask for the operator (stale VPN, turn-off confirmation): a warn-tinted block. */
 .app-detail .app-notice {
