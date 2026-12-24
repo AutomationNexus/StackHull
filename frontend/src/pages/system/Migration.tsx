@@ -144,9 +144,11 @@ export function Migration() {
   // by `post` itself.
   const send = async (kind: Ask) => {
     const confirm = PHRASES[kind]
-    // A new run names the report on the screen, so a newer one made meanwhile is never applied unseen. Resume keeps its own.
+    const reportId = fresh ? report?.id : status?.report_id
+    // A new run names the report on the screen, so a newer one made meanwhile is never applied unseen. Resume names the
+    // stopped run's own report: when that run is gone, the server refuses instead of starting another one.
     const body = kind === 'finalize' ? { confirm, move_panel_port: movePort }
-      : kind === 'apply' && fresh && report ? { confirm, report_id: report.id } : { confirm }
+      : kind === 'apply' && reportId ? { confirm, report_id: reportId } : { confirm }
     const out = await post<Schemas['JobAccepted']>(`/api/migrate/${kind}`, body)
     setAsk(null)
     setJob({ id: out.job_id, ended: false })

@@ -36,7 +36,7 @@ export function TakeoverUndo({ app, busy, onJob }: { app: Schemas['AppDetail']; 
           onConfirm={undo} onCancel={() => setAsking(false)}>
           {app.installed && <p><strong>{`This removes ${app.name}.`}</strong> Its config and data are kept.</p>}
           <p>The old route for <code>{t.host}</code> is put back, and the address goes to the old service again.</p>
-          {t.public && <p><strong>The old route has no StackHull login.</strong> Anyone who can reach the address can open the old service again. StackHull asks for your password first.</p>}
+          {t.public && <p><strong>The old route has no StackHull login.</strong> Anyone who can reach the address can open the old service again. StackHull may ask for your password first.</p>}
         </ConfirmDialog>
       )}
     </Panel>

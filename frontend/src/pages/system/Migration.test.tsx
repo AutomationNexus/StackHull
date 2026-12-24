@@ -385,12 +385,12 @@ test('a chosen report that is gone falls back to the newest one', async () => {
   expect(screen.getByText('Network: port 8800 is held')).toBeInTheDocument()
 })
 
-test('Resume keeps its own report and shows no list', async () => {
-  const f = stubFetch(ok({ [STATUS]: res(status({ state: 'stopped' })), [LIST]: res([listed('r1')]), 'POST /api/migrate/apply': res({ job_id: 5 }, 202) }))
+test('Resume names the report of the stopped run, not the newest one, and shows no list', async () => {
+  const f = stubFetch(ok({ [STATUS]: res(status({ state: 'stopped', report_id: 'r0' })), [LIST]: res([listed('r1')]), 'POST /api/migrate/apply': res({ job_id: 5 }, 202) }))
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Resume' }))
   expect(screen.queryByRole('radio')).toBeNull()
   await userEvent.type(screen.getByLabelText(/Type "migrate stackhull"/), 'migrate stackhull')
   await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Resume' }))
-  await waitFor(() => expect(sentBody(f)).toEqual({ confirm: 'migrate stackhull' }))
+  await waitFor(() => expect(sentBody(f)).toEqual({ confirm: 'migrate stackhull', report_id: 'r0' }))
 })

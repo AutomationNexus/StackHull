@@ -38,7 +38,7 @@ export function StalwartExchange({ busy, onJob }: { busy: boolean; onJob: (jobId
       {asking && (
         <ConfirmDialog title="Turn on Exchange?" confirmLabel="Turn on Exchange" onConfirm={turnOn} onCancel={() => setAsking(false)}>
           <p>The Exchange addresses of the mail host become open to the internet. They use the mail passwords, not the StackHull login.</p>
-          <p>Stalwart restarts once, so mail is away for a moment. StackHull asks for your password first.</p>
+          <p>Stalwart restarts once, so mail is away for a moment. StackHull may ask for your password first.</p>
         </ConfirmDialog>
       )}
     </Panel>
