@@ -90,11 +90,11 @@ function DnsForm({ settings, onSaved }: { settings: Settings; onSaved: () => voi
             <Input inputMode="numeric" value={v.ttl} onChange={(e) => form.set('ttl', e.target.value)} />
           </SettingRow>
           <SettingRow label="Mail report address" id="dns-report" {...form.row('report_address')}
-            help="Other mail servers send their DMARC and TLS reports here. Empty: postmaster at your domain.">
+            help="Other mail servers send their DMARC and TLS reports here. It goes into public DNS records, so anyone can read it. Empty: postmaster at your domain.">
             <Input type="email" value={v.report_address} placeholder="postmaster@example.com" onChange={(e) => form.set('report_address', e.target.value)} />
           </SettingRow>
           <SettingRow label="Mail encryption policy (MTA-STS)" id="dns-mta-sts" {...form.row('mta_sts_mode')}
-            help="Testing only reports problems. Enforce makes other servers refuse to deliver without valid encryption, so use it when the reports are clean.">
+            help="Testing only reports problems. Enforce makes other servers refuse to deliver without valid encryption, so use it when the reports are clean. A change redeploys Stalwart while DNS is on.">
             <Select value={v.mta_sts_mode} onChange={(e) => form.set('mta_sts_mode', e.target.value as Values['mta_sts_mode'])}
               options={[{ value: 'testing', label: 'Testing' }, { value: 'enforce', label: 'Enforce' }]} />
           </SettingRow>
@@ -102,7 +102,7 @@ function DnsForm({ settings, onSaved }: { settings: Settings; onSaved: () => voi
             <Toggle checked={v.caa} onChange={(e) => form.set('caa', e.target.checked)} />
           </SettingRow>
           <SettingRow label="TLSA records" id="dns-tlsa" {...form.row('tlsa')}
-            help="Publish the fingerprint of the mail certificate (DANE). Only useful when DNSSEC is active for the domain.">
+            help="Publish the fingerprint of the mail certificate (DANE). Published only while DNSSEC is active for the domain. A wrong fingerprint makes strict mail servers refuse to deliver, and turning DNSSEC off leaves the records published.">
             <Toggle checked={v.tlsa} onChange={(e) => form.set('tlsa', e.target.checked)} />
           </SettingRow>
           <SettingRow label="Most changes in one run" id="dns-write-cap" {...form.row('write_cap')}
