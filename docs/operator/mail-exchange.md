@@ -6,6 +6,8 @@ existing host keeps it **off** after an update until you turn it on.
 
 ## Turn it on or off
 
+In the panel: the **Exchange (ActiveSync)** switch on the Settings tab of the Stalwart app. On the command line:
+
 ```
 hull stalwart exchange status      # on / off / unknown, and whether the role permissions are current
 hull stalwart exchange enable

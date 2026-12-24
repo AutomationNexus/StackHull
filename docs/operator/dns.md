@@ -127,6 +127,8 @@ TTL and MX priority) and the note names the same source, its adopt is queued wit
 "carries a previous owner's note (`<word>`)". It is still a review item; nothing re-stamps it by itself.
 `GET /api/dns/pending` marks these rows with `restamp: true`.
 
+- In the panel, Settings, DNS, Review queue has **Rewrite owner notes** for exactly these rows. It lists the records
+  and asks first, then does what `--apply` below does.
 - `hull dns restamp` lists those queued adopts (count, totals per type, names masked). It writes nothing.
 - `hull dns restamp --apply` prints the count, asks for confirmation (`--yes` skips the question; without a
   terminal `--yes` is required, exit 2; answering no also exits 2) and approves exactly the listed items. It

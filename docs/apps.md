@@ -471,7 +471,8 @@ which app is wired to which, is in [capabilities.md](capabilities.md).
 
 Every app runs in its own compose project. `hull remove <app>` takes the app down and forgets it; its
 config, data and secrets are kept, and it is refused while another app requires it. Once an app is gone for good,
-`hull credentials forget <app>` deletes its stored secrets (a reinstall then starts with new values).
+`hull credentials forget <app>` deletes its stored secrets (a reinstall then starts with new values). The panel has it
+on the Credentials tab of an app that is not installed: **Forget credentials**.
 
 A bundled app's folders are fixed by its manifest: the Folders panel on its Settings tab shows them. What
 can be changed, and how to move a folder, is in [storage.md](storage.md#what-can-be-changed-and-when).
