@@ -11,6 +11,7 @@ import { Toggle } from '../../components/ui/Field'
 import { KeyValue } from '../../components/ui/KeyValue'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
+import { ChosenVersion } from '../../components/updates/ChosenVersion'
 import { NoteText } from '../../components/updates/NoteText'
 
 type Info = Schemas['SelfUpdateOut']
@@ -164,6 +165,7 @@ export function SelfUpdate() {
         <div className="actions row">
           <Button size="sm" busy={checking} disabled={checking || !info} onClick={() => void check()}>Check for updates</Button>
         </div>
+        {info && <ChosenVersion current={info.current} disabled={busy} onInstall={(v) => orProblem(() => start(v))} />}
       </Panel>
       {info && (
         <Panel title="Automatic updates">
