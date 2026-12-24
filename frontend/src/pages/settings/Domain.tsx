@@ -17,6 +17,7 @@ import { Panel } from '../../components/ui/Panel'
 import { SettingsForm } from '../../components/ui/SaveBar'
 import { SettingRow } from '../../components/ui/SettingRow'
 import { useSettingsForm } from '../../hooks/useSettingsForm'
+import { focusAfterRemove } from '../../lib/focusAfterRemove'
 
 type Edge = Schemas['EdgeSettingsResponse']
 
@@ -213,11 +214,15 @@ function EntryPoints({ rows, help, error, changed, locked, onChange }: {
               <Input aria-label={`Port of entry point ${i + 1}`} value={r.port} placeholder="25" inputMode="numeric" disabled={locked} autoComplete="off"
                 onChange={(e) => edit(i, { port: e.target.value })} />
               <Button size="sm" variant="ghost" aria-label={`Remove entry point ${r.name || i + 1}`} disabled={locked}
-                onClick={() => onChange(rows.filter((_, n) => n !== i))}>Remove</Button>
+                onClick={(e) => {
+                  // the rows have no key of their own: the last one's button goes, any other becomes the next row's
+                  if (i === rows.length - 1) focusAfterRemove(e.currentTarget, document.getElementById('add-entry-point'))
+                  onChange(rows.filter((_, n) => n !== i))
+                }}>Remove</Button>
             </li>
           ))}
         </ul>
-        <div className="actions"><Button size="sm" disabled={locked} onClick={() => onChange([...rows, { name: '', port: '' }])}>Add entry point</Button></div>
+        <div className="actions"><Button id="add-entry-point" size="sm" disabled={locked} onClick={() => onChange([...rows, { name: '', port: '' }])}>Add entry point</Button></div>
       </div>
     </SettingRow>
   )

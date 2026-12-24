@@ -254,3 +254,16 @@ test('the edge shows its state on this page, where other messages send people to
   expect(await within(panel).findByText('Stopped')).toBeInTheDocument()
   expect(within(panel).getByRole('button', { name: 'Repair edge' })).toBeEnabled()
 })
+
+test('after Remove the focus stays in the entry point list, and goes to Add when none is left', async () => {
+  open()
+  const remove = (name: string) => screen.findByRole('button', { name: `Remove entry point ${name}` })
+  await userEvent.click(await screen.findByRole('button', { name: 'Add entry point' }))
+  await userEvent.type(screen.getByLabelText('Name of entry point 3'), 'git')
+  await userEvent.click(await remove('smtp'))
+  expect(await remove('imaps')).toHaveFocus()
+  await userEvent.click(await remove('git'))
+  expect(await remove('imaps')).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  expect(screen.getByRole('button', { name: 'Add entry point' })).toHaveFocus()
+})

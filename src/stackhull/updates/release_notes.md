@@ -4,6 +4,12 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.4.2
+
+- Fixed: the keyboard focus stays on the page after a dialog closes, also when the button that opened it is disabled or gone.
+- Fixed: on the Storage page, a category or library name you typed but did not add joins the list when you leave the field, instead of being lost.
+- Fixed: confirming folders in the v1 import keeps the folder settings saved earlier for other folders and apps.
+
 ## 2.4.1
 
 - Fixed: Stalwart (1.x) is no longer restarted at every start of the manager and in every link run, which interrupted mail for a few seconds each time.

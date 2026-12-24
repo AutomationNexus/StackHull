@@ -6,6 +6,14 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-24
+
+### Fixed
+
+- After a dialog closes, the keyboard focus stays on the page when the button that opened it is disabled by the job it started, or goes away with its row. Removing the last TCP entry point in the list no longer loses the focus either.
+- Storage: a category or library name that was typed but not added joins the list when you leave the field, so it is saved with the page instead of being lost without a warning.
+- v1 import: confirming folders in the answers file no longer drops the folder settings saved earlier for other folders and apps. The dry-run now checks an app's own data source in that case too.
+
 ## [2.4.1] - 2026-12-24
 
 ### Fixed
