@@ -1,47 +1,37 @@
-import { useId } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { Input, Select, Toggle } from '../../../components/ui/Field'
+import { SettingRow } from '../../../components/ui/SettingRow'
 import { Field } from './Field'
 import type { Draft, Errors, Extra, Spec } from './model'
 
-function SettingField({ spec, value, errors, onChange }: { spec: Spec; value: string | boolean | null; errors: Errors; onChange: (v: string | boolean | null) => void }) {
-  const id = useId()
-  const at = `settings.${spec.key}`
+function SettingField({ spec, value, error, changed, onChange }: {
+  spec: Spec; value: string | boolean | null; error?: string; changed: boolean; onChange: (v: string | boolean | null) => void
+}) {
   const hint = spec.default === null || spec.default === undefined ? 'no default (not set)' : `default: ${String(spec.default)}`
   const text = typeof value === 'string' ? value : ''
-  const reset = <Button size="sm" variant="ghost" type="button" disabled={value === null} onClick={() => onChange(null)}>{`Reset ${spec.label}`}</Button>
-  if (spec.type === 'bool') {
-    return (
-      <div className="env-setting">
-        <Toggle label={spec.label} checked={value === null ? spec.default === true : value === true} onChange={(e) => onChange(e.target.checked)} />
-        {spec.help && <p className="field-help">{spec.help}</p>}
-        {reset}
-      </div>
-    )
-  }
+  const typed = (v: string) => onChange(v === '' ? null : v) // an empty field is "not set", the same as the default
   return (
-    <div className="env-setting">
-      <Field label={spec.label} errors={errors} at={at} id={id} help={spec.help ? `${spec.help} (${hint})` : hint}>
-        {spec.type === 'enum'
-          ? <Select value={text} onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+    <SettingRow label={spec.label} help={spec.help ? (spec.type === 'bool' ? spec.help : `${spec.help} (${hint})`) : hint}
+      error={error} changed={changed} isDefault={value === null} onReset={() => onChange(null)}>
+      {spec.type === 'bool'
+        ? <Toggle checked={value === null ? spec.default === true : value === true} onChange={(e) => onChange(e.target.checked)} />
+        : spec.type === 'enum'
+          ? <Select value={text} onChange={(e) => typed(e.target.value)}
               options={[{ value: '', label: `(default${spec.default ? `: ${String(spec.default)}` : ''})` }, ...(spec.choices ?? []).map((c) => ({ value: c, label: c }))]} />
           : <Input type={spec.type === 'int' ? 'number' : 'text'} value={text} min={spec.min ?? undefined} max={spec.max ?? undefined}
-              maxLength={spec.type === 'string' ? spec.max_length : undefined} onChange={(e) => onChange(e.target.value)} />}
-      </Field>
-      {reset}
-    </div>
+              maxLength={spec.type === 'string' ? spec.max_length : undefined} onChange={(e) => typed(e.target.value)} />}
+    </SettingRow>
   )
 }
 
-/** The manifest's editable settings, generated from its schema. */
-export function SettingsFields({ specs, draft, errors, onChange }: {
-  specs: Spec[]; draft: Draft; errors: Errors; onChange: (key: string, v: string | boolean | null) => void
+/** The manifest's editable settings, generated from its schema; a value of null is the default. */
+export function SettingsFields({ specs, draft, errors, changed = () => false, onChange }: {
+  specs: Spec[]; draft: Draft; errors: Errors; changed?: (key: string) => boolean; onChange: (key: string, v: string | boolean | null) => void
 }) {
-  return (
-    <div className="env-settings">
-      {specs.map((s) => <SettingField key={s.key} spec={s} value={draft[s.key] ?? null} errors={errors} onChange={(v) => onChange(s.key, v)} />)}
-    </div>
-  )
+  return specs.map((s) => (
+    <SettingField key={s.key} spec={s} value={draft[s.key] ?? null} error={errors[`settings.${s.key}`]?.join(' ')}
+      changed={changed(s.key)} onChange={(v) => onChange(s.key, v)} />
+  ))
 }
 
 /** Free-form extra variables: a secret's value is write-only (shown as dots, replaced by typing a new one). */
@@ -49,7 +39,7 @@ export function ExtraEnvFields({ rows, errors, onChange }: { rows: Extra[]; erro
   const set = (i: number, patch: Partial<Extra>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
   return (
     <div className="env-extra">
-      <h4>Extra environment variables</h4>
+      <h3 className="sub-head">Extra environment variables</h3>
       {(errors.extra_env ?? []).map((m) => <p key={m} role="alert" className="field-error">{m}</p>)}
       {rows.map((r, i) => (
         <div className="row" key={i}>

@@ -1,16 +1,20 @@
 /* Logs: the daemon journal and any installed app's containers in one explorer. One EventSource at a
    time: the stream is keyed by every control that shapes its address, so a change closes the old connection and
    opens a fresh one from an empty log (the same pattern as an app's Logs tab). */
-import { useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react'
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react'
+import { Link } from 'react-router'
 import type { Schemas } from '../api/client'
 import { useApi } from '../api/useApi'
 import { Button } from '../components/ui/Button'
+import { CopyButton } from '../components/ui/CopyButton'
+import { EmptyState } from '../components/ui/EmptyState'
 import { Input, Select } from '../components/ui/Field'
+import { FilterBar } from '../components/ui/FilterBar'
 import { LogView } from '../components/ui/LogView'
 import { PageHeader } from '../components/ui/PageHeader'
-import { Segmented, Toolbar } from '../components/ui/Toolbar'
+import { Segmented } from '../components/ui/Toolbar'
 import { useLogStream, type LogKind } from '../hooks/useLogStream'
-import { downloadLog, utcStamp } from '../lib/download'
+import { downloadLog, logFileText, utcStamp } from '../lib/download'
 import { MAX_LINES, SINCE, TAILS, streamQuery, whyClosed } from '../lib/logs'
 import { ContainerPicker } from './apps/ContainerPicker'
 import { containerKeys } from './apps/containers'
@@ -41,6 +45,9 @@ function Stream({ kind, base, query, label, stem, paused }: {
   const { lines, dropped, ended, problem, reconnecting } = useLogStream(`${base}${query}`, {
     cap: MAX_LINES, paused, kind, probe: () => whyClosed(base),
   })
+  // The text to copy, made at low priority: a busy log must not wait for it on every line.
+  const settled = useDeferredValue(lines)
+  const text = useMemo(() => logFileText(settled), [settled])
   // The name carries the moment of the click, not of the last render: the stream may have been open for hours.
   const download = () => downloadLog(`${stem}-${utcStamp()}.log`, lines)
   return (
@@ -54,7 +61,10 @@ function Stream({ kind, base, query, label, stem, paused }: {
         empty={ended || problem ? 'No output.' : 'Waiting for output...'}
         onDownload={download}
       />
-      {ended && <p role="status">End of log.</p>}
+      <div className="log-foot">
+        {text && <CopyButton text={text} label="Copy the log" />}
+        {ended && <p role="status">End of log.</p>}
+      </div>
     </>
   )
 }
@@ -95,7 +105,7 @@ export function Logs() {
   return (
     <div className="logs-page">
       <PageHeader title="Logs" summary="The daemon journal, or the containers of any installed app." />
-      <Toolbar label="Log controls">
+      <FilterBar label="Log controls">
         <Segmented label="Source" value={source} options={SOURCES} onChange={setSource} />
         {!daemon && installed.length > 0 && app && (
           <>
@@ -116,11 +126,10 @@ export function Logs() {
           <Input type="text" value={draft} maxLength={GREP_MAX} spellCheck={false} autoComplete="off"
             aria-describedby={help} onChange={(e) => setDraft(e.target.value)} onKeyDown={onFilterKey} onBlur={commit} />
         </label>
-        <span className="spacer" />
         <Button size="sm" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
           {paused ? 'Resume' : 'Pause'}
         </Button>
-      </Toolbar>
+      </FilterBar>
       <p className="field-help" id={help}>Plain text, matched after redaction. The filter restarts the stream and is never logged.</p>
       {paused && <p role="status">Paused: new lines are held and shown when you resume.</p>}
 
@@ -131,7 +140,9 @@ export function Logs() {
       {!daemon && list.error && <p role="alert">{list.error}</p>}
       {!daemon && !list.error && list.loading && <p>Loading apps...</p>}
       {!daemon && !list.error && !list.loading && !app && (
-        <p role="status">No app is installed. Install one from the Store to read its logs.</p>
+        <EmptyState title="No app is installed" action={<Link className="btn" to="/store">Open the Store</Link>}>
+          Install one from the Store to read its logs.
+        </EmptyState>
       )}
       {!daemon && app && <AppKeys id={app} onKeys={learn} />}
       {!daemon && app && !keys && <p>Loading containers...</p>}

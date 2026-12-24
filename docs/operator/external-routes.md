@@ -63,9 +63,12 @@ names it.
 hull app takeover-undo <app> [--yes]
 ```
 
+Or in the panel: **Undo takeover** on the app's Actions tab, which also shows until when it is possible.
+
 For 7 days after the install, this removes the app (config and data stay), puts the saved route back and queues the
 edge apply. It refuses when the takeover is older than 7 days, was undone already, when the host is now held by
 another route, app or group name, when the saved route is no longer valid, or when another installed app needs this one.
 It also refuses while an install, an undo or another job of the app is queued or running, and during a migration: an
 undo that waited for an install would remove the app that was just installed. `GET /api/apps/<app>/takeover` gives the
-same reason beforehand.
+same reason beforehand. Over the API, undoing the takeover of a route without the StackHull login (`auth: none`) asks
+for the password again, like creating such a route, because that route is public again afterwards.

@@ -51,6 +51,7 @@ test('a signed-in visitor gets the shell with the nav, and can log out', async (
   const nav = await screen.findByRole('navigation', { name: 'StackHull main' })
   expect(nav).toHaveTextContent('Dashboard')
   expect(nav).toHaveTextContent('Store')
+  await userEvent.click(screen.getByRole('button', { name: 'Account: admin' }))
   await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
   expect(sent(f, 'POST /api/auth/logout')?.headers['X-CSRF-Token']).toBe('tok')
@@ -76,7 +77,7 @@ test('the login page never asks for the attention list', async () => {
   expect(f.mock.calls.some((c) => c[0] === '/api/system/attention')).toBe(false)
 })
 
-test('/attention is a routed page inside the shell and shares the sidebar badge', async () => {
+test('/attention is a routed page inside the shell and shares the count in the menu', async () => {
   document.cookie = 'hull_csrf=tok'
   const f = stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
@@ -109,7 +110,8 @@ test('/network/map renders the Network map page inside the shell', async () => {
     () => expect(screen.getByRole('region', { name: 'Network segmentation' })).toBeInTheDocument(),
     { timeout: 10_000 },
   )
-  expect(screen.getByRole('navigation', { name: 'StackHull main' })).toHaveTextContent('Network map')
+  expect(screen.getByRole('navigation', { name: 'StackHull main' })).toHaveTextContent('Network')
+  expect(screen.getByRole('link', { name: 'Network' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('before setup every route goes to the wizard path', async () => {

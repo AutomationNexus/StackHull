@@ -265,6 +265,7 @@ class TakeoverState(BaseModel):
     taken_at: str | None
     undo_until: str | None  # null too while the app is not installed: the saved route is then kept until restored
     refused_reason: str | None
+    public: bool  # the saved route has no StackHull login, so an undo makes it public again
 
 
 class RemovePreview(BaseModel):
@@ -531,14 +532,19 @@ def takeover_state(app_id: str, rt: Runtime) -> dict[str, Any]:
 
 
 @router.post("/apps/{app_id}/takeover/undo", response_model=JobAccepted, status_code=202)
-def takeover_undo(app_id: str, rt: Runtime, response: Response) -> dict[str, int]:
-    """Queue the undo of an install's external route takeover (within 7 days): remove the app, restore the route."""
+def takeover_undo(app_id: str, rt: Runtime, request: Request, response: Response) -> dict[str, int]:
+    """Queue the undo of an install's external route takeover (within 7 days): remove the app, restore the route.
+
+    A saved route with ``auth: none`` is public again afterwards, so that undo needs a recent re-auth.
+    """
     _not_migrating(rt)
     _manifest(rt, app_id)
     try:
         installed = route_takeover.check_request_undo(rt, app_id)
     except LifecycleError as exc:
         raise ApiError(ErrorCode.CONFLICT, str(exc)) from None
+    if route_takeover.restores_public_route(rt, app_id):  # like creating such a route
+        require_recent_reauth(request)
     return _submit(rt, response, "app.takeover_undo", app_id, installed=installed)
 
 

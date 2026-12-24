@@ -1,6 +1,6 @@
 /** Product mark + name, inline SVG only (the CSP allows no external images). The mark is one flat colour taken from
  *  the accent token, so it follows the theme; the file icons (favicon, PWA icons) carry the same values themselves.
- *  The wordmark carries `.label`: the sidebar's rail hides it visually while the text stays in the accessibility
+ *  The wordmark carries `.label`: the phone's bar hides it visually while the text stays in the accessibility
  *  tree, and the mark stays drawn (components.css). */
 
 // A slab over two chevrons on a 32-unit grid (glyph x 4-28, y 2-30), the same drawing as public/favicon.svg.

@@ -1096,7 +1096,7 @@ def _s5(ctx: _Ctx, s: Section, plan: Plan) -> None:
     except Exception as exc:  # like the v1 file routes: report, never abort the dry-run
         acme, lines = {"error": type(exc).__name__}, []
         warns = [f"v1's ACME settings could not be read ({type(exc).__name__}); after the migration set the "
-                 "challenge and the ACME account email under Networking → Domain & certs"]  # fmt: skip
+                 "challenge and the ACME account email under Settings → Certificates"]  # fmt: skip
     s.data["acme"] = acme
     s.lines += lines
     s.warnings += warns

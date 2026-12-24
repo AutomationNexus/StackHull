@@ -49,7 +49,7 @@ def adopt_extra_networks(env: Env, default: str) -> list[dict[str, Any]]:
                 raise ValueError("gone")
             have[name] = ExtraNetwork(**_extra(name, live)).model_dump(mode="json", exclude_none=True)
         except (ValueError, TypeError):  # pydantic's ValidationError is a ValueError
-            env.ledger.add_checklist(f"network {name}: add it under Networking → Networks & ports → extra networks")
+            env.ledger.add_checklist(f"network {name}: add it under Settings → Networks & ports → extra networks")
     return [have[n] for n in sorted(have)]
 
 

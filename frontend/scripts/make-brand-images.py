@@ -2,8 +2,8 @@
 
 Run from ``frontend/`` after ``npm ci``: ``python scripts/make-brand-images.py``. It needs Pillow and a Chrome or
 Chromium binary (``CHROME=/path/to/chrome`` overrides the search): the page is laid out in headless Chrome with the
-panel's own Inter file (``@fontsource-variable/inter``, the latin slice from ``node_modules``) so the wordmark is
-real Inter, not a system fallback, then screenshotted and re-saved through Pillow, which keeps only the chunks a
+panel's own Archivo file (``@fontsource-variable/archivo``, latin slice from ``node_modules``) so the wordmark is
+real Archivo, not a system fallback, then screenshotted and re-saved through Pillow, which keeps only the chunks a
 decoder needs (no text chunk, timestamp or colour profile).
 
 Outputs:
@@ -32,7 +32,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 FRONTEND = HERE.parent
 DOCS_ASSETS = FRONTEND.parent / "docs" / "assets"
-FONT = FRONTEND / "node_modules" / "@fontsource-variable" / "inter" / "files" / "inter-latin-wght-normal.woff2"
+FONT = FRONTEND / "node_modules" / "@fontsource-variable" / "archivo" / "files" / "archivo-latin-wdth-normal.woff2"
 
 DESCRIPTION = "Install and run self-hosted apps on one Linux host with Docker."
 DARK = {"glyph": "#5fc4d6", "word": "#e5e9f0", "page": "#0b0f17", "muted": "#adb6c4"}
@@ -47,13 +47,13 @@ def _load_shapes():
 
 
 def lockup_svg(width: int, height: int, glyph: str, word: str) -> str:
-    """The lockup (mark, then ``StackHull`` in Inter 700) on a 136 x 32 grid, drawn at ``width`` x ``height``."""
+    """The lockup (mark, then ``StackHull`` in Archivo 700) on a 136 x 32 grid, drawn at ``width`` x ``height``."""
     shapes = _load_shapes()
     paths = "".join(f'<path d="{d}"/>' for d in (shapes.SLAB + shapes.SLOT, *shapes.CHEVRONS))
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 136 32">'
         f'<g fill="{glyph}">{paths}</g>'
-        f'<text x="36" y="22.5" fill="{word}" font-family="\'Inter Variable\'" font-size="17" font-weight="700" '
+        f'<text x="36" y="22.5" fill="{word}" font-family="\'Archivo Variable\'" font-size="17" font-weight="700" '
         f'letter-spacing="-0.2">StackHull</text></svg>'
     )
 
@@ -61,7 +61,8 @@ def lockup_svg(width: int, height: int, glyph: str, word: str) -> str:
 def page(body: str, width: int, height: int, background: str) -> str:
     return (
         "<!doctype html><meta charset=utf-8><style>"
-        f"@font-face{{font-family:'Inter Variable';font-weight:100 900;src:url('{FONT.as_uri()}') format('woff2')}}"
+        f"@font-face{{font-family:'Archivo Variable';font-weight:100 900;font-stretch:62% 125%;"
+        f"src:url('{FONT.as_uri()}') format('woff2')}}"
         f"html,body{{margin:0;width:{width}px;height:{height}px;background:{background};overflow:hidden}}"
         "</style>" + body
     )
@@ -108,7 +109,7 @@ if __name__ == "__main__":
         '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:44px;'
         'width:1280px;height:640px;box-sizing:border-box;padding:0 120px;text-align:center">'
         + lockup_svg(680, 160, DARK["glyph"], DARK["word"])
-        + f'<div style="font:500 30px/1.35 \'Inter Variable\';color:{DARK["muted"]}">{DESCRIPTION}</div></div>'
+        + f'<div style="font:500 30px/1.35 \'Archivo Variable\';color:{DARK["muted"]}">{DESCRIPTION}</div></div>'
     )
     save(shoot(page(card, 1280, 640, DARK["page"]), 1280, 640, transparent=False).convert("RGB"), "social-card.png")
     for name, colours in (("lockup-light.png", LIGHT), ("lockup-dark.png", DARK)):

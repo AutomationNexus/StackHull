@@ -15,7 +15,7 @@ only while it still holds its default, so an operator's choice is never overwrit
 fact (never the address). It is written before the settings are, so a crash in between leaves a
 record that ``undo`` can match. ``undo`` resets exactly the keys that still hold the value this step
 set. Whatever renewal still lacks afterwards (no challenge, no email, DNS-01 without the Cloudflare
-token) is a checklist item pointing at Networking → Domain & certs. A failure here never fails step 4
+token) is a checklist item pointing at Settings → Certificates. A failure here never fails step 4
 (``carry_safely``): the certificate stays imported and a checklist item names what to set.
 """
 
@@ -34,7 +34,7 @@ from stackhull.migrate import v1_acme
 FACT = "cert_settings"
 ACTOR = "system"
 TOKEN_SECRET = "cloudflare.dns_token"  # noqa: S105 - the secret's name, not a value
-WHERE = "Networking → Domain & certs"
+WHERE = "Settings → Certificates"
 NOT_CARRIED = (f"certificates: v1's ACME settings could not be carried; set the challenge and the ACME account "
                f"email under {WHERE}, or the certificate does not renew")  # fmt: skip
 

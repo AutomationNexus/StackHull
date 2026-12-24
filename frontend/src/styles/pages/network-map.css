@@ -4,6 +4,7 @@
    a bare class, so the lists below name `ul` and `li` too. */
 .netmap { min-width: 0; }
 .netmap .alert { margin: 0; }
+.netmap .filterbar { margin-bottom: var(--sp-4); }
 .netmap-asof { display: block; }
 
 .netmap-phase { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-3); }
@@ -12,7 +13,7 @@
 .netmap .job { margin-top: var(--sp-3); }
 
 .content ul.netmap-seg { margin: 0; display: grid; gap: var(--sp-2); }
-.content ul.netmap-seg > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.netmap-seg > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
 .netmap-err { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; color: var(--status-fail-text); font-size: var(--fs-sm); }
 
 .netmap-line { display: block; }
@@ -28,8 +29,8 @@
 .netmap-group + .netmap-group { margin-top: var(--sp-4); }
 .netmap-group > h3 { margin: 0 0 var(--sp-2); color: var(--fg-muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .content ul.netmap-apps { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-3); }
-.content ul.netmap-apps > li.netmap-app { min-width: 0; padding-bottom: var(--sp-3); border-bottom: 1px solid var(--edge); }
-.content ul.netmap-apps > li.netmap-app:last-child { padding-bottom: 0; border-bottom: 0; }
+.netmap-apps > li.netmap-app { min-width: 0; padding-bottom: var(--sp-3); border-bottom: 1px solid var(--edge); }
+.netmap-apps > li.netmap-app:last-child { padding-bottom: 0; border-bottom: 0; }
 .netmap-app p { margin: 0; }
 .netmap-app-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-weight: var(--fw-medium); }
 .netmap-also { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-sm); }
@@ -37,7 +38,4 @@
 .netmap-ports summary { cursor: pointer; }
 .content ul.netmap-portlist { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 
-.netmap-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); margin: 0; }
-.netmap-facts dt { color: var(--fg-muted); }
-.netmap-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .netmap-foot { margin: var(--sp-3) 0 0; }

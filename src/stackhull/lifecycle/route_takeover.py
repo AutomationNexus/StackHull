@@ -237,13 +237,14 @@ def undo_state(rt: Any, app_id: str) -> dict[str, Any]:
     does not expire.
     """
     out: dict[str, Any] = {"app": app_id, "available": False, "host": None, "taken_at": None, "undo_until": None,
-                           "refused_reason": None}  # fmt: skip
+                           "refused_reason": None, "public": False}  # fmt: skip
     row, installed = open_takeover(rt, app_id), records.installed_apps(rt.db)
     if row is None or (app_id in installed and row["taken_at"] < _cutoff()):
         return out
     why = _refusal(rt, app_id, row, installed)
     until = datetime.fromisoformat(row["taken_at"]) + timedelta(days=KEEP_DAYS)
     return {**out, "available": why is None, "host": row["host"], "taken_at": row["taken_at"], "refused_reason": why,
+            "public": _saved(row).auth != "sso",
             "undo_until": until.isoformat().replace("+00:00", "Z") if app_id in installed else None}  # fmt: skip
 
 
@@ -266,6 +267,12 @@ def check_request_undo(rt: Any, app_id: str) -> bool:
     if why := _refusal(rt, app_id, _undoable(rt, app_id), installed):
         raise LifecycleError(why)
     return app_id in installed
+
+
+def restores_public_route(rt: Any, app_id: str) -> bool:
+    """Return whether an undo of ``app_id`` brings back a route served without the StackHull login."""
+    row = open_takeover(rt, app_id)
+    return row is not None and _saved(row).auth != "sso"
 
 
 def check_undo(rt: Any, app_id: str) -> Any:

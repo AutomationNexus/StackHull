@@ -812,6 +812,8 @@ export interface paths {
         /**
          * Takeover Undo
          * @description Queue the undo of an install's external route takeover (within 7 days): remove the app, restore the route.
+         *
+         *     A saved route with ``auth: none`` is public again afterwards, so that undo needs a recent re-auth.
          */
         post: operations["takeover_undo_api_apps__app_id__takeover_undo_post"];
         delete?: never;
@@ -3799,7 +3801,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange Set
-         * @description Queue ``stalwart.exchange`` (no re-auth: it only turns a service on or off, like ``PUT .../options``).
+         * @description Queue ``stalwart.exchange``; turning it on opens public addresses, so that needs a recent re-auth.
          */
         post: operations["exchange_set_api_stalwart_exchange_post"];
         delete?: never;
@@ -11146,6 +11148,8 @@ export interface components {
             available: boolean;
             /** Host */
             host: string | null;
+            /** Public */
+            public: boolean;
             /** Refused Reason */
             refused_reason: string | null;
             /** Taken At */

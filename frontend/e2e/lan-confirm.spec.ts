@@ -48,7 +48,7 @@ test('a LAN subnet that holds the hull network asks first, is axe-clean in both 
   })
 
   await page.goto('/settings/vpn')
-  await expect(page.getByRole('heading', { name: 'Shared VPN' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Shared VPN', exact: true })).toBeVisible()
   await page.getByLabel('LAN subnets').fill(SUBNET)
   await page.getByRole('button', { name: 'Save tunnel' }).click()
 

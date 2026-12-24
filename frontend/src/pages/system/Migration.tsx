@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { JobView } from '../../components/JobView'
-import { PhraseDialog } from '../../components/PhraseDialog'
+import { Alert } from '../../components/ui/Alert'
 import { Badge, type Tone } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { EmptyState } from '../../components/ui/EmptyState'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
+import { Table, type Column } from '../../components/ui/Table'
 import { ReportView } from './MigrationReport'
+import { ReportList, type ReportRow } from './ReportList'
 
 type Status = Schemas['MigrationStatus']
 type Report = Schemas['DryRunReportOut']
@@ -21,21 +25,22 @@ const PHRASES: Record<Ask, string> = { apply: 'migrate stackhull', rollback: 'ro
 const TITLES: Record<Ask, string> = { apply: 'Apply the migration', rollback: 'Roll back the migration', finalize: 'Finalize the migration' }
 const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '')
 const TONES: Record<string, Tone> = { none: 'info', running: 'accent', stopped: 'warn', applied: 'ok', finalized: 'ok', rolled_back: 'warn' }
+const withError = (r: Row) => `${text(r.state)}${r.error ? ` (${text(r.error)})` : ''}`
+const APPS: Column<Row>[] = [
+  { key: 'app_id', label: 'App', render: (a) => text(a.app_id) },
+  { key: 'state', label: 'State', render: withError },
+]
+
 /** The step list and the per-app table, straight from `status`. */
 function Progress({ status }: { status: Status }) {
   return (
     <Panel title="Progress">
       <ol aria-label="Steps" className="checks mig-steps">
         {(status.steps as Row[]).map((s) => (
-          <li key={text(s.id)} data-status={text(s.state)}>{`${text(s.title)}: ${text(s.state)}${s.error ? ` (${text(s.error)})` : ''}`}</li>
+          <li key={text(s.id)} data-status={text(s.state)}>{`${text(s.title)}: ${withError(s)}`}</li>
         ))}
       </ol>
-      <div className="table-wrap" tabIndex={0} role="region" aria-label="Imported apps"><table aria-label="Apps" className="table">
-        <thead><tr><th scope="col">App</th><th scope="col">State</th></tr></thead>
-        <tbody>
-          {(status.apps as Row[]).map((a) => <tr key={text(a.app_id)}><td>{text(a.app_id)}</td><td>{`${text(a.state)}${a.error ? ` (${text(a.error)})` : ''}`}</td></tr>)}
-        </tbody>
-      </table></div>
+      <Table caption="Apps" columns={APPS} rows={status.apps as Row[]} rowKey={(a) => text(a.app_id)} />
     </Panel>
   )
 }
@@ -93,11 +98,24 @@ export function Migration() {
   const [retired, setRetired] = useState(false) // no run here, but a finished migration's leftover state dir exists
   const probed = useRef(false)
   const [report, setReport] = useState<Report | null>(null)
+  const [rows, setRows] = useState<ReportRow[]>([])
+  const picked = useRef<string | null>(null) // the report chosen from the list; null follows the newest one
   const [ask, setAsk] = useState<Ask | null>(null)
   const [movePort, setMovePort] = useState(false)
   const [now, setNow] = useState(() => Date.now()) // the report age is judged against this, ticking each minute
   const [job, setJob] = useState<{ id: number; ended: boolean } | null>(null)
-  const load = useCallback(async () => {
+  const showReport = useCallback(async () => {
+    const want = picked.current
+    let got = await api<Report>(`/api/migrate/dry-run/${want ?? 'latest'}`).catch(() => null) // 404: no report yet
+    if (picked.current !== want) return // another one was chosen meanwhile
+    if (want !== null && got === null) { // the chosen one is gone: back to the newest
+      picked.current = null
+      got = await api<Report>('/api/migrate/dry-run/latest').catch(() => null)
+      if (picked.current !== null) return
+    }
+    setReport(got)
+  }, [])
+  const load = useCallback(async (withList = true) => {
     setNow(Date.now())
     const st = await api<Status>('/api/migrate/status')
     if (st.state === 'none' && !probed.current) {
@@ -106,33 +124,50 @@ export function Migration() {
       setRetired(found?.retired === true)
     }
     setStatus(st)
-    setReport(await api<Report>('/api/migrate/dry-run/latest').catch(() => null)) // 404: no report yet
-  }, [])
+    // Without the list the page works as before, with the newest report. The busy poll leaves it out.
+    if (withList) setRows(await api<ReportRow[]>('/api/migrate/dry-run').catch(() => []))
+    await showReport()
+  }, [showReport])
   useEffect(() => {
-    void runRef.current(load)
+    void runRef.current(() => load())
     const t = setInterval(() => setNow(Date.now()), 60_000)
     return () => clearInterval(t)
   }, [load])
   const busy = (job !== null && !job.ended) || status?.state === 'running'
   useEffect(() => {
     if (!busy) return
-    const t = setInterval(() => void load().catch(() => undefined), POLL_MS)
+    const t = setInterval(() => void load(false).catch(() => undefined), POLL_MS)
     return () => clearInterval(t)
   }, [busy, load])
 
-  // A phrase or 409 failure throws into the dialog, which shows it; a re-auth is asked by `post` itself.
-  const send = async (kind: Ask, confirm: string) => {
-    const body = kind === 'finalize' ? { confirm, move_panel_port: movePort } : { confirm }
+  // The dialog lets only the exact phrase through; a 409 failure throws into it, which shows it. A re-auth is asked
+  // by `post` itself.
+  const send = async (kind: Ask) => {
+    const confirm = PHRASES[kind]
+    const reportId = fresh ? report?.id : status?.report_id
+    // A new run names the report on the screen, so a newer one made meanwhile is never applied unseen. Resume names the
+    // stopped run's own report: when that run is gone, the server refuses instead of starting another one.
+    const body = kind === 'finalize' ? { confirm, move_panel_port: movePort }
+      : kind === 'apply' && reportId ? { confirm, report_id: reportId } : { confirm }
     const out = await post<Schemas['JobAccepted']>(`/api/migrate/${kind}`, body)
     setAsk(null)
     setJob({ id: out.job_id, ended: false })
   }
-  const dryRun = () => run(async () => setJob({ id: (await post<Schemas['JobAccepted']>('/api/migrate/dry-run')).job_id, ended: false }))
+  const dryRun = () => run(async () => {
+    const { job_id } = await post<Schemas['JobAccepted']>('/api/migrate/dry-run')
+    picked.current = null // its report is the one to look at next
+    setJob({ id: job_id, ended: false })
+  })
+  const pick = (id: string) => {
+    picked.current = id
+    void run(showReport)
+  }
   const state = status?.state ?? 'none'
   const stale = !!report && now - new Date(report.generated_at).getTime() > STALE_MS
   const fresh = state === 'none' || state === 'rolled_back'
   const used = !!report && state !== 'none' && status?.report_id === report.id // a report starts one run
-  const canApply = !!report && report.blockers.length === 0 && !stale && !used && !busy
+  const refused = rows.some((r) => r.id === report?.id && !r.can_apply)
+  const canApply = !!report && report.blockers.length === 0 && !stale && !used && !busy && !refused
   const label = ask === 'apply' && state === 'stopped' ? 'Resume' : ask === 'apply' ? 'Apply' : ask === 'rollback' ? 'Roll back' : 'Finalize'
   if (retired && status?.state === 'none') {
     return (
@@ -151,12 +186,15 @@ export function Migration() {
     <div className="migration">
       <PageHeader title="v1 import" summary={status ? `Import state: ${state}` : undefined}
         actions={status ? <Badge tone={TONES[state] ?? 'info'} dot>{state.replace('_', ' ')}</Badge> : undefined} />
-      {error && <p role="alert">{error}</p>}
+      {error && <Alert tone="fail">{error}</Alert>}
       {state === 'applied' && status?.window && <WindowBanner w={status.window} />}
       {status && state !== 'none' && <Progress status={status} />}
-      {job && <JobView key={job.id} jobId={job.id} onEnd={() => { setJob({ id: job.id, ended: true }); void run(load) }} />}
+      {job && <JobView key={job.id} jobId={job.id} onEnd={() => { setJob({ id: job.id, ended: true }); void run(() => load()) }} />}
+      {fresh && rows.length > 0 && <ReportList rows={rows} value={report?.id ?? null} disabled={busy} onPick={pick} />}
       {fresh && report && <ReportView report={report} stale={stale} used={used} />}
-      {fresh && !report && status && <p className="muted">No dry-run report yet.</p>}
+      {fresh && !report && status && (
+        <EmptyState title="No dry-run report yet">Run a dry-run first: it only reads, and shows what an import would do.</EmptyState>
+      )}
       <div className="actions row">
         {fresh && <Button disabled={busy} onClick={() => void dryRun()}>Run dry-run</Button>}
         {fresh && <Button variant="primary" disabled={!canApply} onClick={() => setAsk('apply')}>Apply</Button>}
@@ -167,7 +205,7 @@ export function Migration() {
       {state === 'applied' && status?.kept_data && <KeptData kept={status.kept_data as Kept} />}
       {(state === 'finalized' || state === 'rolled_back') && status && <Summary status={status} />}
       {ask && status && (
-        <PhraseDialog title={TITLES[ask]} phrase={PHRASES[ask]} confirmLabel={label} onSubmit={(p) => send(ask, p)} onCancel={() => setAsk(null)}>
+        <ConfirmDialog title={TITLES[ask]} phrase={PHRASES[ask]} confirmLabel={label} onConfirm={() => send(ask)} onCancel={() => setAsk(null)}>
           {ask === 'apply' && (
             <>
               <p>Typing the phrase confirms you did these first (the manager cannot check them):</p>
@@ -182,7 +220,7 @@ export function Migration() {
               <p>The manager must be restarted for a port change to take effect.</p>
             </>
           )}
-        </PhraseDialog>
+        </ConfirmDialog>
       )}
     </div>
   )

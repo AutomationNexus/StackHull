@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Schemas } from '../../api/client'
@@ -87,6 +87,20 @@ test('no_vantage reads as not confirmed and Mark all confirmed ticks every open 
   expect(screen.queryByRole('button', { name: 'Mark all confirmed' })).toBeNull()
 })
 
+test('with nothing left open the panel is gone; the full list still has every row and its Untick', async () => {
+  const f = stubFetch({ 'GET /api/system/forwards': res({ forwards: [
+    row({ id: 'a:80/tcp', app: 'a', port: 80, state: 'done', open: false }),
+    row({ id: 'b:443/tcp', app: 'b', state: 'verified', open: false, label: 'verified from outside' }),
+  ] }) })
+  const { container, rerender } = render(<ForwardsPanel />)
+  await waitFor(() => expect(f).toHaveBeenCalled())
+  await act(async () => undefined)
+  expect(container).toBeEmptyDOMElement()
+  rerender(<ForwardsPanel all />)
+  expect(screen.getByRole('group', { name: 'All port forwards' })).toHaveTextContent('b 443/tcp: verified from outside')
+  expect(screen.getByRole('button', { name: 'Untick a 80/tcp' })).toBeInTheDocument()
+})
+
 type Cell = Schemas['CellOut']
 const cell = (family: 'v4' | 'v6', vantage: 'tunnel' | 'hairpin', state: Cell['state'], reason?: string): Cell => ({
   cell: `${family}_${vantage}` as Cell['cell'], family, vantage, state, reason,
@@ -103,7 +117,7 @@ test('matrix: all four cells verified, with the vantage in the word', async () =
       ])],
     }),
   })
-  render(<ForwardsPanel />)
+  render(<ForwardsPanel all />)
   const group = await screen.findByRole('group', { name: 'a 853/udp probe results' })
   expect(group.querySelectorAll('.fwd-cell')).toHaveLength(4)
   expect(screen.getAllByText('verified (outside)')).toHaveLength(2)
@@ -126,7 +140,7 @@ test('matrix: mixed states with reasons in the title', async () => {
       ])],
     }),
   })
-  render(<ForwardsPanel />)
+  render(<ForwardsPanel all />)
   const noV = await screen.findByRole('img', { name: 'a 853/udp IPv6, VPN on: no vantage, no tunnel' })
   expect(noV).toHaveAttribute('title', 'no tunnel')
   expect(screen.getByRole('img', { name: /IPv4, VPN off: inconclusive, no arrival/ })).toHaveAttribute('title', 'no arrival')
@@ -165,8 +179,8 @@ test('matrix a11y: every cell has a label naming app, family, vantage and state;
   stubFetch({
     'GET /api/system/forwards': res({ forwards: [verifiedRow([cell('v4', 'tunnel', 'failed', 'no_arrival')])] }),
   })
-  const { container } = render(<ForwardsPanel />)
-  await screen.findByRole('group')
+  const { container } = render(<ForwardsPanel all />)
+  await screen.findByRole('group', { name: 'a 853/udp probe results' })
   const imgs = screen.getAllByRole('img')
   expect(imgs).toHaveLength(4)
   for (const i of imgs) expect(i.getAttribute('aria-label')).toMatch(/^a 853\/udp IPv[46], VPN o(n|ff): /)

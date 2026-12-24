@@ -3,7 +3,8 @@ import { expect, test } from './fixtures'
 import { THEMES, WIDTHS, axe, cases, expectNoFailures, hoverContrast, invariants, setTheme, settle } from './visual-helpers'
 
 // The states the ROUTES table in visual.spec.ts does not open by itself: pinned list answers, dialogs,
-// grandfathered ports, a job view, and the two longest cases (the app tabs and the attention panel).
+// grandfathered ports, a job view, and the longest case (the app tabs). The dashboard's states are in
+// visual-dashboard.spec.ts.
 // Same checks per case as every other visual case (see visual-helpers.ts).
 
 const APP = 'sonarr' // a seeded app with links, credentials and settings
@@ -71,67 +72,10 @@ test('@fake-only visual: the network map retry dialog', async ({ page }, info) =
   expectNoFailures(failures)
 })
 
-// the stack states the routes above do not open by themselves: the dashboard's "By stack" view and the
-// Store's "Install stack" dialog (a native modal over the page).
-test('@fake-only visual: dashboard by stack', async ({ page }, info) => {
-  test.setTimeout(120_000) // six axe scans per case at all three widths
-  await page.goto('/')
-  await settle(page)
-  await page.getByRole('button', { name: 'By stack' }).click()
-  await expect(page.getByRole('list', { name: 'Stacks' })).toBeVisible()
-  expectNoFailures(await cases(page, info, 'dashboard-by-stack'))
-})
-
-// the seeded daemon always has an urgent row, so the quiet panel and its loading
-// state never render in the cases above. Here the answer is held back, then released as a quiet host that has notes
-// (the longest quiet head: the line plus the "N notes" link). The panel, and the block under it, must not move
-// between loading and loaded at any width; the quiet head must not clip its text or fail axe either.
-test('@fake-only visual: the attention panel holds its height from loading to a quiet answer', async ({ page }, info) => {
-  test.setTimeout(120_000) // three widths, six axe scans plus the light quiet scan
-  const note = (n: number) => ({
-    id: `net.segment:${n}`, kind: 'net.segment', severity: 'info', title: `Note ${n}`, detail: 'For your information.',
-    app_id: null, since: null, action: null,
-  })
-  const quiet = { generated_at: new Date().toISOString(), counts: { critical: 0, warning: 0, info: 3 }, items: [note(1), note(2), note(3)] }
-  let gate: Promise<void> = Promise.resolve()
-  await page.route('**/api/system/attention', async (route) => {
-    await gate
-    await route.fulfill({ json: quiet })
-  })
-  const panel = page.locator('.attention-panel')
-  const measure = () => panel.evaluate((el) => ({
-    height: el.getBoundingClientRect().height,
-    below: el.nextElementSibling?.getBoundingClientRect().top ?? -1,
-  }))
-  const failures: string[] = []
-  for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: 900 })
-    let release = () => {}
-    gate = new Promise<void>((resolve) => { release = resolve })
-    await page.goto('/')
-    await expect(panel).toHaveAttribute('data-state', 'loading')
-    const before = await measure()
-    release()
-    await expect(panel).toHaveAttribute('data-state', 'quiet')
-    await expect(panel.getByRole('link', { name: '3 notes' })).toBeVisible()
-    const after = await measure()
-    const tag = `attention panel ${width}px`
-    if (before.height !== after.height) failures.push(`${tag}: panel height ${before.height} loading -> ${after.height} quiet`)
-    if (before.below !== after.below) failures.push(`${tag}: the block under the panel moved ${before.below} -> ${after.below}`)
-    failures.push(...(await invariants(page, width)).map((f) => `${tag} quiet: ${f}`))
-    await info.attach(`attention-quiet-${width}.png`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
-    failures.push(...(await axe(page)).map((f) => `${tag} quiet: ${f}`))
-  }
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await setTheme(page, 'light')
-  failures.push(...(await axe(page)).map((f) => `attention panel light quiet: ${f}`))
-  expectNoFailures(failures)
-})
-
-// The longest rail badge. The seeded count is 2, one digit; here the answer has 120 urgent items, so the
-// badge reads "99+" on the 56 px rail. It must stay inside the rail (nothing clipped), and axe must pass with it,
-// in both themes, at 1024 px.
-test('@fake-only visual: the rail badge with a count of 99+', async ({ page }, info) => {
+// The longest count. The seeded count is 2, one digit; here the answer has 120 urgent items, so the badge reads "99+"
+// where the menu is tightest, at 1024 px. It must stay inside the bar (nothing clipped), and axe must pass with it,
+// in both themes.
+test('@fake-only visual: the menu with a count of 99+', async ({ page }, info) => {
   test.setTimeout(120_000) // two axe scans at 1024 plus the invariants
   const items = Array.from({ length: 120 }, (_, i) => ({
     id: `job.failed:${i}`, kind: 'job.failed', severity: 'warning', title: `Item ${i + 1}`, detail: 'Needs a look.',
@@ -142,24 +86,79 @@ test('@fake-only visual: the rail badge with a count of 99+', async ({ page }, i
   await page.setViewportSize({ width: 1024, height: 900 })
   await page.goto('/')
   await settle(page)
-  const badge = page.locator('.sidenav .nav-badge')
+  const badge = page.locator('.deck > .mainmenu .nav-badge')
   await expect(badge).toHaveText('99+')
   await expect(page.getByRole('link', { name: 'Needs attention, 99+ need attention' })).toBeVisible()
   const failures: string[] = []
   for (const theme of THEMES) {
     await setTheme(page, theme)
-    const [pill, rail] = await Promise.all([badge.boundingBox(), page.locator('.sidenav').boundingBox()])
-    if (!pill || !rail) throw new Error('the rail badge or the rail has no box')
-    if (pill.x < rail.x || pill.x + pill.width > rail.x + rail.width) {
-      failures.push(`${theme}: the badge (${pill.x}..${pill.x + pill.width}) leaves the rail (${rail.x}..${rail.x + rail.width})`)
+    const [pill, bar] = await Promise.all([badge.boundingBox(), page.locator('.deck').boundingBox()])
+    if (!pill || !bar) throw new Error('the badge or the bar has no box')
+    if (pill.x < bar.x || pill.x + pill.width > bar.x + bar.width || pill.y < bar.y) {
+      failures.push(`${theme}: the badge (${pill.x}..${pill.x + pill.width}, top ${pill.y}) leaves the bar (${bar.x}..${bar.x + bar.width}, top ${bar.y})`)
     }
     failures.push(...(await invariants(page, 1024)).map((f) => `99+ ${theme}: ${f}`))
     failures.push(...(await axe(page)).map((f) => `99+ ${theme}: ${f}`))
-    await info.attach(`rail-badge-99-${theme}.png`, { body: await page.locator('.sidenav').screenshot(), contentType: 'image/png' })
+    await info.attach(`menu-badge-99-${theme}.png`, { body: await page.locator('.deck').screenshot(), contentType: 'image/png' })
   }
   expectNoFailures(failures)
 })
 
+// What the routes do not open: the drawer, the account menu, the Colours dialog and the results of the settings search.
+test('@fake-only visual: the shell opened up', async ({ page }, info) => {
+  test.setTimeout(240_000) // two axe scans for each of four states
+  const failures: string[] = []
+  const scan = async (name: string, width: number) => {
+    await page.mouse.move(0, 0)
+    const scroll = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+    if (scroll[0] > scroll[1]) failures.push(`${name}: scrolls sideways (${scroll.join(' > ')})`)
+    await info.attach(`${name}-${width}.png`, { body: await page.screenshot(), contentType: 'image/png' })
+    failures.push(...(await axe(page)).map((f) => `${name} ${width}: ${f}`))
+  }
+  await page.goto('/settings')
+  await settle(page)
+  for (const theme of THEMES) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await setTheme(page, theme)
+      if (width === 390) {
+        await page.getByRole('button', { name: /^Menu/ }).click()
+        await scan(`drawer-${theme}`, width)
+        await page.keyboard.press('Escape')
+      }
+      await page.getByRole('button', { name: /^Account: / }).click()
+      await scan(`account-${theme}`, width)
+      await page.getByRole('button', { name: 'Colours' }).click()
+      await expect(page.getByRole('dialog', { name: 'Colours' })).toBeVisible()
+      await scan(`colours-${theme}`, width)
+      await page.getByRole('button', { name: 'Done' }).click()
+      await page.getByRole('searchbox', { name: 'Search settings' }).fill('port')
+      await expect(page.getByRole('region', { name: 'Search results' }).getByRole('link').first()).toBeVisible()
+      await scan(`settings-search-${theme}`, width)
+      await page.getByRole('searchbox', { name: 'Search settings' }).fill('')
+    }
+  }
+  expectNoFailures(failures)
+})
+
+test('@fake-only visual: the page band is painted in every palette', async ({ page }) => {
+  await page.goto('/settings')
+  await settle(page)
+  const ids = await page.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+    .flatMap((r) => /data-pal="?(\w+)/.exec((r as CSSStyleRule).selectorText ?? '')?.[1] ?? []))
+  const palettes = ['', ...new Set(ids)]
+  expect(palettes).toHaveLength(9)
+  // White text sits on this band in both themes. A background the browser drops leaves it on the page colour, and
+  // no unit test sees that: jsdom does not resolve the custom properties.
+  const dropped = await page.evaluate(([pals, themes]) => pals.flatMap((pal) => themes.flatMap((theme) => {
+    Object.assign(document.documentElement.dataset, { pal, theme })
+    const { backgroundColor, backgroundImage } = getComputedStyle(document.querySelector('.page-header')!)
+    return backgroundColor !== 'rgba(0, 0, 0, 0)' && backgroundImage.includes('linear-gradient') ? [] : [`${pal} ${theme}`]
+  })), [palettes, [...THEMES]] as const)
+  expect(dropped).toEqual([])
+})
+
+// the Store's "Install stack" dialog (a native modal over the page).
 test('@fake-only visual: store install stack dialog', async ({ page }, info) => {
   test.setTimeout(120_000) // six axe scans per case at all three widths
   await page.goto('/store')
@@ -314,6 +313,23 @@ test('@fake-only visual: the installed list marks an app with legacy ports', asy
   await settle(page)
   await expect(page.getByRole('note', { name: 'Legacy ports open: Sonarr' })).toBeVisible()
   expectNoFailures(await cases(page, info, 'apps-legacy-badge'))
+})
+
+test('@fake-only visual: installed apps with a selection: the bulk bar', async ({ page }, info) => {
+  test.setTimeout(120_000) // six axe scans per case at all three widths
+  await page.goto('/apps')
+  await page.getByRole('checkbox', { name: 'Select Sonarr' }).check()
+  await expect(page.getByRole('region', { name: 'Selected apps' })).toBeVisible()
+  expectNoFailures(await cases(page, info, 'apps-selected'))
+})
+
+test('@fake-only visual: app settings with an unsaved change: the save bar', async ({ page }, info) => {
+  test.setTimeout(120_000) // six axe scans per case at all three widths
+  await page.goto(`/apps/${APP}`)
+  await page.getByRole('tab', { name: 'Settings' }).click()
+  await page.getByLabel('Extra networks').fill('media')
+  await expect(page.getByRole('group', { name: 'Unsaved changes' })).toBeVisible()
+  expectNoFailures(await cases(page, info, 'app-settings-unsaved'))
 })
 
 // a job view is the second host of the one log pane; axe and the width invariants must

@@ -1,0 +1,60 @@
+/* What each bundled app does, in one short line, for the Store card and the install dialog. The API sends no
+   description, so the words live here; an app from a pack or a custom app has no line and shows none.
+   `appLines.test.ts` fails when a bundled app has no line, or a line is left for an app that is gone. */
+const LINES: Record<string, string> = {
+  adguard: 'Blocks ads and trackers for your whole network',
+  alloy: 'Sends the logs of your apps to Loki',
+  audiobookshelf: 'Audiobooks and podcasts, with a player',
+  autobrr: 'Grabs new releases as soon as they are announced',
+  bazarr: 'Finds subtitles for your films and series',
+  'better-ccflare': 'Shares the load over your Claude and Codex accounts',
+  betterdesk: 'Remote desktop server for RustDesk, with a web console',
+  byparr: 'Gets past browser checks on trackers',
+  chrome: 'A Chrome browser that runs on this host',
+  cleanuparr: 'Removes stalled, failed and blocked downloads',
+  'code-server': 'A code editor in your browser',
+  cortendesk: 'Remote desktop server for RustDesk, with a web console',
+  crossseed: 'Finds more trackers for files you already share',
+  firefox: 'A Firefox browser that runs on this host',
+  flaresolverr: 'Gets past browser checks on trackers',
+  grafana: 'Dashboards and alerts for your metrics and logs',
+  heimdall: 'A simple start page with links to your apps',
+  homepage: 'A start page with live figures from your apps',
+  immich: 'Photo and video library for your phone and computer',
+  jackett: 'Connects your apps to many indexers',
+  jellyfin: 'Stream your films, series and music',
+  lidarr: 'Finds and sorts your music',
+  loki: 'Stores the logs of your apps',
+  maintainerr: 'Clears out media nobody watches, by your rules',
+  ntfy: 'Sends notifications to your phone',
+  paperless: 'Scans, sorts and searches your documents',
+  plex: 'Stream your library to any device',
+  portainer: 'Manage the containers on this host',
+  profilarr: 'Quality profiles for Radarr and Sonarr',
+  prometheus: 'Collects figures from your apps',
+  prowlarr: 'One place for the indexers of your apps',
+  qbittorrent: 'Download with torrents',
+  radarr: 'Finds and sorts your films',
+  rustdesk: 'Remote desktop server for RustDesk',
+  sabnzbd: 'Download from Usenet',
+  seerr: 'Lets people ask for films and series',
+  sftpgo: 'Share files over SFTP, WebDAV and the web',
+  snappymail: 'Read your mail in the browser',
+  sonarr: 'Finds and sorts your series',
+  stalwart: 'Your own mail server',
+  stash: 'Sorts and plays your private video collection',
+  tautulli: 'See what is played on Plex',
+  threadfin: 'Brings live TV lists to Plex and Jellyfin',
+  trawl: 'Gets past browser checks on trackers',
+  'uptime-kuma': 'Checks that your apps answer',
+  vaultwarden: 'Keeps your passwords in your own vault',
+  'wg-easy': 'A WireGuard VPN server with a web page',
+  whisparr: 'Finds and sorts adult films',
+  wizarr: 'Invite people to your media server',
+}
+
+/** The one-line description of a bundled app; nothing for an app this build does not know. */
+export const appLine = (id: string): string | undefined => (Object.hasOwn(LINES, id) ? LINES[id] : undefined)
+
+/** The apps that have a line. */
+export const describedApps = (): string[] => Object.keys(LINES)

@@ -1,29 +1,47 @@
-import { useState } from 'react'
-import { api, ApiError } from '../../api/client'
-import { useAction } from '../../api/useAction'
+import { useId, useState } from 'react'
+import { api, describeError } from '../../api/client'
 import { useApi } from '../../api/useApi'
 import { fieldErrors } from '../updates/digest'
 import { Button } from '../ui/Button'
-import { Field, Input, Select } from '../ui/Field'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { EmptyState } from '../ui/EmptyState'
+import { Field, Input, Select, Toggle } from '../ui/Field'
 import { Panel } from '../ui/Panel'
+import { modalProps, useModal } from '../useModal'
 import type { Manual } from './types'
 import { fromSuffix } from './v6'
 
-const KINDS = ['host', 'cname', 'txt', 'mx', 'srv', 'caa'].map((k) => ({ value: k, label: k }))
+const KINDS = [
+  { value: 'host', label: 'Host (A and AAAA)' }, { value: 'cname', label: 'CNAME (another name)' }, { value: 'txt', label: 'TXT (text)' },
+  { value: 'mx', label: 'MX (mail server)' }, { value: 'srv', label: 'SRV (service)' }, { value: 'caa', label: 'CAA (certificate authority)' },
+]
+/** What goes in Value, per kind, in the form the API reads. */
+const VALUE_HELP: Record<string, string> = {
+  cname: 'The name it points to, such as nas.example.com',
+  txt: 'The text of the record',
+  mx: 'The mail server, such as mail.example.com',
+  srv: 'Weight, port and target: 5 5223 chat.example.com',
+  caa: 'Flags, tag and value: 0 issue "letsencrypt.org"',
+}
+const hasPriority = (kind: string) => kind === 'mx' || kind === 'srv'
 const V4 = [{ value: 'none', label: 'none' }, { value: 'nat', label: 'NAT (public IPv4)' }, { value: 'fixed', label: 'fixed address' }]
 
 /** Manual rows: list, add, edit, remove. A row is a desired record set; the next run plans it (still in review). */
 export function ManualEditor({ hostV6, onChanged }: { hostV6: string | null; onChanged: () => void }) {
   const list = useApi<Manual[]>('/api/dns/manual')
   const [editing, setEditing] = useState<Manual | 'new' | null>(null)
-  const { error, run } = useAction()
+  const [removing, setRemoving] = useState<Manual | null>(null)
   const reload = () => { list.reload(); onChanged() }
-  const remove = (r: Manual) => run(async () => { await api(`/api/dns/manual/${r.id}`, { method: 'DELETE' }); reload() })
+  const remove = async (r: Manual) => {
+    await api(`/api/dns/manual/${r.id}`, { method: 'DELETE' })
+    setRemoving(null)
+    reload()
+  }
   return (
     <Panel title="Manual records" loading={!list.data && !list.error}
-      actions={editing === null && <Button size="sm" onClick={() => setEditing('new')}>Add manual record</Button>}>
-      {(list.error ?? error) && <p role="alert">{list.error ?? error}</p>}
-      {list.data?.length === 0 && <p className="muted">No manual records.</p>}
+      actions={<Button size="sm" onClick={() => setEditing('new')}>Add manual record</Button>}>
+      {list.error && <p role="alert">{list.error}</p>}
+      {list.data?.length === 0 && <EmptyState title="No manual records.">Add one for a name that no app of StackHull owns.</EmptyState>}
       {!!list.data?.length && (
         <div className="table-wrap" tabIndex={0} role="region" aria-label="DNS manual records">
           <table className="table" aria-label="Manual records">
@@ -38,7 +56,7 @@ export function ManualEditor({ hostV6, onChanged }: { hostV6: string | null; onC
                   <td>
                     <div className="actions row">
                       <Button size="sm" onClick={() => setEditing(r)}>{`Edit ${r.name}`}</Button>
-                      <Button size="sm" variant="danger" onClick={() => void remove(r)}>{`Remove ${r.name}`}</Button>
+                      <Button size="sm" variant="danger" onClick={() => setRemoving(r)}>{`Remove ${r.name}`}</Button>
                     </div>
                   </td>
                 </tr>
@@ -50,6 +68,11 @@ export function ManualEditor({ hostV6, onChanged }: { hostV6: string | null; onC
       {editing !== null && (
         <ManualForm key={editing === 'new' ? 'new' : editing.id} row={editing === 'new' ? null : editing} hostV6={hostV6}
           onSaved={() => { setEditing(null); reload() }} onCancel={() => setEditing(null)} />
+      )}
+      {removing && (
+        <ConfirmDialog title={`Remove ${removing.name}?`} confirmLabel="Remove record" onConfirm={() => remove(removing)} onCancel={() => setRemoving(null)}>
+          The next run takes this name out of the DNS plan. Whoever uses it can no longer find it.
+        </ConfirmDialog>
       )}
     </Panel>
   )
@@ -67,16 +90,20 @@ function ManualForm({ row, hostV6, onSaved, onCancel }: { row: Manual | null; ho
   const [enabled, setEnabled] = useState(row?.enabled ?? true)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const ref = useModal()
+  const id = useId()
   const host = kind === 'host'
   const preview = host && suffix ? fromSuffix(hostV6, suffix) : null
   async function save() {
     setFields({})
     setError(null)
+    setBusy(true)
     const body = host
       ? { name: name.trim(), kind, v6_suffix: suffix.trim() || null, v4_mode: v4, v4_fixed: v4 === 'fixed' ? fixed.trim() || null : null,
           lan_addr: lan.trim() || null, value: null, priority: null, enabled }
       : { name: name.trim(), kind, v6_suffix: null, v4_mode: 'none', v4_fixed: null, lan_addr: null, value: value.trim() || null,
-          priority: prio.trim() === '' ? null : Number(prio), enabled }
+          priority: !hasPriority(kind) || prio.trim() === '' ? null : Number(prio), enabled }
     try {
       if (row) await api(`/api/dns/manual/${row.id}`, { method: 'PUT', body })
       else await api('/api/dns/manual', { method: 'POST', body })
@@ -84,11 +111,15 @@ function ManualForm({ row, hostV6, onSaved, onCancel }: { row: Manual | null; ho
     } catch (e) {
       const f = fieldErrors(e)
       setFields(f)
-      if (!Object.keys(f).length) setError(e instanceof ApiError ? e.message : 'Request failed')
+      if (!Object.keys(f).length) setError(describeError(e))
+      setBusy(false)
     }
   }
+  const title = row ? `Edit ${row.name}` : 'Add manual record'
   return (
-    <form className="nu-form" aria-label={row ? `Edit ${row.name}` : 'Add manual record'} onSubmit={(e) => { e.preventDefault(); void save() }}>
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(busy, onCancel)}>
+    <h2 id={id}>{title}</h2>
+    <form aria-label={title} onSubmit={(e) => { e.preventDefault(); void save() }}>
       <Field label="Name" id="dns-name" help="@ is the apex" error={fields.name}>
         <Input value={name} required onChange={(e) => setName(e.target.value)} />
       </Field>
@@ -115,22 +146,23 @@ function ManualForm({ row, hostV6, onSaved, onCancel }: { row: Manual | null; ho
         </>
       ) : (
         <>
-          <Field label="Value" id="dns-value" error={fields.value}>
+          <Field label="Value" id="dns-value" help={VALUE_HELP[kind]} error={fields.value}>
             <Input value={value} onChange={(e) => setValue(e.target.value)} />
           </Field>
-          <Field label="Priority" id="dns-prio" error={fields.priority}>
-            <Input type="number" value={prio} onChange={(e) => setPrio(e.target.value)} />
-          </Field>
+          {hasPriority(kind) && (
+            <Field label="Priority" id="dns-prio" help="The lowest number is tried first" error={fields.priority}>
+              <Input type="number" value={prio} onChange={(e) => setPrio(e.target.value)} />
+            </Field>
+          )}
         </>
       )}
-      <label className="row">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Enabled
-      </label>
-      <div className="save-bar">
-        {error && <p role="alert">{error}</p>}
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary">Save</Button>
+      <Toggle label="Enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+      {error && <p role="alert">{error}</p>}
+      <div className="actions">
+        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button type="submit" variant="primary" busy={busy}>Save</Button>
       </div>
     </form>
+    </dialog>
   )
 }

@@ -513,7 +513,9 @@ def test_selfupdate_available_never_asks_the_network(api, monkeypatch):
     monkeypatch.setitem(selfupdate._LATEST, "version", None)
     assert only(api.rt, "selfupdate.available") == []
     monkeypatch.setitem(selfupdate._LATEST, "version", "999.0.0")
-    assert [i["id"] for i in only(api.rt, "selfupdate.available")] == ["selfupdate.available"]
+    items = only(api.rt, "selfupdate.available")
+    assert [i["id"] for i in items] == ["selfupdate.available"]
+    assert items[0]["action"] == {"label": "Open StackHull updates", "to": "/system/self-update"}  # the menu's name
     monkeypatch.setitem(selfupdate._LATEST, "version", "0.0.1")
     assert only(api.rt, "selfupdate.available") == []
     assert asked == []
@@ -526,6 +528,7 @@ def test_selfupdate_failed(api, monkeypatch):
     docs[:] = [{"state": "failed", "ts": "20261203T010000Z"}]
     items = only(api.rt, "selfupdate.failed")
     assert items[0]["since"] == "2026-12-03T01:00:00Z" and items[0]["severity"] == "warning"
+    assert items[0]["action"]["label"] == "Open StackHull updates"
     docs[:] = [{"state": "rolled_back", "ts": "1"}]
     assert len(only(api.rt, "selfupdate.failed")) == 1
     docs.append({"state": "ok", "ts": "2"})

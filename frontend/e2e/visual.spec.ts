@@ -20,6 +20,8 @@ const ROUTES: [string, string][] = [
   ['network-map', '/network/map'], // the seeded map (finished phase, stack networks, one moved app, one failed)
   ['settings-vpn', '/settings/vpn'],
   ['settings-domain', '/settings/domain'],
+  ['settings-certificates', '/settings/certificates'],
+  ['settings-remote-access', '/settings/remote-access'],
   ['settings-dns', '/settings/dns'], // the one nav route the table above had missed
   ['settings-external-routes', '/settings/external-routes'],
   ['settings-notifications', '/settings/notifications'],
@@ -40,6 +42,7 @@ const ROUTES: [string, string][] = [
   ['jobs', '/jobs'],
   ['logs', '/logs'], // the daemon journal's fake lines (tests/e2e/server.py fake_journal)
   ['not-found', '/no-such-page'],
+  ['settings-hub', '/settings'],
 ]
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })

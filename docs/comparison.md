@@ -65,7 +65,7 @@ controls a spoke.
 
 The installed apps, by stack, with their health and any pending update:
 
-![The installed-apps page: apps grouped by stack, each with its state, and an update available on one](assets/screenshots/apps-light.png)
+![The installed-apps page in the light theme: every installed app with its state, and an update waiting for one of them](assets/screenshots/apps-light.png)
 
 An update offer shows the current and target tag, the bump class, the tested ceiling and a link to the
 upstream release notes:

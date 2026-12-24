@@ -1,4 +1,4 @@
-/* Settings, Auth: only what the shared blocks in components.css do not already cover —
+/* Settings, Sign-in & security: only what the shared blocks in components.css do not already cover —
    the two-factor block, the enrolment secret, the QR plate and the once-only recovery-code list.
    Tokens only; the QR's black on white is the code's own contrast, not a theme colour. See UI.md. */
 

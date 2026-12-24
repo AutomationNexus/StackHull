@@ -3,6 +3,7 @@ import { api, ApiError, post, type Schemas } from '../../../api/client'
 import { DomainCertsForm, type SavedDomain } from '../../../components/certs/DomainCertsForm'
 import { JobView } from '../../../components/JobView'
 import { Button } from '../../../components/ui/Button'
+import { ChoiceCards, type Choice } from '../../../components/ui/ChoiceCards'
 import { put, type Shared, type StepProps } from '../steps'
 
 export function DomainCertsSummary({ shared }: { shared: Shared }) {
@@ -16,6 +17,11 @@ export function DomainCertsSummary({ shared }: { shared: Shared }) {
     </p>
   )
 }
+
+const USE: Choice<'yes' | 'no'>[] = [
+  { value: 'yes', label: 'Use a domain', help: 'Apps get an https address on a domain you own.' },
+  { value: 'no', label: 'No domain for now (LAN only)', help: 'Apps open on ports of this host. You can set a domain later.' },
+]
 
 export function DomainCertsStep({ shared, onDone, onBack }: StepProps) {
   const [useDomain, setUseDomain] = useState(true)
@@ -58,14 +64,8 @@ export function DomainCertsStep({ shared, onDone, onBack }: StepProps) {
     <div>
       <fieldset className="setup-choice">
         <legend>Domain</legend>
-        <label>
-          <input type="radio" name="use" checked={useDomain} disabled={running} onChange={() => setUseDomain(true)} />
-          Use a domain
-        </label>
-        <label>
-          <input type="radio" name="use" checked={!useDomain} disabled={running} onChange={() => setUseDomain(false)} />
-          No domain for now (LAN only)
-        </label>
+        <ChoiceCards label="Use a domain or not" value={useDomain ? 'yes' : 'no'} options={USE} disabled={running}
+          onChange={(v) => setUseDomain(v === 'yes')} />
       </fieldset>
       {useDomain ? (
         <>

@@ -18,7 +18,7 @@ const open = () => renderAt(<SharedVpn />, '/settings/vpn')
 const body = (f: ReturnType<typeof stubFetch>) => JSON.parse(String(sent(f, 'PUT /api/vpn')?.body))
 
 test('the screen is in the nav under Networking', () => {
-  expect(NAV).toContainEqual({ path: '/settings/vpn', label: 'Shared VPN', section: 'Networking' })
+  expect(NAV).toContainEqual({ path: '/settings/vpn', label: 'Shared VPN', section: 'Settings' })
 })
 
 test('shows the tunnel state and each member, with a joiner and a leaver named', async () => {
@@ -271,7 +271,7 @@ test('redeploy names the restart cost first, then follows the job', async () => 
   const f = stubFetch({ 'GET /api/vpn': () => (reads++, res(tunnel())), 'POST /api/vpn/redeploy': res({ job_id: 12 }, 202) })
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Redeploy shared VPN' }))
-  expect(screen.getByRole('alertdialog', { name: 'Redeploy the shared VPN?' })).toHaveTextContent('2 apps restart')
+  expect(screen.getByRole('dialog', { name: 'Redeploy the shared VPN?' })).toHaveTextContent('2 apps restart')
   expect(sent(f, 'POST /api/vpn/redeploy')).toBeUndefined()
   await userEvent.click(screen.getByRole('button', { name: 'Confirm redeploy' }))
   expect(await screen.findByRole('log', { name: 'Log of job 12' })).toBeInTheDocument()
@@ -279,4 +279,56 @@ test('redeploy names the restart cost first, then follows the job', async () => 
   ES.instances[0].emit({ type: 'status', status: 'succeeded' })
   await waitFor(() => expect(reads).toBe(2))
   expect(screen.getByRole('button', { name: 'Redeploy shared VPN' })).toBeEnabled()
+})
+
+test('a custom server has no country, city or host list; its endpoint fields show instead', async () => {
+  stubFetch({ 'GET /api/vpn': res(tunnel({ options: { ...tunnel().options, provider: 'mullvad', server_countries: [], server_cities: [], server_hostnames: [] } })) })
+  open()
+  const provider = await screen.findByLabelText('Provider')
+  expect(screen.getByLabelText('Server countries')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Endpoint host')).toBeNull()
+  await userEvent.clear(provider)
+  await userEvent.type(provider, 'custom')
+  expect(screen.queryByLabelText('Server countries')).toBeNull()
+  expect(screen.getByLabelText('Endpoint host')).toBeInTheDocument()
+})
+
+test('Check for leaks queues the check and shows its log', async () => {
+  stubEventSource()
+  const f = stubFetch({ 'GET /api/vpn': res(tunnel()), 'POST /api/vpn/verify': res({ job_id: 21 }, 202) })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Check for leaks' }))
+  expect(await screen.findByRole('log', { name: 'Log of job 21' })).toBeInTheDocument()
+  expect(sent(f, 'POST /api/vpn/verify')).toBeDefined()
+})
+
+test('after a save nothing counts as unsaved, also when the server trimmed what was typed; a typed key does count', async () => {
+  const f = stubFetch({ 'GET /api/vpn': res(tunnel()), 'PUT /api/vpn': res({ ...tunnel(), changed: [] }) })
+  /** Whether the browser would ask before the tab closes. */
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  open()
+  const lan = await screen.findByLabelText(/LAN subnets/)
+  expect(asks()).toBe(false)
+  await userEvent.type(lan, ' ') // a space at the end is no change
+  expect(asks()).toBe(false)
+  await userEvent.clear(lan)
+  await userEvent.type(lan, '192.168.2.0/24 ')
+  await userEvent.type(screen.getByLabelText(/WireGuard private key/), 'k-fake-private')
+  expect(asks()).toBe(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save tunnel' }))
+  expect(await screen.findByText('Nothing changed.')).toBeInTheDocument()
+  expect(body(f)).toMatchObject({ lan_subnets: ['192.168.2.0/24'], wireguard_private_key: 'k-fake-private' })
+  expect(asks()).toBe(false)
+  await userEvent.type(screen.getByLabelText(/WireGuard private key/), 'x')
+  expect(asks()).toBe(true)
+})
+
+test('a check with an own test address queues the check and shows its log', async () => {
+  stubEventSource()
+  const f = stubFetch({ 'GET /api/vpn': res(tunnel()), 'POST /api/vpn/verify': res({ job_id: 22 }, 202) })
+  open()
+  await userEvent.click(await screen.findByText('Check for leaks with your own test address'))
+  await userEvent.type(screen.getByRole('textbox', { name: /Test address/ }), 'example.com:443{Enter}')
+  expect(await screen.findByRole('log', { name: 'Log of job 22' })).toBeInTheDocument()
+  expect(JSON.parse(String(sent(f, 'POST /api/vpn/verify')?.body))).toEqual({ target: 'example.com:443' })
 })

@@ -7,7 +7,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, post, type Schemas } from '../../api/client'
 import { Button } from '../../components/ui/Button'
-import { useModal } from '../../components/useModal'
+import { modalProps, useModal } from '../../components/useModal'
 import { DATA_LOSS } from './switchRules'
 
 type Preview = Schemas['SwitchPreviewOut']
@@ -91,7 +91,7 @@ export function SwitchDialog({ to, from, toName, fromName, onClose, onStarted }:
   const gname = dns.group_name as Row | null | undefined
   const forwards = preview?.forwards ?? {}
   return (
-    <dialog ref={ref} className="wide app-dialog" aria-label="Switch summary" onCancel={onClose}>
+    <dialog ref={ref} className="wide app-dialog" aria-label="Switch summary" {...modalProps(busy, onClose)}>
       <form onSubmit={(e) => void submit(e)}>
         <h2>{`Switch ${from_} to ${to_}`}</h2>
         <label className="field">
@@ -139,7 +139,7 @@ export function SwitchDialog({ to, from, toName, fromName, onClose, onStarted }:
         {risk.length > 0 && <p className="muted">{`Confirming the switch accepts the ${risk.length === 1 ? 'warning' : 'warnings'} above.`}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={!preview || !validDays}>Confirm switch</Button>
         </div>
       </form>

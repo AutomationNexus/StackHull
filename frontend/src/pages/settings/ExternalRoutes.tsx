@@ -1,14 +1,18 @@
-import { useRef, useState, type DragEvent } from 'react'
-import { api, apiText, ApiError, type Schemas } from '../../api/client'
+import { useId, useRef, useState, type DragEvent } from 'react'
+import { api, apiText, ApiError, describeError, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
-import { Setting } from '../../components/settings/Setting'
+import { Alert } from '../../components/ui/Alert'
 import { Badge, type Tone } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import { Field, Toggle } from '../../components/ui/Field'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { Field, Input, Select, Toggle } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
+import { Table } from '../../components/ui/Table'
 import { fieldErrors } from '../../components/updates/digest'
+import { modalProps, useModal } from '../../components/useModal'
 import { downloadText } from '../../lib/download'
 
 type Route = Schemas['ExternalRouteOut']
@@ -38,7 +42,7 @@ export function ExternalRoutes() {
   const list = useApi<Route[]>('/api/edge/external-routes')
   const [editing, setEditing] = useState<Route | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
-  const [confirm, setConfirm] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<Route | null>(null)
   const { error, run } = useAction()
   const exporter = useAction()
   const exportRoutes = () =>
@@ -46,12 +50,11 @@ export function ExternalRoutes() {
       const text = await apiText('/api/edge/external-routes/export')
       downloadText('external-routes.yml', text, 'application/yaml;charset=utf-8')
     })
-  const remove = (host: string) =>
-    run(async () => {
-      await api(path(host), { method: 'DELETE' })
-      setConfirm(null)
-      list.reload()
-    })
+  const remove = async (host: string) => {
+    await api(path(host), { method: 'DELETE' })
+    setConfirm(null)
+    list.reload()
+  }
   // The re-auth dialog is the client's: an auth-none change answers reauth_required and the call is retried once.
   const toggle = (r: Route) =>
     run(async () => {
@@ -63,7 +66,7 @@ export function ExternalRoutes() {
     <div className="stack nu-page">
       <PageHeader title="External routes"
         summary="Serve a host under your domain from a backend that is not a StackHull app. A route without the StackHull login is open to the internet."
-        actions={editing === null && (
+        actions={(
           <>
             <Button onClick={() => setImporting(true)} disabled={importing}>Import</Button>
             <Button onClick={() => void exportRoutes()} busy={exporter.pending}>Export</Button>
@@ -72,57 +75,43 @@ export function ExternalRoutes() {
         )} />
       {pageError && <p role="alert">{pageError}</p>}
       <Panel title="Routes" loading={!list.data && !list.error}>
-        {list.data?.length === 0 && <p className="muted">No external routes yet.</p>}
+        {list.data?.length === 0 && (
+          <EmptyState title="No external routes yet.">Add one to serve a NAS, a camera or another server under your domain.</EmptyState>
+        )}
         {!!list.data?.length && (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="External routes">
-            <table className="table">
-              <thead>
-                <tr><th>Host</th><th>Backend</th><th>TLS verify</th><th>Login</th><th>Enabled</th><th>Source</th><th>Actions</th></tr>
-              </thead>
-              <tbody>
-                {list.data.map((r) => (
-                  <tr key={r.host}>
-                    <td>
-                      <strong>{r.fqdn ?? 'pending: set a domain'}</strong>{' '}
-                      {r.conflict && <Badge tone="fail" dot>{`conflict: ${r.conflict}`}</Badge>}
-                    </td>
-                    <td>{r.backend_url}</td>
-                    <td>{r.backend_url.startsWith('https://') ? (r.tls_verify ? 'yes' : 'no') : 'n/a'}</td>
-                    <td>{r.auth === 'sso' ? <Badge tone="ok" dot>SSO</Badge> : <Badge tone="warn" dot>no StackHull login</Badge>}</td>
-                    <td>
-                      <input type="checkbox" aria-label={`Enabled ${r.host}`} checked={r.enabled} onChange={() => void toggle(r)} />
-                    </td>
-                    <td>{r.source === 'migrate' ? 'imported from v1' : 'operator'}</td>
-                    <td>
-                      <div className="actions row">
-                        <Button size="sm" onClick={() => setEditing(r)}>{`Edit ${r.host}`}</Button>
-                        <Button size="sm" variant="danger" onClick={() => setConfirm(r.host)}>{`Delete ${r.host}`}</Button>
-                      </div>
-                      {confirm === r.host && (
-                        <div className="nu-confirm" role="alertdialog" aria-label={`Delete ${r.host}?`}>
-                          <p>{`Delete the route ${r.fqdn ?? r.host}? The host stops being served.`}</p>
-                          <div className="actions row">
-                            <Button size="sm" variant="danger" onClick={() => void remove(r.host)}>Confirm delete</Button>
-                            <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>Keep</Button>
-                          </div>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table label="External routes" rows={list.data} rowKey={(r) => r.host} columns={[
+            { key: 'host', label: 'Host', render: (r) => (
+              <>
+                <strong>{r.fqdn ?? 'pending: set a domain'}</strong>{' '}
+                {r.conflict && <Badge tone="fail" dot>{`conflict: ${r.conflict}`}</Badge>}
+              </>
+            ) },
+            { key: 'backend', label: 'Backend', render: (r) => r.backend_url },
+            { key: 'verify', label: 'TLS verify', render: (r) => (r.backend_url.startsWith('https://') ? (r.tls_verify ? 'yes' : 'no') : 'n/a') },
+            { key: 'login', label: 'Login', render: (r) => (r.auth === 'sso' ? <Badge tone="ok" dot>SSO</Badge> : <Badge tone="warn" dot>no StackHull login</Badge>) },
+            { key: 'enabled', label: 'Enabled', render: (r) => <input type="checkbox" aria-label={`Enabled ${r.host}`} checked={r.enabled} onChange={() => void toggle(r)} /> },
+            { key: 'source', label: 'Source', render: (r) => (r.source === 'migrate' ? 'imported from v1' : 'operator') },
+            { key: 'actions', label: 'Actions', render: (r) => (
+              <div className="actions row">
+                <Button size="sm" onClick={() => setEditing(r)}>{`Edit ${r.host}`}</Button>
+                <Button size="sm" variant="danger" onClick={() => setConfirm(r)}>{`Delete ${r.host}`}</Button>
+              </div>
+            ) },
+          ]} />
         )}
       </Panel>
       {importing && (
         <ImportPanel onClose={() => setImporting(false)} onImported={() => list.reload()} />
       )}
       {editing !== null && (
-        <Panel title={editing === 'new' ? 'New external route' : `Route ${editing.host}`}>
-          <RouteForm key={editing === 'new' ? 'new' : editing.host} route={editing === 'new' ? null : editing}
-            onSaved={() => { setEditing(null); list.reload() }} onCancel={() => setEditing(null)} />
-        </Panel>
+        <RouteForm key={editing === 'new' ? 'new' : editing.host} route={editing === 'new' ? null : editing}
+          onSaved={() => { setEditing(null); list.reload() }} onCancel={() => setEditing(null)} />
+      )}
+      {confirm && (
+        <ConfirmDialog title={`Delete ${confirm.host}?`} confirmLabel="Confirm delete" cancelLabel="Keep"
+          onConfirm={() => remove(confirm.host)} onCancel={() => setConfirm(null)}>
+          {`Delete the route ${confirm.fqdn ?? confirm.host}? The host stops being served.`}
+        </ConfirmDialog>
       )}
     </div>
   )
@@ -345,6 +334,8 @@ function RouteForm({ route, onSaved, onCancel }: { route: Route | null; onSaved:
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const ref = useModal()
+  const id = useId()
   async function save() {
     setFields({})
     setError(null)
@@ -358,37 +349,36 @@ function RouteForm({ route, onSaved, onCancel }: { route: Route | null; onSaved:
       const f = fieldErrors(e)
       if (e instanceof ApiError && e.status === 409) f.host = e.message
       setFields(f)
-      if (!Object.keys(f).length) setError(e instanceof ApiError ? e.message : 'Request failed')
+      if (!Object.keys(f).length) setError(describeError(e))
     } finally {
       setBusy(false)
     }
   }
-  const bad = (k: string) => fields[k] && <small className="field-error" role="alert">{fields[k]}</small>
+  const title = route ? `Edit ${route.host}` : 'Add route'
   return (
-    <form className="nu-form" aria-label={route ? `Edit ${route.host}` : 'Add route'} onSubmit={(e) => { e.preventDefault(); void save() }}>
-      <Setting label="Host label" value={host} disabled={route !== null} required onChange={setHost} />
-      {bad('host')}
-      <Setting label="Backend URL" value={backend} placeholder="http://192.168.1.20:8080" required onChange={setBackend} />
-      {bad('backend_url')}
-      {backend.trim().startsWith('https://') && (
-        <label className="row">
-          <input type="checkbox" checked={verify} onChange={(e) => setVerify(e.target.checked)} /> Verify the backend certificate
-        </label>
-      )}
-      <label className="field">
-        Login
-        <select value={auth} onChange={(e) => setAuth(e.target.value as Auth)}>
-          <option value="sso">SSO (StackHull login)</option>
-          <option value="none">None (open to the internet)</option>
-        </select>
-      </label>
-      {bad('auth')}
-      {auth === 'none' && <p className="muted" role="note">A route without the StackHull login needs you to confirm your password.</p>}
-      <div className="save-bar">
+    <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(busy, onCancel)}>
+      <h2 id={id}>{title}</h2>
+      <form aria-label={title} onSubmit={(e) => { e.preventDefault(); void save() }}>
+        <Field label="Host label" id="route-host" help="The part before your domain: nas serves nas.example.com" error={fields.host}>
+          <Input value={host} disabled={route !== null} required onChange={(e) => setHost(e.target.value)} />
+        </Field>
+        <Field label="Backend URL" id="route-backend" help="Where this host finds it, such as http://192.168.1.20:8080" error={fields.backend_url}>
+          <Input value={backend} placeholder="http://192.168.1.20:8080" required onChange={(e) => setBackend(e.target.value)} />
+        </Field>
+        {backend.trim().startsWith('https://') && (
+          <Toggle label="Verify the backend certificate" checked={verify} onChange={(e) => setVerify(e.target.checked)} />
+        )}
+        <Field label="Login" id="route-login" error={fields.auth}>
+          <Select value={auth} onChange={(e) => setAuth(e.target.value as Auth)}
+            options={[{ value: 'sso', label: 'SSO (StackHull login)' }, { value: 'none', label: 'None (open to the internet)' }]} />
+        </Field>
+        {auth === 'none' && <Alert tone="warn">Anyone on the internet can open this route. A route without the StackHull login needs you to confirm your password.</Alert>}
         {error && <p role="alert">{error}</p>}
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" busy={busy}>Save</Button>
-      </div>
-    </form>
+        <div className="actions">
+          <Button onClick={onCancel} disabled={busy}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={busy}>Save</Button>
+        </div>
+      </form>
+    </dialog>
   )
 }

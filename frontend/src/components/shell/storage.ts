@@ -1,73 +1,79 @@
-/* Shell persistence: the theme and the rail state in localStorage, and the rail default from
-   matchMedia. Every browser access sits in its own try/catch, so a blocked or throwing store (private
-   mode, an embedded webview, a policy) still renders the defaults — nothing here can break a render. */
+/* What the shell remembers per browser: the light or dark choice, the colour palette and calm motion. Every browser
+   access sits in its own try/catch, so a blocked or throwing store (private mode, an embedded webview, a policy)
+   still renders the defaults and nothing here can break a render.
+
+   `public/theme.js` reads the same keys before the first paint; `themeScript.test.ts` keeps the two in step. */
 
 import { STORAGE } from '../../lib/naming'
+import { DEFAULT_PALETTE, isPalette, type PaletteId } from '../../lib/palettes'
 
 export type Theme = 'dark' | 'light'
+/** `device` follows the operating system. */
+export type ThemeMode = Theme | 'device'
 
-const THEME_KEY = STORAGE.theme
-const RAIL_KEY = STORAGE.nav
-
-/** The stored theme; dark is the default and the fallback when storage is unavailable. */
-export function readTheme(): Theme {
+function read(key: string): string | null {
   try {
-    return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'
+    return localStorage.getItem(key)
   } catch {
-    // blocked storage: the default theme, never an exception
-    return 'dark'
+    return null // blocked storage: the default
   }
 }
 
-export function writeTheme(theme: Theme): void {
+function write(key: string, value: string): void {
   try {
-    localStorage.setItem(THEME_KEY, theme)
+    localStorage.setItem(key, value)
   } catch {
-    // blocked storage: the switch still applies for this page
+    // blocked storage: the choice still applies for this page
   }
 }
 
-/** The stored rail preference: `true` rail, `false` expanded, `null` when the operator never chose. */
-export function readRail(): boolean | null {
+/** The stored choice; dark when there is none, or when it cannot be read. */
+export function readMode(): ThemeMode {
+  const stored = read(STORAGE.theme)
+  return stored === 'light' || stored === 'device' ? stored : 'dark'
+}
+
+export const writeMode = (mode: ThemeMode): void => write(STORAGE.theme, mode)
+
+export function readPalette(): PaletteId {
+  const stored = read(STORAGE.palette)
+  return isPalette(stored) ? stored : DEFAULT_PALETTE
+}
+
+export const writePalette = (id: PaletteId): void => write(STORAGE.palette, id)
+
+/** Calm motion: true when the operator switched the decorative movement off. */
+export const readCalm = (): boolean => read(STORAGE.motion) === 'calm'
+
+export const writeCalm = (calm: boolean): void => write(STORAGE.motion, calm ? 'calm' : 'full')
+
+const LIGHT_QUERY = '(prefers-color-scheme: light)'
+
+/** What the operating system asks for; dark when it does not say. */
+export function deviceTheme(): Theme {
   try {
-    const stored = localStorage.getItem(RAIL_KEY)
-    return stored === 'rail' ? true : stored === 'full' ? false : null
+    return window.matchMedia(LIGHT_QUERY).matches ? 'light' : 'dark'
   } catch {
-    // blocked storage: no preference, so the viewport decides
-    return null
+    return 'dark' // no matchMedia
   }
 }
 
-export function writeRail(rail: boolean): void {
+function watch(query: string, onChange: () => void): () => void {
   try {
-    localStorage.setItem(RAIL_KEY, rail ? 'rail' : 'full')
+    const list = window.matchMedia(query)
+    list.addEventListener('change', onChange)
+    return () => list.removeEventListener('change', onChange)
   } catch {
-    // blocked storage: the rail still toggles for this page
-  }
-}
-
-/** The narrow viewport: the same breakpoint as `.app` in components.css. There the sidebar is the rail, and
-    expanding it opens an overlay drawer instead of widening the layout. */
-const NARROW_QUERY = '(max-width: 1024px)'
-
-/** Whether the viewport is narrow (1024 px or less). */
-export function isNarrow(): boolean {
-  try {
-    return window.matchMedia(NARROW_QUERY).matches
-  } catch {
-    // no matchMedia: a wide viewport
-    return false
-  }
-}
-
-/** Call `onChange` whenever the viewport crosses the narrow breakpoint; returns the unsubscribe. */
-export function watchNarrow(onChange: () => void): () => void {
-  try {
-    const query = window.matchMedia(NARROW_QUERY)
-    query.addEventListener('change', onChange)
-    return () => query.removeEventListener('change', onChange)
-  } catch {
-    // no matchMedia (or no change events): the viewport is never re-read
+    // no matchMedia (or no change events): the value is never re-read
     return () => {}
   }
 }
+
+/** Call `onChange` when the operating system switches between light and dark; returns the unsubscribe. */
+export const watchDeviceTheme = (onChange: () => void): (() => void) => watch(LIGHT_QUERY, onChange)
+
+/** The narrow viewport, the same breakpoint as shell.css: the menu is behind a button there. */
+const NARROW_QUERY = '(max-width: 960px)'
+
+/** Call `onChange` whenever the viewport crosses the narrow breakpoint; returns the unsubscribe. */
+export const watchNarrow = (onChange: () => void): (() => void) => watch(NARROW_QUERY, onChange)

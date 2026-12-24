@@ -211,12 +211,17 @@ def _refuse_mounts(top: Path) -> None:
 
 def _remove_job(ctx: JobContext, p: dict[str, Any]) -> None:
     from stackhull.lifecycle.edge import trigger_apply  # edge imports redeploy
-    from stackhull.lifecycle.route_takeover import close_open  # route_takeover imports this module
+    from stackhull.lifecycle.route_takeover import close_open, reopen  # route_takeover imports this module
 
-    remove_app(ctx, p["app"])
-    # a normal removal ends the takeover undo window, at once: a job that dies in the steps below must not
-    # leave an open row, or the next start would restore the external route of an app that is gone
-    close_open(ctx.runtime, p["app"])
+    # a normal removal ends the takeover undo window, and before the app leaves: a manager that dies in between must
+    # not leave an open row of an app that is gone, or its next start would restore the external route
+    closed = close_open(ctx.runtime, p["app"])
+    try:
+        remove_app(ctx, p["app"])
+    except BaseException:  # a cancel too: an app that is still installed keeps its undo
+        if p["app"] in records.installed_apps(ctx.runtime.db):
+            reopen(ctx.runtime, closed)
+        raise
     # the route file must go even if the manager stops while the watchers are rewritten: record and queue it first
     trigger_apply(ctx.runtime)  # drop the app's route file
     from stackhull.lifecycle import watchers  # watchers imports hookctx, which imports this
