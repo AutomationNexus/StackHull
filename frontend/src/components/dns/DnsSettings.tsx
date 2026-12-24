@@ -98,7 +98,7 @@ function DnsForm({ settings, onSaved }: { settings: Settings; onSaved: () => voi
             <Select value={v.mta_sts_mode} onChange={(e) => form.set('mta_sts_mode', e.target.value as Values['mta_sts_mode'])}
               options={[{ value: 'testing', label: 'Testing' }, { value: 'enforce', label: 'Enforce' }]} />
           </SettingRow>
-          <SettingRow label="CAA records" id="dns-caa" {...form.row('caa')} help="Say in DNS which certificate authority may issue for your domain.">
+          <SettingRow label="CAA records" id="dns-caa" {...form.row('caa')} help="Say in DNS that only Let's Encrypt may issue certificates for your domain. Any other issuer is then refused.">
             <Toggle checked={v.caa} onChange={(e) => form.set('caa', e.target.checked)} />
           </SettingRow>
           <SettingRow label="TLSA records" id="dns-tlsa" {...form.row('tlsa')}
