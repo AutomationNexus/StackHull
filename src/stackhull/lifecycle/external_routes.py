@@ -33,7 +33,8 @@ AUTH_MODES = ("sso", "none")
 SOURCES = ("operator", "migrate")
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")  # render.traefik's host label rule
 _BAD_CHARS = re.compile(r"[\s`\"'\\<>{}|^\x00-\x1f\x7f]")
-_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)(.*)", re.DOTALL)
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
+_NETLOC_END = re.compile(r"[/?#]")
 _MAX_URL = 2048
 _NUMERIC = re.compile(r"^(0x[0-9a-f]*|[0-9]+)$")  # a label inet_aton would read as a number
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
@@ -167,10 +168,12 @@ def validate_backend(url: Any) -> str:
     if _BAD_CHARS.search(url):
         raise ExternalRouteError("backend_url", "the backend URL must not contain whitespace, quotes, "
                                                 "backticks or control characters")  # fmt: skip
-    m = _URL.fullmatch(url)
-    if not m:
+    scheme, sep, tail = url.partition("://")
+    if not sep or not _SCHEME.fullmatch(scheme):
         raise ExternalRouteError("backend_url", "the backend URL must look like http(s)://host[:port]")
-    scheme, netloc, rest = m.group(1).lower(), m.group(2), m.group(3)
+    scheme = scheme.lower()
+    netloc = _NETLOC_END.split(tail, maxsplit=1)[0]
+    rest = tail[len(netloc):]
     if scheme not in ("http", "https"):
         raise ExternalRouteError("backend_url", "the backend URL scheme must be http or https")
     if "@" in netloc:
