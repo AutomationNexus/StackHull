@@ -20,6 +20,8 @@ import { AppStatusDot, Overview } from './tabs/Overview'
 import { Settings } from './tabs/Settings'
 import { SwitchSection } from './SwitchBanner'
 import { GenerationUpgrade } from './GenerationUpgrade'
+import { StalwartExchange } from './StalwartExchange'
+import { TakeoverUndo } from './TakeoverUndo'
 
 // xterm is large and only needed once a shell is opened, so the tab loads on demand.
 const Shell = lazy(() => import('./tabs/Shell').then((m) => ({ default: m.Shell })))
@@ -112,7 +114,9 @@ export function AppDetail() {
           <div role="tabpanel" aria-label={tab}>
             {tab === 'Overview' && <Overview app={a} stack={stack} busy={busy} onJob={setJobId} />}
             {tab === 'Actions' && <Actions app={a} busy={busy} onJob={setJobId} />}
+            {tab === 'Actions' && <TakeoverUndo key={`${a.id}-${ended}`} app={a} busy={busy} onJob={setJobId} />}
             {tab === 'Settings' && <Settings key={a.id} app={a} busy={busy} ended={ended} onDirty={onDirty} onJob={setJobId} onChanged={app.reload} />}
+            {tab === 'Settings' && a.id === 'stalwart' && a.installed && <StalwartExchange key={ended} busy={busy} onJob={setJobId} />}
             {tab === 'Connections' && <Connections key={ended} app={a} busy={busy} onJob={setJobId} />}
             {tab === 'Logs' && <Logs key={a.id} app={a} />}
             {tab === 'Shell' && shellOn && <Suspense fallback={<p>Loading...</p>}><Shell key={a.id} app={a} /></Suspense>}
