@@ -82,7 +82,7 @@ install. Useful flags: `--version X.Y.Z`, `--port N` (default 8800), `--wheel FI
    and create the admin account.
 3. The setup wizard walks through the paths, the network, the domain and certificates (staging
    first), and the first apps.
-4. Enrol the second factor (Settings, Auth) before you publish the panel on a domain.
+4. Enrol the second factor (Settings, Sign-in & security) before you publish the panel on a domain.
 
 ## How the apps are wired together
 

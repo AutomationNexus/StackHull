@@ -1,57 +1,51 @@
-import { useState } from 'react'
-import { api, fieldMessage, type Schemas } from '../../api/client'
-import { useAction } from '../../api/useAction'
+import { useMemo } from 'react'
+import { api, type Schemas } from '../../api/client'
 import { useApi } from '../../api/useApi'
-import { Setting } from '../../components/settings/Setting'
-import { Button } from '../../components/ui/Button'
+import { TextSetting } from '../../components/settings/TextSetting'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
+import { SettingsForm } from '../../components/ui/SaveBar'
+import { useSettingsForm } from '../../hooks/useSettingsForm'
 
-type Settings = Schemas['GeneralSettingsResponse']
+type Out = Schemas['GeneralSettingsResponse']
+type Values = { timezone: string }
 
-/**
- * Settings → General: the system-wide values every app container inherits. One time zone, one Save.
- */
+/** Settings that belong to no single page: today the one time zone every app container inherits. */
 export function General() {
-  const settings = useApi<Settings>('/api/settings/general')
+  const settings = useApi<Out>('/api/settings/general')
   return (
-    <div className="stack nu-page">
-      <PageHeader title="General" summary="System-wide values every app container inherits." />
+    <div className="stack">
+      <PageHeader title="General" summary="Values every app container inherits." />
       {settings.error && <p role="alert">{settings.error}</p>}
-      {settings.data ? (
-        <Form settings={settings.data} onSaved={settings.reload} />
-      ) : !settings.error && <Panel title="Defaults" loading>{null}</Panel>}
+      {settings.data
+        ? <Defaults settings={settings.data} onSaved={settings.reload} />
+        : !settings.error && <Panel title="Defaults" loading>{null}</Panel>}
     </div>
   )
 }
 
-function Form({ settings, onSaved }: { settings: Settings; onSaved: () => void }) {
-  const [zone, setZone] = useState(settings.values.timezone ?? '')
-  const [saved, setSaved] = useState(false)
-  const { error, failure, pending, run } = useAction()
-  const locked = settings.read_only.includes('timezone')
-
-  const save = () =>
-    run(async () => {
-      await api('/api/settings/general', { method: 'PUT', body: { timezone: zone.trim() } })
-      setSaved(true)
-      onSaved()
-    })
-
+function Defaults({ settings, onSaved }: { settings: Out; onSaved: () => void }) {
+  const saved = useMemo<Values>(() => ({ timezone: settings.values.timezone ?? '' }), [settings])
+  const form = useSettingsForm<Values>({
+    saved,
+    onSaved,
+    sections: [{
+      id: 'defaults', label: 'Defaults', keys: ['timezone'],
+      save: async (v) => {
+        const timezone = v.timezone.trim()
+        await api<Out>('/api/settings/general', { method: 'PUT', body: { timezone } })
+        return { timezone }
+      },
+    }],
+  })
   return (
-    <form className="nu-form" aria-label="General settings" onSubmit={(e) => { e.preventDefault(); void save() }}>
-      <Panel title="Defaults">
-        <Setting label="Time zone" value={zone} placeholder="Europe/Berlin"
-          reason={settings.read_only_reasons.timezone}
+    <SettingsForm form={form} label="General settings">
+      <Panel title="Defaults" {...form.section('defaults')}>
+        <TextSetting id="timezone" label="Time zone" {...form.row('timezone')} value={form.values.timezone}
+          reason={settings.read_only_reasons.timezone} placeholder="Europe/Berlin" spellCheck={false}
           help="Every app container runs in this zone; leave the host's own zone unless you have a reason."
-          error={fieldMessage(failure, 'timezone')}
-          onChange={(v) => { setSaved(false); setZone(v) }} />
-        <div className="save-bar">
-          {error && <p role="alert">{error}</p>}
-          {saved && <p role="status">Saved.</p>}
-          <Button type="submit" variant="primary" busy={pending} disabled={locked}>Save</Button>
-        </div>
+          onChange={(x) => form.set('timezone', x)} />
       </Panel>
-    </form>
+    </SettingsForm>
   )
 }

@@ -356,7 +356,7 @@ EDGE_LOCK_CHURN = "the edge lock set kept changing"
 def blocked_message(app_id: str, found: EdgeState) -> str:
     """Return the refusal of an install whose app is routed on the domain while the edge cannot come up."""
     return (f"{app_id} is served through the edge, and {EDGE_UNAVAILABLE}: {found.reason}. "
-            "Nothing was installed. Repair the edge with `hull edge repair` (or Settings > Domain & certs), "
+            "Nothing was installed. Repair the edge with `hull edge repair` (or Settings > Domain), "
             "or install the app on the LAN instead")  # fmt: skip
 
 
@@ -1444,7 +1444,7 @@ def check_raw_tcp(ctx: CheckContext) -> CheckResult:
     data = {"routes": sorted(routed), "missing": missing, "direct": sorted(set(direct))}
     if missing:
         return CheckResult("edge.raw_tcp", "fail", "a raw TCP route is not being served: " + "; ".join(missing),
-                           "Apply the edge again from Settings > Domain & certs.", data)  # fmt: skip
+                           "Apply the edge again from Settings > Domain.", data)  # fmt: skip
     if direct:
         return CheckResult("edge.raw_tcp", "warn",
                            "raw TCP routes are served in parallel with a direct host port: " + ", ".join(data["direct"]),
@@ -1496,7 +1496,7 @@ def check_edge_running(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(cid, "warn", "skipped: docker.daemon failed", data={**data, "skipped": True})
     what = f"{len(apps)} app(s) and {external} external route(s) are routed through the edge"
     return CheckResult(cid, "fail", f"{what}, but it is not serving: {found.reason}",
-                       "Run `hull edge repair` (or apply the edge from Settings > Domain & certs).", data)  # fmt: skip
+                       "Run `hull edge repair` (or apply the edge from Settings > Domain).", data)  # fmt: skip
 
 
 def _edge_locks(params: dict[str, Any], rt: Any) -> list[str]:

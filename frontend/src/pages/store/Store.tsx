@@ -1,13 +1,12 @@
-/* The app store: one Panel per stack, each an app grid of cards.
+/* The app store: the stacks to pick from on top, then one Panel per stack with a card for each app.
    The stacks (title, blurb, order) come from `/api/stacks`; a card's stack is its manifest group, and a group
    the stack list does not know (or a failed read) shows under its id, so the store never blanks.
-   A filter Toolbar holds the search field, a stack picker, the result count and a Clear filters button
-   that only appears while a filter is active; filtering is client-side. A stack whose cards all miss
-   the filters is hidden (the `custom` group keeps its "Custom app" entry). No polling while idle: the
+   The stack buttons and the search field filter on the client; "Clear filters" is there only while a filter is
+   set. A stack whose cards all miss the filters is hidden (the `custom` panel stays). No polling while idle: the
    lists reload after a job ends or a definition is deleted, and the stack plan is re-read only while it is
-   live. One app installs through InstallDialog (the card's Install is a secondary button, the accent belongs
-   to the dialog's confirm); "Install stack…" opens the stack's checklist, and `?stack=<id>` (the command
-   palette) opens it once on arrival. */
+   live. One app installs through InstallDialog: a click anywhere on its card opens it (the card's Install button
+   is stretched over the card, and is a secondary button, the accent belongs to the dialog's confirm).
+   "Install stack…" opens the stack's checklist, and `?stack=<id>` (the command palette) opens it once on arrival. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api, ApiError, post, type Schemas } from '../../api/client'
@@ -18,16 +17,17 @@ import { InstallDialog } from '../../components/InstallDialog'
 import { JobView } from '../../components/JobView'
 import { StackInstallDialog } from '../../components/StackInstallDialog'
 import { StackPlanBanner } from '../../components/StackPlanBanner'
-import { useModal } from '../../components/useModal'
+import { modalProps, useModal } from '../../components/useModal'
 import { useStackPlan } from '../../components/useStackPlan'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { Input, Select } from '../../components/ui/Field'
+import { FilterBar } from '../../components/ui/FilterBar'
+import { Plus } from '../../components/ui/icons'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
-import { Toolbar } from '../../components/ui/Toolbar'
 import { SwitchDialog } from '../apps/SwitchDialog'
+import { appLine } from './appLines'
 import { dualWarning, groupApps, inStackOrder, matches, memberships, onlyOneNote, stackTitle, type Membership } from './groups'
 
 type Preview = Schemas['InstallPreview']
@@ -81,11 +81,11 @@ export function Store() {
   const mine = showCustom ? customAll.filter((c) => matches(query, c.id, c.slug)) : []
   const total = [...grouped.values()].reduce((n, list) => n + list.length, 0) + customAll.length
   const shown = groups.reduce((n, [, list]) => n + list.length, 0) + mine.length
-  const count = loaded ? (filtersActive ? `${shown} of ${appsWord(total)}` : appsWord(total)) : null
-  const groupOptions = [
-    { value: '', label: 'All stacks' },
-    ...inStackOrder(grouped, stackList).map(([g]) => ({ value: g, label: stackTitle(g, stackList) })),
-    { value: 'custom', label: 'Custom' },
+  const count = loaded ? (filtersActive ? `${shown} of ${appsWord(total)}` : appsWord(total)) : undefined
+  const stackOptions: [string, string][] = [
+    ['', 'All stacks'],
+    ...inStackOrder(grouped, stackList).map(([g]): [string, string] => [g, stackTitle(g, stackList)]),
+    ['custom', 'Custom'],
   ]
   const chosen = apps.data?.apps.find((a) => a.id === preview?.app)
   const member = memberships(switchGroups.data?.groups, apps.data?.apps)
@@ -108,16 +108,17 @@ export function Store() {
 
   return (
     <div className="stack store">
-      <PageHeader title="Store" summary="Every app this panel can install, grouped into stacks; search by name or pick a stack." />
-      <Toolbar label="Store filters">
-        <Input type="search" aria-label="Search apps" placeholder="Search apps" value={query}
-          onChange={(e) => setQuery(e.target.value)} />
-        <Select aria-label="Filter by stack" value={group} options={groupOptions}
-          onChange={(e) => setGroup(e.target.value)} />
-        <span className="spacer" />
-        {count && <span className="muted store-count" aria-live="polite">{count}</span>}
-        {filtersActive && <Button size="sm" onClick={clearFilters}>Clear filters</Button>}
-      </Toolbar>
+      <PageHeader title="Store" summary="Choose an app to see what it needs before you install it."
+        actions={<Link className="btn" to="/store/custom/new"><Plus />Custom app</Link>} />
+      <div className="store-pick">
+        <div className="store-stacks" role="group" aria-label="Filter by stack">
+          {stackOptions.map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={group === value} onClick={() => setGroup(value)}>{label}</button>
+          ))}
+        </div>
+        <FilterBar label="Store filters" search={{ label: 'Search apps', value: query, onChange: setQuery }}
+          count={count} onClear={filtersActive ? clearFilters : undefined} />
+      </div>
       {error && <p role="alert">{error}</p>}
       {apps.error && <p role="alert">{apps.error}</p>}
       {custom.error && <p role="alert">{custom.error}</p>}
@@ -153,10 +154,8 @@ export function Store() {
             onInstallStack={info?.members.some((m) => !m.installed) ? () => setInstalling(g) : undefined}>
             {list.map((a) => (
               <Card key={a.id} icon={<AppIcon id={a.id} name={a.name} hasIcon={a.has_icon} />} name={a.name}
-                installed={a.installed} badges={<Badges a={a} />} note={a.install_note}>
-                {!a.installed && !member.get(a.id)?.holder && (
-                  <Button size="sm" onClick={() => void ask(a.id)}>{`Install ${a.name}`}</Button>
-                )}
+                line={appLine(a.id)} installed={a.installed} badges={<Badges a={a} group={member.get(a.id)?.group.title} />} note={a.install_note}>
+                {!a.installed && !member.get(a.id)?.holder && <InstallButton name={a.name} onClick={() => void ask(a.id)} />}
                 {!a.installed && <Held m={member.get(a.id)} id={a.id} name={a.name} onSwitch={(from) => setSwitching({ to: a.id, from, name: a.name })} />}
               </Card>
             ))}
@@ -166,20 +165,16 @@ export function Store() {
 
       {showCustom && (
         <Panel title="Custom apps" loading={!custom.data && !custom.error}
-          actions={(
-            <span className="store-panel-actions">
-              {custom.data && <Badge>{mine.length}</Badge>}
-              <Link className="btn btn-sm" to="/store/custom/new">Custom app</Link>
-            </span>
-          )}>
-          {custom.data && custom.data.length === 0 && <p className="muted">No custom app yet: define one from any image.</p>}
+          description="Apps you add yourself, from any container image or a docker-compose file."
+          actions={custom.data && <span className="store-panel-actions"><Badge>{mine.length}</Badge></span>}>
+          {custom.data && custom.data.length === 0 && <p className="muted">No custom app yet. Use "Custom app" above to add one.</p>}
           {mine.length > 0 && (
             <ul className="tiles store-grid">
               {mine.map((c) => (
                 <Card key={c.id} icon={<AppIcon id={c.id} name={c.slug} />} name={c.id} installed={c.installed}>
-                  {!c.installed && <Button size="sm" onClick={() => void ask(c.id)}>{`Install ${c.id}`}</Button>}
-                  <Link className="btn btn-sm" to={`/store/custom/${c.id}`}>{`Edit ${c.id}`}</Link>
-                  <Button size="sm" variant="danger" onClick={() => setDoomed(c.id)}>{`Delete ${c.id}`}</Button>
+                  {!c.installed && <Button size="sm" aria-label={`Install ${c.id}`} onClick={() => void ask(c.id)}>Install</Button>}
+                  <Link className="btn btn-sm" aria-label={`Edit ${c.id}`} to={`/store/custom/${c.id}`}>Edit</Link>
+                  <Button size="sm" variant="danger" aria-label={`Delete ${c.id}`} onClick={() => setDoomed(c.id)}>Delete</Button>
                 </Card>
               ))}
             </ul>
@@ -199,78 +194,79 @@ function StackPanel({ title, blurb, count, onInstallStack, children }: {
   children: ReactNode
 }) {
   return (
-    <Panel title={title}
+    <Panel title={title} description={blurb}
       actions={(
         <span className="store-panel-actions">
           <Badge>{count}</Badge>
           {onInstallStack && <Button size="sm" aria-label={`Install stack… ${title}`} onClick={onInstallStack}>Install stack…</Button>}
         </span>
       )}>
-      {blurb && <p className="muted stack-blurb">{blurb}</p>}
       <ul className="tiles store-grid">{children}</ul>
     </Panel>
   )
 }
 
-/** The group badge of a switch-group member and, while another member is installed, why Install is off and a Switch. */
+/** The one Install of a card. Its hit area is the whole card (store.css), so a click on the card opens the dialog. */
+function InstallButton({ name, onClick }: { name: string; onClick: () => void }) {
+  return <Button size="sm" className="store-install" aria-label={`Install ${name}`} onClick={onClick}>Install</Button>
+}
+
+/** While another member of a switch group is installed: why Install is off, and the Switch where one is possible. */
 function Held({ m, id, name, onSwitch }: { m: Membership | undefined; id: string; name: string; onSwitch: (from: string) => void }) {
-  if (!m) return null
+  if (!m?.holder) return null
   return (
     <>
-      <Badge tone="info">{`${m.group.title} group`}</Badge>
-      {m.holder && (
-        <>
-          <Button size="sm" disabled aria-label={`Install ${name}`}>{`Install ${name}`}</Button>
-          <p className="muted" role="note">
-            {onlyOneNote(m.group.title, m.holder)}
-          </p>
-          {m.note && (
-            <p className="muted" role="note">
-              {m.note} <Link to={`/apps/${id}`}>{`Open ${id}`}</Link>
-            </p>
-          )}
-          {m.canSwitch && <Button size="sm" onClick={() => onSwitch(m.holder as string)}>{`Switch to ${name}`}</Button>}
-        </>
+      <p className="muted" role="note">
+        {onlyOneNote(m.group.title, m.holder)}
+      </p>
+      {m.note && (
+        <p className="muted" role="note">
+          {m.note} <Link to={`/apps/${id}`}>{`Open ${id}`}</Link>
+        </p>
       )}
+      {m.canSwitch && <Button size="sm" onClick={() => onSwitch(m.holder as string)}>{`Switch to ${name}`}</Button>}
+      <Button size="sm" disabled aria-label={`Install ${name}`}>Install</Button>
     </>
   )
 }
 
 const CAP_LABEL: Record<string, string> = { gpu: 'GPU', vpn: 'VPN', certs: 'certs' }
 
-/** The host features an app needs and, before it is installed, whether it still needs a domain (Phase 5). */
-function Badges({ a }: { a: Schemas['AppSummary'] }) {
+/** The host features an app needs, its switch group and, before it is installed, whether it still needs a domain. */
+function Badges({ a, group }: { a: Schemas['AppSummary']; group?: string }) {
   return (
     <>
       {a.capabilities.map((c) => <Badge key={c} tone="info">{CAP_LABEL[c] ?? c}</Badge>)}
       {a.needs_domain && !a.installed && <Badge tone="warn">needs a domain</Badge>}
+      {group && !a.installed && <Badge tone="info">{`${group} group`}</Badge>}
     </>
   )
 }
 
-/** One app card: icon, name, its badges, the install-cost note when the manifest has one, and the actions. */
-function Card({ icon, name, installed, badges, note, children }: {
+/** One app card: icon, name, what the app does, its badges, the install-cost note when the manifest has one, and the
+    actions. */
+function Card({ icon, name, line, installed, badges, note, children }: {
   icon: ReactNode
   name: string
+  line?: string
   installed: boolean
   badges?: ReactNode
   note?: string | null
   children: ReactNode
 }) {
   return (
-    <li className="tile store-card">
-      <div className="store-card-head">
-        <div className="store-card-id">
-          {icon}
-          <strong>{name}</strong>
-        </div>
+    <li className="store-card">
+      {icon}
+      <div className="store-card-text">
+        <strong>{name}</strong>
+        {line && <p className="store-card-line">{line}</p>}
+        {note && <p className="muted">{note}</p>}
         <div className="store-card-badges">
           {installed && <Badge tone="ok">installed</Badge>}
           {badges}
         </div>
       </div>
-      {note && <p className="muted">{note}</p>}
-      <div className="actions row">{children}</div>
+      <div className="store-card-actions">{children}</div>
     </li>
   )
 }
@@ -278,15 +274,15 @@ function Card({ icon, name, installed, badges, note, children }: {
 /** Delete a stored definition; a 409 (installed, or a job still running) shows the API's reason as it is. */
 function DeleteDialog({ id, onClose, onDeleted }: { id: string; onClose: () => void; onDeleted: () => void }) {
   const ref = useModal()
-  const { error, run } = useAction()
+  const { error, pending, run } = useAction()
   return (
-    <dialog ref={ref} aria-label="Delete custom app" onCancel={onClose}>
+    <dialog ref={ref} aria-label="Delete custom app" {...modalProps(pending, onClose)}>
       <h2>{`Delete ${id}`}</h2>
       <p>The definition and its secret values are deleted. The app's config folder is kept.</p>
       {error && <p role="alert">{error}</p>}
       <div className="actions">
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="danger"
+        <Button onClick={onClose} disabled={pending}>Cancel</Button>
+        <Button variant="danger" busy={pending}
           onClick={() => void run(async () => { await api(`/api/custom-apps/${id}`, { method: 'DELETE' }); onDeleted() })}>
           Confirm delete
         </Button>

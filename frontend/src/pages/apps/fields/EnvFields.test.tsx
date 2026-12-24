@@ -20,7 +20,7 @@ test('a bool is a toggle that follows the default until touched, and resets to n
   fireEvent.click(box)
   expect(onChange).toHaveBeenCalledWith('debug', true)
   expect(screen.getByText('turn it on')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Reset Debug' })).toBeDisabled() // already the default
+  expect(screen.queryByRole('button', { name: 'Reset Debug to default' })).toBeNull() // already the default
 })
 
 test('an enum offers the default and the choices, and the empty option means null', () => {
@@ -31,7 +31,7 @@ test('an enum offers the default and the choices, and the empty option means nul
   expect(screen.getByRole('option', { name: '(default: a)' })).toBeInTheDocument()
   fireEvent.change(select, { target: { value: '' } })
   expect(onChange).toHaveBeenCalledWith('mode', null)
-  expect(screen.getByRole('button', { name: 'Reset Mode' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Reset Mode to default' })).toBeEnabled()
 })
 
 test('an int uses a number input with the schema bounds, and its reset is null', () => {
@@ -43,7 +43,7 @@ test('an int uses a number input with the schema bounds, and its reset is null',
   expect(input).toHaveAttribute('max', '9')
   fireEvent.change(input, { target: { value: '3' } })
   expect(onChange).toHaveBeenCalledWith('count', '3')
-  fireEvent.click(screen.getByRole('button', { name: 'Reset Count' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Reset Count to default' }))
   expect(onChange).toHaveBeenCalledWith('count', null)
 })
 

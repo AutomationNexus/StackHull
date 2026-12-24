@@ -26,12 +26,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from stackhull.apps.registry import Registry, RegistryError
 from stackhull.certs.store import covers
 from stackhull.core import naming
-from stackhull.core.settings import CertsSettings, EdgeSettings, Settings
+from stackhull.core.settings import CertsSettings, EdgeSettings, PathsSettings, Settings
 from stackhull.docker.versions import check_versions
 from stackhull.migrate import cert_output, cert_settings, mount_policy, space, v1_file_routes, v1_health, v1_probes
 from stackhull.migrate.readonly import ReadOnlyDocker, dryrun_tempdir, read_file
@@ -60,7 +61,7 @@ from stackhull.migrate.v1_reader import (
 )
 from stackhull.net.ipam import ULA_WARNING
 from stackhull.net.network import NetworkAssertionError, adopt_network, trusted_cidrs
-from stackhull.render.compose import mount_source_problems, paths_inside_config_root
+from stackhull.render.compose import data_dir, mount_source_problems, paths_inside_config_root
 from stackhull.storage.ownership import SAMPLE_LIMIT, SQUASH_HINT, Budget, scan
 from stackhull.storage.preflight import mount_for
 
@@ -339,6 +340,7 @@ class _Ctx:
         self.plan: Plan | None = None
         self.backup_target: Path | None = None
         self.include_db = True
+        self.own_mounts: dict[str, Any] = {}  # the manager's ``paths.mounts`` the cutover keeps
 
     def blocker(self, n: int, code: str, message: str, hint: str) -> None:
         """Record a blocker against section ``n``."""
@@ -970,6 +972,15 @@ def _path_sources(ctx: _Ctx) -> dict[str, list[str] | None]:
     return {a: p for a, p in out.items() if ctx.row(a)}
 
 
+def _sftpgo_source(ctx: _Ctx, man: Any) -> tuple[str, bool]:
+    """Return SFTPGo's data folder after the cutover and whether it is its own source, as its ``adopt`` hook sees it."""
+    root = str(ctx.data_root or "")
+    if man is None:
+        return root, False
+    source = data_dir(man, SimpleNamespace(data_root=root, mounts=ctx.own_mounts))
+    return ("(no path)", True) if source is None else (source, source != root)  # no path: the hook and the render refuse it
+
+
 def _s3(ctx: _Ctx, s: Section) -> None:
     res: dict[str, Any] = {}
     for app, paths in ctx.cached("paths", lambda: _path_sources(ctx)).items():
@@ -982,10 +993,14 @@ def _s3(ctx: _Ctx, s: Section) -> None:
         dests = [str(m.get("Destination")) for m in ctx.mounts(ctx.row(app))]  # type: ignore[arg-type]
         hint = "give the app pack a mount for that path, or move the data under /homeserver/data"
         resolve = lambda p, _dests=dests, _targets=targets: v1_probes.resolve_path(p, _dests, _targets)  # noqa: E731
-        if app == "sftpgo":  # OQ-4: a path keeps resolving only under /homeserver/data, with v1's data_root
+        if app == "sftpgo":  # OQ-4: a path keeps resolving only under /homeserver/data, with v1's data folder as source
             home = next((str(m.get("Source")) for m in ctx.mounts(ctx.row(app)) if m.get("Destination") == "/homeserver"), None)  # type: ignore[arg-type]
-            resolve = lambda p, _home=home: v1_probes.sftpgo_result(p, f"{_home}/data" if _home else None, str(ctx.data_root or ""))  # noqa: E731
+            v1_data = f"{home}/data" if home else None
+            new, own = _sftpgo_source(ctx, man)
+            resolve = lambda p, _v1=v1_data, _new=new: v1_probes.sftpgo_result(p, _v1, _new)  # noqa: E731
             hint = "Move this SFTPGo user's home (or virtual folder) under /homeserver/data in v1 SFTPGo before migrating"
+            if own and v1_data and Path(new) != Path(v1_data):
+                hint = f"SFTPGo's own data source is {new}, not v1's {v1_data}: correct or remove it under Settings, Storage"
         rows = [{"path": p, "result": resolve(p)} for p in paths]
         for r in rows:
             if r["result"] == "fail":
@@ -1081,7 +1096,7 @@ def _s5(ctx: _Ctx, s: Section, plan: Plan) -> None:
     except Exception as exc:  # like the v1 file routes: report, never abort the dry-run
         acme, lines = {"error": type(exc).__name__}, []
         warns = [f"v1's ACME settings could not be read ({type(exc).__name__}); after the migration set the "
-                 "challenge and the ACME account email under Networking → Domain & certs"]  # fmt: skip
+                 "challenge and the ACME account email under Settings → Certificates"]  # fmt: skip
     s.data["acme"] = acme
     s.lines += lines
     s.warnings += warns
@@ -1419,6 +1434,7 @@ def run_dry_run(
     mount_answers: dict[str, Any] | None = None, edge: EdgeSettings | None = None,
     backup_target: str | Path | None = None, include_manager_db: bool = True,
     cs_hosts: dict[str, str] | None = None, certs: CertsSettings | None = None,
+    paths: PathsSettings | None = None,
 ) -> DryRunReport:  # fmt: skip
     """Build the dry-run report; unreadable v1 state raises ``ValueError``; ``mount_answers``: the mount answers.
 
@@ -1427,24 +1443,27 @@ def run_dry_run(
     without them, ``<state_dir>/backups`` and the database included. ``cs_hosts`` is ``{label: app_id}``
     for the hosts the apps StackHull already runs serve (a v1 file route on one is not imported).
     ``certs`` is the manager's certs settings (a key already set is shown as kept); the defaults without one.
+    ``paths`` is the manager's paths settings: only an app's own data source is read from it (the roots are v1's).
     """
     probes = probes or Probes()
     snap = read_v1(state_path, env)
     with dryrun_tempdir() as tmp:
         return _collect(snap, docker, env, registry, probes, state_dir, manager_port, tmp, mount_answers, edge,
                         Path(backup_target) if backup_target else None, include_manager_db, cs_hosts,
-                        certs)  # fmt: skip
+                        certs, paths)  # fmt: skip
 
 
 def _collect(snap: V1Snapshot, docker: ReadOnlyDocker, env: HostEnv, registry: Registry, probes: Probes,
              state_dir: Path, manager_port: int, tmp: Path, answers: dict[str, Any] | None,
              edge: EdgeSettings | None = None, backup_target: Path | None = None,
              include_db: bool = True, cs_hosts: dict[str, str] | None = None,
-             certs: CertsSettings | None = None) -> DryRunReport:  # fmt: skip
+             certs: CertsSettings | None = None, paths: PathsSettings | None = None) -> DryRunReport:  # fmt: skip
     ctx = _Ctx(snap, docker, env, registry, probes, state_dir, manager_port, tmp)
     ctx.cs_hosts = dict(cs_hosts or {})
     ctx.edge = edge or EdgeSettings()
     ctx.certs = certs or CertsSettings()
+    if paths and not (answers or {}).get("mounts"):  # step 2 writes confirmed mounts over the stored ones
+        ctx.own_mounts = dict(paths.mounts)
     ctx.backup_target, ctx.include_db = backup_target, include_db
     layout = ctx.cached("layout", lambda: install_layout(env))
     plan = ctx.plan = _build_plan(ctx, layout)

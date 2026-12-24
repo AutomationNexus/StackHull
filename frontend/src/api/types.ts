@@ -780,6 +780,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/apps/{app_id}/takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Takeover State
+         * @description Return whether the app's external route takeover can be undone, until when, and why not.
+         */
+        get: operations["takeover_state_api_apps__app_id__takeover_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/apps/{app_id}/takeover/undo": {
         parameters: {
             query?: never;
@@ -792,6 +812,8 @@ export interface paths {
         /**
          * Takeover Undo
          * @description Queue the undo of an install's external route takeover (within 7 days): remove the app, restore the route.
+         *
+         *     A saved route with ``auth: none`` is public again afterwards, so that undo needs a recent re-auth.
          */
         post: operations["takeover_undo_api_apps__app_id__takeover_undo_post"];
         delete?: never;
@@ -2419,7 +2441,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Dry Runs
+         * @description Return the stored reports (at most 20), newest first, and whether each can be applied now.
+         */
+        get: operations["list_dry_runs_api_migrate_dry_run_get"];
         put?: never;
         /**
          * Start Dry Run
@@ -3775,7 +3801,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange Set
-         * @description Queue ``stalwart.exchange`` (no re-auth: it only turns a service on or off, like ``PUT .../options``).
+         * @description Queue ``stalwart.exchange``; turning it on opens public addresses, so that needs a recent re-auth.
          */
         post: operations["exchange_set_api_stalwart_exchange_post"];
         delete?: never;
@@ -6549,6 +6575,11 @@ export interface components {
             /** Reason */
             reason: string;
             record: components["schemas"]["DnsRecordOut"] | null;
+            /**
+             * Restamp
+             * @default false
+             */
+            restamp: boolean;
         };
         /**
          * DnsPlan
@@ -6941,6 +6972,26 @@ export interface components {
             snapshot_estimate_overestimate: boolean;
             /** Stored */
             stored: boolean;
+            /** V1 Version */
+            v1_version: string | null;
+        };
+        /**
+         * DryRunReportRow
+         * @description One stored report in the list; ``refused_reason`` says why ``migrate/apply`` would refuse it now.
+         */
+        DryRunReportRow: {
+            /** Blocker Count */
+            blocker_count: number;
+            /** Can Apply */
+            can_apply: boolean;
+            /** Generated At */
+            generated_at: string;
+            /** Id */
+            id: string;
+            /** Refused Reason */
+            refused_reason: string | null;
+            /** Source */
+            source: string;
             /** V1 Version */
             v1_version: string | null;
         };
@@ -11087,6 +11138,26 @@ export interface components {
             skipped_tag?: string | null;
         };
         /**
+         * TakeoverState
+         * @description An app's undoable route takeover; ``host`` is null when there is none (never made, undone, or expired).
+         */
+        TakeoverState: {
+            /** App */
+            app: string;
+            /** Available */
+            available: boolean;
+            /** Host */
+            host: string | null;
+            /** Public */
+            public: boolean;
+            /** Refused Reason */
+            refused_reason: string | null;
+            /** Taken At */
+            taken_at: string | null;
+            /** Undo Until */
+            undo_until: string | null;
+        };
+        /**
          * TestOut
          * @description The read-only link test (``writes`` is always 0); ``checked`` is false when no probe could run.
          */
@@ -12836,6 +12907,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SwitchPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    takeover_state_api_apps__app_id__takeover_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeoverState"];
                 };
             };
             /** @description Validation Error */
@@ -15387,6 +15489,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_dry_runs_api_migrate_dry_run_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryRunReportRow"][];
                 };
             };
         };

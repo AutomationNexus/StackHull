@@ -82,8 +82,8 @@ nothing remembered; clean that old zone up in Cloudflare by hand.
 ## The token
 
 Create a Cloudflare API token with **Zone: Read** and **DNS: Edit** for the one zone. There is no separate
-DNSSEC permission: the status read used by TLSA is covered by DNS Read/Edit. Store it under Networking → Domain &
-certs or with `hull cert cloudflare-token` (reads stdin; the Cloudflare
+DNSSEC permission: the status read used by TLSA is covered by DNS Read/Edit. Store it under Settings → Certificates
+or with `hull cert cloudflare-token` (reads stdin; the Cloudflare
 token also used by the DNS-01 certificate challenge, secret `cloudflare.dns_token`), then check it with `hull dns verify`. It is never shown or logged. A token with
 DNS write on the zone can change every record in it: scope it to this one zone and keep it out of other tools.
 Doctor `dns.token_scope` verifies it and reports a 403 on a write (DNS:Edit missing).
@@ -125,7 +125,10 @@ A record that another tool tagged with a note in the same shape (`managed by <on
 StackHull's own) is foreign. When it is an exact copy of a record StackHull wants (same type, name, content,
 TTL and MX priority) and the note names the same source, its adopt is queued with the reason
 "carries a previous owner's note (`<word>`)". It is still a review item; nothing re-stamps it by itself.
+`GET /api/dns/pending` marks these rows with `restamp: true`.
 
+- In the panel, Settings, DNS, Review queue has **Rewrite owner notes** for exactly these rows. It lists the records
+  and asks first, then does what `--apply` below does.
 - `hull dns restamp` lists those queued adopts (count, totals per type, names masked). It writes nothing.
 - `hull dns restamp --apply` prints the count, asks for confirmation (`--yes` skips the question; without a
   terminal `--yes` is required, exit 2; answering no also exits 2) and approves exactly the listed items. It

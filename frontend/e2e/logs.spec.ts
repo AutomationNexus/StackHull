@@ -40,7 +40,7 @@ test('@fake-only log pane: ANSI colour, search, follow and download', async ({ p
 
   await expect(log.locator('.ansi-fg-2').first()).toBeVisible() // the fake feed's green line
 
-  const search = page.getByLabel('Search')
+  const search = page.getByRole('searchbox', { name: 'Search' })
   await search.fill('heartbeat')
   await expect(page.getByRole('status').filter({ hasText: / of \d+/ })).toContainText(/1 of \d+/)
   await expect(log.locator('mark').first()).toBeVisible()

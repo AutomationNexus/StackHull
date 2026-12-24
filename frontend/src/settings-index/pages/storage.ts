@@ -1,0 +1,15 @@
+import type { SettingEntry } from '..'
+
+export default [
+  { label: 'Config root', to: '/settings/storage#config-root', words: 'folder path data' },
+  { label: 'Data root', to: '/settings/storage#data-root', words: 'media folder path library' },
+  { label: 'Backup target', to: '/settings/storage#backup-target', words: 'folder path' },
+  { label: 'PUID', to: '/settings/storage#puid', words: 'owner user id uid' },
+  { label: 'PGID', to: '/settings/storage#pgid', words: 'owner group id gid' },
+  { label: 'Umask', to: '/settings/storage#umask', words: 'permissions mode' },
+  { label: 'Categories', to: '/settings/storage#categories', words: 'downloads torrent folders' },
+  { label: 'Libraries', to: '/settings/storage#libraries', words: 'media folders' },
+  { label: 'App data sources', to: '/settings/storage#app-data-sources', words: 'existing data import mount' },
+  { label: 'Storage check', to: '/settings/storage#storage-check', words: 'hardlinks mounts' },
+  { label: 'Ownership', to: '/settings/storage#ownership', words: 'permissions chown uid gid fix layout' },
+] satisfies SettingEntry[]

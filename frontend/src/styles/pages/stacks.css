@@ -1,4 +1,4 @@
-/* App stacks: the roll-up line, the Store panel's blurb, the dashboard's "By stack" rows, and the checklist
+/* App stacks: the roll-up line, the dashboard's "By stack" rows, and the checklist
    shared by the install dialog and the setup wizard. Only what the shared blocks in components.css and the page
    sheets do not already cover. Tokens only; no new colour or spacing values. See docs/design-system.md. */
 
@@ -8,11 +8,8 @@
 .stack-rollup .dot { margin-inline-end: var(--sp-1); vertical-align: middle; }
 .stack-links { white-space: nowrap; }
 
-/* A stack's one-line description above its tiles in the Store. */
-.stack-blurb { margin: 0 0 var(--sp-3); }
-
 /* The dashboard's "By stack" view: one compact row per stack, the title and the dots of its installed apps beside the
-   roll-up; below 800 px the three stack up so nothing scrolls sideways. */
+   roll-up; at 760 px and below the three stack up so nothing scrolls sideways. */
 .stack-rows { display: grid; gap: 0; margin: 0; padding: 0; }
 .stack-rows > li {
   display: grid; grid-template-columns: minmax(120px, 200px) auto minmax(0, 1fr); align-items: center;
@@ -21,7 +18,7 @@
 .stack-rows > li:last-child { border-bottom: 0; }
 .stack-rows .stack-rollup { margin: 0; }
 .stack-dots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
-@media (max-width: 800px) {
+@media (max-width: 760px) {
   .stack-rows > li { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -39,4 +36,3 @@
 .app-row .app-where { font-size: var(--fs-xs); }
 .app-row .app-row-warn { flex: 1 0 100%; margin: 0 0 var(--sp-2); padding-inline-start: calc(14px + var(--sp-2)); font-size: var(--fs-sm); color: var(--status-warn-text); }
 .stack-dialog fieldset { margin: 0; }
-.stack-dialog > form > p { margin: 0; }

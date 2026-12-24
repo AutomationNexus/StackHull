@@ -1,5 +1,5 @@
 /* "Needs attention": everything the host is asking for, grouped Critical, Warning, Info.
-   It reads the one shell-wide `useAttention` answer (the dashboard panel and the sidebar badge read the same),
+   It reads the one shell-wide `useAttention` answer (the dashboard panel and the menu badge read the same),
    so it sends no request of its own; "Refresh" is the shared reload. Read-only: each row links to the page that
    fixes it, and nothing here changes anything. */
 import { Alert } from '../components/ui/Alert'
@@ -7,10 +7,10 @@ import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
+import { RelativeTime } from '../components/ui/RelativeTime'
 import { useAttention } from '../hooks/useAttention'
 import { AttentionList } from './attention/AttentionList'
 import { SEVERITY_LABEL, groupBySeverity } from './attention/model'
-import { ago } from './dashboard/format'
 
 /** "2 critical, 1 warning, 3 info" for the header (no closing period); only the severities that have items. */
 function summary(counts: { critical: number; warning: number; info: number }): string {
@@ -25,7 +25,6 @@ function summary(counts: { critical: number; warning: number; info: number }): s
 export function Attention() {
   const { items, counts, generatedAt, loading, error, refreshing, reload } = useAttention()
 
-  const checked = generatedAt ? ago(generatedAt) : ''
   const groups = groupBySeverity(items)
   // A failed first load: no answer was ever received. An empty answer then a failed refresh is not one.
   const failedFirst = error !== undefined && generatedAt === null
@@ -34,7 +33,7 @@ export function Attention() {
     <div className="stack attention-page">
       <PageHeader
         title="Needs attention"
-        summary={loading || failedFirst ? undefined : `${summary(counts)}.${checked ? ` Checked ${checked}.` : ''}`}
+        summary={loading || failedFirst ? undefined : <>{`${summary(counts)}.`}{generatedAt && <> Checked <RelativeTime at={generatedAt} />.</>}</>}
         actions={<Button onClick={reload} busy={loading || refreshing}>Refresh</Button>}
       />
       {error !== undefined && (

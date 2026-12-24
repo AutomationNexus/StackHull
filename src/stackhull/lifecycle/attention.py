@@ -457,7 +457,7 @@ def _selfupdate_available(ctx: Ctx) -> list[Item]:
     if not selfupdate.newer(latest):
         return []
     return [Item("selfupdate.available", "selfupdate.available", "info", "StackHull update available",
-                 f"Version {latest} is available.", None, None, ("Open self-update", "/system/self-update"))]  # fmt: skip
+                 f"Version {latest} is available.", None, None, ("Open StackHull updates", "/system/self-update"))]  # fmt: skip
 
 
 def _selfupdate_failed(ctx: Ctx) -> list[Item]:
@@ -469,7 +469,7 @@ def _selfupdate_failed(ctx: Ctx) -> list[Item]:
     doc = rows[-1]
     return [Item("selfupdate.failed", "selfupdate.failed", "warning", "The last self-update did not finish",
                  f"The last self-update ended {doc['state']}.", None, _iso_ts(doc["ts"]),
-                 ("Open self-update", "/system/self-update"))]  # fmt: skip
+                 ("Open StackHull updates", "/system/self-update"))]  # fmt: skip
 
 
 def _iso_ts(ts: Any) -> str:
@@ -498,7 +498,7 @@ def _cert_expiring(ctx: Ctx) -> list[Item]:
             detail += f" Last renewal error: {_first_line(row['last_error'])}"
         out.append(Item(f"cert.expiring:{row['name']}", "cert.expiring", "critical" if crit else "warning",
                         f"Certificate {row['name']} is expiring", detail, None, row.get("not_after"),
-                        ("Open domain settings", "/settings/domain")))  # fmt: skip
+                        ("Open certificates", "/settings/certificates")))  # fmt: skip
     return out
 
 

@@ -19,3 +19,12 @@ test('loading replaces the content with a busy skeleton', () => {
   expect(screen.queryByText('hidden content')).toBeNull()
   expect(container.querySelectorAll('.skeleton')).toHaveLength(3)
 })
+
+test('an id makes it a link target; a description and a failed save show above its content', () => {
+  render(<Panel title="Basics" id="basics" description="Used by every app." error="Not saved: the port is taken."><p>fields</p></Panel>)
+  const region = screen.getByRole('region', { name: 'Basics' })
+  expect(region).toHaveAttribute('id', 'basics')
+  expect(region).toHaveTextContent('Used by every app.')
+  expect(screen.getByText('Not saved: the port is taken.')).toBeInTheDocument()
+  expect(screen.getByText('fields')).toBeInTheDocument()
+})

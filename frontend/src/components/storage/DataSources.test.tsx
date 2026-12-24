@@ -112,9 +112,9 @@ test('remove asks first, then sends the map without the key', async () => {
     'app:sonarr:main:/tv': { policy: 'optional_external', path: '/mnt/tv' },
   })
   await userEvent.click(screen.getByRole('button', { name: 'Remove sonarr /tv' }))
-  const ask = screen.getByRole('alertdialog', { name: 'Remove sonarr /tv?' })
+  const ask = screen.getByRole('dialog', { name: 'Remove sonarr /tv?' })
   expect(sentCount(f, 'PUT /api/settings/paths')).toBe(0)
-  await userEvent.click(within(ask).getByRole('button', { name: 'Confirm remove' }))
+  await userEvent.click(within(ask).getByRole('button', { name: 'Remove data source' }))
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
   expect(body(f)).toEqual({ mounts: { data_root: ROOT } })
 })
@@ -129,7 +129,7 @@ test('a read-only refusal is shown in the alert', async () => {
   })
   const onSaved = open({ 'app:sonarr:main:/tv': { policy: 'optional_external', path: '/mnt/tv' } })
   await userEvent.click(screen.getByRole('button', { name: 'Remove sonarr /tv' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Confirm remove' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove data source' }))
   expect(await screen.findByRole('alert')).toHaveTextContent("paths: mounts can't change now")
   expect(onSaved).not.toHaveBeenCalled()
 })
@@ -186,4 +186,53 @@ test('a group-level validation error is shown in the alert', async () => {
   await userEvent.type(screen.getByLabelText('Source path on this host'), '/mnt/tv')
   await userEvent.click(screen.getByRole('button', { name: 'Save data source' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('invalid paths settings')
+})
+
+// The API refuses a change to a bind of an installed app, so the row says so instead of offering it.
+test('the source of an installed app has no Edit or Remove; the others keep theirs', async () => {
+  stubFetch({ 'GET /api/apps': res({ apps: [{ id: 'sonarr', installed: true }, { id: 'plex', installed: false }] }) })
+  open({
+    'app:sonarr:main:/tv': { policy: 'optional_external', path: '/mnt/tv' },
+    'app:plex:main:/transcode': { policy: 'optional_external' },
+  })
+  expect(await screen.findByText(/App is installed/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Edit sonarr /tv' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Remove sonarr /tv' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Edit plex /transcode' })).toBeInTheDocument()
+})
+
+test('a required source sends its identity; Cancel and Keep send nothing', async () => {
+  const f = stubFetch({ 'PUT /api/settings/paths': res({}) })
+  const onSaved = open({ 'app:sonarr:main:/tv': { policy: 'optional_external', path: '/mnt/tv' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Remove sonarr /tv' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Keep' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Edit sonarr /tv' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(sentCount(f, 'PUT /api/settings/paths')).toBe(0)
+  await userEvent.click(screen.getByRole('button', { name: 'Edit sonarr /tv' }))
+  await userEvent.selectOptions(screen.getByLabelText('Policy'), 'required_external')
+  await userEvent.type(screen.getByLabelText('Filesystem type'), 'nfs4')
+  await userEvent.type(screen.getByLabelText('Device numbers'), '0:47')
+  await userEvent.type(screen.getByLabelText('Mounted source'), 'nas.example.com:/export')
+  await userEvent.type(screen.getByLabelText('Root inside the source'), '/')
+  await userEvent.click(screen.getByRole('button', { name: 'Save data source' }))
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+  expect(body(f)).toEqual({ mounts: { 'app:sonarr:main:/tv': {
+    policy: 'required_external', path: '/mnt/tv',
+    identity: { fstype: 'nfs4', major_minor: '0:47', source: 'nas.example.com:/export', root: '/' },
+  } } })
+})
+
+test('a required source without any identity is stopped here, and says what the policy does', async () => {
+  const f = stubFetch({ 'PUT /api/settings/paths': res({}) })
+  const onSaved = open({ 'app:sonarr:main:/tv': { policy: 'optional_external', path: '/mnt/tv' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Edit sonarr /tv' }))
+  expect(screen.getByText(/the app does not install or start while the mount is missing/)).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText('Policy'), 'required_external')
+  await userEvent.click(screen.getByRole('button', { name: 'Save data source' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('A required source needs at least one field under Mount identity')
+  expect(sentCount(f, 'PUT /api/settings/paths')).toBe(0)
+  await userEvent.type(screen.getByLabelText('Filesystem type'), 'nfs4')
+  await userEvent.click(screen.getByRole('button', { name: 'Save data source' }))
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
 })

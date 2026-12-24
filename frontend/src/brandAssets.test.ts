@@ -1,9 +1,10 @@
 // The mark in every place a person sees it: one drawing, kept equal across the inline component, the file icons,
 // the docs logo and the stand-in page; opaque PNG icons; an ICO for browsers without SVG tab icons; and the
-// contrast of the mark against the surfaces it is drawn on, from the same token files the panel uses.
+// contrast of the mark against the surfaces it is drawn on, from the palettes the panel uses.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { LOOKS, colour, contrast } from './test/palettes'
 import { decodePng } from './test/png'
 
 const frontend = join(import.meta.dirname, '..')
@@ -14,29 +15,6 @@ const root = (rel: string) => readFileSync(join(repo, rel), 'utf8')
 const TEAL = '#157a8e'
 const TEAL_RGB = [0x15, 0x7a, 0x8e]
 const GLYPH_DARK = '#5fc4d6'
-
-// --- colour maths (WCAG 2.1 relative luminance) ---------------------------------------------------------------
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
-function luminance(hex: string): number {
-  const [r, g, b] = rgb(hex).map((v) => {
-    const c = v / 255
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
-  return (hi + 0.05) / (lo + 0.05)
-}
-
-/** The `--name: #rrggbb` values of one block of the shared token file. */
-function tokenBlock(open: RegExp): Record<string, string> {
-  const block = open.exec(front('src/styles/tokens.shared.css'))
-  if (!block) throw new Error(`no token block for ${open}`)
-  return Object.fromEntries([...block[1].matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map((m) => [m[1], m[2]]))
-}
-const DARK = tokenBlock(/:root,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/)
-const LIGHT = tokenBlock(/\[data-theme="light"\]\s*\{([^}]*)\}/)
 
 // --- the drawing, as path data ---------------------------------------------------------------------------------
 /** `d` strings split out of string pieces: a path ends at the piece that ends with Z. */
@@ -238,19 +216,16 @@ describe('the reader-facing images', () => {
 describe('contrast of the mark against what it is drawn on (3:1, the design system rule for non-text UI)', () => {
   const MIN = 3
 
-  test('the panel mark (accent text token) on the page and on the sidebar surface, in both themes', () => {
-    for (const [name, theme] of [['dark', DARK], ['light', LIGHT]] as const) {
-      for (const surface of ['bg-page', 'bg-solid']) {
-        expect(contrast(theme['accent-text'], theme[surface]), `${name} accent-text on ${surface}`).toBeGreaterThanOrEqual(MIN)
-      }
-    }
+  test.each(LOOKS)('the panel mark in $name: on the page, on a card, and in the top bar', (look) => {
+    const c = (token: string) => colour(look, token)
+    for (const surface of ['bg-page', 'bg-solid']) expect(contrast(c('accent-text'), c(surface)), surface).toBeGreaterThanOrEqual(MIN)
+    for (const surface of ['s1', 's2', 's3']) expect(contrast(c('n1'), c(surface)), surface).toBeGreaterThanOrEqual(MIN)
   })
 
-  test('the favicon colours on light and dark browser surfaces', () => {
-    expect(contrast(TEAL, LIGHT['bg-page'])).toBeGreaterThanOrEqual(MIN)
-    expect(contrast(TEAL, LIGHT['bg-solid'])).toBeGreaterThanOrEqual(MIN)
-    expect(contrast(GLYPH_DARK, DARK['bg-page'])).toBeGreaterThanOrEqual(MIN)
-    expect(contrast(GLYPH_DARK, DARK['bg-solid'])).toBeGreaterThanOrEqual(MIN)
+  test.each(LOOKS)('the favicon colours on the $name surfaces', (look) => {
+    for (const surface of ['bg-page', 'bg-solid']) {
+      expect(contrast(look.theme === 'light' ? TEAL : GLYPH_DARK, colour(look, surface)), surface).toBeGreaterThanOrEqual(MIN)
+    }
   })
 
   test('the ICO glyph on common tab strips, light and dark', () => {

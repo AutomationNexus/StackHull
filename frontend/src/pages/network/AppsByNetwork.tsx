@@ -1,5 +1,8 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Badge } from '../../components/ui/Badge'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { FilterBar } from '../../components/ui/FilterBar'
 import { Panel } from '../../components/ui/Panel'
 import { Wildcard } from './AppLinks'
 import { when } from '../dashboard/format'
@@ -53,10 +56,19 @@ function AppRow({ app }: { app: MapApp }) {
 
 /** The installed apps under the network each lives on: a grouped list, not a wide table, so it holds at 390 px. */
 export function AppsByNetwork({ networks, apps }: { networks: MapNetwork[]; apps: MapApp[] }) {
-  const groups = groupByHome(networks, apps)
+  const [query, setQuery] = useState('')
+  const word = query.trim().toLowerCase()
+  const shown = apps.filter((a) => [a.id, a.stack ?? '', ...a.memberships.map((m) => m.network), ...a.ports.map((p) => String(p.host_port ?? ''))]
+    .some((t) => t.toLowerCase().includes(word)))
+  const groups = groupByHome(networks, shown)
   return (
-    <Panel title="Apps">
-      {groups.length === 0 && <p className="muted">No apps are installed.</p>}
+    <Panel title="Apps" description="Every installed app under the network it lives on, with its other networks and its ports.">
+      {apps.length === 0 && <EmptyState title="No apps are installed." />}
+      {apps.length > 0 && (
+        <FilterBar label="Filter apps" search={{ label: 'Search app, network or port', value: query, onChange: setQuery }}
+          count={shown.length === 1 ? '1 app' : `${shown.length} apps`} onClear={query ? () => setQuery('') : undefined} />
+      )}
+      {apps.length > 0 && shown.length === 0 && <EmptyState title="No app matches">Try another name, network or port.</EmptyState>}
       {groups.map((g) => (
         <section key={g.network} className="netmap-group">
           <h3>{g.network}</h3>

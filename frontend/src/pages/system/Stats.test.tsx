@@ -157,7 +157,7 @@ test('history with no samples explains the sampler instead of drawing an empty f
     [HKEY]: res({ range: '1h', generated_at: '2026-11-24T12:00:00Z', host: [] }) })
   view()
   await flush()
-  expect(screen.getByText(/No samples yet\. The sampler records one reading a minute/)).toBeInTheDocument()
+  expect(screen.getByText(/^The sampler records one reading a minute/)).toBeInTheDocument()
   expect(screen.queryByRole('img', { name: /CPU use/ })).not.toBeInTheDocument()
 })
 

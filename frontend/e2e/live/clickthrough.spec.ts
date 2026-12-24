@@ -2,15 +2,15 @@ import { expect, test, type BrowserContext, type Page, type Request } from '@pla
 
 /*
  * Live click-through: every route and the app-detail tabs of three representative apps on a real
- * install, read-only. It targets the post-redesign shell and the UI.md selector contract (the sidebar's
- * Main navigation, the topbar's Recent events, the page's own level-1 heading inside the main landmark). Never collected by CI (the default playwright.config.ts ignores e2e/live/):
+ * install, read-only. It targets the post-redesign shell and the UI.md selector contract (the top bar's
+ * StackHull main navigation and Recent events, the tabs of an area, the settings hub, the page's own level-1 heading inside the main landmark). Never collected by CI (the default playwright.config.ts ignores e2e/live/):
  *
  *   HULL_LIVE_URL=https://hull.example.com HULL_LIVE_USER=<user> HULL_LIVE_PASSWORD=<password> \
  *     npx playwright test --config playwright.live.config.ts
  *
  * Optional: HULL_LIVE_VPN_APP (a VPN-routed app, default qbittorrent), HULL_LIVE_AUTH_APP (an `auth: app` app,
  * default seerr), HULL_LIVE_CUSTOM_APP (default: the first installed custom app), HULL_LIVE_IGNORE_TLS=1, and
- * HULL_LIVE_REQUIRE_SHELL=1 to require the 7th tab (Shell exists only while the shell is enabled in Settings > Auth).
+ * HULL_LIVE_REQUIRE_SHELL=1 to require the 7th tab (Shell exists only while the shell is enabled in Settings > Sign-in & security).
  *
  * It opens pages and tabs only. It never clicks a button that acts (Connect, Reveal, Copy, Rotate, Re-harvest,
  * Restart, Save, Sync, Test, Update, Remove, ...), and the session stays in memory: nothing is stored on disk.
@@ -108,7 +108,7 @@ test.beforeAll(async ({ browser }, info) => {
   await page.getByLabel('Username').fill(USER)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Account: / })).toBeVisible()
   loggedIn = true
 })
 
@@ -116,8 +116,9 @@ test.afterAll(async () => {
   if (!context) return
   where = 'logout'
   if (loggedIn) {
-    // end the session on the server too; the last page may sit outside the shell (no sidebar)
+    // end the session on the server too; the last page may sit outside the shell (no top bar)
     await page.goto('/').catch(() => undefined)
+    await page.getByRole('button', { name: /^Account: / }).click({ timeout: 15_000 }).catch(() => undefined)
     await page.getByRole('button', { name: 'Log out' }).click({ timeout: 15_000 }).catch(() => undefined)
   }
   await context.close()
@@ -135,7 +136,7 @@ test('every route in the main navigation', async () => {
   const links = nav.getByRole('link')
   const routes: { name: string; href: string }[] = []
   for (const link of await links.all()) {
-    // the aria-label is the link's name even when the collapsed rail clips the visible label
+    // the aria-label is the link's name and holds the live count of Needs attention
     routes.push({ name: (await link.getAttribute('aria-label')) ?? '', href: (await link.getAttribute('href')) ?? '' })
   }
   expect(routes.length, 'the main navigation lists the pages').toBeGreaterThan(5)
@@ -151,6 +152,32 @@ test('every route in the main navigation', async () => {
       clean(r.href)
     })
   }
+})
+
+// The main menu holds one link per area; the other pages are the tabs of their area and the tiles of the settings hub.
+test('every page behind the tabs and the settings hub', async () => {
+  const seen = new Set<string>()
+  const walk = async (from: string, name: string) => {
+    await page.goto(from)
+    await expect(heading()).toBeVisible()
+    const box = name ? page.getByRole('navigation', { name }) : page.getByRole('main')
+    const hrefs = await box.getByRole('link').evaluateAll((all) => all.map((a) => a.getAttribute('href') ?? ''))
+    expect(hrefs.length, `${from} leads to pages`).toBeGreaterThan(1)
+    for (const href of hrefs) {
+      if (seen.has(href)) continue
+      seen.add(href)
+      await test.step(href, async () => {
+        where = href
+        await page.goto(href)
+        await expect(page).toHaveURL((u) => u.pathname === href)
+        await expect(heading()).toBeVisible()
+        await quiet()
+        clean(href)
+      })
+    }
+  }
+  for (const [from, name] of [['/apps', 'Apps pages'], ['/jobs', 'Activity pages'], ['/system/doctor', 'Health pages'], ['/settings', '']]) await walk(from, name)
+  expect(seen.size, 'every page of the panel was opened').toBeGreaterThan(20)
 })
 
 test('the topbar: recent events and the jobs link', async () => {

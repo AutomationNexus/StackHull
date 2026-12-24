@@ -69,3 +69,22 @@ test('a failed apply is an alert, and the picks stay chosen', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('zone moved')
   expect(screen.getByRole('checkbox', { name: 'Select create www' })).toBeChecked()
 })
+
+test('rows that only rewrite an owner note are offered together, and the queue is read again after it', async () => {
+  let rows = [pending({ item: 'k3', restamp: true }), pending({ id: 4, item: 'k4', restamp: false })]
+  const f = stubFetch({
+    'GET /api/dns/pending': () => res(rows),
+    'POST /api/dns/pending/restamp': () => {
+      rows = []
+      return res({ status: 'ok', reason: '', applied: 1, failed: 0, skipped: 0, rows: [{ item: 'k3', status: 'applied', reason: '' }] })
+    },
+  })
+  const onChanged = vi.fn()
+  render(<ReviewPanel onChanged={onChanged} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Rewrite owner notes' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Rewrite 1 record' }))
+  expect(await screen.findByText('Nothing waits for review.')).toBeInTheDocument()
+  expect(screen.getByText('Owner notes: 1 rewritten, 0 failed, 0 skipped.')).toBeInTheDocument()
+  expect(JSON.parse(String(sent(f, 'POST /api/dns/pending/restamp')?.body))).toEqual({ items: ['k3'] })
+  expect(onChanged).toHaveBeenCalledTimes(1)
+})

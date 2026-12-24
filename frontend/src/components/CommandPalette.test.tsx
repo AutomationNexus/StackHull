@@ -38,7 +38,7 @@ function Harness() {
 const mount = () => render(<MemoryRouter initialEntries={['/']}><Harness /></MemoryRouter>)
 const open = () => userEvent.keyboard('{Meta>}k{/Meta}')
 const dialog = () => screen.queryByRole('dialog', { name: 'Command palette' })
-const combobox = () => screen.getByRole('combobox', { name: 'Search pages and apps' })
+const combobox = () => screen.getByRole('combobox', { name: 'Search pages, apps and settings' })
 
 test('meta+k opens the palette and ctrl+k closes it again', async () => {
   stubFetch({ 'GET /api/apps': res({ apps: [] }) })
@@ -54,7 +54,7 @@ test('typing filters the destinations and reports how many matched', async () =>
   stubFetch({ 'GET /api/apps': res({ apps: [] }) })
   mount()
   await open()
-  expect(screen.getByText('30 results')).toBeInTheDocument() // every sidebar destination, no apps installed
+  expect(screen.getByText('33 results')).toBeInTheDocument() // every page of the menu, no apps installed
 
   await userEvent.type(combobox(), 'doctor')
   expect(screen.getByRole('option', { name: /Doctor/ })).toHaveTextContent('/system/doctor')
@@ -87,8 +87,19 @@ test('the palette offers the regrouped labels and no old page name', async () =>
   await userEvent.type(combobox(), 'v1 import')
   expect(screen.getByRole('option', { name: /v1 import/ })).toHaveTextContent('/system/v1-import')
   await userEvent.clear(combobox())
-  await userEvent.type(combobox(), 'migration')
-  expect(screen.getByText('No destination matches “migration”.')).toBeInTheDocument()
+  await userEvent.type(combobox(), 'zzzz')
+  expect(screen.getByText('No destination matches “zzzz”.')).toBeInTheDocument()
+})
+
+test('a single setting is found by its name and opens its page', async () => {
+  stubFetch({ 'GET /api/apps': res({ apps: [] }) })
+  mount()
+  await open()
+  await userEvent.type(combobox(), 'time zone')
+  const hit = await screen.findByRole('option', { name: /^Time zone/ })
+  expect(hit).toHaveTextContent('/settings/general')
+  await userEvent.click(hit)
+  expect(screen.getByTestId('where')).toHaveTextContent('/settings/general')
 })
 
 test('the list is capped and says how many results it hides', async () => {
@@ -96,7 +107,7 @@ test('the list is capped and says how many results it hides', async () => {
   mount()
   await open()
   expect(screen.getAllByRole('option')).toHaveLength(12)
-  expect(screen.getByText('Showing 12 of 30 results. Type to narrow.')).toBeInTheDocument()
+  expect(screen.getByText('Showing 12 of 33 results. Type to narrow.')).toBeInTheDocument()
 })
 
 test('ArrowDown moves the highlight and Enter navigates, then the palette closes', async () => {
@@ -155,7 +166,7 @@ test('an Install entry per stack that is not complete opens the Store on that st
   stubFetch({ 'GET /api/apps': res({ apps: [] }), 'GET /api/stacks': STACKS })
   mount()
   await open()
-  await userEvent.type(combobox(), 'install m') // not just "install": the sidebar's "Installed" matches that
+  await userEvent.type(combobox(), 'install m') // not just "install": the page "Installed" matches that
   const options = await screen.findAllByRole('option')
   expect(options.map((o) => o.querySelector('.palette-name')?.textContent)).toEqual(['Install Media servers', 'Install Management'])
   expect(options[1]).toHaveTextContent('/store?stack=manage')
@@ -171,8 +182,8 @@ test('the Install entries follow the destinations and apps, and a path search fo
   stubFetch({ 'GET /api/apps': res({ apps: [] }), 'GET /api/stacks': STACKS })
   mount()
   await open()
-  expect(await screen.findByText('32 results')).toBeInTheDocument() // 30 destinations + 2 Install entries
-  expect(screen.getByText('Showing 12 of 32 results. Type to narrow.')).toBeInTheDocument()
+  expect(await screen.findByText('35 results')).toBeInTheDocument() // 33 destinations + 2 Install entries
+  expect(screen.getByText('Showing 12 of 35 results. Type to narrow.')).toBeInTheDocument()
 
   await userEvent.type(combobox(), 'store')
   expect(screen.getByRole('option', { name: /^Store/ })).toBeInTheDocument()
@@ -183,6 +194,8 @@ test('without /api/stacks there are no Install entries', async () => {
   stubFetch({ 'GET /api/apps': res({ apps: [] }) })
   mount()
   await open()
+  expect(screen.getByText('33 results')).toBeInTheDocument() // the pages alone
   await userEvent.type(combobox(), 'install m')
-  expect(screen.queryByRole('option')).toBeNull()
+  expect(screen.queryAllByRole('option')).toEqual([])
+  expect(screen.queryByRole('option', { name: /store\?stack=/ })).toBeNull()
 })

@@ -1,8 +1,9 @@
-/* "Install stack": the checklist of one stack's apps in a native modal dialog. The core apps start
+/* "Install stack": the checklist of one stack's apps in a native modal dialog, with the head and the foot always in
+   view (the middle scrolls). The core apps start
    ticked, the installed ones are listed and locked, and the members of an exclusive switch group (the desk
    servers: only one can be installed) are one radio set with a "None" choice. Confirm starts the stack's
    install plan; the caller shows its progress (PlanProgress on /api/stacks/plan). With no domain an app that needs
-   one is disabled with a link to Settings, Domain & certs, and is left out of the first ticks. A ticked app
+   one is disabled with a link to Settings, Domain, and is left out of the first ticks. A ticked app
    whose row warns about its LAN port is sent in `acknowledge`: the server refuses a risky LAN install
    without it, so the acknowledgement follows the warning on screen and a 422 shows the server's own message.
    Once for the stack, the dialog says where the edge (Traefik) stands when a member that would be installed lands behind
@@ -20,7 +21,7 @@ import { conflictLine, readConflicts } from './portConflicts'
 import { StackChecklist } from './StackChecklist'
 import { corePicks, warned } from './stackPicks'
 import { Button } from './ui/Button'
-import { useModal } from './useModal'
+import { modalProps, useModal } from './useModal'
 
 type Stack = Schemas['StackOut']
 
@@ -100,36 +101,42 @@ export function StackInstallDialog({ stack, onClose, onStarted, onConflict }: Pr
   }
 
   return (
-    <dialog ref={ref} className="wide app-dialog stack-dialog" aria-label={`Install ${stack.title}`} onCancel={onClose}>
+    <dialog ref={ref} className="wide app-dialog install-dialog stack-dialog" aria-label={`Install ${stack.title}`} {...modalProps(busy, onClose)}>
       <form onSubmit={submit}>
-        <h2>{`Install ${stack.title}`}</h2>
-        <p>{stack.blurb}</p>
-        <StackChecklist stack={stack} value={picked} onChange={setPicked}
-          domainLink={(m) => (
-            <Link className="inline-link" to="/settings/domain" aria-label={`Set a domain for ${m.name}`}>Set a domain</Link>
-          )} />
-        {warnedApps.length > 0 && <p className="muted">{acceptNote(warnedApps.map((m) => m.name), warnedApps.flatMap(riskLines).length)}</p>}
-        {portLines.length > 0 && (
-          <>
-            <h3>Ports</h3>
-            <ul aria-label="Port clashes">
-              {portLines.map((l) => <li key={l.key} data-tone={l.tone}>{`${l.name}: ${l.text}`}</li>)}
-            </ul>
-          </>
-        )}
-        {edgeShown(edge) && <EdgeLine edge={edge} what="stack" onRepaired={() => void read(() => true)} />}
-        <p className="muted">
-          Apps a ticked app needs are added automatically. Each app installs with its defaults; you can change its
-          settings on its page afterwards.
-        </p>
-        {error && <p role="alert">{error}</p>}
+        <header className="dlg-head">
+          <div>
+            <h2>{`Install ${stack.title}`}</h2>
+            <p>{stack.blurb}</p>
+          </div>
+        </header>
+        <div className="dlg-body">
+          <StackChecklist stack={stack} value={picked} onChange={setPicked}
+            domainLink={(m) => (
+              <Link className="inline-link" to="/settings/domain" aria-label={`Set a domain for ${m.name}`}>Set a domain</Link>
+            )} />
+          {warnedApps.length > 0 && <p className="muted">{acceptNote(warnedApps.map((m) => m.name), warnedApps.flatMap(riskLines).length)}</p>}
+          {portLines.length > 0 && (
+            <>
+              <h3>Ports</h3>
+              <ul aria-label="Port clashes">
+                {portLines.map((l) => <li key={l.key} data-tone={l.tone}>{`${l.name}: ${l.text}`}</li>)}
+              </ul>
+            </>
+          )}
+          {edgeShown(edge) && <EdgeLine edge={edge} what="stack" onRepaired={() => void read(() => true)} />}
+          <p className="muted">
+            Apps a ticked app needs are added automatically. Each app installs with its defaults; you can change its
+            settings on its page afterwards.
+          </p>
+        </div>
+        {error && <p role="alert" className="dlg-error">{error}</p>}
         {modules.length > 0 && (
-          <ul aria-label="Missing kernel modules">
+          <ul className="dlg-error" aria-label="Missing kernel modules">
             {modules.map((m) => <li key={`${m.app}-${m.module}`}>{`${m.app}: ${m.module}`}</li>)}
           </ul>
         )}
-        <div className="actions">
-          <Button onClick={onClose}>Cancel</Button>
+        <div className="actions dlg-foot">
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="primary" busy={busy} disabled={n === 0}>
             {`Install ${n} ${n === 1 ? 'app' : 'apps'}`}
           </Button>

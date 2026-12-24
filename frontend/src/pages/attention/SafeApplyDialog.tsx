@@ -7,7 +7,7 @@ import { api, describeError, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
-import { useModal } from '../../components/useModal'
+import { modalProps, useModal } from '../../components/useModal'
 
 type Plan = Schemas['SafePlanOut']
 type Gated = Schemas['GatedOffer']
@@ -50,7 +50,7 @@ export function SafeApplyDialog({ onClose, onQueued }: { onClose: () => void; on
 
   const ready = plan?.entries.length ?? 0
   return (
-    <dialog ref={ref} className="app-dialog safe-apply" aria-label="Apply safe updates" onCancel={onClose}>
+    <dialog ref={ref} className="app-dialog safe-apply" aria-label="Apply safe updates" {...modalProps(pending, onClose)}>
       <h2>Apply safe updates</h2>
       {loadError && <Alert tone="fail">{loadError}</Alert>}
       {!plan && !loadError && <p role="status">Reading what is safe to apply…</p>}
@@ -87,7 +87,7 @@ export function SafeApplyDialog({ onClose, onQueued }: { onClose: () => void; on
         {queued === null && ready > 0 && (
           <Button variant="primary" busy={pending} onClick={apply}>{`Apply ${ready} safe update${ready === 1 ? '' : 's'}`}</Button>
         )}
-        <Button onClick={onClose}>{queued === null ? 'Cancel' : 'Done'}</Button>
+        <Button onClick={onClose} disabled={pending}>{queued === null ? 'Cancel' : 'Done'}</Button>
       </div>
     </dialog>
   )

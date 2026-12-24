@@ -4,6 +4,18 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.4.0
+
+- New: the panel has a new look, with a floating top bar and a short menu instead of the sidebar. On a phone the menu opens from a button. All addresses stay the same.
+- New: nine colour palettes in the account menu, each dark and light, and a Calm motion switch. The choice is kept per browser.
+- New: a Settings page lists every settings page by topic and searches single settings. Ordinary edits on a page share one save bar.
+- New: the panel can undo a route takeover, forget the credentials of a removed app, switch Exchange for Stalwart, repair the edge, rewrite DNS owner notes, install a specific StackHull version and check the VPN with your own test address. Before, that needed the command line.
+- Changed: "Domain & certs" is now three pages: Domain, Certificates and Remote access. "Self-update" is now "StackHull updates", "Auth" is "Sign-in & security", and Log out is in the account menu.
+- Changed: the gateways of the core network are fixed once the network exists, and `network.probe_target` is checked when it is saved.
+- Fixed: a stopped app that you restart now comes back after a server restart.
+- Fixed: applying a v1 migration from the panel accepts the phrase it shows, `migrate stackhull`. The old phrase no longer works.
+- Fixed: switching away from an app that took over an external route ends the undo of that takeover, so the old route can no longer come back on its own.
+
 ## 2.3.0
 
 - New: Stalwart 1.3.2. `hull update stalwart` now offers 1.3.x; upstream withdrew 1.2.0 to 1.3.1. The update adds the new permissions to Stalwart's default roles with one brief extra restart and keeps the Exchange setting.
@@ -25,13 +37,13 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 ## 2.1.0
 
-- New: built-in remote access for a site reached through another site's edge: `hull edge remote-access enable|disable|status` (or Settings → Domain & certs → Remote access) makes StackHull listen on a LAN address (default 9444) for the edge addresses you allow. It replaces a hand-made panel proxy.
+- New: built-in remote access for a site reached through another site's edge: `hull edge remote-access enable|disable|status` (or Settings → Remote access) makes StackHull listen on a LAN address (default 9444) for the edge addresses you allow. It replaces a hand-made panel proxy.
 - Fixed: a panel behind another site's edge keeps its session — the edge strips only its own domain-wide sign-in cookie. The edge site must run 2.1.0 too.
 - Changed: allowed edges are trusted only on the remote-access listener; addresses must be private unless `--allow-public` is given; `hull doctor` warns about a public address, a listener that is not bound, and a still-running hand-made proxy.
 
 ## 2.0.4
 
-- New: `hull edge panel-proxy` and `hull edge panel-host` (list, add, rm) and matching lists under Settings → Domain & certs edit the panel's trusted reverse-proxy addresses and extra host names. `hull doctor` warns when panel requests from a proxy were refused and names the command that trusts it.
+- New: `hull edge panel-proxy` and `hull edge panel-host` (list, add, rm) and matching lists under Settings → Domain edit the panel's trusted reverse-proxy addresses and extra host names. `hull doctor` warns when panel requests from a proxy were refused and names the command that trusts it.
 - Fixed: `hull credentials forget` can no longer delete the inputs of an install that was just requested, and is refused while a queued or running job may still use the app's secrets or while a pending 1.x migration lists the app (`--ignore-pending-migration` skips that one check).
 - Changed: changing the panel proxy or panel host list from a browser needs a recent sign-in; the CLI is unaffected.
 

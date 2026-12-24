@@ -47,7 +47,7 @@ it, and no path or digest is ever logged alongside a value.
   password alone only earns a challenge and does not clear it. Loopback is never locked by the
   global slow-down.
 - **The second factor** is TOTP (RFC 6238, any authenticator app), with 10 one-use recovery codes.
-  Enrol it in Settings, Auth. `hull auth totp status` shows it, and `hull auth totp disable` turns it
+  Enrol it in Settings, Sign-in & security. `hull auth totp status` shows it, and `hull auth totp disable` turns it
   off from the host (when you lost the device and the recovery codes). Keep the host clock in sync:
   a clock off by more than about 30 seconds rejects every code (doctor `os.time_sync`).
 
@@ -58,7 +58,7 @@ it, and no path or digest is ever logged alongside a value.
   of apps. It can only verify; it cannot change anything in the panel.
 - `auth.session_ttl` (at most 90 days), `auth.session_idle` (at most 7 days) and
   `auth.reauth_window` (at most 1 hour) are capped. A larger stored value is clamped and
-  `hull doctor` warns (`auth.session_caps`) until you save Settings, Auth once. A session older than
+  `hull doctor` warns (`auth.session_caps`) until you save Settings, Sign-in & security once. A session older than
   `session_ttl` is refused whatever its stored expiry.
 - Changing the password signs out every other session.
 
@@ -78,6 +78,7 @@ confirmed it within `auth.reauth_window`:
   secret;
 - changing the VPN credentials or endpoint;
 - starting a self-update from the panel;
+- turning on Exchange for Stalwart, and undoing a route takeover when the old route has no StackHull login;
 - changing the password while the second factor is on (needs a code).
 
 The CLI on the host uses a local token that only root can read; it counts as re-authenticated,
@@ -314,7 +315,7 @@ manifest, not defaults:
 
 **Temporary access grants.** An operator can grant an installed tool (a browser, an admin tool) live
 access to an app's whole stack network for a bounded time (1 minute to 24 hours; `hull net grant`, or
-the panel's Networking, Networks & ports page). The grant joins the tool's containers to that network with no aliases, so it
+the panel's Settings, Networks & ports page). The grant joins the tool's containers to that network with no aliases, so it
 opens the whole stack net in both directions for as long as it is active, and the app's internal ports
 are reachable from the tool as if it were a member. That is deliberate and bounded: it is refused for a
 legacy (core-network) app, the edge and `hull-observe`, a tool inside the shared VPN, and a tool kept off the

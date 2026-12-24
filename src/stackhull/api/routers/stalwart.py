@@ -14,9 +14,10 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict
 
+from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.routers import generation_upgrade as gr
@@ -116,8 +117,10 @@ def exchange_state(rt: Runtime) -> dict[str, Any]:
 
 
 @router.post("/stalwart/exchange", response_model=JobAccepted, status_code=202)
-def exchange_set(body: ExchangeIn, rt: Runtime, response: Response) -> dict[str, int]:
-    """Queue ``stalwart.exchange`` (no re-auth: it only turns a service on or off, like ``PUT .../options``)."""
+def exchange_set(body: ExchangeIn, rt: Runtime, request: Request, response: Response) -> dict[str, int]:
+    """Queue ``stalwart.exchange``; turning it on opens public addresses, so that needs a recent re-auth."""
     if not _installed(rt):
         raise ApiError(ErrorCode.CONFLICT, "Stalwart is not installed")
+    if body.enabled:
+        require_recent_reauth(request)
     return accepted(response, sx.submit(rt, body.enabled))

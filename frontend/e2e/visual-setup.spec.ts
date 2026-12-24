@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { expect, tempRoot, test } from './fixtures'
 import { VISUAL_URL, cases, expectNoFailures, setTheme } from './visual-helpers'
 
-// The two cases that run outside the shell, on their own browser contexts: the login page (no session) and the
-// setup wizard end to end. Both are here rather than in visual.spec.ts because neither uses the shell's page
+// The cases that run outside the shell, on their own browser contexts: the login page (no session) and the
+// setup wizard end to end. They are here rather than in visual.spec.ts because none uses the shell's page
 // fixture, and the wizard creates the administrator, so it must not share a worker with the seeded instances.
 
 test('@fake-only visual: login', async ({ browser, baseURL }, info) => {
@@ -15,6 +15,28 @@ test('@fake-only visual: login', async ({ browser, baseURL }, info) => {
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
   expectNoFailures(await cases(page, info, 'login'))
   await context.close()
+})
+
+// The two other faces of the sign-in card. Both answers are pinned: the seeded administrator has no factor, and
+// stopping the server would take the other cases with it.
+test('@fake-only visual: login, the code step and the unreachable server', async ({ browser, baseURL }, info) => {
+  test.setTimeout(240_000) // two screens, six axe scans each at all three widths
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] }, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  const page = await context.newPage()
+  await page.route('**/api/auth/login', (route) => route.fulfill({ json: { next: 'totp', redirect: null } }))
+  await page.goto('/login')
+  await page.getByLabel('Username').fill('admin')
+  await page.getByLabel('Password', { exact: true }).fill('not-checked-here')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('button', { name: 'Verify' })).toBeVisible()
+  const failures = await cases(page, info, 'login-code')
+
+  await page.route('**/api/auth/setup', (route) => route.abort())
+  await page.goto('/login')
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  failures.push(...await cases(page, info, 'login-unreachable'))
+  await context.close()
+  expectNoFailures(failures)
 })
 
 test('@fake-only visual: the setup wizard, every step', async ({ browser }, info) => {
@@ -82,6 +104,7 @@ test('@fake-only visual: the setup wizard, every step', async ({ browser }, info
   await page.getByRole('button', { name: 'Continue' }).click()
 
   await expect(page.getByRole('heading', { level: 2, name: 'Apps' })).toBeVisible()
+  await expect(page.getByRole('checkbox').first()).toBeVisible() // the list, not its loading line
   await shoot('9-apps')
   // the core apps start ticked (shot above); install none of them, the fake Docker has no live services for their hooks
   const ticked = page.getByRole('checkbox', { checked: true })

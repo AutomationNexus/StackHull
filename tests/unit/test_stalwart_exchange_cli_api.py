@@ -11,6 +11,8 @@ from stackhull.api.errors import ApiError
 from stackhull.api.routers import stalwart as sr
 from stackhull.cli.commands import stalwart as cli
 
+OPERATOR = SimpleNamespace(state=SimpleNamespace(principal="operator"))  # the local token of the CLI
+
 
 def fake_rt(installed, submitted):
     rt = SimpleNamespace(db=object(), runner=SimpleNamespace(
@@ -21,7 +23,7 @@ def fake_rt(installed, submitted):
 def test_post_queues_the_job_and_rejects_extra_fields(monkeypatch):
     sent = []
     monkeypatch.setattr(sr.records, "installed_apps", lambda db: ["stalwart"])
-    out = sr.exchange_set(sr.ExchangeIn(enabled=True), fake_rt(True, sent), SimpleNamespace(headers={}))
+    out = sr.exchange_set(sr.ExchangeIn(enabled=True), fake_rt(True, sent), OPERATOR, SimpleNamespace(headers={}))
     assert sent[0][0] == "stalwart.exchange" and sent[0][1] == {"enable": True} and out["job_id"] == 7
     with pytest.raises(ValidationError):
         sr.ExchangeIn(enabled=True, other=1)
@@ -30,7 +32,7 @@ def test_post_queues_the_job_and_rejects_extra_fields(monkeypatch):
 def test_post_when_not_installed_is_a_conflict(monkeypatch):
     monkeypatch.setattr(sr.records, "installed_apps", lambda db: [])
     with pytest.raises(ApiError):
-        sr.exchange_set(sr.ExchangeIn(enabled=False), fake_rt(False, []), SimpleNamespace(headers={}))
+        sr.exchange_set(sr.ExchangeIn(enabled=False), fake_rt(False, []), OPERATOR, SimpleNamespace(headers={}))
 
 
 def test_get_returns_only_the_three_fields(monkeypatch):

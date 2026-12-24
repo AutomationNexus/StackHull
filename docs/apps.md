@@ -471,7 +471,8 @@ which app is wired to which, is in [capabilities.md](capabilities.md).
 
 Every app runs in its own compose project. `hull remove <app>` takes the app down and forgets it; its
 config, data and secrets are kept, and it is refused while another app requires it. Once an app is gone for good,
-`hull credentials forget <app>` deletes its stored secrets (a reinstall then starts with new values).
+`hull credentials forget <app>` deletes its stored secrets (a reinstall then starts with new values). The panel has it
+on the Credentials tab of an app that is not installed: **Forget credentials**.
 
 A bundled app's folders are fixed by its manifest: the Folders panel on its Settings tab shows them. What
 can be changed, and how to move a folder, is in [storage.md](storage.md#what-can-be-changed-and-when).
@@ -638,7 +639,7 @@ StackHull sign-in stays on, and `hull doctor` lists the app under `auth.login_po
 domain nothing is reachable without a login in that window. The check runs right after the install, then every
 15 minutes, and moves the app to its own login once the password is set.
 
-Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain & certs →
+Plex can additionally be served on its own client port through the edge: turn on **Settings → Domain →
 Raw TCP routes** and Traefik publishes 32400 on its own entrypoint, forwarding the connection to Plex without
 terminating TLS. The direct host port (64209 at install) keeps working beside it until you remove it; the route
 has no StackHull sign-in, so Plex's own login is the only gate
