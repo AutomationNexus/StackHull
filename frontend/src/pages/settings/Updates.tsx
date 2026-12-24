@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { api, describeError, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
+import { AppIcon } from '../../components/AppIcon'
 import { JobView } from '../../components/JobView'
 import { TextSetting } from '../../components/settings/TextSetting'
 import { Badge } from '../../components/ui/Badge'
@@ -50,6 +51,7 @@ function shortDetail(detail: Record<string, unknown>): string {
 export function Updates() {
   const policy = useApi<Policy>('/api/settings/updates')
   const rows = useApi<Row[]>('/api/updates')
+  const apps = useApi<Schemas['AppList']>('/api/apps?installed=true') // names and icons only; without them a row shows its id
   const activity = useApi<ActivityList>('/api/activity?action=update.%2A&limit=20')
   const [jobs, setJobs] = useState<number[]>([])
   const [ended, setEnded] = useState<number[]>([])
@@ -100,7 +102,7 @@ export function Updates() {
         {!rows.data && !rows.error ? <Skeleton lines={3} /> : (
           <ul className="nu-list" aria-label="Updates">
             {byApp(rows.data ?? []).map((r, i, all) => (
-              <UpdateRow key={`${r.app}/${r.container}`} r={r} running={running}
+              <UpdateRow key={`${r.app}/${r.container}`} r={r} running={running} known={apps.data?.apps.find((a) => a.id === r.app)}
                 first={all.findIndex((x) => x.app === r.app) === i}
                 appCanApply={all.some((x) => x.app === r.app && offered(x))}
                 confirmAs={confirmKind(all.filter((x) => x.app === r.app))}
@@ -178,8 +180,10 @@ function byApp(rows: Row[]): Row[] {
 
 /** One container's update state: the image, the digest change, the last check and the hold. Apply is per app, so
     only the app's first row carries it, labelled as the app; a supporting container is marked and has none. */
-function UpdateRow({ r, first, appCanApply, running, confirmAs, onlyUntested, untested, showUnhold, onApply, onSkip, onHold, onUnhold }: {
+function UpdateRow({ r, known, first, appCanApply, running, confirmAs, onlyUntested, untested, showUnhold, onApply, onSkip, onHold, onUnhold }: {
   r: Row; running: boolean
+  /** The app in the installed list, for its name and icon. */
+  known?: Schemas['AppList']['apps'][number]
   /** The app's first row: the one that carries its single Apply control. */
   first: boolean
   /** Any container of the app has an offer. */
@@ -201,23 +205,25 @@ function UpdateRow({ r, first, appCanApply, running, confirmAs, onlyUntested, un
   const offer = r.available_tag
   const info = tagsErrorText(r.tags_error)
   const canApply = !!(r.available_digest || offer || r.untested_tag)
-  const name = `${r.app} ${r.container}`
+  const title = known?.name ?? r.app
+  const name = `${title} ${r.container}`
   const badge = resultBadge(r)
   return (
     <li className="nu-row" aria-label={name} data-available={canApply ? true : undefined}>
       <div className="nu-head">
-        <strong className="nu-name">{r.sidecar ? `${r.app} / ${r.container}` : r.app}</strong>
+        <AppIcon id={r.app} name={title} hasIcon={known?.has_icon} />
+        <strong className="nu-name">{r.sidecar ? `${title} / ${r.container}` : title}</strong>
         {r.sidecar && <Badge>supporting container</Badge>}
         {badge && <Badge tone={canApply ? 'info' : undefined}>{badge}</Badge>}
         <Badge tone={r.auto_update_effective ? 'ok' : undefined} dot>{`auto-update ${r.auto_update_effective ? 'on' : 'off'}`}</Badge>
         <Badge tone={r.profile === 'safe' ? 'ok' : undefined}>{PROFILE_LABEL[r.profile] ?? r.profile}</Badge>
         {first && (
-          <Button size="sm" className="nu-end" disabled={running || !appCanApply}
-            onClick={() => (confirmAs ? setConfirm(true) : onApply([]))}>{onlyUntested ? 'Update (not validated)' : `Apply ${r.app}`}</Button>
+          <Button size="sm" className="nu-end" disabled={running || !appCanApply} aria-label={onlyUntested ? undefined : `Apply ${title}`}
+            onClick={() => (confirmAs ? setConfirm(true) : onApply([]))}>{onlyUntested ? 'Update (not validated)' : 'Apply'}</Button>
         )}
       </div>
       <OfferSummary r={r} />
-      <p className="nu-digest">{`${r.image}:${r.tag}, current ${shortDigest(r.current_digest)}, available ${shortDigest(r.available_digest)}`}</p>
+      <p className="nu-digest">{`${r.image}:${r.tag}, current ${shortDigest(r.current_digest)}${r.available_digest ? `, available ${shortDigest(r.available_digest)}` : ''}`}</p>
       <p className="nu-meta muted">
         {r.checked_at ? <>checked <RelativeTime at={r.checked_at} /></> : 'checked never'}
         {r.follows_release && ', follows the manager release'}
@@ -226,9 +232,9 @@ function UpdateRow({ r, first, appCanApply, running, confirmAs, onlyUntested, un
       {r.held_digest && <p className="nu-meta nu-held">{HOLD_NOTE}</p>}
       {(offer || showUnhold) && (
         <div className="actions row">
-          {offer && <Button size="sm" disabled={running} onClick={() => onSkip(offer)}>{`Skip this version of ${name}`}</Button>}
-          {offer && !r.held_tag && <Button size="sm" disabled={running} onClick={() => onHold(offer)}>{`Hold ${name}`}</Button>}
-          {showUnhold && <Button size="sm" disabled={running} onClick={onUnhold}>{`Unhold ${r.app}`}</Button>}
+          {offer && <Button size="sm" disabled={running} aria-label={`Skip this version of ${name}`} onClick={() => onSkip(offer)}>Skip this version</Button>}
+          {offer && !r.held_tag && <Button size="sm" disabled={running} aria-label={`Hold ${name}`} onClick={() => onHold(offer)}>Hold</Button>}
+          {showUnhold && <Button size="sm" disabled={running} aria-label={`Unhold ${title}`} onClick={onUnhold}>Unhold</Button>}
         </div>
       )}
       {confirm && <MajorDialog name={name} kind={confirmAs ?? ['major']} untested={untested} notesUrl={r.release_notes_url} onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); onApply(confirmAs ?? []) }} />}

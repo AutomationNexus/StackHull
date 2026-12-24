@@ -16,6 +16,7 @@
   margin-inline: calc(-1 * var(--sp-3)); padding-inline: var(--sp-3); border-top-color: transparent;
   border-radius: var(--r-md); background: var(--status-info-tint);
 }
+.nu-row[data-available] + .nu-row[data-available] { margin-top: var(--sp-2); } /* two tinted rows stay two cards */
 .nu-row p { margin: 0; }
 .nu-row .actions { margin: 0; align-items: center; }
 /* Registries: the Edit/Delete pair sits beside the host line, not under it; stacked on a phone. */
@@ -25,6 +26,11 @@
 }
 
 .nu-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* On the Updates page a row's lines start under the app's name, beside its icon. */
+.nu-page .nu-head > .app-icon { width: 32px; height: 32px; }
+@media (min-width: 761px) {
+  .nu-page .nu-head:has(> .app-icon) ~ :not(dialog) { margin-left: calc(32px + var(--sp-2)); }
+}
 .nu-name { font-size: var(--fs-md); }
 .nu-head .nu-end { margin-left: auto; }
 .nu-head .row-actions { display: flex; gap: var(--sp-1); }
