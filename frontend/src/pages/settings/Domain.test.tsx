@@ -15,7 +15,8 @@ const values = (over = {}) => ({
 })
 const edge = (over = {}, why: Record<string, string> = {}) => res({ values: values(over), read_only: Object.keys(why), read_only_reasons: why, own_route: {} })
 const open = (routes = {}) => {
-  const f = stubFetch({ 'GET /api/settings/edge': edge(), 'PUT /api/settings/edge': res({}), ...routes })
+  const status = { state: 'running', reason: null, domain: 'example.com', routed_apps: [], external_routes: 0, ports_blocked: false, http_port: 80, https_port: 443 }
+  const f = stubFetch({ 'GET /api/settings/edge': edge(), 'PUT /api/settings/edge': res({}), 'GET /api/edge/status': res(status), ...routes })
   renderAt(<Domain />, '/settings/domain')
   return f
 }
