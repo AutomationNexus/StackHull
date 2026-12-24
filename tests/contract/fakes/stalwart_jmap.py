@@ -186,6 +186,11 @@ class FakeStalwartJmap:
         return {"list": found, "notFound": [i for i in (ids or []) if i not in items]}
 
     def _decorate(self, obj, item):
+        if obj == "NetworkListener" and item.get("overrideProxyTrustedNetworks"):
+            # upstream IpAddrOrMask prints a full-length mask without its suffix, whatever was written
+            item = {**item, "overrideProxyTrustedNetworks": {
+                k.removesuffix("/128" if ":" in k else "/32"): v
+                for k, v in item["overrideProxyTrustedNetworks"].items()}}
         if obj == "Domain":
             item = {**item, "dnsZoneFile": ZONE_TEMPLATE.format(name=item["name"])}
         return item

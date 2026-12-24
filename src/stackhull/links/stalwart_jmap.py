@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import http.client
+import ipaddress
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -431,11 +432,23 @@ class StalwartJmap:
         return plan
 
 
+def _network(key: Any) -> Any:
+    """Return an IP address or network in one spelling: Stalwart reads ``192.0.2.7/32`` back as ``192.0.2.7``.
+
+    Compared as text the two never match, and each configure would rewrite the listeners and restart the server.
+    Any other key (a ``host:port`` bind, an MX name) stays as it is.
+    """
+    try:
+        return str(ipaddress.ip_network(key))
+    except ValueError:
+        return key
+
+
 def _norm(value: Any) -> Any:
     """Compare JMAP values loosely: a Set is a map of true values, an absent field equals an empty one."""
     if isinstance(value, Mapping):
         if value and all(v is True for v in value.values()):
-            return frozenset(value)
+            return frozenset(_network(k) for k in value)
         return {k: _norm(v) for k, v in value.items()}
     if value is None or value == []:
         return {}
