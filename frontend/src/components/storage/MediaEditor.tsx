@@ -5,7 +5,8 @@ import { Input } from '../ui/Field'
 
 /**
  * One list of folder names (torrent categories, media libraries): each with its remove button, and a field to add one.
- * It only edits; the page's save bar saves. Adding a name twice does nothing.
+ * It only edits; the page's save bar saves. A typed name joins the list with Add, with Enter, or when the field is
+ * left, so it can't be forgotten on the way to Save. Adding a name twice does nothing.
  */
 export function MediaEditor({ title, noun, items, onChange }: {
   title: string
@@ -37,8 +38,9 @@ export function MediaEditor({ title, noun, items, onChange }: {
       <div className="add-row">
         <label htmlFor={id}>{`New ${noun}`}</label>
         <Input ref={field} id={id} value={draft} autoCapitalize="off" spellCheck={false} onChange={(e) => setDraft(e.target.value)}
+          onBlur={add}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
-        <Button aria-label={`Add ${noun}`} onClick={add}>Add</Button>
+        <Button aria-label={`Add ${noun}`} onMouseDown={(e) => e.preventDefault()} onClick={add}>Add</Button>
       </div>
     </div>
   )

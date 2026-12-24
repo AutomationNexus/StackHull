@@ -500,14 +500,16 @@ def test_sftpgos_own_data_source_is_what_the_dry_run_compares(tmp_path):
     assert _sftpgo_blockers(go(fx, tmp_path, paths=_own(None)))  # a declaration with no path is refused too
 
 
-def test_confirmed_mounts_replace_sftpgos_own_source_as_the_cutover_does(tmp_path):
-    """Step 2 writes the confirmed declarations over ``paths.mounts``, so an earlier own source is gone by then."""
+def test_confirmed_mounts_keep_sftpgos_own_source_as_the_cutover_does(tmp_path):
+    """Step 2 lays the confirmed declarations over ``paths.mounts``, so an earlier own source is still the one used."""
     fx = build_v1(tmp_path)
     _sftpgo(fx)
     add_mountinfo(fx, (fx.data_root.parent.as_posix(), "nfs4", "192.168.1.10:/export"))
     answers = {"mounts": {"data_root": {}}, "foreign_guards": []}
     rep = go(fx, tmp_path, paths=_own("/mnt/own"), mount_answers=answers)
-    assert list(rep.plan.mounts["declarations"]) == ["data_root"] and not _sftpgo_blockers(rep)
+    assert list(rep.plan.mounts["declarations"]) == ["data_root"]
+    (b,) = _sftpgo_blockers(rep)
+    assert "/mnt/own" in b["hint"]
 
 
 def test_edge_pairing_changed_host_and_each_unmappable_form(tmp_path):

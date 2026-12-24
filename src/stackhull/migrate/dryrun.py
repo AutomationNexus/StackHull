@@ -1462,7 +1462,7 @@ def _collect(snap: V1Snapshot, docker: ReadOnlyDocker, env: HostEnv, registry: R
     ctx.cs_hosts = dict(cs_hosts or {})
     ctx.edge = edge or EdgeSettings()
     ctx.certs = certs or CertsSettings()
-    if paths and not (answers or {}).get("mounts"):  # step 2 writes confirmed mounts over the stored ones
+    if paths:  # step 2 keeps the stored rows; it confirms roots and config binds, never a data source
         ctx.own_mounts = dict(paths.mounts)
     ctx.backup_target, ctx.include_db = backup_target, include_db
     layout = ctx.cached("layout", lambda: install_layout(env))

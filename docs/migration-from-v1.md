@@ -148,6 +148,8 @@ foreign_guards:
 
 - A `sentinel` is relative to the mounted root (no `..`, not absolute). A missing sentinel counts
   as the mount being **absent**: setup, `hull doctor`, the start gates and the sweep all treat it so.
+- Confirming a folder replaces what StackHull has stored for that folder. Folder settings saved
+  earlier for other folders and apps stay as they are.
 - With no declaration confirmed, the report says "no declarations — legacy restart path" and every
   container keeps `unless-stopped`.
 - Keep your own host units that wait for the mount or bind a scratch disk. They are not v1 units,
