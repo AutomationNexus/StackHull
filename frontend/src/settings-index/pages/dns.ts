@@ -12,4 +12,5 @@ export default [
   { label: 'CAA records', to: '/settings/dns#dns-caa', words: 'certificate authority' },
   { label: 'TLSA records', to: '/settings/dns#dns-tlsa', words: 'dane dnssec' },
   { label: 'Most changes in one run', to: '/settings/dns#dns-write-cap', words: 'write cap limit' },
+  { label: 'Owner notes', to: '/settings/dns#dns-owner-notes', words: 'dns review rewrite restamp managed by previous tool' },
 ] satisfies SettingEntry[]

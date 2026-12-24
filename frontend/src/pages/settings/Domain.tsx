@@ -5,6 +5,7 @@ import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { checkHost, checkUnicastV4 } from '../../components/certs/addresses'
 import { runDnsChecks } from '../../components/certs/dnsChecks'
+import { EdgeState } from '../../components/certs/EdgeState'
 import { EntryList } from '../../components/certs/EntryList'
 import { entryPointMap, entryPointProblem, entryPointsOf, portOf, type EntryPoint } from '../../components/certs/entryPoints'
 import { StatusDot, type Tone } from '../../components/ui/Badge'
@@ -27,6 +28,7 @@ export function Domain() {
       <PageHeader title="Domain" summary="The domain of the panel and the apps, and who may forward to the panel." />
       {edge.error && <p role="alert">{edge.error}</p>}
       {edge.data ? <Fields edge={edge.data} onSaved={edge.reload} /> : !edge.error && <Panel title="Domain" loading>{null}</Panel>}
+      {edge.data && <EdgeState key={edge.data.values.domain ?? ''} />}
     </div>
   )
 }

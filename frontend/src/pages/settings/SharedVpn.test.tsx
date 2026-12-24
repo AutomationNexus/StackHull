@@ -322,3 +322,13 @@ test('after a save nothing counts as unsaved, also when the server trimmed what 
   await userEvent.type(screen.getByLabelText(/WireGuard private key/), 'x')
   expect(asks()).toBe(true)
 })
+
+test('a check with an own test address queues the check and shows its log', async () => {
+  stubEventSource()
+  const f = stubFetch({ 'GET /api/vpn': res(tunnel()), 'POST /api/vpn/verify': res({ job_id: 22 }, 202) })
+  open()
+  await userEvent.click(await screen.findByText('Check for leaks with your own test address'))
+  await userEvent.type(screen.getByRole('textbox', { name: /Test address/ }), 'example.com:443{Enter}')
+  expect(await screen.findByRole('log', { name: 'Log of job 22' })).toBeInTheDocument()
+  expect(JSON.parse(String(sent(f, 'POST /api/vpn/verify')?.body))).toEqual({ target: 'example.com:443' })
+})

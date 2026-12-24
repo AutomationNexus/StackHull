@@ -10,6 +10,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { LeaveGuard } from '../../components/ui/LeaveGuard'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
+import { VpnTargetCheck } from '../../components/vpn/VpnTargetCheck'
 import { sameValue } from '../../hooks/useSettingsForm'
 import { LanConfirm, type LanHold } from '../apps/fields/LanConfirm'
 import { fieldErrors, LAN_ACK, lanConfirmOf, message, strings, tunnelOut, vpnFrom, type Errors, type Row } from '../apps/fields/model'
@@ -69,6 +70,7 @@ export function SharedVpn() {
               <Button disabled={jobId !== null || !t.running} busy={pending} onClick={() => void check()}
                 title="Checks that every app on the VPN goes out through the tunnel and leaks nothing">Check for leaks</Button>
             </div>
+            <VpnTargetCheck disabled={jobId !== null || !t.running} onStarted={setJobId} />
           </>
         )}
       </Panel>

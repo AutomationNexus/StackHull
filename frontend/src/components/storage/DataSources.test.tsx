@@ -222,3 +222,17 @@ test('a required source sends its identity; Cancel and Keep send nothing', async
     identity: { fstype: 'nfs4', major_minor: '0:47', source: 'nas.example.com:/export', root: '/' },
   } } })
 })
+
+test('a required source without any identity is stopped here, and says what the policy does', async () => {
+  const f = stubFetch({ 'PUT /api/settings/paths': res({}) })
+  const onSaved = open({ 'app:sonarr:main:/tv': { policy: 'optional_external', path: '/mnt/tv' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Edit sonarr /tv' }))
+  expect(screen.getByText(/the app does not install or start while the mount is missing/)).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText('Policy'), 'required_external')
+  await userEvent.click(screen.getByRole('button', { name: 'Save data source' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('A required source needs at least one field under Mount identity')
+  expect(sentCount(f, 'PUT /api/settings/paths')).toBe(0)
+  await userEvent.type(screen.getByLabelText('Filesystem type'), 'nfs4')
+  await userEvent.click(screen.getByRole('button', { name: 'Save data source' }))
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+})

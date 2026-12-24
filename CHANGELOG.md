@@ -13,6 +13,8 @@ All notable changes to StackHull are documented here. The format follows
 - `GET /api/migrate/dry-run` lists the stored v1 dry-run reports and says which can be applied now, and why not.
 - `GET /api/apps/{app}/takeover` says whether an install's route takeover can be undone, until when, and why not.
 - `GET /api/dns/pending` marks the rows that only rewrite a previous owner's note (`restamp`).
+- The panel can now do what only the command line could: undo a route takeover, forget the credentials of a removed app, switch Exchange for Stalwart, rewrite DNS owner notes, choose the v1 dry-run report to apply, install a specific StackHull version, and check the VPN with your own test address.
+- Settings > Domain shows the state of the edge (Traefik), with a Repair edge button. Networks & ports shows the gateways of the default network.
 
 ### Changed
 

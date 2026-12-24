@@ -72,3 +72,37 @@ test('@fake-only visual: Observe as a hub, and its add dialog', async ({ page },
   }))
   expectNoFailures(failures)
 })
+
+// Controls that show only in a state the fake backend is not in: the reads are pinned, nothing is sent.
+const PINNED: [name: string, path: string, reads: [string, unknown][], ready: (page: Page) => Promise<void>][] = [
+  ['settings-edge-stopped', '/settings/domain', [
+    ['**/api/edge/status', {
+      state: 'stopped', reason: null, domain: 'example.com', routed_apps: ['whoami'], external_routes: 1, ports_blocked: true, http_port: 80, https_port: 443,
+    }],
+  ], (page) => expect(page.getByRole('button', { name: 'Repair edge' })).toBeVisible()],
+  ['v1-import-reports', '/system/v1-import', [
+    ['**/api/migrate/dry-run', [
+      { id: 'r2', generated_at: '2026-12-02T03:00:00Z', v1_version: '1.9.0', blocker_count: 0, source: 'job', can_apply: true, refused_reason: null },
+      { id: 'r1', generated_at: '2026-12-01T03:00:00Z', v1_version: '1.9.0', blocker_count: 2, source: 'cli', can_apply: false, refused_reason: 'the report has blockers' },
+    ]],
+  ], (page) => expect(page.getByRole('radio')).toHaveCount(2)],
+  ['app-takeover-undo', '/apps/sonarr', [
+    ['**/api/apps/*/takeover', {
+      app: 'sonarr', host: 'sonarr.example.com', taken_at: '2026-12-01T03:00:00Z', undo_until: '2026-12-08T03:00:00Z', available: false, refused_reason: 'the takeover is older than 7 days',
+    }],
+  ], async (page) => {
+    await page.getByRole('tab', { name: 'Actions' }).click()
+    await expect(page.getByRole('button', { name: 'Undo takeover' })).toBeVisible()
+  }],
+]
+
+for (const [name, path, reads, ready] of PINNED) {
+  test(`@fake-only visual: ${name}`, async ({ page }, info) => {
+    test.setTimeout(180_000)
+    for (const [url, json] of reads) await page.route(url, (route) => route.fulfill({ json }))
+    await page.goto(path)
+    await settle(page)
+    await ready(page)
+    expectNoFailures(await cases(page, info, name))
+  })
+}

@@ -246,3 +246,10 @@ test('a wrong entry holds the save back also after another entry is removed; Dis
   await screen.findByText('Saved.')
   expect(body(f)).toEqual({ panel_host: 'hullx' })
 })
+
+test('the edge shows its state on this page, where other messages send people to repair it', async () => {
+  open({ 'GET /api/edge/status': res({ state: 'stopped', reason: null, domain: 'example.com', routed_apps: [], external_routes: 0, ports_blocked: false, http_port: 80, https_port: 443 }) })
+  const panel = await screen.findByRole('region', { name: 'Edge (Traefik)' })
+  expect(await within(panel).findByText('Stopped')).toBeInTheDocument()
+  expect(within(panel).getByRole('button', { name: 'Repair edge' })).toBeEnabled()
+})

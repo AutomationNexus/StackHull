@@ -47,7 +47,7 @@ exposure, with `edge.domain` set, checks the edge first. When Traefik is not ins
 installs or starts it as its own first step (`install edge (Traefik)`), under the edge's lock set, which is
 released before the app's own locks are taken. When the edge cannot come up (ports 80/443 held by another
 program, a Traefik that does not answer `/ping`, or a failed bring-up) the install stops before it writes
-anything and names the reason; `hull edge repair` (or Settings > Domain) fixes the edge, or the app
+anything and names the reason; `hull edge repair` (or **Repair edge** under Settings > Domain, Edge (Traefik)) fixes the edge, or the app
 can go on `lan` instead. The install preview shows this as its `edge` block, and the install dialogs show it as
 an **Edge (Traefik)** line: *Running*, *Will be installed and started with this app*, or *Not running* with the
 reason, a **Repair edge** button and **Install on LAN instead**. `hull edge status` shows where the edge stands,
@@ -115,7 +115,8 @@ The one exception is the upgrade that introduces the stack networks, which stops
 starts them again — see [updates-and-backups.md](updates-and-backups.md#the-stack-network-migration).
 The doctor checks the network and IPv6 egress (`net.default_network`, `ipv6.*`, see
 [troubleshooting.md](troubleshooting.md)). The IPv6 egress check connects to `network.probe_target`, a `host:port`
-(`www.google.com:443` when unset). Set another one with `PUT /api/settings/network` if that name is blocked. It must
+(`www.google.com:443` when unset). Set another one under Settings, Networks & ports, Advanced
+(IPv6 test target; `PUT /api/settings/network`) if that name is blocked. It must
 be a host name with an IPv6 address (an AAAA record); an IPv4 address is refused, because the check could never pass.
 
 ## The stack networks
@@ -687,7 +688,8 @@ Guarantees, checked at any time with `hull vpn verify` (and the cheap subset by 
 `hull vpn verify` prints an app by check table (applied, route, bypass, dns, public-ip, sidecars) and
 exits 1 on any failure. It prints no addresses; the tunnel's public IP is reported as present yes/no.
 The bypass connect needs a target: gluetun's own health target when it sets one, else
-`hull vpn verify --target host:port`; without one that check is skipped.
+`hull vpn verify --target host:port` (in the panel: Settings, Shared VPN, Check for leaks with your own test
+address); without one that check is skipped.
 
 Accepted caveats:
 

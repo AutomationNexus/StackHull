@@ -175,7 +175,8 @@ hull self-update --rollback --confirm # return to the version the last update re
 ```
 
 Or from the panel (Updates; asks for re-auth). An update installs exactly the version shown
-(`current -> target`, pinned), never "whatever is newest when the job runs". The steps:
+(`current -> target`, pinned), never "whatever is newest when the job runs". For another release, open
+**Choose a specific version** on the StackHull updates page. The steps:
 
 1. Install the new release into a **new venv**, hash-checked against PyPI.
 2. Run `hull selftest` in the new venv (imports, app definitions, database migrations on a copy,

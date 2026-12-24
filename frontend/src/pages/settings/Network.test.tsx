@@ -186,3 +186,40 @@ test('the advanced settings are stored like the others: only what changed, and e
   await screen.findByText('Saved.')
   expect(JSON.parse(sent(f, 'PUT /api/settings/network')?.body as string)).toEqual({ ula_pool: 'fd00:1:2::/48', probe_target: null })
 })
+
+test('the gateways are text with the reason once the network exists, and fields before that', async () => {
+  const values = { v4_gateway: '10.30.0.1', v6_gateway: null }
+  const stored = await net(values).json() as object
+  stubFetch(routes({ 'GET /api/settings/network': res({ ...stored, read_only_reasons: { v4_gateway: FIXED, v6_gateway: FIXED } }) }))
+  const { unmount } = open()
+  expect(await screen.findByRole('group', { name: 'IPv4 gateway' })).toHaveTextContent('10.30.0.1')
+  expect(screen.getByRole('group', { name: 'IPv6 gateway' })).toHaveTextContent('First address of the subnet')
+  expect(screen.queryByRole('textbox', { name: 'IPv4 gateway' })).toBeNull()
+  unmount()
+  const f = stubFetch(routes({
+    'GET /api/settings/network': res({ ...stored, read_only: [], read_only_reasons: {} }),
+    'PUT /api/settings/network': res({ code: 'validation_error', message: 'Not saved', detail: { errors: [{ loc: ['body', 'v4_gateway'], msg: 'not the first address of the subnet', type: 'value_error' }] } }, 422),
+  }))
+  open()
+  const field = await screen.findByRole('textbox', { name: /IPv4 gateway/ })
+  await userEvent.clear(field)
+  await userEvent.type(field, '10.30.0.9')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(JSON.parse(sent(f, 'PUT /api/settings/network')!.body as string)).toEqual({ v4_gateway: '10.30.0.9' }))
+  expect(await screen.findByText('not the first address of the subnet')).toBeInTheDocument()
+})
+
+test('a wrong IPv6 test target is stopped at its field; one stored before the check does not hold back another edit', async () => {
+  const f = stubFetch(routes({ 'GET /api/settings/network': net({ probe_target: '192.0.2.1:443' }), 'PUT /api/settings/network': net() }))
+  open()
+  const field = await screen.findByLabelText('IPv6 test target')
+  await userEvent.clear(field)
+  await userEvent.type(field, '192.0.2.7:443')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText(/Enter a host name, not an IPv4 address/)).toBeInTheDocument()
+  expect(sent(f, 'PUT /api/settings/network')).toBeUndefined()
+  await userEvent.clear(field)
+  await userEvent.type(field, 'example.com:443')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(JSON.parse(sent(f, 'PUT /api/settings/network')!.body as string)).toEqual({ probe_target: 'example.com:443' }))
+})

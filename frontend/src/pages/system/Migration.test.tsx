@@ -327,3 +327,63 @@ test('polling while busy never calls /api/migrate/v1 again', async () => {
   await waitFor(() => expect(f.mock.calls.filter((c) => c[0] === '/api/migrate/status').length).toBeGreaterThan(1), { timeout: 5000 })
   expect(v1Calls(f)).toBe(1)
 }, 10_000)
+
+const LIST = 'GET /api/migrate/dry-run'
+const listed = (id: string, o: Partial<Schemas['DryRunReportRow']> = {}): Schemas['DryRunReportRow'] => ({
+  id, generated_at: ago(60_000), v1_version: '0.9.0', blocker_count: 0, source: 'job', can_apply: true, refused_reason: null, ...o,
+})
+const applyNow = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+  await userEvent.type(screen.getByLabelText(/Type "migrate stackhull"/), 'migrate stackhull')
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply' }))
+}
+const sentBody = (f: ReturnType<typeof stubFetch>) => JSON.parse(sent(f, 'POST /api/migrate/apply')!.body as string)
+
+test('a stored report can be chosen: it is shown, and Apply names it', async () => {
+  const f = stubFetch(ok({
+    [LIST]: res([listed('r1'), listed('r2', { source: 'cli' })]),
+    'GET /api/migrate/dry-run/r2': res(report({ id: 'r2', sections: [{ name: 'Network', warnings: ['port 9999 is held'] }] })),
+    'POST /api/migrate/apply': res({ job_id: 4 }, 202),
+  }))
+  open()
+  const radios = await screen.findAllByRole('radio')
+  await waitFor(() => expect(radios[0]).toBeChecked())
+  await userEvent.click(radios[1])
+  expect(await screen.findByText('Network: port 9999 is held')).toBeInTheDocument()
+  expect(radios[1]).toBeChecked()
+  await applyNow()
+  expect(await screen.findByRole('region', { name: 'Job 4' })).toBeInTheDocument()
+  expect(sentBody(f)).toEqual({ confirm: 'migrate stackhull', report_id: 'r2' })
+})
+
+test('without a choice Apply names the report on the screen; one the server would refuse turns it off', async () => {
+  const f = stubFetch(ok({ [LIST]: res([listed('r1')]), 'POST /api/migrate/apply': res({ job_id: 4 }, 202) }))
+  const { unmount } = open()
+  await screen.findByRole('radio')
+  await applyNow()
+  await waitFor(() => expect(sentBody(f)).toEqual({ confirm: 'migrate stackhull', report_id: 'r1' }))
+  unmount()
+  stubFetch(ok({ [LIST]: res([listed('r1', { can_apply: false, refused_reason: 'a run used it already' })]) }))
+  open()
+  expect(await screen.findByText("Can't be applied: a run used it already")).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+})
+
+test('a chosen report that is gone falls back to the newest one', async () => {
+  stubFetch(ok({ [LIST]: res([listed('r1'), listed('r2')]) }))
+  open()
+  const radios = await screen.findAllByRole('radio')
+  await userEvent.click(radios[1])
+  await waitFor(() => expect(radios[0]).toBeChecked())
+  expect(screen.getByText('Network: port 8800 is held')).toBeInTheDocument()
+})
+
+test('Resume keeps its own report and shows no list', async () => {
+  const f = stubFetch(ok({ [STATUS]: res(status({ state: 'stopped' })), [LIST]: res([listed('r1')]), 'POST /api/migrate/apply': res({ job_id: 5 }, 202) }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Resume' }))
+  expect(screen.queryByRole('radio')).toBeNull()
+  await userEvent.type(screen.getByLabelText(/Type "migrate stackhull"/), 'migrate stackhull')
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Resume' }))
+  await waitFor(() => expect(sentBody(f)).toEqual({ confirm: 'migrate stackhull' }))
+})
