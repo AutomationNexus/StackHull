@@ -30,12 +30,17 @@ test('the nav has a Storage entry', () => {
   expect(NAV).toContainEqual({ path: '/settings/storage', label: 'Storage', section: 'Settings' })
 })
 
-test('read-only fields are disabled and show the API reason', async () => {
+test('read-only fields are text with the API reason, not inputs', async () => {
   stubFetch(routes({ 'GET /api/settings/paths': paths(['config_root', 'data_root', 'backup_target'], {
     config_root: 'Apps are installed, so this can not change.', data_root: 'Apps are installed, so this can not change.',
+    backup_target: 'Not now.',
   }) }))
   open()
-  expect(await screen.findByLabelText('Config root')).toBeDisabled()
+  const config = await screen.findByRole('group', { name: 'Config root' })
+  expect(config).toHaveTextContent('/srv/hull/config')
+  expect(config).toHaveAccessibleDescription('Apps are installed, so this can not change.')
+  expect(screen.getByRole('group', { name: 'Backup target' })).toHaveTextContent('not set')
+  expect(screen.queryByRole('textbox', { name: 'Config root' })).not.toBeInTheDocument()
   expect(screen.getAllByText(/Apps are installed, so this can not change/)).toHaveLength(2)
   expect(screen.getByLabelText('PUID')).toBeEnabled()
 })
@@ -97,27 +102,27 @@ test('Fix ownership names the folders and the ids, and sends nothing until it is
   open()
   await userEvent.click(await screen.findByLabelText('Include other mounts'))
   await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
-  const ask = await screen.findByRole('alertdialog', { name: 'Fix ownership?' })
+  const ask = await screen.findByRole('dialog', { name: 'Fix ownership?' })
   expect(ask).toHaveTextContent('/srv/hull/data')
   expect(ask).toHaveTextContent('/srv/hull/config')
   expect(ask).toHaveTextContent('911:911')
   expect(ask).toHaveTextContent('Other mounts are included')
   expect(sentCount(f, 'POST /api/settings/storage/ownership')).toBe(0)
   await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
-  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(sentCount(f, 'POST /api/settings/storage/ownership')).toBe(0)
   await userEvent.click(screen.getByRole('button', { name: 'Fix ownership' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Confirm fix ownership' }))
   await screen.findByRole('region', { name: 'Job 5' })
   expect(JSON.parse(sent(f, 'POST /api/settings/storage/ownership')?.body as string)).toEqual({ cross_mounts: true })
-  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 test('Re-create layout asks first, then queues the job on Confirm', async () => {
   const f = stubFetch(routes({ 'POST /api/settings/storage/layout': res({ job_id: 6 }, 202) }))
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
-  const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  const ask = await screen.findByRole('dialog', { name: 'Re-create the folder layout?' })
   expect(ask).toHaveTextContent('/srv/hull/data')
   expect(ask).toHaveTextContent('911:911')
   expect(sentCount(f, 'POST /api/settings/storage/layout')).toBe(0)
@@ -150,13 +155,13 @@ test('the confirm text only promises a password prompt when one is actually comi
   }))
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Re-create layout' }))
-  const first = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  const first = await screen.findByRole('dialog', { name: 'Re-create the folder layout?' })
   // the session probe may still have been in flight for that first click: reopen the confirmation once it answered
   await waitFor(() => expect(sentCount(f, 'GET /api/auth/session')).toBe(1))
   await act(async () => undefined)
   await userEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
   await userEvent.click(screen.getByRole('button', { name: 'Re-create layout' }))
-  const ask = await screen.findByRole('alertdialog', { name: 'Re-create the folder layout?' })
+  const ask = await screen.findByRole('dialog', { name: 'Re-create the folder layout?' })
   expect(ask).toHaveTextContent('no password is asked')
   expect(ask).not.toHaveTextContent('You confirm your password first')
 })
@@ -165,7 +170,7 @@ test('the confirm text asks for the password when the sign-in has lapsed', async
   const f = stubFetch(routes({ 'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }) }))
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Fix ownership' }))
-  const ask = await screen.findByRole('alertdialog', { name: 'Fix ownership?' })
+  const ask = await screen.findByRole('dialog', { name: 'Fix ownership?' })
   await waitFor(() => expect(sentCount(f, 'GET /api/auth/session')).toBe(1))
   await waitFor(() => expect(ask).toHaveTextContent('You confirm your password first.'))
   expect(ask).not.toHaveTextContent('no password is asked')
@@ -182,16 +187,24 @@ test('removing a category shows what was left in place; a new one shows what was
   await userEvent.click(cats.getByRole('button', { name: 'Remove radarr' }))
   await userEvent.type(screen.getByLabelText('New category'), 'music')
   await userEvent.click(screen.getByRole('button', { name: 'Add category' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Save categories and libraries' }))
-  const status = await screen.findByRole('status')
-  expect(status).toHaveTextContent('Created: torrents/music.')
-  expect(status).toHaveTextContent('Left in place (nothing is deleted): torrents/radarr.')
-  expect(JSON.parse(sent(f, 'PUT /api/settings/media')?.body as string)).toEqual({
-    categories: ['tv-sonarr', 'music'], libraries: ['movies'],
-  })
+  expect(screen.getByText(/Folders you take off the list stay on disk/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Created: torrents/music.')).toBeInTheDocument()
+  expect(screen.getByText('Left in place (nothing is deleted): torrents/radarr.')).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'PUT /api/settings/media')?.body as string)).toEqual({ categories: ['tv-sonarr', 'music'] })
 })
 
-test('a 422 from the editor shows under it', async () => {
+test('both lists go out together, and the answer says when there was nothing to create', async () => {
+  const f = stubFetch(routes({ 'PUT /api/settings/media': res({ created: [], left_in_place: [] }) }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove radarr' }))
+  await userEvent.type(screen.getByLabelText('New library'), 'shows{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Nothing to create.')).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'PUT /api/settings/media')?.body as string)).toEqual({ categories: ['tv-sonarr'], libraries: ['movies', 'shows'] })
+})
+
+test('a refused folder name shows under the lists, and nothing claims success', async () => {
   stubFetch(routes({
     'PUT /api/settings/media': res({
       code: 'validation_error', message: 'invalid media settings',
@@ -199,8 +212,66 @@ test('a 422 from the editor shows under it', async () => {
     }, 422),
   }))
   open()
-  await userEvent.click(await screen.findByRole('button', { name: 'Save categories and libraries' }))
+  await userEvent.type(await screen.findByLabelText('New category'), 'a/b{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('not a folder name')).toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  // editing the list again takes the message away
+  await userEvent.click(screen.getByRole('button', { name: 'Remove a/b' }))
+  expect(screen.queryByText('not a folder name')).not.toBeInTheDocument()
+})
+
+test('a field error on a list shows at that list', async () => {
+  stubFetch(routes({
+    'PUT /api/settings/media': res({
+      code: 'validation_error', message: 'bad', detail: { errors: [{ loc: ['body', 'categories'], msg: 'tv is reserved', type: 'value_error' }] },
+    }, 422),
+  }))
+  open()
+  await userEvent.type(await screen.findByLabelText('New category'), 'tv{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('tv is reserved')).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: 'Categories' })).toHaveAccessibleDescription(/tv is reserved/)
+})
+
+// Three sections, one bar: what was saved stays saved, and the bar names the part that was not.
+test('when the second save fails, the bar says what was saved and what was not', async () => {
+  const f = stubFetch(routes({
+    'PUT /api/settings/paths': res({}),
+    'PUT /api/settings/media': res({ code: 'internal', message: 'disk full' }, 500),
+  }))
+  open()
+  await userEvent.type(await screen.findByLabelText('Backup target'), '/mnt/backup')
+  await userEvent.clear(screen.getByLabelText('Umask'))
+  await userEvent.type(screen.getByLabelText('Umask'), '022')
+  await userEvent.click(screen.getByRole('button', { name: 'Remove radarr' }))
+  expect(screen.getByText('3 unsaved changes')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText(/Saved Folders\. Could not save Owner and permissions: .*disk full.* Not tried: Categories and libraries\./)).toBeInTheDocument()
+  expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
+  expect(sentCount(f, 'PUT /api/settings/media')).toBe(1)
+  expect(JSON.parse(sent(f, 'PUT /api/settings/paths')?.body as string)).toEqual({ backup_target: '/mnt/backup' })
+})
+
+test('values the API can not take are stopped before the request', async () => {
+  const f = stubFetch(routes())
+  open()
+  await userEvent.clear(await screen.findByLabelText('Umask'))
+  await userEvent.type(screen.getByLabelText('Umask'), '9')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Enter three digits from 0 to 7, for example 002.')).toBeInTheDocument()
+  expect(sentCount(f, 'PUT /api/settings/media')).toBe(0)
+})
+
+test('a list the API has locked is text', async () => {
+  stubFetch(routes({ 'GET /api/settings/media': res({
+    values: { puid: 911, pgid: 911, umask: '002', categories: ['tv'], libraries: [] },
+    read_only: ['categories', 'libraries'], read_only_reasons: { categories: 'Not now.', libraries: 'Not now.' }, own_route: {},
+  }) }))
+  open()
+  expect(await screen.findByRole('group', { name: 'Categories' })).toHaveTextContent('tv')
+  expect(screen.getByRole('group', { name: 'Libraries' })).toHaveTextContent('none')
+  expect(screen.queryByLabelText('New category')).not.toBeInTheDocument()
 })
 
 // The 422 names the field it is about; the message belongs at that field, not only in the save bar.
@@ -236,5 +307,31 @@ test('Save is busy while the request is out, so a double click saves once', asyn
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await put.answer()
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy')
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+})
+
+test.each([
+  ['answers later', media({ puid: 1000 })],
+  ['fails', res({ code: 'internal', message: 'no answer' }, 500)],
+])('a saved value does not revert on screen while the other reload is out, nor when it %s', async (_name, reply) => {
+  const late = held(reply)
+  let mediaReads = 0
+  const f = stubFetch(routes({
+    'GET /api/settings/media': (init: RequestInit) => (mediaReads++ ? (late.route as (i: RequestInit) => ReturnType<typeof res>)(init) : media()),
+    // a new object each time, as from the server
+    'GET /api/settings/paths': () => paths(),
+    'PUT /api/settings/media': res({}),
+  }))
+  open()
+  const puid = await screen.findByLabelText('PUID')
+  await userEvent.clear(puid)
+  await userEvent.type(puid, '1000')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  await waitFor(() => expect(sentCount(f, 'GET /api/settings/paths')).toBe(2))
+  await waitFor(() => expect(sentCount(f, 'GET /api/settings/media')).toBe(2))
+  expect(screen.getByLabelText('PUID')).toHaveValue('1000')
+  await late.answer()
+  expect(screen.getByLabelText('PUID')).toHaveValue('1000')
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 })

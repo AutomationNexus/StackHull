@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { api, ApiError, type Schemas } from '../../api/client'
-import { useAction } from '../../api/useAction'
+import { api, describeError, type Schemas } from '../../api/client'
 import { useApi } from '../../api/useApi'
-import { Setting } from '../../components/settings/Setting'
+import { FormDialog } from '../../components/settings/FormDialog'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { Field, Input } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import { fieldErrors } from '../../components/updates/digest'
@@ -14,57 +16,54 @@ type Entry = Schemas['RegistryOut']
 export function Registries() {
   const list = useApi<Entry[]>('/api/registries')
   const [editing, setEditing] = useState<Entry | 'new' | null>(null)
-  const [confirm, setConfirm] = useState<string | null>(null)
-  const { error, run } = useAction()
-  const remove = (host: string) =>
-    run(async () => {
-      await api(`/api/registries/${encodeURIComponent(host)}`, { method: 'DELETE' })
-      setConfirm(null)
-      list.reload()
-    })
+  const [removing, setRemoving] = useState<string | null>(null)
+  const remove = async (host: string) => {
+    await api(`/api/registries/${encodeURIComponent(host)}`, { method: 'DELETE' })
+    setRemoving(null)
+    list.reload()
+  }
   return (
-    <div className="stack nu-page">
-      <PageHeader title="Registries" summary="Logins for private image registries. Passwords are write-only: the panel only says whether one is saved."
-        actions={editing === null && <Button variant="primary" onClick={() => setEditing('new')}>Add registry</Button>} />
-      {(list.error ?? error) && <p role="alert">{list.error ?? error}</p>}
-      <Panel title="Registry logins" loading={!list.data && !list.error}>
-        <ul className="nu-list" aria-label="Registries">
-          {list.data?.map((r) => (
-            <li key={r.host} className="nu-row">
-              <div className="nu-head">
-                <strong className="nu-name">{r.host}</strong>{' '}
-                <span className="muted">{`${r.username}, password`}</span>{' '}
-                <Badge tone={r.password_set ? 'ok' : 'warn'} dot>{r.password_set ? 'saved' : 'not set'}</Badge>
-              </div>
-              <div className="actions row">
-                <Button size="sm" onClick={() => setEditing(r)}>{`Edit ${r.host}`}</Button>
-                <Button size="sm" variant="danger" onClick={() => setConfirm(r.host)}>{`Delete ${r.host}`}</Button>
-              </div>
-              {confirm === r.host && (
-                <div className="nu-confirm" role="alertdialog" aria-label={`Delete ${r.host}?`}>
-                  <p>{`Delete ${r.host} and its stored password?`}</p>
-                  <div className="actions row">
-                    <Button size="sm" variant="danger" onClick={() => void remove(r.host)}>Confirm delete</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>Keep</Button>
+    <div className="stack">
+      <PageHeader title="Registries" summary="Logins for private image registries."
+        actions={<Button variant="primary" onClick={() => setEditing('new')}>Add registry</Button>} />
+      {list.error && <p role="alert">{list.error}</p>}
+      <Panel id="registry-logins" title="Registry logins" loading={!list.data && !list.error}
+        description="A password is never shown again after it is saved; the panel only says whether one is there.">
+        {list.data?.length === 0
+          ? <EmptyState title="No registry logins yet.">Add one to pull images that need a sign-in.</EmptyState>
+          : (
+            <ul className="nu-list" aria-label="Registries">
+              {list.data?.map((r) => (
+                <li key={r.host} className="nu-row">
+                  <div className="nu-head">
+                    <strong className="nu-name">{r.host}</strong>{' '}
+                    <span className="muted">{`${r.username}, password`}</span>{' '}
+                    <Badge tone={r.password_set ? 'ok' : 'warn'} dot>{r.password_set ? 'saved' : 'not set'}</Badge>
                   </div>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-        {list.data?.length === 0 && <p className="muted">No registry logins yet.</p>}
+                  <div className="actions row">
+                    <Button size="sm" aria-label={`Edit ${r.host}`} onClick={() => setEditing(r)}>Edit</Button>
+                    <Button size="sm" variant="danger" aria-label={`Delete ${r.host}`} onClick={() => setRemoving(r.host)}>Delete</Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
       </Panel>
       {editing !== null && (
-        <Panel title={editing === 'new' ? 'New registry login' : `Registry ${editing.host}`}>
-          <EntryForm key={editing === 'new' ? 'new' : editing.host} entry={editing === 'new' ? null : editing}
-            onSaved={() => { setEditing(null); list.reload() }} onCancel={() => setEditing(null)} />
-        </Panel>
+        <EntryDialog entry={editing === 'new' ? null : editing}
+          onSaved={() => { setEditing(null); list.reload() }} onCancel={() => setEditing(null)} />
+      )}
+      {removing !== null && (
+        <ConfirmDialog title={`Delete ${removing}?`} confirmLabel="Delete login" cancelLabel="Keep"
+          onConfirm={() => remove(removing)} onCancel={() => setRemoving(null)}>
+          The login and its stored password are deleted. Images already pulled stay.
+        </ConfirmDialog>
       )}
     </div>
   )
 }
 
-function EntryForm({ entry, onSaved, onCancel }: { entry: Entry | null; onSaved: () => void; onCancel: () => void }) {
+function EntryDialog({ entry, onSaved, onCancel }: { entry: Entry | null; onSaved: () => void; onCancel: () => void }) {
   const [host, setHost] = useState(entry?.host ?? '')
   const [username, setUsername] = useState(entry?.username ?? '')
   const [password, setPassword] = useState('')
@@ -83,27 +82,26 @@ function EntryForm({ entry, onSaved, onCancel }: { entry: Entry | null; onSaved:
     } catch (e) {
       const f = fieldErrors(e)
       setFields(f)
-      if (!Object.keys(f).length) setError(e instanceof ApiError ? e.message : 'Request failed')
+      if (!['host', 'username', 'password'].some((k) => f[k])) setError(describeError(e))
     } finally {
       setBusy(false)
     }
   }
-  const bad = (k: string) => fields[k] && <small className="field-error" role="alert">{fields[k]}</small>
   return (
-    <form className="nu-form" aria-label={entry ? `Edit ${entry.host}` : 'Add registry'} onSubmit={(e) => { e.preventDefault(); void save() }}>
-      <Setting label="Registry host" value={host} disabled={entry !== null} onChange={setHost} />
-      {bad('host')}
-      <Setting label="Username" value={username} onChange={setUsername} />
-      {bad('username')}
+    <FormDialog title={entry ? `Edit ${entry.host}` : 'Add registry'} submitLabel="Save" busy={busy} error={error}
+      onSubmit={() => void save()} onCancel={onCancel}>
+      <Field label="Registry host" id="registry-host" error={fields.host}
+        help={entry ? 'Fixed. For another host, add a new login.' : 'For example ghcr.io or registry.example.com:5000.'}>
+        <Input value={host} disabled={entry !== null} autoCapitalize="off" spellCheck={false} onChange={(e) => setHost(e.target.value)} />
+      </Field>
+      <Field label="Username" id="registry-username" error={fields.username}>
+        <Input value={username} autoComplete="off" onChange={(e) => setUsername(e.target.value)} />
+      </Field>
       {/* write-only: starts empty, never prefilled, cleared on every submit */}
-      <Setting label={entry ? 'Password (leave empty to keep)' : 'Password'} type="password" autoComplete="new-password"
-        value={password} required={entry === null} onChange={setPassword} />
-      {bad('password')}
-      <div className="save-bar">
-        {error && <p role="alert">{error}</p>}
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" busy={busy}>Save</Button>
-      </div>
-    </form>
+      <Field label={entry ? 'Password (leave empty to keep)' : 'Password'} id="registry-password" error={fields.password}>
+        <Input type="password" autoComplete="new-password" value={password} required={entry === null}
+          onChange={(e) => setPassword(e.target.value)} />
+      </Field>
+    </FormDialog>
   )
 }

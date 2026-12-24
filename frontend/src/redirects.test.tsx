@@ -93,8 +93,8 @@ test('an old address visited signed out still starts at login', async () => {
     'GET /api/auth/setup': res({ setup_required: false }),
     'GET /api/auth/session': res({ code: 'unauthorized', message: 'no' }, 401),
   })
-  mount('/activity?action=app.stop')
+  mount('/activity?action=app.stop#top')
   expect(await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 5000 })).toBeInTheDocument()
   // the login `next` keeps the address as typed, so signing in lands on it and the redirect then forwards it
-  expect(screen.getByTestId('where')).toHaveTextContent(`/login?next=${encodeURIComponent('/activity?action=app.stop')}`)
+  expect(screen.getByTestId('where')).toHaveTextContent(`/login?next=${encodeURIComponent('/activity?action=app.stop#top')}`)
 })

@@ -3,7 +3,7 @@
 StackHull gets TLS certificates from Let's Encrypt with **lego**, keeps them in its own
 certificate store, and serves them from the built-in Traefik. Apps that terminate TLS themselves
 (plex, stalwart, sftpgo) read the same files. Certificates need a domain (`edge.domain`, set in the
-setup wizard or Settings, Domain & certs).
+setup wizard or Settings, Domain).
 
 ## Modes
 
@@ -20,7 +20,7 @@ setup wizard or Settings, Domain & certs).
 `certs.staging` is **on** by default. The wizard says: "Use staging until the setup works;
 production has rate limits." A staging certificate is not trusted by browsers, but it proves the
 whole path (DNS, ports, challenge, swap) without spending Let's Encrypt's production rate limits.
-Once a staging issue succeeds, turn staging off (Settings, Domain & certs) and issue again:
+Once a staging issue succeeds, turn staging off (Settings, Certificates) and issue again:
 
 ```
 hull cert issue --wait

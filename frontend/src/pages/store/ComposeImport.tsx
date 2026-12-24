@@ -4,8 +4,8 @@ import { useState } from 'react'
 import { post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { Button } from '../../components/ui/Button'
+import { Disclosure } from '../../components/ui/Disclosure'
 import { Field, Select } from '../../components/ui/Field'
-import { Panel } from '../../components/ui/Panel'
 import { draftFromDefinition, type Draft } from './customDraft'
 
 type Imported = Schemas['ImportedService']
@@ -40,7 +40,7 @@ export function ComposeImport({ onDraft }: { onDraft: (d: Draft) => void }) {
   }
 
   return (
-    <Panel title="Import a docker-compose file">
+    <Disclosure title="Import a docker-compose file" summary="Have one already? Fill in this form from it.">
       <p className="muted">
         Reads a compose file into this form; nothing is installed. Named volumes, port ranges and variable
         values cannot be carried, and anything dropped is listed after the import.
@@ -72,6 +72,6 @@ export function ComposeImport({ onDraft }: { onDraft: (d: Draft) => void }) {
           </div>
         </>
       )}
-    </Panel>
+    </Disclosure>
   )
 }

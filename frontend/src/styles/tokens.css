@@ -1,13 +1,33 @@
-/* Component-layer tokens only (contract: docs/design-system.md).
+/* This app's own token values on top of the shared file (docs/design-system.md).
 
-   The primitive and semantic layers — color, type, spacing, radius, motion, control metrics, the
-   reduced-motion rule — live in tokens.shared.css. Change a shared value there and
-   re-vendor; never redefine a shared token here.
-
-   The design spec, the contrast table and the accent names are in docs/design-system.md. */
+   tokens.shared.css is vendored: change it upstream, never here. StackHull is a registered exception to the shared
+   palette and scale: the type, radius, size and motion values below replace the shared ones on purpose, and the
+   colours come from palettes.css, which loads after this file. Everything not named here stays shared. */
 @import './tokens.shared.css';
 
 :root {
-  /* App-shell geometry: this dashboard's own layout, deliberately not org-wide. */
-  --topbar-h: 48px; --sidebar-w: 224px; --rail-w: 56px;
+  --font-sans: "Archivo Variable", "Archivo", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 16px; --fs-lg: 18px; --fs-xl: 22px;
+  --fs-section: 22px; --fs-title: 38px; --fs-hero: 64px;
+  --fw-bold: 700; --condensed: 78%;
+  --r-sm: 10px; --r-md: 14px; --r-lg: 20px; --r-card: 24px;
+  --h-ctl: 42px; --h-ctl-sm: 34px; --h-row: 44px;
+  --motion: 180ms cubic-bezier(0.2, 0.7, 0.2, 1); --ease: cubic-bezier(0.16, 0.84, 0.3, 1);
+
+  /* The filled danger button in a dialog; white text on both. */
+  --danger-fill: #b8323a; --danger-fill-hi: #a92c34;
+
+  /* Page geometry. --deck-h is the floating bar plus the gap above it: what a sticky element must stay clear of. */
+  --shell-max: 1400px; --shell-pad: 28px; --deck-bar: 74px; --deck-gap: 14px;
+  --deck-h: calc(var(--deck-bar) + var(--deck-gap)); --form-max: 1104px;
 }
+@media (max-width: 1240px) { :root { --fs-hero: 50px; --shell-pad: 18px; } }
+@media (max-width: 760px) {
+  :root { --fs-title: 32px; --fs-hero: 44px; --shell-pad: 16px; --deck-bar: 58px; --deck-gap: 8px; }
+}
+/* The shared file sets --motion to 0 for reduced motion; the value above comes later, so say it again. */
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0s; } }
+/* "Calm motion" in the Colours dialog: the same rule as the system setting, chosen in the panel. */
+:root.calm { --motion: 0s; }
+.calm *, .calm ::before, .calm ::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

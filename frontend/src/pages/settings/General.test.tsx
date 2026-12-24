@@ -16,7 +16,7 @@ const open = () => renderAt(<General />, '/settings/general')
 
 test('the nav has a General entry, first among the settings pages', () => {
   expect(NAV).toContainEqual({ path: '/settings/general', label: 'General', section: 'Settings' })
-  expect(NAV.find((n) => n.section === 'Settings')).toEqual({ path: '/settings/general', label: 'General', section: 'Settings' })
+  expect(NAV.find((n) => n.section === 'Settings' && n.path !== '/settings')).toEqual({ path: '/settings/general', label: 'General', section: 'Settings' })
 })
 
 test('the stored time zone is shown', async () => {
@@ -56,6 +56,17 @@ test('a refused zone shows the API field error at the input', async () => {
   expect(await screen.findByText('not a known time zone')).toBeInTheDocument()
   expect(input).toHaveAttribute('aria-invalid', 'true')
   expect(input).toHaveAccessibleDescription(/not a known time zone/)
+  // in the section and, with its name, in the save bar
   expect(screen.getByText('invalid general settings')).toBeInTheDocument()
+  expect(screen.getByText('Could not save Defaults: invalid general settings.')).toBeInTheDocument()
   expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
+})
+
+test('a zone the API has locked is text with the reason, and nothing can be saved', async () => {
+  stubFetch({ 'GET /api/settings/general': settings('Europe/Berlin', { read_only: ['timezone'], read_only_reasons: { timezone: 'Set on the host.' } }) })
+  open()
+  const zone = await screen.findByRole('group', { name: 'Time zone' })
+  expect(zone).toHaveTextContent('Europe/Berlin')
+  expect(zone).toHaveAccessibleDescription('Set on the host.')
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 })

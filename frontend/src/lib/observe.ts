@@ -4,6 +4,9 @@ export type Agent = Schemas['ObserveAgent']
 export type AgentRow = Schemas['AgentRow']
 export type Kind = Agent['kind']
 
+/** The agent's own route. */
+export const agentPath = (id: string) => `/api/observe/agents/${encodeURIComponent(id)}`
+
 export const KIND_LABEL: Record<Kind, string> = { node: 'Node', site: 'Site' }
 
 /** The id and site rule the server enforces: 1-32 lowercase letters, digits or interior hyphens. */

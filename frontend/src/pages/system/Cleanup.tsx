@@ -4,7 +4,10 @@ import { useState } from 'react'
 import { post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { JobView } from '../../components/JobView'
+import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { EmptyState } from '../../components/ui/EmptyState'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
 import { Table, type Column } from '../../components/ui/Table'
@@ -31,22 +34,24 @@ export function Cleanup() {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [jobId, setJobId] = useState<number | null>(null)
   const [running, setRunning] = useState(false)
+  const [asking, setAsking] = useState(false)
 
   const load = () =>
     run(async () => {
       setPreview(await post<Preview>('/api/system/cleanup/preview', {}))
     })
-  const apply = () =>
-    run(async () => {
-      if (!preview) return
-      setRunning(true)
-      try {
-        setJobId((await post<Schemas['JobAccepted']>('/api/system/cleanup/apply', { preview_id: preview.preview_id })).job_id)
-      } catch (e) {
-        setRunning(false)
-        throw e
-      }
-    })
+  // A failure (an expired preview, say) is thrown to the dialog, which stays open and shows it.
+  const apply = async (previewId: string) => {
+    setRunning(true)
+    try {
+      setJobId((await post<Schemas['JobAccepted']>('/api/system/cleanup/apply', { preview_id: previewId })).job_id)
+      setAsking(false)
+    } catch (e) {
+      setRunning(false)
+      throw e
+    }
+  }
+  const images = (n: number) => `${String(n)} image${n === 1 ? '' : 's'}`
   const total = preview?.candidates.reduce((n, c) => n + c.size, 0) ?? 0
   return (
     <div className="stack system-ops">
@@ -58,17 +63,20 @@ export function Cleanup() {
         }
         actions={<Button disabled={running} onClick={() => void load()}>Preview</Button>}
       />
-      {error && <p role="alert">{error}</p>}
+      {error && <Alert tone="fail">{error}</Alert>}
+      {!preview && jobId === null && !error && (
+        <EmptyState title="No preview yet">Press Preview to see what would be removed. Nothing is removed before you confirm it.</EmptyState>
+      )}
       {preview && (
         <>
           <Panel title="Will be removed" actions={preview.candidates.length > 0 ? <span className="muted">{`Total: ${bytes(total)}`}</span> : undefined}>
             {preview.candidates.length === 0 ? (
-              <p>Nothing to remove.</p>
+              <EmptyState title="All clean">Nothing to remove.</EmptyState>
             ) : (
               <>
                 <Table columns={REMOVED} rows={preview.candidates} rowKey={(c) => `${c.repo}@${c.digest}`} />
                 <div className="actions">
-                  <Button variant="danger" disabled={running} onClick={() => void apply()}>Apply</Button>
+                  <Button variant="danger" disabled={running} onClick={() => setAsking(true)}>Apply</Button>
                 </div>
               </>
             )}
@@ -78,11 +86,17 @@ export function Cleanup() {
               <Table columns={KEPT} rows={preview.kept_rollback} rowKey={(k) => k.app} empty="No app has a rollback image yet." />
             </Panel>
             <Panel title="Not managed by StackHull">
-              <p className="cleanup-count">{`${preview.left_alone} image${preview.left_alone === 1 ? '' : 's'}`}</p>
+              <p className="cleanup-count">{images(preview.left_alone)}</p>
               <p className="muted">Left alone: an image of a repository StackHull does not manage is never removed.</p>
             </Panel>
           </div>
         </>
+      )}
+      {asking && preview && (
+        <ConfirmDialog title={`Remove ${images(preview.candidates.length)}?`} confirmLabel="Remove images"
+          onConfirm={() => apply(preview.preview_id)} onCancel={() => setAsking(false)}>
+          {`This frees about ${bytes(total)}. An image that is needed again later is downloaded again.`}
+        </ConfirmDialog>
       )}
       {jobId !== null && <JobView key={jobId} jobId={jobId} onEnd={() => { setRunning(false); setPreview(null) }} />}
     </div>

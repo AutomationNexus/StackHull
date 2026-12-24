@@ -2,16 +2,21 @@ import { useId, useState } from 'react'
 import { ApiError, post, type Schemas } from '../../../api/client'
 import { JobView } from '../../../components/JobView'
 import { Button } from '../../../components/ui/Button'
+import { ChoiceCards, type Choice } from '../../../components/ui/ChoiceCards'
+import { Disclosure } from '../../../components/ui/Disclosure'
 import { Field, Input } from '../../../components/ui/Field'
 import { preflight, put, type Shared, type StepProps } from '../steps'
 
 type Mode = NonNullable<Schemas['SetupValues']['v6_mode']>
 
-const MODES: [Mode, string][] = [['nat66', 'NAT66 (recommended)'], ['ula', 'ULA'], ['off', 'Off'], ['routed', 'Routed']]
-const NOTES: Partial<Record<Mode, string>> = {
-  routed: 'Routed needs a delegated prefix (or NDP proxy) routed to this host, and a firewall policy.',
-  off: 'Containers get IPv4 only.',
-}
+const MODES: Choice<Mode>[] = [
+  { value: 'nat66', label: 'NAT66 (recommended)', help: 'Apps reach the internet over IPv6 through this host’s own address.' },
+  { value: 'ula', label: 'ULA', help: 'Apps get private IPv6 addresses.' },
+  { value: 'off', label: 'Off', help: 'Containers get IPv4 only.' },
+]
+const ROUTED: Choice<Mode>[] = [{
+  value: 'routed', label: 'Routed', help: 'Routed needs a delegated prefix (or NDP proxy) routed to this host, and a firewall policy.',
+}]
 
 export function NetworkSummary({ shared }: { shared: Shared }) {
   return <p>Network: IPv6 mode {shared.values.v6_mode ?? 'nat66'}.</p>
@@ -64,28 +69,19 @@ export function NetworkStep({ shared, onDone, onBack }: StepProps) {
     <form onSubmit={(e) => { e.preventDefault(); void apply() }}>
       <fieldset className="setup-choice">
         <legend>IPv6 mode</legend>
-        {MODES.filter(([m]) => m !== 'routed').map(([m, label]) => (
-          <label key={m}>
-            <input type="radio" name="v6" checked={mode === m} onChange={() => { setMode(m); if (m === 'ula') void check(m) }} />
-            {label}
-          </label>
-        ))}
-        <details>
-          <summary>Advanced</summary>
-          <label>
-            <input type="radio" name="v6" checked={mode === 'routed'} onChange={() => setMode('routed')} />
-            Routed
-          </label>
+        <ChoiceCards label="IPv6 mode" value={mode} options={MODES}
+          onChange={(m) => { setMode(m); if (m === 'ula') void check(m) }} />
+        <Disclosure title="Advanced" summary="Routed IPv6 and subnets of your own">
+          <ChoiceCards label="Advanced IPv6 mode" value={mode} options={ROUTED} onChange={setMode} />
           <Field label="IPv4 subnet (optional)" id={`${id}-v4`}>
             <Input value={v4} onChange={(e) => setV4(e.target.value)} />
           </Field>
           <Field label="IPv6 subnet (optional)" id={`${id}-v6`}>
             <Input value={v6} onChange={(e) => setV6(e.target.value)} />
           </Field>
-        </details>
+        </Disclosure>
       </fieldset>
       {mode === 'ula' && warning && <p className="muted">{warning}</p>}
-      {NOTES[mode] && <p className="muted">{NOTES[mode]}</p>}
       {needsSubnet && <p role="alert">Routed mode requires an IPv6 subnet.</p>}
       <div className="actions row">
         <Button onClick={() => void check(mode)}>Check</Button>

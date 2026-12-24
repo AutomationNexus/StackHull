@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { api, type Schemas } from '../../api/client'
 import { useAuth } from '../../auth/context'
 import { Brand } from '../../components/Brand'
+import { useTheme } from '../../components/shell/useTheme'
 import { ServerUnreachable } from '../../components/ServerUnreachable'
 import { CircleCheck } from '../../components/ui/icons'
 import { PRODUCT_NAME } from '../../lib/brand'
@@ -14,6 +15,7 @@ import { newShared, STEPS, type SetupStatus, type WizardStep } from './steps'
  * after a reload. The rail's items are exactly the step titles; the done state is an icon with a label.
  */
 export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
+  useTheme() // the look saved in this browser; the wizard has no shell to set it
   const { status, error } = useAuth()
   const navigate = useNavigate()
   const [shared] = useState(newShared)
@@ -63,7 +65,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
       </header>
       <div className="setup-grid">
         <div className="setup-rail glass">
-          {/* below 640 px the list is visually collapsed to this line; it stays in the DOM for assistive tech */}
+          {/* below 760 px the list is visually collapsed to this line; it stays in the DOM for assistive tech */}
           <p className="setup-now" aria-hidden="true">
             <span className="muted">{`Step ${at + 1} of ${steps.length}`}</span>
             <strong>{step.title}</strong>
@@ -82,7 +84,7 @@ export function Wizard({ steps = STEPS }: { steps?: WizardStep[] }) {
             <div className="panel-head"><h2>A v1 install was found</h2></div>
             <div className="panel-body">
               <p>{`The predecessor (cognitivesystems${v1 ? ` ${v1}` : ' 0.1.x'}) is installed on this host. The migration imports its storage, network, domain and apps, so those setup steps are skipped.`}</p>
-              <Link to="/system/v1-import">Continue to System, v1 import</Link>
+              <Link to="/system/v1-import">Continue to v1 import</Link>
             </div>
           </section>
         ) : (

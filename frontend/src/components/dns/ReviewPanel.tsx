@@ -4,7 +4,9 @@ import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { Panel } from '../ui/Panel'
+import { RestampNotes } from './RestampNotes'
 import type { Pending, RunOut } from './types'
 
 /** The review queue. Approving writes the zone and needs a recent re-auth: the client opens the dialog and retries. */
@@ -33,7 +35,8 @@ export function ReviewPanel({ onChanged }: { onChanged: () => void }) {
       </div>}>
       {(list.error ?? error) && <p role="alert">{list.error ?? error}</p>}
       {result && <p role="status">{result}</p>}
-      {list.data?.length === 0 && <p className="muted">Nothing waits for review.</p>}
+      <RestampNotes rows={list.data ?? []} onDone={done} />
+      {list.data?.length === 0 && <EmptyState title="Nothing waits for review.">Changes to records that StackHull does not own show up here.</EmptyState>}
       {!!list.data?.length && (
         <ul className="plain-list">
           {list.data.map((p) => {

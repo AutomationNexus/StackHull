@@ -124,7 +124,7 @@ def _suggest(s: R.Survey, notes: list[str]) -> list[dict[str, Any]]:
             store._validate(fields)
         except store.DnsStoreError as exc:  # e.g. a wildcard name, or an AAAA-only host outside the /64
             extra = f" ({row['note']})" if row.get("note") else ""
-            notes.append(f"{row['name']} {row['kind']}: listed only: {exc}{extra}")
+            notes.append(f"{row['name']} {row['kind']}: listed only: {exc.message}{extra}")
             continue
         row["id"] = _sid(fields)
         good.append(row)

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
+import { appLine } from './appLines'
 import { Store } from './Store'
 
 beforeEach(() => {
@@ -72,14 +73,14 @@ test('cards show the app icon only when the app has one', async () => {
 
 const custom = (id: string, installed: boolean) => ({ id, slug: id.slice(7), installed })
 
-test('the custom group lists the saved definitions next to the Custom app entry', async () => {
+test('the custom group lists the saved definitions; the Custom app entry is in the page head', async () => {
   stubFetch({
     'GET /api/apps?installed=false': res({ apps: [app('custom-demo', 'custom'), app('radarr', 'media')] }),
     'GET /api/custom-apps': res([custom('custom-demo', false), custom('custom-live', true)]),
   })
   renderAt(<Store />, '/store')
   const group = await screen.findByRole('region', { name: 'Custom apps' })
-  expect(within(group).getByRole('link', { name: 'Custom app' })).toHaveAttribute('href', '/store/custom/new')
+  expect(screen.getByRole('link', { name: 'Custom app' })).toHaveAttribute('href', '/store/custom/new')
   expect(await within(group).findByRole('link', { name: 'Edit custom-demo' })).toHaveAttribute('href', '/store/custom/custom-demo')
   expect(within(group).getByRole('button', { name: 'Install custom-demo' })).toBeInTheDocument()
   expect(within(group).queryByRole('button', { name: 'Install custom-live' })).toBeNull() // installed
@@ -119,13 +120,21 @@ test('the search hides non-matching cards and keeps the section headings of matc
   expect(within(dash).getByRole('button', { name: 'Install heimdall' })).toBeInTheDocument()
   expect(within(dash).queryByRole('button', { name: 'Install homarr' })).toBeNull()
   expect(screen.queryByRole('region', { name: 'media' })).toBeNull()
-  // the custom group keeps its "Custom app" entry, its non-matching cards go
+  // the "Custom app" entry stays, the custom group's non-matching cards go
   const group = screen.getByRole('region', { name: 'Custom apps' })
-  expect(within(group).getByRole('link', { name: 'Custom app' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Custom app' })).toBeInTheDocument()
   expect(within(group).queryByRole('button', { name: 'Install custom-demo' })).toBeNull()
   await userEvent.clear(screen.getByRole('searchbox', { name: 'Search apps' }))
   expect(screen.getByRole('button', { name: 'Install homarr' })).toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'media' })).toBeInTheDocument()
+})
+
+test('a card says in one line what the app is; an app with no line has only its name', async () => {
+  stubFetch({ 'GET /api/apps?installed=false': res({ apps: [app('radarr', 'media'), app('unheard-of', 'media')] }), 'GET /api/custom-apps': res([]) })
+  renderAt(<Store />, '/store')
+  const cards = within(await screen.findByRole('region', { name: 'media' })).getAllByRole('listitem')
+  expect(cards[0].querySelector('.store-card-line')).toHaveTextContent(appLine('radarr') as string)
+  expect(cards[1].querySelector('.store-card-line')).toBeNull()
 })
 
 test('a search that matches nothing says so', async () => {
@@ -147,7 +156,7 @@ test('the group filter narrows the panels and the result count follows both filt
   await screen.findByRole('button', { name: 'Install radarr' })
   expect(screen.getByText('4 apps')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull() // only while a filter is active
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by stack' }), 'media')
+  await userEvent.click(within(screen.getByRole('group', { name: 'Filter by stack' })).getByRole('button', { name: 'media' }))
   expect(screen.getByText('2 of 4 apps')).toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'media' })).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'manage' })).toBeNull()
@@ -162,13 +171,14 @@ test('Clear filters restores every group and the unfiltered count', async () => 
   renderAt(<Store />, '/store')
   await screen.findByRole('button', { name: 'Install radarr' })
   const search = screen.getByRole('searchbox', { name: 'Search apps' }) as HTMLInputElement
-  const picker = screen.getByRole('combobox', { name: 'Filter by stack' }) as HTMLSelectElement
+  const picker = within(screen.getByRole('group', { name: 'Filter by stack' }))
   await userEvent.type(search, 'radarr')
-  await userEvent.selectOptions(picker, 'media')
+  await userEvent.click(picker.getByRole('button', { name: 'media' }))
+  expect(picker.getByRole('button', { pressed: true })).toHaveTextContent('media')
   expect(screen.getByText('1 of 4 apps')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
   expect(screen.getByText('4 apps')).toBeInTheDocument()
-  expect(picker.value).toBe('')
+  expect(picker.getByRole('button', { pressed: true })).toHaveTextContent('All stacks')
   expect(search.value).toBe('')
   expect(screen.getByRole('region', { name: 'manage' })).toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'media' })).toBeInTheDocument()

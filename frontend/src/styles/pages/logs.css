@@ -1,9 +1,9 @@
-/* Logs: the daemon journal and any app's containers. Shared tokens only; the toolbar, the select
-   and the log pane are the shared components. */
+/* Logs: the daemon journal and any app's containers. The filter bar, the select and the log pane are shared. */
 .logs-page { display: grid; gap: var(--sp-3); }
-.logs-page > * { margin-block: 0; }
-.logs-page .toolbar { margin: 0; }
+.logs-page > * { margin-block: 0; min-width: 0; }
+.logs-page > .filterbar { margin: 0; }
 .logs-page .logview { max-height: 65vh; min-height: 12rem; }
-.logs-page .inline-field input { width: 16rem; max-width: 100%; margin: 0; }
 .logs-page .grep-field { flex: 1 1 16rem; }
-.logs-page .grep-field input { flex: 1; width: auto; min-width: 8rem; }
+.logs-page .grep-field input { flex: 1; min-width: 8rem; }
+.log-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.log-foot > p { margin: 0; }

@@ -61,7 +61,7 @@ def test_the_list_is_editable_while_the_network_exists_and_an_unrelated_edit_kee
     assert "ipam_exclude" not in c.get("/api/settings/network").json()["read_only"]
     r = c.put("/api/settings/network", json={"ipam_exclude": ["192.168.77.0/24"]})
     assert r.status_code == 200 and r.json()["values"]["ipam_exclude"] == ["192.168.77.0/24"]
-    r = c.put("/api/settings/network", json={"probe_target": "example.com"})  # an unrelated edit (a patch)
+    r = c.put("/api/settings/network", json={"probe_target": "example.com:443"})  # an unrelated edit (a patch)
     assert r.status_code == 200 and r.json()["values"]["ipam_exclude"] == ["192.168.77.0/24"]
     assert [str(n) for n in api.rt.settings.network.ipam_exclude] == ["192.168.77.0/24"]
 

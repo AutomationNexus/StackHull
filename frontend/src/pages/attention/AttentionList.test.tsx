@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -106,14 +106,15 @@ test('a severity this build does not know is shown as info instead of throwing',
 })
 
 // Test 8
-test('since is a <time> with the UTC stamp as its title and a relative reading as its text', () => {
+test('since is a <time> with a relative reading as its text and the UTC stamp on focus', () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-01-01T12:00:00Z'))
   mount([attentionItem({ since: '2026-01-01T09:00:00Z' })])
   const time = screen.getByText('3 h ago')
   expect(time.tagName).toBe('TIME')
   expect(time).toHaveAttribute('datetime', '2026-01-01T09:00:00Z')
-  expect(time).toHaveAttribute('title', '2026-01-01 09:00 UTC')
+  fireEvent.focus(time)
+  expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('2026-01-01 09:00 UTC')
 })
 
 test('a null or unparsable since renders no <time>', () => {

@@ -142,6 +142,7 @@ class DnsPendingOut(BaseModel):
     live: DnsLiveOut | None
     reason: str
     created_at: str
+    restamp: bool = False  # an adopt that only rewrites the ownership note: ``pending/restamp`` takes its ``item``
 
 
 class DnsIds(BaseModel):
@@ -428,7 +429,8 @@ def _pending_out(p: store.Pending) -> dict[str, Any]:
     except ValueError:
         body = {}
     return {"id": p.id, "action": p.action, "item": body.get("item"), "record": body.get("record"),
-            "live": body.get("live"), "reason": p.reason, "created_at": p.created_at}  # fmt: skip
+            "live": body.get("live"), "reason": p.reason, "created_at": p.created_at,
+            "restamp": reconcile.is_restamp(p, body)}  # fmt: skip
 
 
 @router.get("/pending", response_model=list[DnsPendingOut])

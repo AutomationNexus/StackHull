@@ -100,8 +100,10 @@ export function safeNext(next: string | null | undefined): string {
   return next
 }
 
-export function loginUrl(from: string): string {
-  return `/login?next=${encodeURIComponent(safeNext(from))}`
+/** `hash` is kept only when the whole address passes the check, so an odd one costs the jump, not the page. */
+export function loginUrl(from: string, hash = ''): string {
+  const whole = from + hash
+  return `/login?next=${encodeURIComponent(safeNext(whole) === whole ? whole : safeNext(from))}`
 }
 
 /** Read on every call: the cookie changes with each login, so it is never cached. */

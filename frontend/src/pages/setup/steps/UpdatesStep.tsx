@@ -1,20 +1,20 @@
-import { useId, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api } from '../../../api/client'
 import { useAction } from '../../../api/useAction'
 import { Button } from '../../../components/ui/Button'
+import { ChoiceCards, type Choice } from '../../../components/ui/ChoiceCards'
 import { put, type Shared, type StepProps } from '../steps'
 
 type UpdateChoice = NonNullable<Shared['updates']>
 
-const CHOICES: { value: UpdateChoice; title: string; description: string }[] = [
+const CHOICES: Choice<UpdateChoice>[] = [
   {
     value: 'safe',
-    title: 'Safe auto (recommended, default)',
-    description: 'Patch and minor updates at or below the version StackHull has tested apply automatically in the update window. Majors and untested releases ask first.',
+    label: 'Safe auto (recommended, default)',
+    help: 'Patch and minor updates at or below the version StackHull has tested apply automatically in the update window. Majors and untested releases ask first.',
   },
-  { value: 'notify', title: 'Notify me', description: 'Nothing is applied automatically; you are told when an update is available.' },
-  { value: 'manual', title: 'Manual', description: 'Updates are only applied when you ask; nothing is announced.' },
+  { value: 'notify', label: 'Notify me', help: 'Nothing is applied automatically; you are told when an update is available.' },
+  { value: 'manual', label: 'Manual', help: 'Updates are only applied when you ask; nothing is announced.' },
 ]
 
 const SUMMARY: Record<UpdateChoice, string> = { safe: 'Safe auto', notify: 'Notify me', manual: 'Manual' }
@@ -26,7 +26,6 @@ export function UpdatesSummary({ shared }: { shared: Shared }) {
 export function UpdatesStep({ shared, onDone, onBack }: StepProps) {
   const [choice, setChoice] = useState<UpdateChoice>(shared.updates ?? 'safe')
   const { error, pending, run } = useAction()
-  const id = useId()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -42,16 +41,7 @@ export function UpdatesStep({ shared, onDone, onBack }: StepProps) {
     <form onSubmit={submit}>
       <fieldset className="setup-choice">
         <legend>How should installed apps update?</legend>
-        {CHOICES.map((c) => (
-          <div key={c.value}>
-            <label>
-              <input type="radio" name={`${id}-updates`} value={c.value} checked={choice === c.value}
-                disabled={pending} aria-describedby={`${id}-${c.value}`} onChange={() => setChoice(c.value)} />
-              {c.title}
-            </label>
-            <p className="field-help" id={`${id}-${c.value}`}>{c.description}</p>
-          </div>
-        ))}
+        <ChoiceCards label="Update policy" value={choice} options={CHOICES} disabled={pending} onChange={setChoice} />
       </fieldset>
       {error && <p role="alert">{error}</p>}
       <div className="actions setup-foot">

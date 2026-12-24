@@ -68,14 +68,14 @@ test('an empty group is omitted', async () => {
 test('the header sums the counts and says when the host was last checked', async () => {
   stubFetch({ [URL]: res(MIXED) })
   await mount()
-  expect(screen.getByText('1 critical, 2 warnings, 1 info. Checked 3 h ago.')).toBeInTheDocument()
+  expect(screen.getByText(/^1 critical/)).toHaveTextContent('1 critical, 2 warnings, 1 info. Checked 3 h ago.')
 })
 
 test('a quiet host shows the empty state and no groups', async () => {
   stubFetch({ [URL]: res(QUIET_ATTENTION) })
   await mount()
   expect(screen.getByRole('heading', { name: 'Nothing needs attention.' })).toBeInTheDocument()
-  expect(screen.getByText('Nothing needs attention. Checked 3 h ago.')).toBeInTheDocument() // one period, not two
+  expect(screen.getByText(/^Nothing needs attention\. Checked/)).toHaveTextContent('Nothing needs attention. Checked 3 h ago.') // one period, not two
   expect(screen.queryAllByRole('heading', { level: 2 })).toHaveLength(0)
   expect(screen.queryByRole('list')).toBeNull()
 })

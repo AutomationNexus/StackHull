@@ -1,4 +1,4 @@
-import { ADMIN_USER, adminPassword, confirmReauth, expect, openApp, reauthIfAsked, test } from './fixtures'
+import { ADMIN_USER, adminPassword, confirmReauth, expect, openApp, reauthIfAsked, test, logOut, signedIn } from './fixtures'
 
 const vmMode = !!process.env.HULL_E2E_BASE_URL // the VM's re-auth window is the default 300 s, so no dialog is due
 
@@ -9,7 +9,7 @@ test('log out, one wrong password, log in, reveal a secret behind re-auth', asyn
   await page.getByLabel('Username').fill(ADMIN_USER)
   await page.getByLabel('Password').fill(adminPassword())
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await logOut(page)
   await expect(page.getByLabel('Username')).toBeVisible()
 
   // one attempt only: the limiter allows few failures per IP
@@ -20,7 +20,7 @@ test('log out, one wrong password, log in, reveal a secret behind re-auth', asyn
 
   await page.getByLabel('Password').fill(adminPassword())
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  await signedIn(page)
 
   if (!vmMode) await page.waitForTimeout(3500) // the login stamped a 3 s re-auth window; let it lapse
   await page.clock.install()

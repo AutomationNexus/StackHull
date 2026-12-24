@@ -110,5 +110,9 @@ def test_an_info_note_never_carries_a_fix_link():
 def test_the_first_matching_fix_prefix_wins():
     assert checks.fix_link("edge.external_routes") == "/settings/external-routes"
     assert checks.fix_link("edge.app_login_off") == "/settings/auth"
+    assert checks.fix_link("edge.raw_tcp") == "/settings/domain"
+    assert checks.fix_link("edge.panel_proxy_refused") == "/settings/domain"
+    assert checks.fix_link("edge.remote_access") == "/settings/remote-access"
+    assert checks.fix_link("certs.renewal") == "/settings/certificates"
     assert checks.fix_link("backups.recovery_key_unsaved") == "/settings/backups"
     assert checks.fix_link("something.new") is None

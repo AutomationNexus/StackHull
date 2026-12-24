@@ -1,10 +1,11 @@
-/* The command palette: ⌘K / Ctrl+K jumps to a sidebar destination or an installed app. It also adds
+/* The command palette: ⌘K / Ctrl+K jumps to a page, an installed app or, once something is typed, a single setting. It also adds
    "Install <stack>" for each stack that is not complete; it opens the Store with that stack's dialog (`?stack=`).
    Navigation only — the requests are reads of `GET /api/apps` and `GET /api/stacks`, and no row ever sends a mutation. */
 import { useEffect, useId, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
 import type { Schemas } from '../api/client'
 import { useApi } from '../api/useApi'
+import { useSettingsSearch } from '../hooks/useSettingsSearch'
 import { NAV } from '../nav'
 import { Input } from './ui/Field'
 import { useModal } from './useModal'
@@ -68,7 +69,10 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
   ], [apps.data, stacks.data])
 
   const needle = query.trim().toLowerCase()
-  const hits = needle ? items.filter((i) => matches(i, needle)) : items
+  const settings = useSettingsSearch(query)
+  const hits = needle
+    ? [...items.filter((i) => matches(i, needle)), ...settings.hits.map((s) => ({ key: `setting:${s.to} ${s.label}`, name: s.label, path: s.to }))]
+    : items
   const shown = hits.slice(0, VISIBLE)
   // One source of truth for the highlight: state may lag a changed result list.
   const current = shown.length ? Math.min(active, shown.length - 1) : -1
@@ -112,9 +116,9 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     <dialog ref={ref} className="palette" aria-label="Command palette" onCancel={onClose}
       onClick={onBackdrop} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }}>
       <div className="palette-search">
-        <Input type="text" role="combobox" aria-label="Search pages and apps" aria-expanded="true"
+        <Input type="text" role="combobox" aria-label="Search pages, apps and settings" aria-expanded="true"
           aria-controls={listId} aria-activedescendant={current >= 0 ? optionId(current) : undefined}
-          aria-autocomplete="list" autoFocus placeholder="Search pages and apps…" value={query}
+          aria-autocomplete="list" autoFocus placeholder="Search pages, apps and settings…" value={query}
           onChange={(e) => { setQuery(e.target.value); setActive(0) }} onKeyDown={onKeyDown} />
       </div>
       <ul className="palette-list" id={listId} role="listbox" aria-label="Destinations">

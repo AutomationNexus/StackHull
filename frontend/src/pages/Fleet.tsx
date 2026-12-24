@@ -10,12 +10,12 @@ import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
+import { RelativeTime } from '../components/ui/RelativeTime'
 import { Table, type Column } from '../components/ui/Table'
 import { RefreshCw } from '../components/ui/icons'
 import {
   DASH, DEFAULT_SILENT_S, FLEET_POLL_MS, STATUS_CHIP, factText, healthChip, shownStatus, type AgentRow,
 } from '../lib/observe'
-import { ago, when } from './dashboard/format'
 
 function Status({ row, known, receiverReady }: {
   row: AgentRow
@@ -73,9 +73,7 @@ function columns(known: boolean, receiverReady: boolean): Column<AgentRow>[] {
     {
       key: 'last_push_at',
       label: 'Last push',
-      render: (r) => (r.last_push_at
-        ? <time dateTime={r.last_push_at} title={when(r.last_push_at)}>{ago(r.last_push_at) || when(r.last_push_at)}</time>
-        : 'never'),
+      render: (r) => <RelativeTime at={r.last_push_at} />,
     },
     { key: 'version', label: 'Version', render: (r) => <Fact value={r.facts?.version} known={known} /> },
     { key: 'apps_total', label: 'Apps', num: true, render: (r) => <Fact value={r.facts?.apps_total} known={known} /> },
@@ -86,7 +84,7 @@ function columns(known: boolean, receiverReady: boolean): Column<AgentRow>[] {
 }
 
 /**
- * Overview → Fleet: one read-only row per site that pushes to this hub. Everything on it is the server's word: the
+ * Fleet: one read-only row per site that pushes to this hub. Everything on it is the server's word: the
  * status and health come from the hub's own receipt times, and the version, app, unhealthy-app and update counts
  * from the site's own exported metrics (a dash when the hub has none). A site that has never pushed, is disabled,
  * holds no live token, or has gone silent is never shown healthy. The list and the settings it leans on (the

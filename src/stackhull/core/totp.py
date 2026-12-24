@@ -109,7 +109,7 @@ def check_totp_off_domain_mode(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(
         TOTP_CHECK, "warn",
         f"{panel} is published and the admin login has no second factor",
-        "enrol an authenticator in the panel (Settings, Auth) or from the host: hull auth totp status",
+        "enrol an authenticator in the panel (Settings, Sign-in & security) or from the host: hull auth totp status",
         {"panel": panel},
     )  # fmt: skip
 
@@ -122,7 +122,7 @@ def check_session_caps(ctx: CheckContext) -> CheckResult | None:
         return None
     return CheckResult(
         CAPS_CHECK, "warn", f"auth settings above their cap, clamped on read: {', '.join(keys)}",
-        "save Settings, Auth once to store the clamped values", {"keys": keys, "caps": {k: AUTH_CAPS[k] for k in keys}},
+        "save Settings, Sign-in & security once to store the clamped values", {"keys": keys, "caps": {k: AUTH_CAPS[k] for k in keys}},
     )  # fmt: skip
 
 

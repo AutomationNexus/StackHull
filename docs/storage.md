@@ -118,6 +118,14 @@ The app sees the new folder as its whole `/homeserver/data`, so keep the same la
   (`usenet/complete` and `usenet/incomplete`, `cross-seeds`) in their own data source when they have
   one. But the Arr apps look for SABnzbd's finished downloads in their own folder, and cross-seed can
   only hardlink to torrents in its own, so a split stops imports and hardlinks.
+- **On an NFS share that squashes root**, StackHull cannot give those folders to the media user, so the
+  SABnzbd install stops. Allow root for this host on the export (`no_root_squash`), or create `usenet`,
+  `usenet/complete` and `usenet/incomplete` first, owned by `911:911` on the server. For cross-seed the
+  folder is `cross-seeds`. StackHull never changes a folder that is already there, so correct the owner of
+  one that a stopped install left behind.
+- **A SABnzbd that already has its own data source** does not get its folders from a redeploy, only from an
+  install. Remove it and install it again (its config is kept), or create the three folders yourself with
+  that owner.
 
 ### Move a root
 

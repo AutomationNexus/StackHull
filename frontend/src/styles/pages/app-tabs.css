@@ -3,17 +3,28 @@
    table, the log and shell toolbars, the terminal frame, the job meter, and the install, remove,
    guardrail and phrase dialog bodies. Tokens only; no new colour or spacing values. See docs/design-system.md. */
 
-/* Settings: the form is a column of Panels, so it drops the legacy `.content form` card. */
-.app-settings { display: grid; gap: var(--sp-4); }
-.content form.app-settings-form, .app-dialog form {
-  display: grid; gap: var(--sp-4); padding: 0; margin: 0; background: none; border: 0; border-radius: 0;
+/* Settings: a column of Panels with an index beside it. */
+.app-settings { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+.app-settings-index { position: sticky; top: var(--sp-4); }
+.app-settings-index ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.app-settings-index a {
+  display: block; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm);
+  color: var(--fg-muted); text-decoration: none; font-size: var(--fs-sm);
 }
-.app-settings-form > .actions { margin: 0; }
+.app-settings-index a:hover { background: var(--glass-2); color: var(--fg); }
+@media (max-width: 1240px) {
+  .app-settings { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .app-settings-index { position: static; }
+  .app-settings-index ul { display: flex; flex-wrap: wrap; }
+}
+.app-vpn > .field-group { margin-block: 0 var(--sp-3); }
+.app-logs .grep-field { flex: 1 1 16rem; }
+.app-logs .grep-field input { flex: 1; width: auto; min-width: 8rem; }
+.app-dialog form { display: grid; gap: var(--sp-4); }
 .pending-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 
 .field-group { display: grid; gap: var(--sp-2); margin: 0; padding: var(--sp-3); border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--bg-inset); }
 .field-group > legend { padding: 0 var(--sp-1); font-weight: var(--fw-semibold); }
-.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--sp-4); }
 .choices { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
 .choices label { display: inline-flex; align-items: center; gap: var(--sp-1); }
 /* The Address control: a radio and its label on one line, the meaning under both. */
@@ -32,8 +43,6 @@
 .legacy-ports h3, .legacy-ports p { margin: 0; }
 .legacy-ports .actions { margin: 0; }
 .tile > .badge { align-self: flex-start; }
-.field-grid > .port-forwarding { grid-column: 1 / -1; }
-.port-forwarding .field-help { margin: var(--sp-1) 0 0; }
 .gpu-field .field-help, .install-settings .field-help { margin-top: 0; }
 .install-settings { display: grid; gap: var(--sp-3); margin-top: var(--sp-2); }
 

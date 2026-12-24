@@ -13,7 +13,7 @@ export function NotFound() {
         title="Page not found"
         summary="StackHull has no page at this address. It may have been renamed, or the link may be mistyped."
       />
-      <p><Link to="/">Go to the dashboard</Link></p>
+      <p><Link className="btn btn-primary" to="/">Go to the dashboard</Link></p>
     </>
   )
 }

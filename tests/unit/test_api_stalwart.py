@@ -165,5 +165,20 @@ def test_the_exchange_routes_need_a_login(api):
     assert api.client(token=False).post("/api/stalwart/exchange", json={"enabled": True}).status_code == 401
 
 
+def test_only_turning_exchange_on_needs_a_recent_reauth(api, monkeypatch):
+    from stackhull.api.routers import stalwart
+
+    monkeypatch.setattr(stalwart, "_installed", lambda rt: True)
+    clock = freeze(monkeypatch)
+    setup_admin(api)
+    b = Browser(api)
+    assert b.login().status_code == 200
+    clock.advance(seconds=400)  # past the re-auth window
+    r = b.post("/api/stalwart/exchange", {"enabled": True})
+    assert (r.status_code, r.json()["code"]) == (403, "reauth_required")
+    assert [j for j in api.rt.runner.list(status="queued") if j.kind == "stalwart.exchange"] == []
+    assert b.post("/api/stalwart/exchange", {"enabled": False}).status_code == 202
+
+
 def test_the_exchange_post_rejects_an_extra_field(api):
     assert post(api, "/api/stalwart/exchange", enabled=True, other=1).status_code == 422

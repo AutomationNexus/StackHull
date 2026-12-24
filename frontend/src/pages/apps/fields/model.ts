@@ -116,6 +116,13 @@ export const extraFrom = (stored: unknown): Extra[] =>
   (Array.isArray(stored) ? stored : []).map((e: { name: string; secret: boolean; value: unknown }) =>
     e.secret ? { name: e.name, secret: true } : { name: e.name, secret: false, value: String(e.value ?? '') })
 
+/** The whole list of a `PUT`; a secret without a new value goes without one, which keeps the stored value. */
+export const extraOut = (rows: Extra[]): Row[] =>
+  rows.map((e) => (e.value === undefined ? { name: e.name, secret: true } : { name: e.name, secret: e.secret, value: e.value }))
+
+/** A setting's value of a `PUT`: null puts it back to the default. */
+export const settingOut = (spec: Spec, v: string | boolean | null) => (v === null || v === '' ? null : spec.type === 'int' ? Number(v) : v)
+
 /** The PUT body parts for what changed: only the touched settings (null resets), the whole extra list when edited. */
 export function envBody(specs: Spec[], was: Draft, now: Draft, extraWas: Extra[], extraNow: Extra[], extraOn: boolean): Row {
   const body: Row = {}
@@ -124,11 +131,31 @@ export function envBody(specs: Spec[], was: Draft, now: Draft, extraWas: Extra[]
     const a = was[s.key]
     const b = now[s.key]
     if (a === b) continue
-    changed[s.key] = b === null || b === '' ? null : s.type === 'int' ? Number(b) : b
+    changed[s.key] = settingOut(s, b)
   }
   if (Object.keys(changed).length > 0) body.settings = changed
   if (extraOn && JSON.stringify(extraWas) !== JSON.stringify(extraNow)) {
-    body.extra_env = extraNow.map((e) => (e.value === undefined ? { name: e.name, secret: true } : { name: e.name, secret: e.secret, value: e.value }))
+    body.extra_env = extraOut(extraNow)
   }
   return body
+}
+
+/** Static addresses, host ports and extra networks, as the Network section edits them. */
+export interface NetworkDraft { v4: string; v6: string; binds: Row[]; attach: string }
+
+export const networkFrom = (g: Row): NetworkDraft => ({
+  v4: typeof g.static_v4 === 'string' ? g.static_v4 : '',
+  v6: typeof g.static_v6 === 'string' ? g.static_v6 : '',
+  binds: Array.isArray(g.binds) ? (g.binds as Row[]) : [],
+  attach: strings(g.attach).join(', '),
+})
+
+/** Keys the form does not edit (a per-container address mapping, host_ip_*) are carried through unchanged. */
+export function networkOut(stored: Row, d: NetworkDraft): Row {
+  const g: Row = { ...stored, binds: d.binds, attach: words(d.attach) }
+  for (const [k, v] of [['static_v4', d.v4], ['static_v6', d.v6]] as const) {
+    if (typeof stored[k] === 'object' && stored[k] !== null) continue
+    g[k] = v.trim() === '' ? null : v.trim()
+  }
+  return g
 }

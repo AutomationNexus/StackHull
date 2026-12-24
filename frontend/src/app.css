@@ -1,10 +1,12 @@
-/* Plain CSS, no framework. Order matters: fonts, tokens, element defaults, then components.
+/* Plain CSS, no framework. Order matters: fonts, tokens, palettes, element defaults, components, then page blocks.
    The design spec (tokens, glass levels, fallbacks, components, contrast) is docs/design-system.md.
    Fonts and the shared token layer are documented in docs/design-system.md. */
 @import './styles/fonts.css';
 @import './styles/tokens.css';
+@import './styles/palettes.css';
 @import './styles/base.css';
 @import './styles/components.css';
+@import './styles/blocks.css';
 @import './styles/pages/shell.css';
 @import './styles/pages/backups.css';
 @import './styles/pages/auth.css';

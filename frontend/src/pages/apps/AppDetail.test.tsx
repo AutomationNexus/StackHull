@@ -26,7 +26,7 @@ test('shows the header icon, the tab frame, status and containers', async () => 
   stubFetch({ 'GET /api/apps/heimdall': detail, 'GET /api/apps/heimdall/checklist': none })
   const { container } = at()
   expect(await screen.findByRole('heading', { name: 'Heimdall' })).toBeInTheDocument()
-  expect(container.querySelector('h1 img')).toHaveAttribute('src', '/api/apps/heimdall/icon')
+  expect(container.querySelector('.page-icon img')).toHaveAttribute('src', '/api/apps/heimdall/icon')
   expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(
     ['Overview', 'Settings', 'Connections', 'Credentials', 'Logs', 'Actions'])
   expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
@@ -243,4 +243,34 @@ test('the new app shows the parked banner and its aliases', async () => {
   at()
   expect(await screen.findByText(/betterdesk is parked until 2026-12-01/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Remove betterdesk' })).toBeInTheDocument()
+})
+
+test('the undo of a route takeover follows its job, and is read again when that ends', async () => {
+  const es = stubEventSource()
+  let host: string | null = 'home.example.com'
+  stubFetch({
+    'GET /api/apps/heimdall': detail,
+    'GET /api/apps/heimdall/checklist': none,
+    'GET /api/apps/heimdall/takeover': () => res({ app: 'heimdall', host, taken_at: null, undo_until: '2026-12-31T10:00:00Z', available: true, refused_reason: null }),
+    'POST /api/apps/heimdall/takeover/undo': res({ job_id: 8 }, 202),
+  })
+  at()
+  await userEvent.click(await screen.findByRole('tab', { name: 'Actions' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo takeover' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Heimdall and restore the route' }))
+  expect(await screen.findByRole('region', { name: 'Job 8' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Undo takeover' })).toBeDisabled()
+  host = null
+  es.instances[0].emit({ type: 'status', status: 'succeeded' })
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo takeover' })).toBeNull())
+})
+
+test('an app that is not installed can have its stored credentials forgotten', async () => {
+  stubFetch({
+    'GET /api/apps/heimdall': res({ ...body, installed: false, deployment: null, containers: [] }),
+    'GET /api/apps/heimdall/credentials/forget': res({ app: 'heimdall', names: ['heimdall_token'] }),
+  })
+  at()
+  await userEvent.click(await screen.findByRole('tab', { name: 'Credentials' }))
+  expect(await screen.findByRole('button', { name: 'Forget credentials' })).toBeEnabled()
 })

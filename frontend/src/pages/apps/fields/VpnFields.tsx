@@ -1,11 +1,12 @@
-import { useId, type Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Link } from 'react-router'
 import type { Schemas } from '../../../api/client'
 import { useApi } from '../../../api/useApi'
 import { Badge } from '../../../components/ui/Badge'
 import { Input, Select, Toggle } from '../../../components/ui/Field'
+import { SettingRow } from '../../../components/ui/SettingRow'
 import { Errs, Field } from './Field'
-import { VPN_CREDS, type Errors, type Row, type VpnDraft } from './model'
+import { strings, VPN_CREDS, type Errors, type Row, type VpnDraft } from './model'
 
 const LABELS: Record<string, string> = {
   provider: 'Provider', server_countries: 'Server countries', server_cities: 'Server cities',
@@ -82,55 +83,56 @@ function TunnelFields({ value, stored, errors, onChange, lanRef }: {
   value: VpnDraft; stored: Row | undefined; errors: Errors; onChange: (v: VpnDraft) => void; lanRef?: Ref<HTMLInputElement>
 }) {
   const text = (k: string, help?: string, readOnly = false, ref?: Ref<HTMLInputElement>) => (
-    <Field key={k} label={LABELS[k]} errors={errors} at={`vpn.${k}`} help={help}>
+    <TunnelRow key={k} label={LABELS[k]} errors={errors} at={`vpn.${k}`} help={help}>
       <Input value={value.f[k]} readOnly={readOnly} ref={ref} onChange={(e) => onChange({ ...value, f: { ...value.f, [k]: e.target.value } })} />
-    </Field>
+    </TunnelRow>
   )
-  const forwardHelp = useId()
   const custom = value.f.provider.trim() === 'custom'
   const creds: readonly string[] = VPN_CREDS[value.type as keyof typeof VPN_CREDS] ?? []
-  const lan = text('lan_subnets', "LAN ranges that may reach every member's web UI through the shared VPN", false, lanRef)
+  // A custom server has no list to pick from. A stored choice or a refusal stays in view, so nothing hidden is sent.
+  const filters = ['server_countries', 'server_cities', 'server_hostnames']
+    .filter((k) => !custom || value.f[k].trim() !== '' || Boolean(stored?.[k] && strings(stored[k]).length) || Boolean(errors[`vpn.${k}`]))
   return (
-    <fieldset className="field-group">
-      <legend>Tunnel</legend>
+    <>
       <Errs errors={errors} at="vpn" />
-      <div className="field-grid">
-          {text('provider')}
-          <Field label="Type" errors={errors} at="vpn.type">
-            <Select value={value.type} options={TYPES} onChange={(e) => onChange({ ...value, type: e.target.value })} />
-          </Field>
-          {['server_countries', 'server_cities', 'server_hostnames'].map((k) => text(k))}
-          {value.type === 'wireguard' && text('wireguard_addresses')}
-          {custom && text('endpoint_host', 'A hostname is resolved on save and before each redeploy; it takes precedence over the endpoint IP when both are set')}
-          {custom && value.f.endpoint_host.trim() !== '' && (
-            <Field label="Endpoint address family" errors={errors} at="vpn.endpoint_family"
-              help="Which address of the host to use; an IPv6 endpoint needs an IPv6 WireGuard address">
-              <Select value={value.f.endpoint_family ?? 'auto'} options={FAMILIES}
-                onChange={(e) => onChange({ ...value, f: { ...value.f, endpoint_family: e.target.value } })} />
-            </Field>
-          )}
-          {custom && text('endpoint_ip', undefined, value.f.endpoint_host.trim() !== '')}
-          {custom && ['endpoint_port', 'server_public_key'].map((k) => text(k))}
-          {lan}
-          <div className="port-forwarding">
-            <Toggle label="Ask the VPN provider to forward a port" checked={value.port_forwarding}
-              aria-describedby={forwardHelp} onChange={(e) => onChange({ ...value, port_forwarding: e.target.checked })} />
-            <p className="field-help" id={forwardHelp}>
-              {"Only some providers forward ports (Private Internet Access, ProtonVPN, PrivateVPN, Perfect Privacy); any other is refused when you save. StackHull sets qBittorrent's listen port to the forwarded port."}
-            </p>
-            <Errs errors={errors} at="vpn.port_forwarding" />
-          </div>
-          {creds.map((k) => {
-            const set = (stored?.[k] as { set?: boolean } | undefined)?.set === true
-            return (
-              <Field key={k} label={LABELS[k]} errors={errors} at={`vpn.${k}`} help={set ? 'set' : 'not set'}>
-                <Input type="password" autoComplete="off" value={value.creds[k] ?? ''}
-                  placeholder={set ? 'set; leave empty to keep' : 'not set'}
-                  onChange={(e) => onChange({ ...value, creds: { ...value.creds, [k]: e.target.value } })} />
-              </Field>
-            )
-          })}
-      </div>
-    </fieldset>
+      {text('provider', 'The name gluetun uses, such as mullvad. Write custom for your own server.')}
+      <TunnelRow label="Type" errors={errors} at="vpn.type">
+        <Select value={value.type} options={TYPES} onChange={(e) => onChange({ ...value, type: e.target.value })} />
+      </TunnelRow>
+      {filters.map((k) => text(k))}
+      {value.type === 'wireguard' && text('wireguard_addresses')}
+      {custom && text('endpoint_host', 'A hostname is resolved on save and before each redeploy; it takes precedence over the endpoint IP when both are set')}
+      {custom && value.f.endpoint_host.trim() !== '' && (
+        <TunnelRow label="Endpoint address family" errors={errors} at="vpn.endpoint_family"
+          help="Which address of the host to use; an IPv6 endpoint needs an IPv6 WireGuard address">
+          <Select value={value.f.endpoint_family ?? 'auto'} options={FAMILIES}
+            onChange={(e) => onChange({ ...value, f: { ...value.f, endpoint_family: e.target.value } })} />
+        </TunnelRow>
+      )}
+      {custom && text('endpoint_ip', undefined, value.f.endpoint_host.trim() !== '')}
+      {custom && ['endpoint_port', 'server_public_key'].map((k) => text(k))}
+      {creds.map((k) => {
+        const set = (stored?.[k] as { set?: boolean } | undefined)?.set === true
+        return (
+          <TunnelRow key={k} label={LABELS[k]} errors={errors} at={`vpn.${k}`} help={set ? 'set' : 'not set'}>
+            <Input type="password" autoComplete="off" value={value.creds[k] ?? ''}
+              placeholder={set ? 'set; leave empty to keep' : 'not set'}
+              onChange={(e) => onChange({ ...value, creds: { ...value.creds, [k]: e.target.value } })} />
+          </TunnelRow>
+        )
+      })}
+      {text('lan_subnets', "LAN ranges that may reach every member's web UI through the shared VPN", false, lanRef)}
+      <TunnelRow label="Ask the VPN provider to forward a port" errors={errors} at="vpn.port_forwarding"
+        help="Only some providers forward ports (Private Internet Access, ProtonVPN, PrivateVPN, Perfect Privacy); any other is refused when you save. StackHull sets qBittorrent's listen port to the forwarded port.">
+        <Toggle checked={value.port_forwarding} onChange={(e) => onChange({ ...value, port_forwarding: e.target.checked })} />
+      </TunnelRow>
+    </>
+  )
+}
+
+/** One tunnel setting as a row, with the API's messages for its path. */
+function TunnelRow({ label, errors, at, help, children }: { label: string; errors: Errors; at: string; help?: string; children: ReactNode }) {
+  return (
+    <SettingRow label={label} id={at.replace(/[._]/g, '-')} help={help} error={errors[at]?.join(' ') || undefined}>{children}</SettingRow>
   )
 }

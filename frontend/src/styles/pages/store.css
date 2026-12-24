@@ -1,40 +1,78 @@
-/* Store and custom app form (with the store filters): only what the shared blocks in components.css
-   do not already cover — the filter row and its count, the per-group count, the app cards, a link
-   styled as a small button, the form's field grid and rows, and the preview beside the form at
-   1440 px (below it when narrower). Tokens only; no new colour or spacing values. See docs/design-system.md. */
+/* Store, the install dialogs and the custom app form: only what the shared blocks do not already cover. Tokens only;
+   no new colour or spacing values. See docs/design-system.md. */
 
-/* Store: the filter row (search, group, count, Clear filters); the grid lives inside a Panel, so no
-   outer margin. The count is a figure, so it uses tabular digits like every other figure. */
-.store .toolbar { margin: 0; }
-.store .toolbar > input[type="search"] { width: min(360px, 100%); min-width: 0; }
-.store-count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.store-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-2); }
-.store-grid { margin: 0; }
-.store-card { min-width: 0; }
-/* The icon and name stay together and wrap only between words (`overflow-wrap: break-word` splits a word only
-   when it alone is wider than the card); the badges are a second group that drops to its own line when the
-   card is too narrow for both. */
-.store-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
-.store-card-id { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; max-width: 100%; }
-.store-card-id > :not(strong) { flex: none; }
-.store-card-id strong { min-width: 0; overflow-wrap: break-word; }
-.store-card-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-left: auto; }
-.store-card .actions { gap: var(--sp-1); margin-top: auto; padding-top: var(--sp-2); }
-
-/* A router link that reads as a small secondary button (Custom app, Edit). */
-:is(.store, .custom-app) a.btn {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0 var(--sp-2);
-  font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1; white-space: nowrap; color: var(--fg);
-  background: var(--glass-1); border: 1px solid var(--edge-strong); border-radius: var(--r-sm);
-  transition: background var(--motion);
+/* Store: the stacks to pick from, then the search row. The stack buttons wrap on a wide screen and are one row that
+   scrolls sideways on a phone; its padding keeps the focus ring inside the scrolled box. */
+.store-pick { display: grid; gap: var(--sp-3); min-width: 0; }
+.store-pick > .filterbar { margin: 0; }
+.store-stacks { display: flex; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
+.store-stacks > button { min-height: var(--h-ctl-sm); padding: 0 var(--sp-4); font-size: var(--fs-sm); color: var(--fg-muted); }
+.store-stacks > button:hover:not(:disabled) { color: var(--fg); }
+.store-stacks > button[aria-pressed="true"], .store-stacks > button[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--accent-on); background: var(--accent-fill); border-color: transparent;
 }
-:is(.store, .custom-app) a.btn:hover { background: var(--glass-2); text-decoration: none; }
+@media (max-width: 760px) {
+  .store-stacks { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(-1 * var(--sp-1)); padding: var(--sp-1); }
+  .store-stacks > button { flex: none; min-height: var(--h-ctl); }
+}
+.store-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
-/* Custom app form: preview under the form, beside it from 1440 px. */
+/* The cards: icon, name, what the app does, and one Install whose hit area is the whole card. */
+.store-grid { --tile-min: 300px; margin: var(--sp-2) 0 0; }
+.store-card {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-4);
+  min-width: 0; padding: var(--sp-4); border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--glass-1);
+  transition: border-color var(--motion), background var(--motion);
+}
+.store-card:has(> .store-card-actions > .store-install):hover { border-color: var(--accent-edge); background: var(--glass-2); }
+.store-card > .app-icon { width: 44px; height: 44px; }
+.store-card-text { min-width: 0; }
+.store-card-text > strong { display: block; overflow-wrap: break-word; }
+.store-card-text > p { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.store-card-badges { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
+.store-card-badges:empty { display: none; }
+.store-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* More than the one Install (a switch group's reason, a custom app's buttons): a row of its own under the text. */
+.store-card-actions:has(> :nth-child(2)) { grid-column: 1 / -1; }
+.store-card-actions > p { flex: 1 0 100%; margin: 0; font-size: var(--fs-sm); }
+.store-install::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-lg); }
+/* The shared press effect moves a button by a transform, which would shrink this hit area under the pointer. */
+.store-card .store-install:active:not(:disabled) { transform: none; }
+
+/* The install dialogs (one app, a stack): the head and the foot stay, the middle scrolls. */
+.install-dialog[open] { display: flex; padding: 0; overflow: hidden; }
+.install-dialog > form { display: flex; flex-direction: column; gap: 0; flex: 1; min-width: 0; min-height: 0; }
+.dlg-head { display: flex; align-items: center; gap: var(--sp-4); flex: none; padding: var(--sp-5) var(--sp-6) var(--sp-4); border-bottom: 1px solid var(--edge); }
+.dlg-head > .app-icon { width: 44px; height: 44px; }
+.dlg-head > div { min-width: 0; }
+.dlg-head :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
+.dlg-body { display: grid; align-content: start; gap: var(--sp-4); flex: 1; min-height: 0; padding: var(--sp-4) var(--sp-6) var(--sp-5); overflow-y: auto; }
+.dlg-body > * { min-width: 0; margin: 0; }
+.dlg-body > section > :first-child, .dlg-body .disclosure-body > h3:first-child { margin-top: 0; }
+.install-dialog .dlg-error { flex: none; margin: 0 var(--sp-6) var(--sp-3); }
+.install-dialog .dlg-foot { flex: none; align-items: center; margin: 0; padding: var(--sp-4) var(--sp-6); border-top: 1px solid var(--edge); }
+.install-dialog .dlg-foot > .muted { font-size: var(--fs-sm); }
+.install-dialog ul.dlg-facts { padding: 0; list-style: none; }
+.dlg-facts > li { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--edge); }
+.dlg-facts > li:first-child { padding-top: 0; }
+.dlg-facts > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.dlg-facts svg { flex: none; margin-top: 2px; color: var(--accent-text); }
+.dlg-facts li > div { min-width: 0; overflow-wrap: anywhere; }
+.dlg-facts :is(strong, span) { display: block; }
+.dlg-facts strong { font-weight: var(--fw-semibold); }
+.dlg-facts span { font-size: var(--fs-sm); color: var(--fg-muted); }
+@media (max-width: 760px) {
+  .dlg-head, .dlg-body, .install-dialog .dlg-foot { padding-inline: var(--sp-4); }
+  .install-dialog .dlg-error { margin-inline: var(--sp-4); }
+  .install-dialog .dlg-foot > .muted { flex: 1 0 100%; }
+  .install-dialog .dlg-foot > button { flex: 1; margin: 0; }
+}
+
+/* Custom app form: preview under the form, beside it on a wide screen. */
 .custom-app-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
-@media (min-width: 1440px) {
+@media (min-width: 1241px) {
   .custom-app-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
-  .custom-app-preview { position: sticky; top: calc(var(--topbar-h) + var(--sp-4)); }
+  .custom-app-preview { position: sticky; top: calc(var(--deck-h) + var(--sp-4)); }
 }
 .ca-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--sp-4); }
 .ca-fields > .field-error { grid-column: 1 / -1; }
@@ -51,4 +89,3 @@
   margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); overflow: auto; font-family: var(--font-mono);
   font-size: var(--fs-sm); background: var(--bg-inset); border: 1px solid var(--edge); border-radius: var(--r-sm);
 }
-.store-card-badges:empty { display: none; }
