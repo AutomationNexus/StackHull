@@ -335,3 +335,14 @@ test.each([
   expect(screen.getByLabelText('PUID')).toHaveValue('1000')
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 })
+
+test('a name that was typed but not added counts as a change once the field is left, and is saved', async () => {
+  const f = stubFetch(routes({ 'PUT /api/settings/media': res({ created: ['torrents/music'], left_in_place: [] }) }))
+  open()
+  await userEvent.type(await screen.findByLabelText('New category'), 'music')
+  await userEvent.tab()
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Created: torrents/music.')).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'PUT /api/settings/media')?.body as string)).toEqual({ categories: ['tv-sonarr', 'radarr', 'music'] })
+})

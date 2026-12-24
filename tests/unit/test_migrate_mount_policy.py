@@ -213,6 +213,22 @@ def test_step_2_writes_the_confirmed_declarations_before_any_app_is_registered(r
     assert all(records.get_app(rt.db, a["app_id"]) is None for a in doc["plan"]["apps"])
 
 
+def test_step_2_keeps_the_rows_saved_earlier_and_the_confirmed_one_wins(rt, fx, tmp_path):
+    own = "app:sftpgo:main:/homeserver/data"
+    rt.store.update("paths", {"mounts": {
+        own: {"policy": "optional_external", "path": "/mnt/own"},
+        "config_root": {"policy": "optional_external", "sentinel": "kept"},
+        "data_root": {"policy": "optional_external", "sentinel": "old"}}}, actor="operator")  # fmt: skip
+    doc = dry(fx, tmp_path, answers(tmp_path, {"mounts": {"data_root": {"sentinel": "media"}}}))
+    env = step2(rt, fx, doc)
+    S2.do(env)  # a resumed run writes the same again
+    mounts = rt.settings.paths.mounts
+    assert set(mounts) == {own, "config_root", "data_root"}
+    assert mounts[own].path == "/mnt/own" and mounts["config_root"].sentinel == "kept"
+    assert (mounts["data_root"].policy, mounts["data_root"].sentinel) == ("required_external", "media")
+    assert env.ledger.data["facts"]["prior_settings"]["paths"]["mounts"]["data_root"]["sentinel"] == "old"
+
+
 def test_declined_keeps_the_legacy_path(rt, fx, tmp_path):
     doc = dry(fx, tmp_path)
     step2(rt, fx, doc)

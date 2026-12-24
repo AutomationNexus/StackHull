@@ -49,3 +49,15 @@ test('after Remove the focus is on the next Remove button, and on the field when
   await userEvent.keyboard('{Enter}')
   expect(screen.getByLabelText('New category')).toHaveFocus()
 })
+
+test('a typed name joins the list when the field is left, once, and a blank one does not', async () => {
+  const spy = vi.fn()
+  render(<><Host start={['tv']} spy={spy} /><button>Elsewhere</button></>)
+  await userEvent.type(screen.getByLabelText('New category'), ' movies ')
+  await userEvent.click(screen.getByRole('button', { name: 'Elsewhere' }))
+  expect(screen.getByRole('list', { name: 'Categories' })).toHaveTextContent('movies')
+  expect(screen.getByLabelText('New category')).toHaveValue('')
+  await userEvent.type(screen.getByLabelText('New category'), '  ')
+  await userEvent.tab()
+  expect(spy.mock.calls).toEqual([[['tv', 'movies']]])
+})
