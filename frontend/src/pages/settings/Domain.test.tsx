@@ -206,3 +206,10 @@ test('a failed load is an alert', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('the settings are unreadable')
   expect(screen.queryByLabelText('Domain')).toBeNull()
 })
+
+test('the edge shows its state on this page, where other messages send people to repair it', async () => {
+  open({ 'GET /api/edge/status': res({ state: 'stopped', reason: null, domain: 'example.com', routed_apps: [], external_routes: 0, ports_blocked: false, http_port: 80, https_port: 443 }) })
+  const panel = await screen.findByRole('region', { name: 'Edge (Traefik)' })
+  expect(await within(panel).findByText('Stopped')).toBeInTheDocument()
+  expect(within(panel).getByRole('button', { name: 'Repair edge' })).toBeEnabled()
+})

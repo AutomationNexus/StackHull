@@ -3,8 +3,10 @@ import { api, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { ExtraNetworks } from '../../components/network/ExtraNetworks'
+import { GatewayRow } from '../../components/network/GatewayRow'
 import { NetGrants } from '../../components/network/NetGrants'
 import { PortCheck } from '../../components/network/PortCheck'
+import { probeTargetProblem } from '../../components/network/probeTarget'
 import { StatusDot, type Tone } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Disclosure } from '../../components/ui/Disclosure'
@@ -74,7 +76,7 @@ const MODES: { value: Mode; label: string }[] = [
 /** What a publish address does not do (docs/networking.md, "The publish address"): saving it rewrites no stored bind. */
 const PUBLISH_SCOPE = 'Each app moves to it at its next redeploy. Ports that need a router forward, and the edge on 80 and 443, stay on every address.'
 
-const TEXT = ['name', 'v4_subnet', 'v6_subnet', 'v6_mode', 'publish_ip_v4', 'publish_ip_v6', 'ula_pool', 'probe_target'] as const
+const TEXT = ['name', 'v4_subnet', 'v4_gateway', 'v6_subnet', 'v6_gateway', 'v6_mode', 'publish_ip_v4', 'publish_ip_v6', 'ula_pool', 'probe_target'] as const
 type Values = Record<(typeof TEXT)[number] | 'ipam_exclude', string>
 
 const valuesOf = (v: Net['values']): Values => ({
@@ -89,6 +91,11 @@ function Basics({ net, onSaved }: { net: Net; onSaved: () => void }) {
   const form = useSettingsForm<Values>({
     saved,
     onSaved,
+    // a stored value from before the server checked it may stay as it is
+    validate: (v) => {
+      const probe = v.probe_target === saved.probe_target ? undefined : probeTargetProblem(v.probe_target)
+      return probe ? { probe_target: probe } : {}
+    },
     defaults: { publish_ip_v4: '', publish_ip_v6: '', ipam_exclude: '', probe_target: '' },
     sections: [{
       id: 'default-network', label: 'Default network', keys: [...TEXT, 'ipam_exclude'],
@@ -108,13 +115,18 @@ function Basics({ net, onSaved }: { net: Net; onSaved: () => void }) {
       </SettingRow>
     )
   }
+  const gateway = (key: 'v4_gateway' | 'v6_gateway', label: string, id: string) => (
+    <GatewayRow label={label} id={id} reason={why[key]} value={form.values[key]} onChange={(x) => form.set(key, x)} {...form.row(key)} />
+  )
   const exclude = form.row('ipam_exclude')
   return (
     <SettingsForm form={form} label="Network settings">
       <Panel title="Default network" description="Every app joins this network. Its name and ranges are fixed once it exists." {...form.section('default-network')}>
         {text('name', 'Network name', 'network-name')}
         {text('v4_subnet', 'IPv4 subnet', 'ipv4-subnet')}
+        {gateway('v4_gateway', 'IPv4 gateway', 'ipv4-gateway')}
         {text('v6_subnet', 'IPv6 subnet', 'ipv6-subnet')}
+        {gateway('v6_gateway', 'IPv6 gateway', 'ipv6-gateway')}
         <SettingRow label="IPv6 mode" id="ipv6-mode" locked={'v6_mode' in why} help={why.v6_mode} {...form.row('v6_mode')}>
           <Select value={form.values.v6_mode} options={MODES} disabled={'v6_mode' in why} onChange={(e) => form.set('v6_mode', e.target.value)} />
         </SettingRow>

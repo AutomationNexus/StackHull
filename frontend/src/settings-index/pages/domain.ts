@@ -11,4 +11,5 @@ export default [
   { label: 'LAN domain', to: '/settings/domain#lan-domain', words: 'local links dashboard advanced' },
   { label: 'TCP entry points', to: '/settings/domain#tcp-entry-points', words: 'mail smtp imap ports advanced' },
   { label: 'DNS records', to: '/settings/domain#dns-records', words: 'check dns a aaaa' },
+  { label: 'Edge (Traefik)', to: '/settings/domain#edge-state', words: 'repair status running proxy' },
 ] satisfies SettingEntry[]

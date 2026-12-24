@@ -15,4 +15,6 @@ export default [
   { label: 'Static addresses', to: '/settings/network#static-addresses', words: 'fixed ip' },
   { label: 'Temporary access', to: '/settings/network#temporary-access', words: 'grant tool' },
   { label: 'Network checks', to: '/settings/network#network-checks', words: 'doctor test' },
+  { label: 'IPv4 gateway', to: '/settings/network#ipv4-gateway', words: 'default network' },
+  { label: 'IPv6 gateway', to: '/settings/network#ipv6-gateway', words: 'default network' },
 ] satisfies SettingEntry[]
