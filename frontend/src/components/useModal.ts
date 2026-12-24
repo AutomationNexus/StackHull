@@ -7,6 +7,33 @@ function openModal(d: HTMLDialogElement) {
   else d.setAttribute('open', '')
 }
 
+let stopWatching = () => {}
+
+/**
+ * Focuses `opener` and keeps the focus on the page until the user moves it. The button that opened a dialog is often
+ * disabled by the job it started, or goes away with the row it belongs to, and a browser then drops the focus. The
+ * part of the page it stood in (`home`) takes over, or the page's content when that is gone too.
+ */
+function returnFocus(opener: HTMLElement | null, home: HTMLElement | null) {
+  stopWatching()
+  const settle = () => {
+    const now = document.activeElement
+    if (now && now !== document.body && now !== opener) return stopWatching()
+    if (now === opener && opener?.isConnected && !opener.matches(':disabled')) return
+    stopWatching()
+    // an outer dialog that closed as well hands the focus on itself
+    if (home instanceof HTMLDialogElement && !home.isConnected) return
+    const to = home?.isConnected ? home : document.getElementById('content')
+    if (to && !to.hasAttribute('tabindex')) to.tabIndex = -1
+    to?.focus({ preventScroll: true })
+  }
+  const watch = new MutationObserver(settle)
+  stopWatching = () => watch.disconnect()
+  watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
+  if (opener?.isConnected) opener.focus({ preventScroll: true })
+  settle()
+}
+
 /**
  * Ref for a `<dialog>` that opens modally on mount (plain `open` where `showModal` is missing). React takes the dialog
  * out of the page without closing it, and the browser then drops the focus. So when the dialog goes and nothing else
@@ -14,16 +41,18 @@ function openModal(d: HTMLDialogElement) {
  */
 export function useModal() {
   const ref = useRef<HTMLDialogElement>(null)
-  const [opener] = useState(() => document.activeElement)
+  const [[opener, home]] = useState(() => {
+    const el = document.activeElement
+    const known = el instanceof HTMLElement && el !== document.body ? el : null
+    return [known, known?.closest<HTMLElement>('dialog, section') ?? null] as const
+  })
   useEffect(() => {
     if (ref.current) openModal(ref.current)
     return () => {
       if (document.activeElement && document.activeElement !== document.body) return
-      const known = opener instanceof HTMLElement && opener !== document.body && opener.isConnected
-      const back = known ? opener : document.getElementById('content')
-      back?.focus({ preventScroll: true })
+      returnFocus(opener, home)
     }
-  }, [opener])
+  }, [opener, home])
   return ref
 }
 

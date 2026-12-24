@@ -65,6 +65,14 @@ def _remember(env: Env) -> None:
         "edge": {"domain": edge.domain, "domain_skipped": edge.domain_skipped}})  # fmt: skip
 
 
+def _over_stored(now: Any, patch: dict[str, Any]) -> dict[str, Any]:
+    """Return ``patch`` with its mounts laid over the stored ones: a row nobody confirmed again is kept."""
+    if "mounts" not in patch:
+        return patch
+    stored = {k: d.model_dump(mode="json", exclude_none=True) for k, d in now.mounts.items()}
+    return {**patch, "mounts": {**stored, **patch["mounts"]}}
+
+
 def do(env: Env) -> None:
     """Adopt, then persist network, extra networks, paths and domain."""
     plan, store = env.plan, env.rt.store
@@ -83,7 +91,7 @@ def do(env: Env) -> None:
     if decl := mount_policy.declarations(plan):  # the confirmed mounts, before any app is registered
         paths["mounts"] = decl
     if paths:
-        store.update("paths", paths, actor=ACTOR)
+        store.update("paths", lambda now: _over_stored(now, paths), actor=ACTOR)
     if cfg.get("domain"):
         store.update("edge", {"domain": cfg["domain"]}, actor=ACTOR)
     vols = {a["app_id"]: sorted(v["name"] for v in a.get("volumes", []) if v.get("external")) for a in plan.get("apps", [])}
