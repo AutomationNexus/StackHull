@@ -30,6 +30,7 @@ All notable changes to StackHull are documented here. The format follows
 
 - Signing in returns to the exact address you opened, including the part after `#`.
 - An app's update profile and the DNS settings show what was saved right after a save, instead of the old value.
+- Restarting a stopped app now also records that it should run. Before, it ran but was treated as stopped on purpose: it did not come back after a server restart.
 - A dialog stays open while its action runs, so its result or error is not lost.
 - Applying a v1 migration accepts the phrase the panel and the guide show, `migrate stackhull`. The API and `hull migrate --apply` still asked for the product's old name, so an apply from the panel was always refused. The old phrase is no longer accepted.
 - Switching away from an app that took over an external route ends the undo of that takeover, like removing the app does. A switch that fails and puts the old app back keeps it. Before, the old route could come back on its own at the next start. That is also so when the manager stops in the middle of the switch or of a normal removal.

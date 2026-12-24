@@ -69,6 +69,14 @@ def test_restart_needs_an_installed_app(life, server):
         restart_app(StubCtx(runtime), "web")
 
 
+def test_the_operators_restart_of_a_stopped_app_records_that_it_should_run(rt):
+    stop_app(StubCtx(rt), "web")
+    restart_app(StubCtx(rt), "web")  # StackHull's own restart: the operator's stop stands
+    assert records.wants_running(rt.db, "web") is False
+    jobs._KINDS["app.restart"].fn(StubCtx(rt), {"app": "web"})
+    assert records.wants_running(rt.db, "web") is True
+
+
 def test_stop_then_start(rt):
     stop_app(StubCtx(rt), "web")
     assert rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"

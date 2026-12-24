@@ -1251,6 +1251,16 @@ def _start_lock(params: dict[str, Any], runtime: Any) -> list[str]:
     return (_alloc_lock if needs else _app_lock)(params, runtime)
 
 
-register_kind("app.restart", lambda ctx, p: restart_app(ctx, p["app"]), locks=_start_lock)
+def _restart_job(ctx: JobContext, p: dict[str, Any]) -> dict[str, tuple[str | None, str]]:
+    """Run an operator's restart: it also brings up a stopped app, so the intent follows as for a start.
+
+    Only here: the restarts StackHull does by itself (a restore, a link) never change what the operator asked for.
+    """
+    _need_installed(ctx.runtime, p["app"])
+    records.set_desired_state(ctx.runtime.db, p["app"], "running")  # intent first, as in start_app
+    return restart_app(ctx, p["app"])
+
+
+register_kind("app.restart", _restart_job, locks=_start_lock)
 register_kind("app.start", lambda ctx, p: start_app(ctx, p["app"]), locks=_start_lock)
 register_kind("app.stop", lambda ctx, p: stop_app(ctx, p["app"]), locks=_app_lock)
