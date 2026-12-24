@@ -76,6 +76,7 @@ function Fields({ edge, onSaved }: { edge: Edge; onSaved: () => void }) {
   const http = edge.values.http_port ?? 80
   // a typed entry that can't join its list holds the save back; the list itself shows why
   const [drafts, setDrafts] = useState<Partial<Record<Key, string | null>>>({})
+  const [round, setRound] = useState(0) // Discard starts the lists anew, so a typed entry goes too
   const draft = (key: Key) => (problem: string | null) => setDrafts((d) => ({ ...d, [key]: problem }))
 
   const form = useSettingsForm<Values>({
@@ -106,6 +107,7 @@ function Fields({ edge, onSaved }: { edge: Edge; onSaved: () => void }) {
       },
     }],
   })
+  const discard = () => { form.discard(); setDrafts({}); setRound((n) => n + 1) }
   const v = form.values
   const why = edge.read_only_reasons ?? {}
   const locked = (key: Key) => (edge.read_only ?? []).includes(key)
@@ -115,7 +117,7 @@ function Fields({ edge, onSaved }: { edge: Edge; onSaved: () => void }) {
 
   return (
     <>
-      <SettingsForm form={form} label="Domain settings">
+      <SettingsForm form={{ ...form, discard }} label="Domain settings">
         <div className="stack" id={section.id}>
           {section.error && <p role="alert">{section.error}</p>}
           <Panel title="Domain" id="domain-address"
@@ -131,10 +133,10 @@ function Fields({ edge, onSaved }: { edge: Edge; onSaved: () => void }) {
             </SettingRow>
           </Panel>
           <Panel title="Panel behind another proxy" description="Only when a reverse proxy on another machine forwards to this panel.">
-            <EntryList label="Panel proxies" id="panel-proxies" noun="panel proxy" placeholder="192.168.1.20" values={v.panel_proxies}
+            <EntryList key={`proxies-${round}`} label="Panel proxies" id="panel-proxies" noun="panel proxy" placeholder="192.168.1.20" values={v.panel_proxies}
               check={checkUnicastV4} {...row('panel_proxies')} onChange={(x) => form.set('panel_proxies', x)} onProblem={draft('panel_proxies')}
               help={locked('panel_proxies') ? why.panel_proxies : "Addresses of the proxies that forward this panel from another machine's edge. List the address shown in the doctor warning or in the panel's 'bridge request refused … from <address>' log line. Only add addresses you control."} />
-            <EntryList label="Panel hosts" id="panel-hosts" noun="panel host" placeholder="panel.example.com" values={v.panel_hosts}
+            <EntryList key={`hosts-${round}`} label="Panel hosts" id="panel-hosts" noun="panel host" placeholder="panel.example.com" values={v.panel_hosts}
               check={checkHost} {...row('panel_hosts')} onChange={(x) => form.set('panel_hosts', x)} onProblem={draft('panel_hosts')}
               help={locked('panel_hosts') ? why.panel_hosts : 'Extra fully qualified host names the panel answers on when a reverse proxy forwards them. Pair each with the proxy address in Panel proxies.'} />
           </Panel>
@@ -142,7 +144,7 @@ function Fields({ edge, onSaved }: { edge: Edge; onSaved: () => void }) {
             <SettingRow label="Traefik dashboard" id="traefik-dashboard" {...row('traefik_dashboard', domain
               ? `Read-only view of Traefik's routers, services and middlewares on https://traefik.${domain}, behind the panel sign-in. It shows every route's backend address. Turning it on or off restarts Traefik once.`
               : 'Needs a domain: set one above first.')}>
-              <Toggle checked={v.traefik_dashboard} disabled={!domain || locked('traefik_dashboard')}
+              <Toggle checked={v.traefik_dashboard} disabled={(!domain && !v.traefik_dashboard) || locked('traefik_dashboard')}
                 onChange={(e) => form.set('traefik_dashboard', e.target.checked)} />
             </SettingRow>
             <SettingRow label="Raw TCP routes" id="raw-tcp" {...row('raw_tcp', domain

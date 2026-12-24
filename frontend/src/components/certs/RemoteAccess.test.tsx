@@ -2,7 +2,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
-import { res, sent, sentCount, stubFetch } from '../../test/helpers'
+import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { RemoteAccess } from './RemoteAccess'
 
@@ -400,4 +400,39 @@ test('a failed status read is an alert and shows no form', async () => {
   open({ [GET]: res({ code: 'internal', message: 'the status is unreadable' }, 500) })
   await alertSays('the status is unreadable')
   expect(screen.queryByLabelText('Listen address')).not.toBeInTheDocument()
+})
+
+test('until the edge settings are there nothing can be edited; when they fail, the page says so and stays locked', async () => {
+  const edge = held(res({ code: 'internal', message: 'the settings are unreadable' }, 500))
+  const f = open({ 'GET /api/settings/edge': edge.route as never })
+  expect(await screen.findByText('Off')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Listen address')).toBeNull()
+  await edge.answer()
+  expect(screen.getByRole('alert')).toHaveTextContent('the settings are unreadable')
+  for (const name of ['Enable remote access', 'Listen address', 'Port', 'New edge address', 'Allow public addresses']) {
+    expect(screen.getByLabelText(name), name).toBeDisabled()
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+  await waitFor(() => expect(sentCount(f, 'GET /api/settings/edge')).toBe(2))
+  await edge.answer(settings())
+  await waitFor(() => expect(screen.getByLabelText('Listen address')).toBeEnabled())
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('Add on the empty field does not hold the save back; Discard clears a typed address and its error', async () => {
+  const f = open({ [GET]: res(on()), [PUT]: stored({ enabled: true, bind: '192.168.1.20', port: 9500, allow: ['192.168.1.1'], allow_public: false }) })
+  await screen.findByText('Listening on 192.168.1.20:9444')
+  typeIn('Port', '9600')
+  addEdge('nope')
+  save()
+  await alertSays(/Enter an IPv4 address/)
+  expect(sentCount(f, PUT)).toBe(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(screen.getByLabelText('New edge address')).toHaveValue('')
+  expect(screen.queryByRole('alert')).toBeNull()
+  typeIn('Port', '9500')
+  addEdge('')
+  save()
+  await screen.findByText('Saved.')
+  expect(body(f).remote_access.port).toBe(9500)
 })

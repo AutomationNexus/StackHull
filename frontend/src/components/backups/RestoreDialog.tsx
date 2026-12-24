@@ -18,19 +18,21 @@ export function RestoreDialog({ set, onClose, onStarted }: {
   const ref = useModal()
   const apps = set.apps ?? []
   const [app, setApp] = useState(apps[0] ?? '')
-  const [preview, setPreview] = useState<Preview | null>(null)
+  // kept with what it is about: it shows only for that app and set, and Apply restores exactly those
+  const [looked, setLooked] = useState<{ app: string; set: string; preview: Preview } | null>(null)
+  const preview = looked?.app === app && looked.set === set.id ? looked.preview : null
   const [key, setKey] = useState('')
   const [needKey, setNeedKey] = useState(false)
   const [busy, setBusy] = useState(false)
   const [applying, setApplying] = useState(false) // a preview can be left, an apply can't
   const [message, setMessage] = useState<string | null>(null)
 
-  async function call<T>(path: string): Promise<T | null> {
+  async function call<T>(path: string, of: { app: string; set: string }): Promise<T | null> {
     setBusy(true)
     setMessage(null)
     const sent = key.trim()
     try {
-      return await post<T>(`/api/backups/${set.id}/restore/${path}`, { app, recovery_key: sent || null })
+      return await post<T>(`/api/backups/${of.set}/restore/${path}`, { app: of.app, recovery_key: sent || null })
     } catch (e) {
       const why = keyProblem(e)
       if (why) {
@@ -45,17 +47,21 @@ export function RestoreDialog({ set, onClose, onStarted }: {
       setBusy(false)
     }
   }
-  const runPreview = async () => setPreview(await call<Preview>('preview'))
+  const runPreview = async () => {
+    const of = { app, set: set.id }
+    const found = await call<Preview>('preview', of)
+    setLooked(found && { ...of, preview: found })
+  }
   const apply = async () => {
+    if (!looked) return
     setApplying(true)
-    const r = await call<Schemas['JobAccepted']>('apply')
+    const r = await call<Schemas['JobAccepted']>('apply', looked)
     setApplying(false)
     if (r) {
       setKey('')
       onStarted(r.job_id)
     }
   }
-  const changeApp = (x: string) => { setApp(x); setPreview(null) }
 
   const needsKey = needKey && !key.trim()
   return (
@@ -63,7 +69,7 @@ export function RestoreDialog({ set, onClose, onStarted }: {
       <h2>{`Restore from ${set.id}`}</h2>
       <p>Preview first: it checks the archive and shows what would change. Nothing is touched until you apply.</p>
       <Field label="App" id="restore-app">
-        <Select value={app} options={apps.map((a) => ({ value: a, label: a }))} onChange={(e) => changeApp(e.target.value)} />
+        <Select value={app} disabled={busy} options={apps.map((a) => ({ value: a, label: a }))} onChange={(e) => setApp(e.target.value)} />
       </Field>
       {needKey && (
         <Field label="Recovery key" id="restore-key">

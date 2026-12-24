@@ -99,7 +99,11 @@ function memberState(t: Tunnel, a: string) {
 function TunnelForm({ stored, onSaved }: { stored: Row; onSaved: (note: string | null) => void }) {
   const [start] = useState(() => ({ ...vpnFrom(stored), enabled: true }))
   const [draft, setDraft] = useState(start)
-  const dirty = !sameValue({ ...draft, creds: null }, { ...start, creds: null }) || Object.values(draft.creds).some(Boolean)
+  const [base, setBase] = useState(start) // the draft as it was last saved
+  const sentDraft = useRef(start)
+  // compared as they would be sent: a space at the end is no change, and the server's options stay the same with it
+  const plain = (d: typeof draft) => tunnelOut({ ...d, creds: {} }, stored)
+  const dirty = !sameValue(plain(draft), plain(base)) || Object.values(draft.creds).some(Boolean)
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState<string | null>(null)
   const [lanConfirm, setLanConfirm] = useState<LanHold | null>(null) // a LAN subnet that holds the StackHull network, and the body refused
@@ -116,6 +120,7 @@ function TunnelForm({ stored, onSaved }: { stored: Row; onSaved: (note: string |
     inFlight.current = true
     setSaving(true)
     const body = again ? { ...again, acknowledge: LAN_ACK } : tunnelOut(draft, stored)
+    if (!again) sentDraft.current = { ...draft, creds: {} } // without the credentials, for the reason below
     setDraft((d) => ({ ...d, creds: {} })) // write-only: never held after the submit, except in a refused body awaiting its confirm
     setLanConfirm(null)
     setErrors({})
@@ -123,6 +128,7 @@ function TunnelForm({ stored, onSaved }: { stored: Row; onSaved: (note: string |
     setError(null)
     try {
       const r = await api<Schemas['SharedVpnSaved']>('/api/vpn', { method: 'PUT', body })
+      setBase(sentDraft.current)
       onSaved(r.changed.length === 0 ? 'Nothing changed.'
         : `Saved: ${r.changed.join(', ')}.${r.pending_redeploy ? ' Redeploy the shared VPN to apply it.' : ''}`)
     } catch (e) {

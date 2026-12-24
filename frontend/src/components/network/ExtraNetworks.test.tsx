@@ -127,3 +127,48 @@ test('a running preview can be left, a change that is being applied can not', as
   await apply.answer()
   await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
+
+const posts = (f: ReturnType<typeof stubFetch>) =>
+  f.mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => JSON.parse(String(c[1]?.body)) as { network: Record<string, unknown>; apply: boolean })
+
+test('an answer that comes after an edit is dropped; Apply sends exactly the network that was previewed', async () => {
+  const look = held(res(preview()))
+  const f = stubFetch({ 'GET /api/network/extra': res({ extras: [] }), 'POST /api/network/extra': look.route })
+  render(<ExtraNetworks />)
+  fireEvent.click(await screen.findByRole('button', { name: 'New network' }))
+  const name = screen.getByLabelText('Extra network name')
+  fireEvent.change(name, { target: { value: 'media' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await vi.waitFor(() => expect(posts(f)).toHaveLength(1))
+  fireEvent.change(name, { target: { value: 'games' } })
+  await look.answer()
+  expect(screen.queryByLabelText('Change preview')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await vi.waitFor(() => expect(posts(f)).toHaveLength(2))
+  await look.answer()
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  await vi.waitFor(() => expect(posts(f)).toHaveLength(3))
+  expect(posts(f)[2]).toEqual({ network: posts(f)[1].network, apply: true })
+  expect(posts(f)[2].network.name).toBe('games')
+  // nothing can be edited or left while the change is made
+  expect(name).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await look.answer(res({ code: 'conflict', message: 'the subnet is taken' }, 409))
+  expect(screen.getByRole('alert')).toHaveTextContent('the subnet is taken')
+  expect(name).toBeEnabled()
+})
+
+test('a refusal that comes after an edit is dropped too', async () => {
+  const look = held()
+  const f = stubFetch({ 'GET /api/network/extra': res({ extras: [] }), 'POST /api/network/extra': look.route })
+  render(<ExtraNetworks />)
+  fireEvent.click(await screen.findByRole('button', { name: 'New network' }))
+  fireEvent.change(screen.getByLabelText('Extra network name'), { target: { value: 'media' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await vi.waitFor(() => expect(posts(f)).toHaveLength(1))
+  fireEvent.change(screen.getByLabelText('Extra network name'), { target: { value: 'games' } })
+  await look.answer(res({ code: 'conflict', message: 'media is taken' }, 409))
+  expect(screen.queryByRole('alert')).toBeNull()
+})

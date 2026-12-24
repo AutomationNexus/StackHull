@@ -309,3 +309,29 @@ test('Save is busy while the request is out, so a double click saves once', asyn
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 })
+
+test.each([
+  ['answers later', media({ puid: 1000 })],
+  ['fails', res({ code: 'internal', message: 'no answer' }, 500)],
+])('a saved value does not revert on screen while the other reload is out, nor when it %s', async (_name, reply) => {
+  const late = held(reply)
+  let mediaReads = 0
+  const f = stubFetch(routes({
+    'GET /api/settings/media': (init: RequestInit) => (mediaReads++ ? (late.route as (i: RequestInit) => ReturnType<typeof res>)(init) : media()),
+    // a new object each time, as from the server
+    'GET /api/settings/paths': () => paths(),
+    'PUT /api/settings/media': res({}),
+  }))
+  open()
+  const puid = await screen.findByLabelText('PUID')
+  await userEvent.clear(puid)
+  await userEvent.type(puid, '1000')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  await waitFor(() => expect(sentCount(f, 'GET /api/settings/paths')).toBe(2))
+  await waitFor(() => expect(sentCount(f, 'GET /api/settings/media')).toBe(2))
+  expect(screen.getByLabelText('PUID')).toHaveValue('1000')
+  await late.answer()
+  expect(screen.getByLabelText('PUID')).toHaveValue('1000')
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+})

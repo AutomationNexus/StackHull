@@ -59,3 +59,10 @@ test('granting posts the duration and says what it opened until', async () => {
     .toBeInTheDocument()
   expect(JSON.parse(String(sent(f, 'POST /api/network/grants')?.body))).toEqual({ tool: 'firefox', app: 'plex', minutes: 60 })
 })
+
+test('the dialog itself says how much a grant opens, before anything is chosen', async () => {
+  stubFetch({ 'GET /api/network/grants': res({ grants: [] }), 'GET /api/apps?installed=true': res(APPS) })
+  render(<NetGrants />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Grant access' }))
+  expect(within(screen.getByRole('dialog', { name: 'Grant temporary access' })).getByText(/raw internal access, both ways, for the whole network/)).toBeVisible()
+})

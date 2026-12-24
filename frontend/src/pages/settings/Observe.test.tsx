@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
 import { clearMintCutOff, markMintCutOff, mintsCutOff } from '../../components/observe/mintGuard'
 import { FLEET_POLL_MS } from '../../lib/observe'
-import { res, sent, sentCount, stubFetch } from '../../test/helpers'
+import { SETTINGS_INDEX } from '../../settings-index'
+import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { renderAt } from '../../test/render'
 import { Observe } from './Observe'
 
@@ -659,4 +660,48 @@ test('the agent list is managed on this page: own-route is not read-only, so Add
   expect(screen.getByRole('button', { name: 'Edit Proxmox A' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Remove Proxmox A' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Mint token for Proxmox A' })).toBeEnabled()
+})
+
+test('hub fields that were edited and then hidden by another role neither block the save nor go out', async () => {
+  const f = open([], { 'PUT /api/settings/observe': res({}), 'PUT /api/settings/federation': res({}) })
+  await userEvent.type(await screen.findByLabelText('Ingest host names'), 'https://a.example.com')
+  await userEvent.clear(screen.getByLabelText('Silent after'))
+  await userEvent.type(screen.getByLabelText('Keep logs (days)'), '7')
+  await userEvent.click(screen.getByRole('radio', { name: 'Standalone' }))
+  await save()
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(body(f, 'PUT /api/settings/federation')).toEqual({ role: 'off' })
+  expect(body(f, 'PUT /api/settings/observe')).toEqual({ retention_logs_days: 7 })
+})
+
+test.each([
+  ['answers later', settings({ retention_logs_days: 7 })],
+  ['fails', res({ code: 'internal', message: 'no answer' }, 500)],
+])('a saved value does not revert on screen while the other reload is out, nor when it %s', async (_name, reply) => {
+  const late = held(reply)
+  let observe = 0, fed = 0
+  const f = open([], {
+    'GET /api/settings/observe': ((init: RequestInit) => (observe++ ? (late.route as (i: RequestInit) => unknown)(init) : settings())) as never,
+    'GET /api/settings/federation': (() => federation(fed++ ? 'off' : 'hub')) as never,
+    'PUT /api/settings/observe': res({}), 'PUT /api/settings/federation': res({}),
+  })
+  await userEvent.type(await screen.findByLabelText('Keep logs (days)'), '7')
+  await userEvent.click(screen.getByRole('radio', { name: 'Standalone' }))
+  await save()
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  await waitFor(() => expect(sentCount(f, 'GET /api/settings/federation')).toBe(2))
+  await waitFor(() => expect(sentCount(f, 'GET /api/settings/observe')).toBe(2))
+  expect(screen.getByLabelText('Keep logs (days)')).toHaveValue('7')
+  await late.answer()
+  expect(screen.getByLabelText('Keep logs (days)')).toHaveValue('7')
+  expect(screen.getByRole('radio', { name: 'Standalone' })).toBeChecked()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+})
+
+test.each(['off', 'spoke', 'hub'])('every search result for this page has its target there (role %s)', async (role) => {
+  open([], {}, role)
+  await screen.findByLabelText('Keep logs (days)')
+  const hits = SETTINGS_INDEX.filter((e) => e.to.startsWith('/settings/observe#'))
+  expect(hits.length).toBeGreaterThan(5)
+  for (const e of hits) expect(document.getElementById(e.to.split('#')[1]), e.label).not.toBeNull()
 })
