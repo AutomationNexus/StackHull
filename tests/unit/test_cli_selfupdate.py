@@ -114,6 +114,13 @@ def test_the_parser_keeps_the_finisher_off_the_verb_list_but_accepts_it():
     assert "self-update" in p.format_help() and "selftest" in p.format_help()
 
 
+@pytest.mark.parametrize("state, code", [("ok", 0), ("rolled_back", 0), ("failed", 0), ("running", 1)])
+def test_the_finisher_exits_0_once_the_record_is_final(cli, monkeypatch, state_dir, state, code):
+    """Systemd starts it again on another exit code, and a final record leaves nothing to do."""
+    monkeypatch.setattr(su, "finish", lambda ts, **kw: state)
+    assert cli.run("_selfupdate-finish", TS) == code
+
+
 def test_the_finisher_command_runs_finish_with_the_configured_paths(cli, monkeypatch, state_dir, capsys):
     seen = {}
 
@@ -123,7 +130,7 @@ def test_the_finisher_command_runs_finish_with_the_configured_paths(cli, monkeyp
 
     monkeypatch.setattr(su, "finish", finish)
     monkeypatch.setenv("HULL_INSTALL_ROOT", "/tmp/x")
-    assert cli.run("_selfupdate-finish", TS) == 1
+    assert cli.run("_selfupdate-finish", TS) == 0
     assert seen["ts"] == TS and seen["paths"].root == state_dir.root and seen["opt"].as_posix().endswith("/tmp/x/opt/stackhull")
     assert "rolled_back" in capsys.readouterr().out
 

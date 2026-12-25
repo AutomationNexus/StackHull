@@ -38,12 +38,15 @@ def selftest(a: Any) -> int:
 
 
 def selfupdate_finish(a: Any) -> int:
-    """Hidden ``hull _selfupdate-finish <ts>``: the swap, run by the transient unit from the old venv."""
+    """Hidden ``hull _selfupdate-finish <ts>``: the swap, run by the transient unit from the old venv.
+
+    The exit code tells systemd whether to start it again: 0 once the record is final, whatever the outcome.
+    """
     cfg = _common.load_bootstrap_config()
     state = selfupdate.finish(a.ts, paths=StatePaths(cfg.state_dir), opt=selfupdate.install_root(),
                               health=selfupdate.http_health(cfg.port))  # fmt: skip
     say(f"self-update {a.ts}: {state}")
-    return 0 if state == "ok" else 1
+    return 0 if state in selfupdate.TERMINAL else 1
 
 
 def _self_update_result(client: LocalClient, ts: str, wait: float = 300) -> dict[str, Any] | None:
