@@ -12,7 +12,7 @@ import { Skeleton } from '../../../components/ui/Skeleton'
 import { useSettingsForm, type SettingsSection } from '../../../hooks/useSettingsForm'
 import { reveal } from '../../../lib/reveal'
 import { AddressField } from '../fields/AddressField'
-import { ExtraEnvFields, SettingsFields } from '../fields/EnvFields'
+import { DeclaredSecrets, ExtraEnvFields, SettingsFields } from '../fields/EnvFields'
 import { GpuField } from '../fields/GpuField'
 import { LegacyPorts } from '../fields/LegacyPorts'
 import { LoginField } from '../fields/LoginField'
@@ -122,11 +122,12 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
   const group = network ?? EMPTY
   const specs = useMemo(() => options.settings_schema ?? [], [options.settings_schema])
   const extraOn = options.extra_env_enabled ?? false
+  const secrets = useMemo(() => options.extra_env_secrets ?? [], [options.extra_env_secrets])
   const saved = useMemo(() => ({
     profile, gpu: typeof stored.gpu === 'string' ? stored.gpu : 'none', vpn: vpnFrom(stored.vpn as Row | undefined),
-    extra: extraFrom(stored.extra_env), ...networkFrom(group),
+    extra: extraFrom(stored.extra_env, secrets), ...networkFrom(group),
     ...Object.fromEntries(Object.entries(draftFrom(specs, stored.settings as Row | undefined)).map(([k, v]) => [`set:${k}`, v])),
-  }) as Values, [profile, stored, group, specs])
+  }) as Values, [profile, stored, group, specs, secrets])
 
   const [errors, setErrors] = useState<Errors>({}) // per API path, from the options save
   const [netErrors, setNetErrors] = useState<Errors>({})
@@ -187,7 +188,7 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
       id: 'app-advanced', label: 'Advanced', keys: ['gpu', 'extra'], consequence: later, fieldErrors: optionErrors,
       save: async (v, keys) => {
         await putOptions({ ...(keys.includes('gpu') && { gpu: v.gpu }), ...(keys.includes('extra') && { extra_env: extraOut(v.extra) }) })
-        return { extra: v.extra.map((e) => (e.secret ? { name: e.name, secret: true } : e)) } // a typed secret is not kept; not `writeOnly`, which would hide the saved names too
+        return { extra: v.extra.map((e) => (e.secret ? { name: e.name, secret: true, ...(e.declared && { declared: e.declared }) } : e)) } // a typed secret is not kept; not `writeOnly`, which would hide the saved names too
       },
     },
     { // last: it redeploys the app, which then also takes the options saved above (see `networkFirst` for the one exception)
@@ -327,6 +328,9 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
         {(hasGpu || extraOn) && (
           <Panel title="Advanced" {...form.section('app-advanced')}>
             {hasGpu && <GpuField value={values.gpu} modes={options.gpu_modes} errors={errors} onChange={(v) => form.set('gpu', v)} />}
+            {extraOn && secrets.length > 0 && (
+              <DeclaredSecrets secrets={secrets} rows={values.extra} saved={saved.extra} errors={errors} onChange={(v) => form.set('extra', v)} />
+            )}
             {extraOn && <ExtraEnvFields rows={values.extra} errors={errors} onChange={(v) => form.set('extra', v)} />}
           </Panel>
         )}

@@ -80,3 +80,28 @@ test('removing the last extra variable sends the empty list, and a saved secret 
   await vi.waitFor(() => expect(bodies()).toHaveLength(2))
   expect(bodies()[1]).toEqual({ extra_env: [] })
 })
+
+test('a declared secret is saved without its value staying on the page, and removed by its own button', async () => {
+  const secret = { env: 'TMDB_KEY', label: 'TMDB key', help: 'From the TMDB site.', set: true, plain_text: false }
+  const base = routes({}, [], true)
+  const f = stubFetch({ ...base, 'GET /api/apps/tuned/options': res({
+    app: 'tuned', gpu_modes: {}, settings_schema: [], extra_env_enabled: true, extra_env_secrets: [secret],
+    options: { extra_env: [{ name: 'A', secret: false, value: '1' }, { name: 'TMDB_KEY', secret: true, value: { set: true } }] },
+  }) })
+  show()
+  await userEvent.type(await screen.findByLabelText('TMDB key'), 'hunter2')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Saved: settings.')
+  expect(screen.getByLabelText('TMDB key')).toHaveValue('')
+  const remove = screen.getByRole('button', { name: 'Remove TMDB key' })
+  remove.focus()
+  await userEvent.keyboard('{Enter}')
+  expect(screen.getByRole('button', { name: 'Keep TMDB key' })).toHaveFocus()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const bodies = () => f.mock.calls.filter((c) => c[1]?.method === 'PUT').map((c) => JSON.parse(String(c[1]?.body)))
+  await vi.waitFor(() => expect(bodies()).toHaveLength(2))
+  expect(bodies()).toEqual([
+    { extra_env: [{ name: 'A', secret: false, value: '1' }, { name: 'TMDB_KEY', secret: true, value: 'hunter2' }] },
+    { extra_env: [{ name: 'A', secret: false, value: '1' }] },
+  ])
+})
