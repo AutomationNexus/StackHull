@@ -111,6 +111,37 @@ test('the choice to detach works the removal preview out again before anything c
   expect(f.mock.calls.filter((c) => String(c[0]).includes('apply=true'))).toHaveLength(1)
 })
 
+test('an answer for the other choice, on screen or still on its way, does not count for the new one', async () => {
+  const refusal = res({ code: 'conflict', message: 'apps are attached: sonarr' }, 409)
+  const [first, second] = [held(refusal), held(res(preview({ lines: ['detach sonarr'] })))]
+  const f = stubFetch({
+    'GET /api/network/extra': res({ extras: [extra()] }),
+    'DELETE /api/network/extra/media?detach=false&apply=false': first.route,
+    'DELETE /api/network/extra/media?detach=true&apply=false': second.route,
+    'DELETE /api/network/extra/media?detach=true&apply=true': res({ code: 'conflict', message: 'a job is running' }, 409),
+  })
+  render(<ExtraNetworks />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete media' }))
+  const detach = screen.getByLabelText('Detach attached apps when deleting')
+  await vi.waitFor(() => expect(sentCount(f, 'DELETE /api/network/extra/media?detach=false&apply=false')).toBe(1))
+  fireEvent.click(detach)
+  await first.answer() // too late: the choice is another one now
+  expect(screen.queryByRole('alert')).toBeNull()
+  await vi.waitFor(() => expect(sentCount(f, 'DELETE /api/network/extra/media?detach=true&apply=false')).toBe(1))
+  await second.answer()
+  expect(screen.getByLabelText('Change preview')).toHaveTextContent('detach sonarr')
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(detach).toBeDisabled() // while it is being applied
+  expect(await screen.findByRole('alert')).toHaveTextContent('a job is running')
+  expect(detach).toBeEnabled()
+  fireEvent.click(detach)
+  expect(screen.queryByRole('alert')).toBeNull() // the refusal was for the other choice
+  await vi.waitFor(() => expect(sentCount(f, 'DELETE /api/network/extra/media?detach=false&apply=false')).toBe(2))
+  await first.answer()
+  expect(screen.getByRole('alert')).toHaveTextContent('apps are attached: sonarr')
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+})
+
 test('a running preview can be left, a change that is being applied can not', async () => {
   const [look, apply] = [held(res(preview())), held(res(preview({ job_id: null })))]
   const f = stubFetch({ 'GET /api/network/extra': res({ extras: [extra()] }),

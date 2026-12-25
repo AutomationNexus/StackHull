@@ -6,7 +6,7 @@ import type { Schemas } from '../../api/client'
 import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
 import { RestoreDialog } from './RestoreDialog'
 
-const set = (over: Record<string, unknown> = {}) => ({ id: 'daily', apps: ['sonarr', 'radarr'], ...over } as unknown as Schemas['BackupOut'])
+const set = (over: Record<string, unknown> = {}) => ({ id: 'daily', apps: ['sonarr', 'radarr'], started_at: '2026-01-02T03:04:05Z', ...over } as unknown as Schemas['BackupOut'])
 const preview = (over: Record<string, unknown> = {}) => ({
   archive: 'sonarr.tar.zst', sha256_ok: true, size: 2048, free: 4096, encrypted: false, key_id: null,
   excluded: ['cache'], restarts: ['sonarr'], rotated_secrets: [], images_backup: {}, images_now: {}, warnings: [],
@@ -27,6 +27,21 @@ test('Preview sends the chosen app, and Apply stays disabled until a good checks
   const body = JSON.parse(String(sent(f, 'POST /api/backups/daily/restore/preview')?.body))
   expect(body).toEqual({ app: 'sonarr', recovery_key: null })
   expect(screen.getByRole('button', { name: 'Apply restore' })).toBeEnabled()
+})
+
+test.each([
+  [['cache'], 'is lost, except in the excluded paths below. To keep it'],
+  [[], 'is lost. To keep it'],
+])('the preview says what Apply deletes: the app, the date of the copy, and what is lost (excluded: %j)', async (excluded, lost) => {
+  stubFetch({ 'POST /api/backups/daily/restore/preview': res(preview({ excluded })) })
+  render(<RestoreDialog set={set()} onClose={vi.fn()} onStarted={vi.fn()} />)
+  expect(screen.queryByText(/^Applying replaces/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  const warning = await screen.findByText(/^Applying replaces the config folder of sonarr/)
+  expect(warning).toHaveTextContent('by the copy from 2026-01-02 03:04 UTC')
+  expect(warning).toHaveTextContent('The folder as it is now is deleted: everything that changed since that copy')
+  expect(warning).toHaveTextContent(lost)
+  expect(warning).toHaveTextContent('run a backup first')
 })
 
 test('a failed checksum keeps Apply disabled no matter what the rest says', async () => {

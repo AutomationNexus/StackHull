@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { api, type Schemas } from '../../api/client'
+import { api, describeError, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { sameValue } from '../../hooks/useSettingsForm'
@@ -162,25 +162,39 @@ function DeleteDialog({ name, onApplied, onClose }: DialogProps & { name: string
   const ref = useModal()
   const id = useId()
   const [detach, setDetach] = useState(false)
-  const [preview, setPreview] = useState<Preview | null>(null)
-  const { error, pending, run } = useAction()
-  const applying = pending && preview !== null
+  // The answer belongs to the choice it was worked out for; with the other choice it is not shown.
+  const [answer, setAnswer] = useState<{ detach: boolean; preview?: Preview; error?: string } | null>(null)
+  const [applying, setApplying] = useState(false)
+  const shown = answer?.detach === detach ? answer : null
   const send = useCallback((apply: boolean) =>
     api<Preview>(`/api/network/extra/${name}?detach=${detach}&apply=${apply}`, { method: 'DELETE' }), [name, detach])
   useEffect(() => {
     let gone = false
-    void run(async () => { const p = await send(false); if (!gone) setPreview(p) })
+    send(false).then(
+      (preview) => { if (!gone) setAnswer({ detach, preview }) },
+      (e: unknown) => { if (!gone) setAnswer({ detach, error: describeError(e) }) },
+    )
     return () => { gone = true }
-  }, [run, send])
+  }, [detach, send])
+  const apply = async () => {
+    setApplying(true)
+    setAnswer({ detach, preview: shown?.preview })
+    try {
+      onApplied(await send(true))
+    } catch (e) {
+      setAnswer({ detach, preview: shown?.preview, error: describeError(e) })
+    }
+    setApplying(false)
+  }
   return (
     <dialog ref={ref} className="app-dialog" aria-labelledby={id} {...modalProps(applying, onClose)}>
       <h2 id={id}>{`Delete ${name}?`}</h2>
-      <Toggle label="Detach attached apps when deleting" checked={detach} onChange={(ev) => { setPreview(null); setDetach(ev.target.checked) }} />
-      {error && <p role="alert">{error}</p>}
-      {preview && <ChangePreview preview={preview} />}
+      <Toggle label="Detach attached apps when deleting" checked={detach} disabled={applying} onChange={(ev) => setDetach(ev.target.checked)} />
+      {shown?.error && <p role="alert">{shown.error}</p>}
+      {shown?.preview && <ChangePreview preview={shown.preview} />}
       <div className="actions">
         <Button onClick={onClose} disabled={applying}>Cancel</Button>
-        <Button variant="danger" busy={pending} disabled={!preview} onClick={() => void run(async () => onApplied(await send(true)))}>Apply</Button>
+        <Button variant="danger" busy={applying || shown === null} disabled={!shown?.preview} onClick={() => void apply()}>Apply</Button>
       </div>
     </dialog>
   )

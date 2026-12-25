@@ -6,6 +6,7 @@ import { AuthContext, type Auth, type AuthStatus } from './context'
 
 /** A gateway's own answer while the daemon behind it is down or restarting: nobody at the app produced it. */
 const GATEWAY = [502, 503, 504]
+const LOGOUT_FAILED = 'Logging out failed: you may still be signed in. Try again.'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading')
@@ -91,10 +92,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout: async () => {
         try {
           await post('/api/auth/logout', undefined, 'inline')
-        } finally {
-          setUsername(null)
-          setStatus('anon')
+        } catch (e) {
+          // A 401 says there is no session left, which is what was asked for. After any other failure the session
+          // may still be good, so the page stays signed in and says so: a login form here would be a false promise.
+          if (!(e instanceof ApiError && e.status === 401)) {
+            throw new ApiError(0, 'logout_failed', LOGOUT_FAILED, e instanceof ApiError ? e.detail : null)
+          }
         }
+        setUsername(null)
+        setStatus('anon')
       },
     }),
     [status, username, hostName, error, refresh],

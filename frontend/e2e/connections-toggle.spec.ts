@@ -7,7 +7,10 @@ test('qbittorrent link: auto, manual, auto, then re-sync', async ({ page }) => {
   await expect(row.getByText('ok', { exact: true })).toBeVisible()
   await expect(mode).toHaveValue('auto')
 
+  const apply = row.getByRole('button', { name: 'Apply: Mode of sonarr to qbittorrent' })
   await mode.selectOption('manual')
+  await apply.click()
+  await expect(apply).toHaveCount(0)
   await expect(mode).toHaveValue('manual')
 
   await page.goto('/audit')
@@ -15,6 +18,8 @@ test('qbittorrent link: auto, manual, auto, then re-sync', async ({ page }) => {
 
   await openApp(page, 'sonarr', 'Connections')
   await mode.selectOption('auto')
+  await apply.click()
+  await expect(apply).toHaveCount(0)
   await expect(mode).toHaveValue('auto')
   await page.getByRole('button', { name: 'Re-sync' }).click()
   await expect(row.getByText('ok', { exact: true })).toBeVisible()

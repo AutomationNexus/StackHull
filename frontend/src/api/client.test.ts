@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { stubFetch, res, sent } from '../test/helpers'
+import { stubFetch, res, sent, sentCount } from '../test/helpers'
 import { ApiError, api, configureClient, describeError, errorIdOf, fieldMessage, loginUrl, post, safeNext } from './client'
 
 const onUnauthorized = vi.fn()
@@ -22,6 +22,15 @@ test.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)('%s sends the current CSR
   document.cookie = 'hull_csrf=tok2'
   await api('/api/x', { method })
   expect(f.mock.calls[1][1]?.headers).toMatchObject({ 'X-CSRF-Token': 'tok2' })
+})
+
+test('a call refused again after the cookie was renewed is an error, not a loop', async () => {
+  const f = stubFetch({
+    'POST /api/x': res({ code: 'csrf_failed', message: 'CSRF check failed' }, 403),
+    'GET /api/auth/session': res({ username: 'admin' }),
+  })
+  await expect(post('/api/x')).rejects.toMatchObject({ status: 403, code: 'csrf_failed' })
+  expect(sentCount(f, 'POST /api/x')).toBe(2)
 })
 
 test('GET sends no CSRF header and uses the same-origin cookie jar', async () => {

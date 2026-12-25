@@ -696,8 +696,9 @@ address); without one that check is skipped.
 
 Accepted caveats:
 
-- Every VPN member shares one namespace, so any container on a network the tunnel joined can reach every
-  member, whatever stack it is in (`hull doctor` warns with `vpn.trust_zone` while your members span stacks).
+- Every VPN member shares one namespace, so the members reach each other on localhost, whatever stack they are in
+  (`hull doctor` warns with `vpn.trust_zone` while your members span stacks). A container outside the tunnel reaches
+  only the members' listed ports, and on a stack network only those of the members on that stack (see the table above).
 - An operator `lan_subnets` entry skips the tunnel by design. IPv4 entries must be RFC 1918 (`/16` or longer);
   IPv6 entries must be RFC 4193 unique-local (`fd00::/8`, `/48` or longer), and a global IPv6 prefix is refused.
   A **newly added** entry that contains the StackHull network needs confirmation (the 409
@@ -728,7 +729,7 @@ sudo hull routes remove nas
   to the internet with only its own login; it needs a recent re-auth in the panel, and `hull doctor` warns
   (`edge.external_routes`) while such a route is enabled.
 - The default certificate covers every enabled route's host that is served (no conflict, still valid).
-- An install can take over a route's host (`hull app install <app> --take-over-route <host>`). For 7 days
+- An install can take over a route's host (`hull install <app> --take-over-route <host>`). For 7 days
   `hull app takeover-undo <app>` removes the app, keeps its data and puts the route back;
   `GET /api/apps/<app>/takeover` says whether that is possible, until when, and why not. It is refused while another
   job of the app or a migration runs.

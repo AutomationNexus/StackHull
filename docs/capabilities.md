@@ -109,7 +109,7 @@ the real app.
 provider has one, its key, and renders one widget per provider inside its start page. It writes nothing into the
 provider, so installing Homepage and a provider is enough; a plain tile appears while the provider's key is not
 stored yet. The keys sit server-side in Homepage's config file and never reach the browser (see
-[apps.md](apps.md) and [security](security.md) §8).
+[apps.md](apps.md) and [security](security.md#documented-exceptions)).
 
 Traefik, the built-in edge, provides `metrics` itself: its own Prometheus endpoint at
 `http://traefik:8082/metrics`, with no key. It sits on an internal port that is never published on the

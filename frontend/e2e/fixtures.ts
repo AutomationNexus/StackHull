@@ -32,8 +32,16 @@ export async function freshSession(browser: Browser, baseURL: string | undefined
   await page.getByLabel('Password').fill(adminPassword())
   await page.getByRole('button', { name: 'Sign in' }).click()
   await signedIn(page)
-  await page.waitForTimeout(3500) // let the 3 s re-auth window of the seeded server lapse
+  await reauthWindowOver(page)
   return page
+}
+
+/** Returns when the server says that this session's re-auth window (a few seconds on the seeded server) is over. */
+export async function reauthWindowOver(page: Page) {
+  await expect.poll(async () => {
+    const answer = await page.request.get('/api/auth/session')
+    return answer.ok() ? ((await answer.json()) as { reauth_valid_until: string | null }).reauth_valid_until : `status ${answer.status()}`
+  }, { timeout: 15_000 }).toBeNull()
 }
 
 export async function openApp(page: Page, id: string, tab?: string) {

@@ -84,7 +84,7 @@ test('a stream the browser retries by itself is not an error and is not reconnec
   act(() => ES.instances[0].onerror?.()) // readyState is still OPEN/CONNECTING
   await tick(60_000)
   expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
   expect(ES.instances).toHaveLength(1)
   expect(fetchFn).not.toHaveBeenCalled()
   expect(onEnd).not.toHaveBeenCalled()
@@ -179,7 +179,7 @@ test('a closed stream is reopened 3 times (1 s, 2 s, 4 s), then the job is polle
   expect(ES.instances).toHaveLength(3)
   await tick(1)
   expect(ES.instances).toHaveLength(4) // 4 s later: the third and last reconnect
-  expect(screen.queryByRole('status')).toBeNull() // still live, nothing to apologise for
+  expect(screen.getByRole('status')).toBeEmptyDOMElement() // still live, nothing to apologise for
 
   drop(ES.instances[3])
   expect(screen.getByRole('status')).toHaveTextContent('Live log lost - checking the job status...')
