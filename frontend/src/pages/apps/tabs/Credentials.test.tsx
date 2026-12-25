@@ -146,6 +146,22 @@ test('the question names only automatic links as served, and the others as work 
   expect(ask).toHaveTextContent('These linked apps have to be changed by hand, their link is not automatic: bazarr, homepage, seerr.')
 })
 
+test.each<[string, Partial<Schemas['CredentialOut']>, string, string]>([
+  ['a stored value goes back, and that can fail', {},
+    'StackHull puts the value it has stored back. If that fails too, the app can stay down, and the job says which value it most likely holds.', 'nothing to put back'],
+  ['without a stored value nothing goes back', { set: false },
+    'there is nothing to put back: if the app does not come up healthy, it can stay down, and the job says what became of the new value.', 'puts the value'],
+  ['without the stored value its hook needs, the job changes nothing', { set: false, harvest: 'none' },
+    'the job stops before it changes anything. Enter the value the app uses now with Use as current value first.', 'restarts with'],
+])('the question says what a failed rotation leaves: %s', async (_case, over, says, never) => {
+  stubFetch({ ...auth, 'GET /api/apps/sonarr/credentials': list(cred('api_key', over)) })
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Rotate' }))
+  const ask = screen.getByRole('dialog', { name: 'Rotate api_key of Sonarr?' })
+  expect(ask).toHaveTextContent(says)
+  expect(ask).not.toHaveTextContent(never)
+})
+
 test('job buttons are disabled while a job runs', async () => {
   stubFetch({ ...auth, 'GET /api/apps/sonarr/credentials': list(cred('api_key')) })
   show(true)

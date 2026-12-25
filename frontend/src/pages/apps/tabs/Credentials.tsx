@@ -132,6 +132,8 @@ function Secret({ appId, appName, cred: c, busy, reload, onJob }: {
   // Only an automatic link is written again after a rotation: an app with a manual or switched-off one keeps the old value.
   const byHand = [...new Set(c.links.filter((l) => l.mode !== 'auto').map((l) => l.consumer))]
   const served = [...new Set(c.links.map((l) => l.consumer))].filter((app) => !byHand.includes(app))
+  // Such a value reaches the app only through its own hook: without a stored one the job refuses to start.
+  const refused = !c.set && c.harvest === 'none'
   const noteId = `cred-note-${appId}-${c.name}`
   const stale = c.set && c.in_use === false
   const unconfirmed = c.set && c.in_use == null && c.kind === 'password'
@@ -208,15 +210,24 @@ function Secret({ appId, appName, cred: c, busy, reload, onJob }: {
             {asking && (
               <ConfirmDialog title={asking === 'reset' ? `Reset ${c.label} of ${appName}?` : `Rotate ${c.label} of ${appName}?`}
                 confirmLabel={asking === 'reset' ? 'Reset secret' : 'Rotate secret'} onConfirm={replace} onCancel={() => setAsking(null)}>
+                {refused ? (
+                  <p>
+                    {`StackHull has no value stored for ${c.label}, so it could not put one back, and the job stops before it changes anything. `}
+                    Enter the value the app uses now with <strong>Use as current value</strong> first.
+                  </p>
+                ) : <>
                 <p>
                   {`${appName} restarts with ${asking === 'reset' ? 'the value you entered' : 'a new value that StackHull makes'}, and the value in use now stops working. `}
-                  If the app does not come up healthy with it, the old value is put back.
+                  {c.set
+                    ? 'If the app does not come up healthy with it, StackHull puts the value it has stored back. If that fails too, the app can stay down, and the job says which value it most likely holds.'
+                    : 'StackHull has no earlier value stored, so there is nothing to put back: if the app does not come up healthy, it can stay down, and the job says what became of the new value.'}
                 </p>
                 <p>
                   {served.length > 0 && `These linked apps get the new value by themselves: ${served.join(', ')}. `}
                   {byHand.length > 0 && `These linked apps have to be changed by hand, their link is not automatic: ${byHand.join(', ')}. `}
                   Everything else that signs in with it needs the new value from you.
                 </p>
+                </>}
               </ConfirmDialog>
             )}
           </>
