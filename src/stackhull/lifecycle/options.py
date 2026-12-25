@@ -41,13 +41,16 @@ def secret_name(app_id: str, group: str, field: str) -> str:
     return f"{app_id}.{group}_{field}"
 
 
-def view(rt: Any, app_id: str, options: dict[str, Any]) -> dict[str, Any]:
-    """Return ``options`` for the panel: each credential field is ``{"set": bool}``, never a value."""
+def view(rt: Any, app_id: str, options: dict[str, Any], m: Any = None) -> dict[str, Any]:
+    """Return ``options`` for the panel: each credential field is ``{"set": bool}``, never a value.
+
+    Pass the manifest ``m`` wherever ``extra_env`` is shown: it says which extra variables are secrets.
+    """
     out = {k: v for k, v in options.items() if k not in records.PRIVATE_OPTIONS}  # mount_sources is read-only, shown
     if isinstance(out.get("vpn"), dict):  # ``mode: shared`` keeps the panel's shared view (it reads mode)
         out["vpn"] = {**vpn.app_group(out["vpn"]), "mode": "shared"}
     if "extra_env" in out:  # a secret entry shows ``{"set": bool}`` only
-        out["extra_env"] = app_env.view(rt, app_id, out["extra_env"])
+        out["extra_env"] = app_env.view(rt, app_id, out["extra_env"], m)
     for group, fields in SECRET_FIELDS.items():
         if isinstance(out.get(group), dict) or any(rt.secrets.exists(secret_name(app_id, group, f)) for f in fields):
             out[group] = {**(out.get(group) or {}),
@@ -66,7 +69,7 @@ def needs_reauth(rt: Any, m: Any, incoming: Any) -> bool:
         body = {k: v for k, v in body.items() if not vpn.is_empty(v)}
     if vpn.needs_reauth(old.get("vpn"), body):
         return True
-    if app_env.changed(old.get("extra_env"), incoming.get("extra_env")):
+    if app_env.changed(m, old.get("extra_env"), incoming.get("extra_env")):
         return True  # any extra variable change (it can inject code or carry a credential)
     if incoming.get("workspace_configs") is True and old.get("workspace_configs") is not True:
         return True  # mounting the config root (every app's config) needs a recent login
@@ -139,7 +142,7 @@ def validate(rt: Any, m: Any, incoming: dict[str, Any], *, installing: bool = Fa
         elif key == "settings":
             app_env.check_settings(m, value, bad)
         elif key == "extra_env":
-            app_env.check_extra(rt, m, value, bad)
+            app_env.check_extra(rt, m, value, bad, app.options.get("extra_env") if app else None)
         elif key == "workspace_configs":
             _validate_workspace_configs(rt, m, value, bad)
         elif key == "pcd":

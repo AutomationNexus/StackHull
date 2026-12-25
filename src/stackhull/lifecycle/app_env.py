@@ -2,7 +2,9 @@
 
 ``options.settings`` is ``{key: value}`` (a key with no entry uses the manifest default, or no variable at all).
 ``options.extra_env`` is a list of ``{name, secret, value?}``; a secret entry keeps its value in the SecretStore as
-``<app>.extra_env_<name lowercased>`` and the options row never holds it.
+``<app>.extra_env_<name lowercased>`` and the options row never holds it. A name the manifest declares under
+``settings_extra_env.secrets`` is always a secret. A row saved before the pack declared it may still hold the value
+as plain text: it is rendered as before, never shown, and moved to the SecretStore by the next save.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from typing import Any
 
 from stackhull.apps.manifest import EXTRA_ENV_MAX as MAX_ENTRIES
 from stackhull.apps.manifest import EXTRA_ENV_RE, SECRET_NAME_MAX, AppManifest, SettingSpec, owned_env
+from stackhull.core.redaction import register_secret_value
 from stackhull.render.compose import extra_secret_name as secret_name
 
 MAX_VALUE = 4096
@@ -57,8 +60,17 @@ def name_problem(m: AppManifest, name: str) -> str | None:
     return f"{name} is already set by the manifest" if name in taken else None
 
 
-def check_extra(rt: Any, m: AppManifest, value: Any, bad: Bad) -> None:
-    """Validate an ``extra_env`` body: a full list of ``{name, secret, value?}``."""
+def plain_declared(m: AppManifest, entries: Any) -> dict[str, str]:
+    """Return ``{name: value}`` of the declared secrets a stored ``extra_env`` list still holds as plain text."""
+    found = {e["name"]: str(e.get("value", "")) for e in entries if isinstance(e, dict) and not e.get("secret")
+             and m.settings_extra_env.declares(e.get("name"))} if isinstance(entries, list) else {}  # fmt: skip
+    for value in found.values():
+        register_secret_value(value)  # masked in every log line from here on, like a stored secret
+    return found
+
+
+def check_extra(rt: Any, m: AppManifest, value: Any, bad: Bad, old: Any = None) -> None:
+    """Validate an ``extra_env`` body: a full list of ``{name, secret, value?}``; ``old`` is the stored list."""
     if not m.settings_extra_env.enabled:
         bad("extra_env", f"{m.id} does not take extra environment variables")
         return
@@ -69,6 +81,7 @@ def check_extra(rt: Any, m: AppManifest, value: Any, bad: Bad) -> None:
         bad("extra_env", f"at most {MAX_ENTRIES} variables")
         return
     seen: set[str] = set()
+    plain = plain_declared(m, old)
     for i, e in enumerate(value):
         at = f"extra_env.{i}"
         for k in sorted(set(e) - {"name", "value", "secret"}):
@@ -80,6 +93,14 @@ def check_extra(rt: Any, m: AppManifest, value: Any, bad: Bad) -> None:
         if not isinstance(name, str) or (why := name_problem(m, name)):
             bad(f"{at}.name", why if isinstance(name, str) else "must be text")
             continue
+        if m.settings_extra_env.declares(name):
+            if not secret and val is not None:
+                bad(f"{at}.value", f"{name} is a secret of this app: it cannot be saved as plain text (send secret: true)")
+                continue
+            secret = True
+            if val is None and name in plain:
+                seen.add(name)
+                continue  # kept: the save moves it to the SecretStore
         if len(secret_name(m.id, name)) > SECRET_NAME_MAX:
             bad(f"{at}.name", f"must be at most {SECRET_NAME_MAX - len(secret_name(m.id, ''))} characters for {m.id}")
             continue
@@ -99,13 +120,18 @@ def check_extra(rt: Any, m: AppManifest, value: Any, bad: Bad) -> None:
             bad(f"{at}.value", "a secret value may not contain a single quote")
 
 
+def movable(value: str) -> bool:
+    """Say whether an old plain value can be a secret as it is (the stack's env file cannot hold a single quote)."""
+    return bool(value) and "'" not in value
+
+
 def sets_secret(incoming: Any) -> bool:
     """Say whether an ``extra_env`` body carries a new secret value (a credential change: needs a re-auth)."""
     return isinstance(incoming, list) and any(
         isinstance(e, dict) and e.get("secret") is True and isinstance(e.get("value"), str) for e in incoming)
 
 
-def changed(old: Any, incoming: Any) -> bool:
+def changed(m: AppManifest, old: Any, incoming: Any) -> bool:
     """Say whether an ``extra_env`` body differs from the stored list (a kept secret is ``{name, secret}``)."""
     if not isinstance(incoming, list):
         return False
@@ -114,15 +140,39 @@ def changed(old: Any, incoming: Any) -> bool:
             return e
         if e.get("secret") is True:
             return ("s", e.get("name"), e.get("value") if isinstance(e.get("value"), str) else None)
+        if e.get("value") is None and m.settings_extra_env.declares(e.get("name")):
+            return ("s", e.get("name"), None)
         return ("p", e.get("name"), e.get("value"))
-    return [norm(e) for e in incoming] != [norm(e) for e in (old if isinstance(old, list) else [])]
+    return [norm(e) for e in incoming] != [norm(e) for e in kept(m, old)]
 
 
-def view(rt: Any, app_id: str, entries: Any) -> list[dict[str, Any]]:
-    """Return ``extra_env`` for the panel: a secret's value is ``{"set": bool}``, never the value."""
+def kept(m: AppManifest, entries: Any) -> list[Any]:
+    """Return the body that keeps a stored ``extra_env`` list as it is: a declared secret is named without its value."""
+    return [{"name": e["name"], "secret": True}
+            if isinstance(e, dict) and m.settings_extra_env.declares(e.get("name")) else e
+            for e in (entries if isinstance(entries, list) else [])]  # fmt: skip
+
+
+def declared_view(rt: Any, m: AppManifest, entries: Any) -> list[dict[str, Any]]:
+    """Return the declared secrets for the panel: ``set``, and ``plain_text`` while the row still holds the value."""
+    plain = plain_declared(m, entries)
+    named = {e.get("name") for e in entries if isinstance(e, dict)} if isinstance(entries, list) else set()
+    return [{"env": x.env, "label": x.label, "help": x.help, "plain_text": x.env in plain,
+             "set": x.env in plain or (x.env in named and rt.secrets.exists(secret_name(m.id, x.env)))}
+            for x in m.settings_extra_env.secrets]  # fmt: skip
+
+
+def view(rt: Any, app_id: str, entries: Any, m: AppManifest | None = None) -> list[dict[str, Any]]:
+    """Return ``extra_env`` for the panel: a secret's value is ``{"set": bool}``, never the value.
+
+    With ``m``, a declared secret still stored as plain text reads as a set secret too.
+    """
     out = []
+    plain = plain_declared(m, entries) if m else {}
     for e in entries if isinstance(entries, list) else []:
-        if e.get("secret"):
+        if e["name"] in plain:
+            out.append({"name": e["name"], "secret": True, "value": {"set": True}})
+        elif e.get("secret"):
             out.append({"name": e["name"], "secret": True, "value": {"set": rt.secrets.exists(secret_name(app_id, e["name"]))}})
         else:
             out.append({"name": e["name"], "secret": False, "value": e.get("value", "")})
@@ -133,19 +183,26 @@ def apply_extra(rt: Any, m: AppManifest, old: Any, incoming: list[dict[str, Any]
     """Store the secret values, delete the dropped secrets; return the options list and ``extra_env.<NAME>`` names."""
     new: list[dict[str, Any]] = []
     touched: list[str] = []
+    plain = plain_declared(m, old)
     for e in incoming:
         name = e["name"]
-        if e.get("secret", False):
-            if isinstance(e.get("value"), str):
-                rt.secrets.set(secret_name(m.id, name), e["value"], kind="token", owner_app=m.id)
+        if e.get("secret", False) or m.settings_extra_env.declares(name):
+            value = e.get("value")
+            if value is None and name in plain:
+                value = plain[name]
+                if not movable(value):
+                    new.append({"name": name, "secret": False, "value": value})
+                    continue
+            if isinstance(value, str):
+                rt.secrets.set(secret_name(m.id, name), value, kind="token", owner_app=m.id)
                 touched.append(f"extra_env.{name}")
             new.append({"name": name, "secret": True})
         else:
             new.append({"name": name, "secret": False, "value": e["value"]})
             if rt.secrets.exists(secret_name(m.id, name)) and rt.secrets.delete(secret_name(m.id, name)):
                 touched.append(f"extra_env.{name}")  # it was a secret: the old value goes
-    kept = {e["name"] for e in new if e["secret"]}
+    secret = {e["name"] for e in new if e["secret"]}
     for e in old if isinstance(old, list) else []:
-        if isinstance(e, dict) and e.get("secret") and e["name"] not in kept and rt.secrets.delete(secret_name(m.id, e["name"])):
+        if isinstance(e, dict) and e.get("secret") and e["name"] not in secret and rt.secrets.delete(secret_name(m.id, e["name"])):
             touched.append(f"extra_env.{e['name']}")
     return new, touched

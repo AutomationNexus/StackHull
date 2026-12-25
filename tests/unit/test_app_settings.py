@@ -255,6 +255,108 @@ def test_a_secret_turned_plain_deletes_the_secret(tuned):
     assert stored(tuned.rt)["extra_env"] == [{"name": "T", "secret": False, "value": "now-plain"}]
 
 
+VALUE = "synthetic-declared-value"
+
+
+@pytest.fixture
+def pack(papi):
+    install(papi.rt, "declared")
+    return papi
+
+
+def old_plain(rt, value=VALUE, *more):
+    """What a release before the declaration stored: the value as plain text in the options row."""
+    entries = [{"name": "TRAKT_SECRET", "secret": False, "value": value}, *more]
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE apps SET options_json = ? WHERE id = 'declared'", (json.dumps({"extra_env": entries}),))
+
+
+def put_pack(papi, *entries):
+    return papi.client().put("/api/apps/declared/options", json={"extra_env": list(entries)})
+
+
+def dump(rt):
+    """Every row of every table but the encrypted store, as text."""
+    conn = rt.db.connection()
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'") if r[0] != "secrets"]
+    return "\n".join(str(list(row)) for n in names for row in conn.execute(f'SELECT * FROM "{n}"'))
+
+
+def test_a_declared_secret_is_refused_as_plain_text_and_never_echoed(pack, caplog):
+    caplog.set_level("DEBUG")
+    for entry in ({"name": "TRAKT_SECRET", "value": VALUE}, {"name": "TRAKT_SECRET", "secret": False, "value": VALUE}):
+        r = put_pack(pack, entry)
+        assert "TRAKT_SECRET is a secret of this app" in errors(r)["extra_env.0.value"]
+        assert VALUE not in r.text
+    r = put_pack(pack, {"name": "TRAKT_SECRET", "secret": True, "value": f"{VALUE}'"})
+    assert "single quote" in errors(r)["extra_env.0.value"] and VALUE not in r.text
+    assert "value is required" in errors(put_pack(pack, {"name": "TRAKT_SECRET"}))["extra_env.0.value"]
+    assert not pack.rt.secrets.exists("declared.extra_env_trakt_secret")
+    assert VALUE not in dump(pack.rt) and VALUE not in caplog.text
+
+
+def test_a_declared_secret_reads_as_set_or_not_set(pack, caplog):
+    caplog.set_level("DEBUG")
+    c = pack.client()
+    assert c.get("/api/apps/declared/options").json()["extra_env_secrets"] == [
+        {"env": "TRAKT_SECRET", "label": "Trakt client secret", "help": "From your Trakt API app.", "set": False,
+         "plain_text": False},
+        {"env": "TMDB_KEY", "label": "TMDB key", "help": None, "set": False, "plain_text": False}]
+    r = put_pack(pack, {"name": "TRAKT_SECRET", "secret": True, "value": VALUE})
+    assert r.status_code == 200 and r.json()["extra_env_secrets"][0]["set"] is True
+    assert r.json()["changed"] == ["extra_env", "extra_env.TRAKT_SECRET"]
+    got = c.get("/api/apps/declared/options")
+    assert got.json()["options"]["extra_env"] == [{"name": "TRAKT_SECRET", "secret": True, "value": {"set": True}}]
+    assert VALUE not in r.text + got.text + dump(pack.rt) + caplog.text
+    assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
+    assert put_pack(pack, {"name": "TRAKT_SECRET"}).status_code == 200  # kept: the secret form is implied
+    assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
+    assert put_pack(pack).json()["extra_env_secrets"][0]["set"] is False  # left out: removed
+    assert not pack.rt.secrets.exists("declared.extra_env_trakt_secret")
+
+
+def test_a_secret_stored_before_the_declaration_stays_in_use(pack):
+    pack.rt.secrets.set("declared.extra_env_trakt_secret", VALUE, kind="token", owner_app="declared")
+    with pack.rt.db.transaction() as conn:
+        conn.execute("UPDATE apps SET options_json = ? WHERE id = 'declared'",
+                     (json.dumps({"extra_env": [{"name": "TRAKT_SECRET", "secret": True}]}),))
+    row = pack.client().get("/api/apps/declared/options").json()["extra_env_secrets"][0]
+    assert row["set"] is True and row["plain_text"] is False
+    assert put_pack(pack, {"name": "TRAKT_SECRET", "secret": True}).json()["changed"] == []
+    assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
+
+
+def test_an_old_plain_value_is_never_shown_and_moves_when_it_is_kept(pack, caplog):
+    from stackhull.core.redaction import redact
+
+    old_plain(pack.rt, VALUE, {"name": "LEVEL", "secret": False, "value": "visible"})
+    got = pack.client().get("/api/apps/declared/options")
+    assert VALUE not in got.text and VALUE not in redact(f"the app said {VALUE}")
+    assert got.json()["extra_env_secrets"][0] == {"env": "TRAKT_SECRET", "label": "Trakt client secret",
+                                                  "help": "From your Trakt API app.", "set": True, "plain_text": True}
+    assert got.json()["options"]["extra_env"][0] == {"name": "TRAKT_SECRET", "secret": True, "value": {"set": True}}
+    m = pack.rt.registry.get("declared")
+    keep = [{"name": "TRAKT_SECRET", "secret": True}, {"name": "LEVEL", "secret": False, "value": "visible"}]
+    assert options.needs_reauth(pack.rt, m, {"extra_env": keep}) is False  # the same value, only stored better
+    assert options.needs_reauth(pack.rt, m, {"extra_env": [{**keep[0], "value": "new"}, keep[1]]}) is True
+    r = put_pack(pack, *keep)
+    assert r.status_code == 200 and "extra_env.TRAKT_SECRET" in r.json()["changed"]
+    assert stored(pack.rt, "declared")["extra_env"] == keep
+    assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
+    assert VALUE not in r.text + dump(pack.rt) + caplog.text
+
+
+def test_an_old_plain_value_with_a_quote_blocks_no_other_change(pack):
+    odd = "synthetic'declared"  # it works as plain text and cannot be a secret: it stays until a new one is entered
+    old_plain(pack.rt, odd)
+    r = put_pack(pack, {"name": "TRAKT_SECRET", "secret": True}, {"name": "LEVEL", "value": "info"})
+    assert r.status_code == 200 and odd not in r.text
+    assert r.json()["extra_env_secrets"][0]["plain_text"] is True
+    assert stored(pack.rt, "declared")["extra_env"][0] == {"name": "TRAKT_SECRET", "secret": False, "value": odd}
+    r = put_pack(pack, {"name": "TRAKT_SECRET", "secret": True, "value": VALUE})
+    assert r.json()["extra_env_secrets"][0]["plain_text"] is False and odd not in dump(pack.rt)
+
+
 def test_a_saved_setting_marks_the_app_pending(tuned):
     from test_api_app_options import activate
 

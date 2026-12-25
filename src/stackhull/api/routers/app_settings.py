@@ -14,7 +14,7 @@ from stackhull.api.routers.apps import AckList, JobAccepted, _not_migrating, acc
 from stackhull.apps import checklist, vpn
 from stackhull.apps.generations import manifest_for
 from stackhull.core import activity, naming
-from stackhull.lifecycle import exposure_default, exposure_move, gpu, login_guard, options, records
+from stackhull.lifecycle import app_env, exposure_default, exposure_move, gpu, login_guard, options, records
 from stackhull.links import reconcile
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
@@ -46,6 +46,16 @@ class SettingOut(BaseModel):
     help: str | None = None
 
 
+class ExtraSecretOut(BaseModel):
+    """One extra variable the pack declares as a secret; its value is never returned."""
+
+    env: str
+    label: str
+    help: str | None = None
+    set: bool
+    plain_text: bool  # saved before the pack declared it and still stored as plain text: the next save moves it
+
+
 class OptionsOut(BaseModel):
     """The stored options; credential fields are ``{"set": bool}``."""
 
@@ -54,6 +64,7 @@ class OptionsOut(BaseModel):
     gpu_modes: dict[str, GpuModeOut] | None = None  # only for an app with the gpu capability
     settings_schema: list[SettingOut] = []  # the manifest's editable settings (empty: the panel hides the section)
     extra_env_enabled: bool = False  # the manifest takes free-form ``options.extra_env`` entries
+    extra_env_secrets: list[ExtraSecretOut] = Field(default_factory=list)  # the extra variables that are always secret
 
 
 class OptionsSaved(OptionsOut):
@@ -85,7 +96,9 @@ def _manifest(rt: Any, app_id: str) -> Any:
 
 def _stored(rt: Any, m: Any) -> dict[str, Any]:
     rec = records.get_app(rt.db, m.id)
-    return {"app": m.id, "options": options.view(rt, m.id, dict(rec.options) if rec else {}),
+    stored = dict(rec.options) if rec else {}
+    return {"app": m.id, "options": options.view(rt, m.id, stored, m),
+            "extra_env_secrets": app_env.declared_view(rt, m, stored.get("extra_env")),
             "gpu_modes": gpu.modes(rt, m), "settings_schema": [x.model_dump(mode="json") for x in m.settings],
             "extra_env_enabled": m.settings_extra_env.enabled}  # fmt: skip
 

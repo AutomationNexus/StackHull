@@ -7592,6 +7592,22 @@ export interface components {
             name: string;
         };
         /**
+         * ExtraSecretOut
+         * @description One extra variable the pack declares as a secret; its value is never returned.
+         */
+        ExtraSecretOut: {
+            /** Env */
+            env: string;
+            /** Help */
+            help?: string | null;
+            /** Label */
+            label: string;
+            /** Plain Text */
+            plain_text: boolean;
+            /** Set */
+            set: boolean;
+        };
+        /**
          * FederationSettings
          * @description Independent-site federation: off by default; a spoke pushes its metrics and logs to one hub.
          *
@@ -9258,6 +9274,8 @@ export interface components {
              * @default false
              */
             extra_env_enabled: boolean;
+            /** Extra Env Secrets */
+            extra_env_secrets?: components["schemas"]["ExtraSecretOut"][];
             /** Gpu Modes */
             gpu_modes?: {
                 [key: string]: components["schemas"]["GpuModeOut"];
@@ -9286,6 +9304,8 @@ export interface components {
              * @default false
              */
             extra_env_enabled: boolean;
+            /** Extra Env Secrets */
+            extra_env_secrets?: components["schemas"]["ExtraSecretOut"][];
             /** Gpu Modes */
             gpu_modes?: {
                 [key: string]: components["schemas"]["GpuModeOut"];
