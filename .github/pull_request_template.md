@@ -8,7 +8,7 @@ Pre-submission checklist. Tick what applies.
 
 ## Checklist
 
-- [ ] This PR targets `main` from a feature branch (never a direct push to `main`)
+- [ ] This PR targets `dev` from a feature branch (never a direct push to `dev` or `main`)
 - [ ] `ruff check .` passes
 - [ ] `python -m pytest tests/unit tests/contract tests/golden -q` passes
 - [ ] `git diff --check` is clean
