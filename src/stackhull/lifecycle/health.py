@@ -15,7 +15,7 @@ from typing import Any
 
 from stackhull.apps import linknet, vpn
 from stackhull.apps.manifest import V1_LABEL, AppManifest, DockerProbe, RunningProbe, TcpProbe
-from stackhull.docker.controller import label_value
+from stackhull.docker.controller import DockerError, DockerUnavailable, label_value
 from stackhull.core import naming
 from stackhull.core.redaction import redact_summary_line
 from stackhull.lifecycle import records
@@ -544,7 +544,8 @@ def wait_ready(
     """Poll ``probe_once`` until it passes, fails fatally or ``timeout`` runs out; return the last result.
 
     ``timeout`` defaults to the app's own ``health.timeout`` and counts from ``start`` (default now); it
-    always probes at least once. ``note(result)`` is called every ``NOTE_S`` while it waits. The health gate
+    always probes at least once. A round Docker does not answer (its service restarts) counts as "not ready yet".
+    ``note(result)`` is called every ``NOTE_S`` while it waits. The health gate
     and migration step 11 share this wait. ``secrets`` is passed on to ``probe_once``.
     """
     clock, sleep = clock or time.monotonic, sleep or time.sleep
@@ -553,7 +554,10 @@ def wait_ready(
     note_at = start + NOTE_S
     restarts: dict[str, int] = {}
     while True:
-        result = probe_once(app, rt, restarts, secrets=secrets)
+        try:
+            result = probe_once(app, rt, restarts, secrets=secrets)
+        except (DockerUnavailable, DockerError) as exc:
+            result = ProbeResult(False, f"Docker did not answer ({type(exc).__name__})", container_name(app.id, "main"))
         if result.ok or result.fatal or clock() >= deadline:
             return result
         if note is not None and clock() >= note_at:

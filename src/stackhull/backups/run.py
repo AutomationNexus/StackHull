@@ -28,7 +28,7 @@ from stackhull.core.scheduler import Daily
 from stackhull.core.settings import Settings
 from stackhull.apps.registry import RegistryError
 from stackhull.docker.controller import DockerError, DockerUnavailable, ProjectName
-from stackhull.lifecycle import records, stack_net
+from stackhull.lifecycle import records, stack_net, vpn_hold
 from stackhull.lifecycle.health import HealthGateFailed, container_name, health_gate
 from stackhull.notify import emit
 
@@ -233,7 +233,8 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
     recorded as stopped whose main container was already down (only a sidecar kept running) is not
     started again: a start would bring up the whole app the operator stopped. An app whose main
     container was running is always started again, whatever its recorded intent, so a backup never
-    takes down an app it found up.
+    takes down an app it found up. The main container of an app held because it ran outside its VPN is
+    never started: only the containers the hold left running are.
     """
 
     @contextlib.contextmanager
@@ -244,13 +245,17 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
             return
         proj, sd = ProjectName.for_app(app_id), rt.paths.stacks / app_id
         restart = records.wants_running(rt.db, app_id) or _main_running(ctx, rt, app_id)  # decided before the stop
+        held = vpn_hold.is_held(rt, app_id)
+        rest = vpn_hold.running_rest(rt, app_id) if held else []
         try:  # a stop that fails part-way still gets its start
             res = rt.docker.compose_stop(proj, sd, on_line=ctx.log)
             if not res.ok or res.timed_out:  # the app is still up: its databases are not copied from it
                 raise _StopFailed(f"compose stop did not stop {app_id}")
             yield
         finally:
-            if restart:
+            if held:
+                vpn_hold.start_rest(rt, app_id, rest, ctx.log)
+            elif restart:
                 rt.docker.compose_start(proj, sd, on_line=ctx.log)
                 stack_net.reapply_app(rt, app_id)  # best effort: a start keeps the joins, a restore's recreate did not
                 try:
@@ -263,13 +268,19 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
     return stop
 
 
+# The folder a rollback by hand replaced: ``<Name>.hull-before-rollback-<job>`` beside the app's folder, or
+# ``.hull-before-rollback-<job>`` inside it when the app's folder is a mount point (it cannot be renamed).
+KEPT_DIR = f".{naming.TAG}-before-rollback-"
+
+
 def app_excludes(rt: Any, app_id: str, base: Path, manifest: Any) -> list[str]:
     """Return ``snapshot.exclude`` relative to the app base the archive walks.
 
-    Recorded in the set's index and an update snapshot, so a restore carries the same paths over.
-    The unused arguments keep this shared backup/update call site uniform.
+    Recorded in the set's index and an update snapshot, so a restore carries the same paths over. A folder a
+    rollback kept inside the base (``KEPT_DIR``) is old data, never part of the app: it is left out too.
     """
-    return list(manifest.snapshot.exclude)
+    kept = [f"{KEPT_DIR}*"] if base.is_dir() and any(base.glob(f"{KEPT_DIR}*")) else []
+    return [*manifest.snapshot.exclude, *kept]
 
 
 def _archive_app(ctx: JobContext, rt: Any, app_id: str, setdir: Path, base: Path, manifest: Any,

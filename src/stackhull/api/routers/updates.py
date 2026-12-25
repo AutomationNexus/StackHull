@@ -186,6 +186,14 @@ class RollbackPreview(BaseModel):
     warnings: list[str]
 
 
+class UpdateRollbackBody(BaseModel):
+    """The restore point the operator confirmed: ``snapshot_job`` of the preview (optional for older clients)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot_job: int | None = None
+
+
 class PolicyBody(BaseModel):
     """One of the app's update profile or the legacy auto-update toggle (exactly one)."""
 
@@ -521,9 +529,16 @@ def rollback_preview(app_id: str, rt: Runtime) -> Any:
     "/updates/rollback/{app_id}", response_model=JobAccepted, status_code=202,
     dependencies=[Depends(require_recent_reauth)], openapi_extra={"x-sensitive": True},
 )  # fmt: skip
-def rollback(app_id: str, response: Response, rt: Runtime) -> dict[str, int]:
-    """Queue the rollback to the previous version (needs a recent re-auth; 409 without a snapshot)."""
-    return accepted(response, _rollback_source(rt, app_id))
+def rollback(app_id: str, response: Response, rt: Runtime, body: UpdateRollbackBody | None = None) -> dict[str, int]:
+    """Queue the rollback to the previous version (needs a recent re-auth).
+
+    409 without a snapshot, while a rollback of the app is queued or running, and when ``snapshot_job`` is no longer
+    the restore point.
+    """
+    _installed(rt, app_id)
+    if apply.rollback_pending(rt, app_id):
+        raise ApiError(ErrorCode.CONFLICT, f"A rollback of {app_id} is already queued or running.")
+    return accepted(response, _rollback_source(rt, app_id, snapshot_job=body.snapshot_job if body else None))
 
 
 _OFFER_SQL = {  # fixed statements; the WHERE re-checks the offer so a concurrent check is never overwritten

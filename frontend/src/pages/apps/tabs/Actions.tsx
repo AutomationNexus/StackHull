@@ -25,7 +25,7 @@ export function Actions({ app, busy, onJob }: {
   const [rollback, setRollback] = useState<Schemas['RollbackPreview'] | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [verbError, setVerbError] = useState<string | null>(null)
-  const { error, run } = useAction()
+  const { error, pending, run } = useAction()
   const stop = useStopConfirm({
     appId: app.id, name: app.name,
     onStarted: (jobId) => onJob(jobId),
@@ -63,9 +63,11 @@ export function Actions({ app, busy, onJob }: {
     })
   const previewRollback = () =>
     run(async () => setRollback(await post<Schemas['RollbackPreview']>(`/api/updates/rollback/${app.id}/preview`)))
-  const confirmRollback = () =>
+  const confirmRollback = (seen: Schemas['RollbackPreview']) =>
     run(async () => {
-      const id = (await post<Schemas['JobAccepted']>(`/api/updates/rollback/${app.id}`)).job_id
+      // the restore point shown here, so the server refuses when it is no longer the newest one
+      const body: Schemas['UpdateRollbackBody'] = { snapshot_job: seen.snapshot_job }
+      const id = (await post<Schemas['JobAccepted']>(`/api/updates/rollback/${app.id}`, body)).job_id
       setRollback(null)
       onJob(id)
     })
@@ -79,7 +81,7 @@ export function Actions({ app, busy, onJob }: {
       <Panel title="Lifecycle">
         <Toolbar label="Lifecycle">
           {VERBS.map(([v, label]) => (
-            <Button key={v} disabled={busy || (guarded(v) && stop.busy)} onClick={() => begin(v)}>{label}</Button>
+            <Button key={v} disabled={busy || (guarded(v) ? stop.busy : pending)} onClick={() => begin(v)}>{label}</Button>
           ))}
           <span className="spacer" />
           <Button variant="danger" disabled={busy} onClick={() => void previewRemove()}>Remove</Button>
@@ -88,7 +90,7 @@ export function Actions({ app, busy, onJob }: {
       <Panel title="Updates">
         {held && <p role="note">{`This app was ${HOLD_NOTE}.`}</p>}
         <Toolbar label="Updates">
-          <Button variant="primary" disabled={busy || !available} onClick={() => { setWarning(null); if (confirmAs) setConfirmMajor(true); else void update() }}>{onlyUntested ? 'Update (not validated)' : 'Update'}</Button>
+          <Button variant="primary" disabled={busy || pending || !available} onClick={() => { setWarning(null); if (confirmAs) setConfirmMajor(true); else void update() }}>{onlyUntested ? 'Update (not validated)' : 'Update'}</Button>
           <Button disabled={busy} onClick={() => void previewRollback()}>Roll back</Button>
         </Toolbar>
         {warning && <p role="note">{`Warning: ${warning.replace(/\.$/, '')}.`}</p>}
@@ -104,7 +106,7 @@ export function Actions({ app, busy, onJob }: {
             </ul>
             {rollback.warnings.map((w) => <p key={w} role="note">{w}</p>)}
             <div className="actions row">
-              <Button variant="danger" disabled={busy} onClick={() => void confirmRollback()}>Confirm roll back</Button>
+              <Button variant="danger" disabled={busy} busy={pending} onClick={() => void confirmRollback(rollback)}>Confirm roll back</Button>
               <Button onClick={() => setRollback(null)}>Cancel</Button>
             </div>
           </section>

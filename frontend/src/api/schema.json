@@ -16804,6 +16804,25 @@
         "title": "UpdateOut",
         "type": "object"
       },
+      "UpdateRollbackBody": {
+        "additionalProperties": false,
+        "description": "The restore point the operator confirmed: ``snapshot_job`` of the preview (optional for older clients).",
+        "properties": {
+          "snapshot_job": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Job"
+          }
+        },
+        "title": "UpdateRollbackBody",
+        "type": "object"
+      },
       "UpdatesSettings": {
         "additionalProperties": false,
         "description": "Update policy; ``schedule`` (default every 6 hours), ``window`` (unset: 03:00-05:00 host-local).",
@@ -26735,7 +26754,7 @@
     },
     "/api/updates/rollback/{app_id}": {
       "post": {
-        "description": "Queue the rollback to the previous version (needs a recent re-auth; 409 without a snapshot).",
+        "description": "Queue the rollback to the previous version (needs a recent re-auth).\n\n409 without a snapshot, while a rollback of the app is queued or running, and when ``snapshot_job`` is no longer\nthe restore point.",
         "operationId": "rollback_api_updates_rollback__app_id__post",
         "parameters": [
           {
@@ -26748,6 +26767,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UpdateRollbackBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {

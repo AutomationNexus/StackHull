@@ -31,12 +31,17 @@ def say_json(obj: Any) -> None:
     print(json.dumps(redact_leaves(plain), indent=2), file=sys.stdout, flush=True)
 
 
+def ask_text(prompt: str) -> str:
+    """Ask for a line of text and return it stripped; no input is empty."""
+    try:
+        return input(clean(prompt)).strip()
+    except EOFError:
+        return ""
+
+
 def ask(prompt: str) -> bool:
     """Ask a yes/no question; anything but y/yes (or no input) is no."""
-    try:
-        return input(clean(prompt)).strip().lower() in ("y", "yes")
-    except EOFError:
-        return False
+    return ask_text(prompt).lower() in ("y", "yes")
 
 
 class JobPrinter:
