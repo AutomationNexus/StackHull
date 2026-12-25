@@ -358,7 +358,8 @@ step back**: to the version the last successful update replaced, whose venv is k
   in `selfupdate/<rollback time>/hull.db`; see [troubleshooting](troubleshooting.md#a-stackhull-update-was-cut-off).
 - It is recorded as `system.self_rollback`.
 
-The last three `hull.db` backups under `selfupdate/` are kept, plus the one a rollback needs.
+The last three `hull.db` backups under `selfupdate/` are kept, plus the one a rollback needs and
+the newest one that holds changes a cut-off rollback lost.
 
 ## The stack network migration
 

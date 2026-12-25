@@ -360,11 +360,15 @@ other failed update. When you updated again before an earlier try was closed, th
 **After a rollback that was cut off, changes can be missing.** When the server restarted between "database put back" and
 "switched", the newer version runs on the database from before the update. Everything changed since the update is then
 missing. The notification, "Needs attention" and the `message` of the record say so and name the only copy that still has
-it: `selfupdate/<rollback time>/hull.db` in the state folder. The clean-up after later updates removes it, so copy it
-elsewhere if you need it. Starting the rollback again does not bring the changes back. To stay on the newer version with
-them, put that copy back: steps 1, 3, 4 and 6 of
-[the way back by hand](#stackhull-does-not-start-after-an-update), with the time of the rollback in step 4. The drill does
-not test this one.
+it: `selfupdate/<rollback time>/hull.db` in the state folder. The clean-up keeps the newest such copy; delete its folder
+when you no longer need it. Starting the rollback again does not bring the changes back. To stay on the newer version
+with them, put that copy back: steps 1, 3, 4 and 6 of
+[the way back by hand](#stackhull-does-not-start-after-an-update), with the time of the rollback in step 4. "Needs
+attention" keeps saying that the changes are missing until the next update or rollback, also when the steps worked: look
+at your settings or at Activity instead. The drill does not test this one.
+
+**When the clock of the server was set back,** StackHull may take an older update for the newest one. A cut-off update
+that works can then read `failed`, and a rollback can be refused. The version that runs is still the right one.
 
 **The first update from 2.5.0 or older** is still done by the old version's finisher, and nothing starts that one
 again. When the panel does not answer some minutes after such an update was cut off, run:
@@ -389,6 +393,10 @@ Go back by hand only when all of this is true:
 - `readlink /opt/stackhull/current` names the **new** version. If it names the old one, these steps are not for you,
   with one exception: when the log says `database has unknown migrations`, the way back of an old finisher was cut off
   half way. Then do steps 1 to 4 and 6.
+
+One other case uses these steps while StackHull runs: a cut-off rollback left
+[changes missing](#a-stackhull-update-was-cut-off), and you want them back. Then only the second point must be true. Do
+steps 1, 3, 4 and 6, with the time of the rollback in step 4; the version stays the newer one.
 
 Run the steps as root, one after the other, and stop when one fails. The paths are those of a default install: when
 `state_dir` in `/etc/stackhull/hull.toml` names another folder, use that one instead of `/var/lib/stackhull`.
