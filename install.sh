@@ -7,9 +7,9 @@
 #
 # Checks the host, installs a pinned uv and a uv-managed Python 3.12, builds one hash-checked venv
 # per version, writes the systemd unit and starts the service, then prints the setup token. Nothing
-# is written until the preflight passes. Re-running repairs the install; a different version is
-# handed to `hull self-update`. It never touches app containers, config_root, data_root or the
-# Docker network, and it never runs the full `hull setup`.
+# is written until the preflight passes. Re-running without --version or --wheel repairs the installed
+# version; a different version you name is handed to `hull self-update`. It never touches app containers,
+# config_root, data_root or the Docker network, and it never runs the full `hull setup`.
 #
 # --no-start prepares an install that `hull adopt` will put in place: the unit and hull.toml are
 # written but the service is neither enabled nor started, and a listening port (the manager being
@@ -172,15 +172,24 @@ main() {
         pyv="$(py_version "$PYBIN")"
         py_floor_ok "$pyv" || bad "--python $PYBIN is not a CPython $PYTHON_VERSION interpreter at $PYTHON_FLOOR or newer (found: ${pyv:-nothing that runs}); restore needs its tarfile fixes."
     fi
+    local installed="" reached=1
+    if [ -L "$OPT/current" ]; then installed="$(readlink -- "$OPT/current")"; installed="${installed#venv-}"; fi
     if [ "$OFFLINE" = 1 ]; then
         [ -n "$UV_ARCHIVE" ] || [ -x "$OPT/bin/uv" ] || bad "--offline needs --uv <the pinned uv archive> (or an earlier install of it)."
         [ -n "$PYBIN" ] || compgen -G "$OPT/python/cpython-${PYTHON_VERSION}*" >/dev/null \
             || bad "--offline needs --python <path to CPython $PYTHON_FLOOR or newer> (no earlier managed Python was found)."
     elif [ -z "$WHEEL" ]; then
-        if [ -z "$VERSION" ]; then
-            VERSION="$(curl -fsSL --max-time 30 https://pypi.org/pypi/stackhull/json 2>/dev/null | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*: *"\(.*\)"/\1/' || true)"
+        if [ -z "$VERSION" ] && [[ "$installed" =~ ^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+]*$ ]]; then
+            VERSION="$installed" # no version was asked for: repair what is there, never upgrade
+            echo "StackHull $installed is installed; checking and repairing that version. To upgrade, run: hull self-update"
+        elif [ -z "$VERSION" ]; then
+            local answer
+            answer="$(curl -fsSL --max-time 30 https://pypi.org/pypi/stackhull/json 2>/dev/null)" || reached=0
+            VERSION="$(printf '%s' "$answer" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*: *"\(.*\)"/\1/' || true)"
         fi
-        if [ -z "$VERSION" ] || ! ver_ge "$VERSION" "$MIN_VERSION"; then
+        if [ "$reached" = 0 ]; then
+            bad "could not read the newest release from pypi.org: check this host's network and DNS, then run this again."
+        elif [ -z "$VERSION" ] || ! ver_ge "$VERSION" "$MIN_VERSION"; then
             bad "no redesign release is published yet (PyPI has ${VERSION:-none}; the minimum is $MIN_VERSION); pass --wheel."
         fi
     fi
@@ -195,8 +204,6 @@ main() {
     fi
 
     # Another version is installed: self-update owns the swap, the rollback and the downgrade rule.
-    local installed=""
-    if [ -L "$OPT/current" ]; then installed="$(readlink -- "$OPT/current")"; installed="${installed#venv-}"; fi
     if [ -n "$installed" ] && [ "$installed" != "$VERSION" ]; then
         echo "Version $installed is installed; handing over to hull self-update."
         local args=(--yes)
