@@ -62,8 +62,6 @@ Or `tools/real-docker-tests.sh`: on Linux it runs in place, from Windows Git Bas
 arguments go to pytest). It passes `-rs`, lists any `hullrd-` leftovers, and exits non-zero when pytest failed, when
 no test passed at all, or when anything was left behind.
 
-`test_core_with_more_ports_than_one_multiport_rule` skips when the daemon reports more published ports than one multiport rule can carry (`port_filter.MULTIPORT_MAX`).
-
 Every object the suite creates is prefixed `hullrd-`, labelled `io.hullrd.test=1`, and lives on the
 `10.220.0.0/16` / `fd00:220::/48` pool, outside this app's own subnets; the session preflight refuses to start
 while any `hullrd-` object is left over and asserts none is left at the end. It never touches another network, container or volume on the daemon. The VPN

@@ -99,27 +99,28 @@ def _reapply_over_real_docker(lab: Lab, monkeypatch, home: Net, others: list[Net
     the real daemon.
 
     Only reapply's ledger and link lookups are stubbed (the stored stack rows, the app's home net, the providers'
-    nets in ``desired``, the timed grants (none), the record and the ``cs-<id>`` container name -> ``hullrd-app``); the
-    inspect / connect / disconnect decisions and the alias reapply chooses (``m.id`` for ``main``) run unchanged
-    through the real ``docker.controller.Docker``.
+    nets in ``desired`` and the container name -> ``hullrd-app``). Everything else reads an empty, migrated database
+    (no record, no timed grant, no migration running); the inspect / connect / disconnect decisions and the alias
+    reapply chooses (``m.id`` for ``main``) run unchanged through the real ``docker.controller.Docker``.
     """
     from stackhull.apps import linknet, stacknet
+    from stackhull.core.db import Database
     from stackhull.docker.controller import Docker
-    from stackhull.lifecycle import net_grants, records, stack_net
+    from stackhull.lifecycle import stack_net
 
     monkeypatch.setattr(stack_net, "container_name", lambda app_id, key: "hullrd-app")
     monkeypatch.setattr(stack_net, "rows", lambda conn: [{"network": n.name} for n in (home, *others)])
     monkeypatch.setattr(stack_net, "_home", lambda rt, m: home.name)
     monkeypatch.setattr(stack_net, "_core", lambda rt: "hullrd-core-absent")
-    monkeypatch.setattr(stack_net, "_desired", lambda rt, m: set(desired))
+    monkeypatch.setattr(stack_net, "_provider_nets", lambda rt, m: set(desired))
     monkeypatch.setattr(stacknet, "stack_of", lambda m: "lab")
-    monkeypatch.setattr(records, "get_app", lambda db, app_id: None)
-    monkeypatch.setattr(net_grants, "active_networks", lambda db, tool, now=None: set())  # no timed grants here
     monkeypatch.setattr(linknet, "on_cs", lambda m, key, exposure: True)
-    monkeypatch.setattr(linknet, "declared", lambda m: ())
-    rt = SimpleNamespace(docker=Docker(), db=SimpleNamespace(connection=lambda: None),
-                       paths=StatePaths(lab.tmp))  # the lock files, in the lab's own folder
-    m = SimpleNamespace(id="app", all_containers={"main": SimpleNamespace(network_mode=None)})
+    paths = StatePaths(lab.tmp)  # the database and the lock files, in the lab's own folder
+    db = Database(paths.db)
+    db.migrate()
+    rt = SimpleNamespace(docker=Docker(), db=db, paths=paths)
+    main = SimpleNamespace(network_mode=None, extra_hosts=(), link_networks=())
+    m = SimpleNamespace(id="app", all_containers={"main": main})
     return rt, m
 
 
@@ -441,8 +442,6 @@ def test_core_with_more_ports_than_one_multiport_rule(lab):
     while the per-net matrix still holds."""
     from stackhull.render import port_filter as pf
 
-    if not hasattr(pf, "MULTIPORT_MAX"):
-        pytest.skip("needs port_filter.MULTIPORT_MAX: one multiport rule takes at most 15 ports")
     core_only = tuple(range(9100, 9100 + max(16, pf.MULTIPORT_MAX + 1)))
     env = _vpn_env(lab, core_only)
     g = env["gluetun"]
