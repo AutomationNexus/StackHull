@@ -17,9 +17,7 @@ is allowed to reach it, so a dead listener can never pass as a filtered one.
 from __future__ import annotations
 
 import json
-import tempfile
 from contextlib import contextmanager
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -29,9 +27,6 @@ from realdocker.conftest import Ctr, Lab, Net, docker, v4, v6
 from realdocker.lab import gluetun, input_rules, member, put_control, rerun_post_rules, wait_filter
 
 pytestmark = pytest.mark.realdocker
-
-
-_LOCK_PATHS = StatePaths(Path(tempfile.gettempdir()) / "hullrd-locks")
 
 
 @contextmanager
@@ -99,7 +94,7 @@ def _app_stack(lab: Lab, home: Net) -> dict:
     }
 
 
-def _reapply_over_real_docker(monkeypatch, home: Net, others: list[Net], desired: set[str]):
+def _reapply_over_real_docker(lab: Lab, monkeypatch, home: Net, others: list[Net], desired: set[str]):
     """Return ``(rt, m)`` driving the PRODUCTION ``stack_net.reapply`` (and its ``connect``/``disconnect``) against
     the real daemon.
 
@@ -123,7 +118,7 @@ def _reapply_over_real_docker(monkeypatch, home: Net, others: list[Net], desired
     monkeypatch.setattr(linknet, "on_cs", lambda m, key, exposure: True)
     monkeypatch.setattr(linknet, "declared", lambda m: ())
     rt = SimpleNamespace(docker=Docker(), db=SimpleNamespace(connection=lambda: None),
-                       paths=_LOCK_PATHS)  # the lock files, in one fixed scratch dir (no per-call mkdtemp leak)
+                       paths=StatePaths(lab.tmp))  # the lock files, in the lab's own folder
     m = SimpleNamespace(id="app", all_containers={"main": SimpleNamespace(network_mode=None)})
     return rt, m
 
@@ -138,7 +133,7 @@ def test_join_lost_on_recreate_and_reapplied(lab, monkeypatch):
 
     home, dl = lab.net("hullrd-zzz"), lab.net("hullrd-aaa")
     desired = {dl.name}
-    rt, m = _reapply_over_real_docker(monkeypatch, home, [dl], desired)
+    rt, m = _reapply_over_real_docker(lab, monkeypatch, home, [dl], desired)
     doc = _app_stack(lab, home)
     lab.compose("hullrd-app-stack", doc, "up", "-d")
     lab.wait_running("hullrd-app")
@@ -186,7 +181,7 @@ def test_live_join_keeps_the_home_default_route(lab, monkeypatch):
         return _default_gw(lab, "hullrd-app", 4), _default_gw(lab, "hullrd-app", 6)
 
     home, dl = lab.net("hullrd-zzz"), lab.net("hullrd-aaa")
-    rt, m = _reapply_over_real_docker(monkeypatch, home, [dl], {dl.name})
+    rt, m = _reapply_over_real_docker(lab, monkeypatch, home, [dl], {dl.name})
     lab.compose("hullrd-app-stack", _app_stack(lab, home), "up", "-d")
     lab.wait_running("hullrd-app")
     assert routes() == (home.gw4, home.gw6)  # before the join the default route is the home net
@@ -298,7 +293,7 @@ def _vpn_env(lab: Lab, core_only: tuple[int, ...] = ()) -> dict:
     by = {n.name: n for n in wanted}
     assert by[arr.name].ports == {ARR_PORT} and by[dl.name].ports == {DL_PORT}
     assert {ARR_PORT, DL_PORT, *core_only, pf.CONTROL_PORT} == by[core.name].ports  # core: every member port + API
-    assert "CS port filter" in text and " -j RETURN" not in text and "-N " not in text
+    assert "Stackhull port filter" in text and " -j RETURN" not in text and "-N " not in text
     assert "ip6tables" not in pf.render(pf.without_v6(wanted))  # an IPv4-only tunnel: no v6 lines
     g = gluetun(lab, "hullrd-gluetun", [core, arr, dl], text)
     wait_filter(g.name, text)
