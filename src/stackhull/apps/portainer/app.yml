@@ -5,7 +5,7 @@ manifest_version: 1
 containers:
   main:
     image: docker.io/portainer/portainer-ce
-    tag: 2.45.4-alpine
+    tag: 2.45.6-alpine
     update:
       ceiling: "2.45"
       scheme: semver

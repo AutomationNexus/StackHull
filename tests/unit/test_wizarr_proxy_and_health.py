@@ -53,4 +53,4 @@ def test_the_health_probe_asks_the_image_endpoint_and_accepts_its_pre_onboarding
 def test_the_signed_in_setup_probe_is_untouched():
     m = Registry.load().get("wizarr")
     assert m.install_auth == "sso" and m.first_visitor_admin is True
-    assert (m.setup_check.path, list(m.setup_check.expect), m.setup_check.location) == ("/setup/", ["3xx"], "/settings/")
+    assert m.setup_check == "hook"

@@ -22,7 +22,7 @@ services:
       io.stackhull.render-hash: sha256:7ceed632b6d4eecc845bd748a0fe9288bb3b5cf479b41ef4cb068298ea12742c
       io.stackhull.rev: '1'
       io.stackhull.service: portainer
-      io.stackhull.tag: 2.45.4-alpine
+      io.stackhull.tag: 2.45.6-alpine
     logging:
       driver: json-file
       options:

@@ -170,7 +170,7 @@ No tunable settings.
 
 ## Code-Server (`code-server`)
 
-Reviewed image: `4.149.0-ls381`.
+Reviewed image: `4.149.1-ls382`.
 
 No tunable settings.
 
@@ -385,7 +385,7 @@ Set by StackHull, not tunable:
 
 ## Portainer (`portainer`)
 
-Reviewed image: `2.45.4-alpine`.
+Reviewed image: `2.45.6-alpine`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|
@@ -579,7 +579,7 @@ No tunable settings.
 
 ## Traefik (`traefik`)
 
-Reviewed image: `v3.7.19`.
+Reviewed image: `v3.7.23`.
 
 No tunable settings.
 
@@ -656,7 +656,7 @@ No tunable settings.
 
 ## Wizarr (`wizarr`)
 
-Reviewed image: `v2026.12.0`.
+Reviewed image: `v2026.12.2`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|

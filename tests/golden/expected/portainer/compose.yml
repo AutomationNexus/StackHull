@@ -17,10 +17,10 @@ services:
       io.stackhull.app: portainer
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:f73892e950aec7e60cca08f84df2f4aa60a24bf309ecae02d300214465317423
+      io.stackhull.render-hash: sha256:dd89433ce736184760712f11f22ad651dd38dd751b2e9365896e01da4e8f428f
       io.stackhull.rev: '1'
       io.stackhull.service: portainer
-      io.stackhull.tag: 2.45.4-alpine
+      io.stackhull.tag: 2.45.6-alpine
     logging:
       driver: json-file
       options:
