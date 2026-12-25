@@ -57,6 +57,45 @@ test('a signed-in visitor gets the shell with the nav, and can log out', async (
   expect(sent(f, 'POST /api/auth/logout')?.headers['X-CSRF-Token']).toBe('tok')
 })
 
+// The server ends the session, so only its answer can say that it is gone.
+test.each([
+  ['the server fails', () => res({ code: 'internal', message: 'boom' }, 500)],
+  ['the server can not be reached', () => { throw new TypeError('Failed to fetch') }],
+])('a log-out that fails keeps the visitor signed in and says so when %s', async (_name, reply) => {
+  document.cookie = 'hull_csrf=tok'
+  let answer: () => ReturnType<typeof res> = reply
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    'POST /api/auth/logout': () => answer(),
+    ...dashboard,
+  })
+  mount('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Account: admin' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByText(/^Logging out failed: you may still be signed in\. Try again\./)).toHaveAttribute('role', 'alert')
+  expect(screen.getByRole('navigation', { name: 'StackHull main' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull()
+
+  answer = () => res(undefined, 204)
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+})
+
+test('a log-out without a session left (401) leads to login like any other', async () => {
+  document.cookie = 'hull_csrf=tok'
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    'POST /api/auth/logout': res({ code: 'unauthorized', message: 'no' }, 401),
+    ...dashboard,
+  })
+  mount('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Account: admin' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+})
+
 test('without a session the visitor lands on login with next', async () => {
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
