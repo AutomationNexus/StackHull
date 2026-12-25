@@ -43,4 +43,4 @@ def test_adopted_network_is_unchanged_and_the_probe_runs_on_it(libc, state_dir):
         assert run.output is not None and run.output["libc"] == libc
         assert classify(run, adopted.v6_mode).id == f"ipv6.probe.{libc}"
     finally:
-        docker.network_remove(name)
+        docker._sdk().networks.get(name).remove()  # network_remove refuses a network that is not StackHull's

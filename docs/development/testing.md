@@ -34,6 +34,14 @@ everything locally on Linux, as root and with a daemon:
 CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 PYTHONPATH=./src python -m pytest tests/integration -q --no-cov
 ```
 
+## The self-update drill (`tests/drill/`)
+
+The drill installs StackHull on a real host with systemd, updates it to a second wheel of the same tree and stops the
+update at each step, by a kill and by an imitated server restart. It also walks through the way back by hand for a new
+version that never starts. It runs only with `HULL_UPDATE_DRILL=1`, as root, on a **throw-away** Linux machine: it
+leaves an install behind and refuses a host that already has one. The weekly `Docker tests` workflow runs it in its own
+job; everywhere else it skips.
+
 ## Real-Docker network tests (`tests/realdocker/`)
 
 The network guarantees of the per-stack segmentation (Docker network isolation, live joins and their loss on
@@ -61,8 +69,6 @@ Or `tools/real-docker-tests.sh`: on Linux it runs in place, from Windows Git Bas
 `HULLRD_PYTHON` to a Linux Python with the project's dev dependencies, default `~/hullrd-venv/bin/python`; extra
 arguments go to pytest). It passes `-rs`, lists any `hullrd-` leftovers, and exits non-zero when pytest failed, when
 no test passed at all, or when anything was left behind.
-
-`test_core_with_more_ports_than_one_multiport_rule` skips when the daemon reports more published ports than one multiport rule can carry (`port_filter.MULTIPORT_MAX`).
 
 Every object the suite creates is prefixed `hullrd-`, labelled `io.hullrd.test=1`, and lives on the
 `10.220.0.0/16` / `fd00:220::/48` pool, outside this app's own subnets; the session preflight refuses to start
