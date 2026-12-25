@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import io
+import os
 import secrets
 import tarfile
 import threading
@@ -25,6 +25,7 @@ from stackhull.lifecycle import records
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
+EXPORT_BLOCK = 1 << 20  # bytes read and sent at a time
 
 
 class BackupOut(BaseModel):
@@ -317,40 +318,33 @@ def _export_names(setdir: Path, idx: dict[str, Any]) -> list[str]:
     return names
 
 
-class _Chunks(io.RawIOBase):
-    """A writable that collects what ``tarfile`` writes between yields to the client."""
-
-    def __init__(self) -> None:
-        self._parts: list[bytes] = []
-
-    def writable(self) -> bool:
-        return True
-
-    def write(self, b: bytes) -> int:  # type: ignore[override]
-        self._parts.append(bytes(b))
-        return len(b)
-
-    def take(self) -> bytes:
-        out = b"".join(self._parts)
-        self._parts.clear()
-        return out
-
-
 def _export_stream(setdir: Path, names: list[str]) -> Iterator[bytes]:
-    """Yield the set as one uncompressed tar: its archives are already compressed, so nothing is re-wrapped."""
-    sink = _Chunks()
-    with tarfile.open(fileobj=sink, mode="w|") as tf:
-        for name in names:
-            path = setdir / name
-            info = tf.gettarinfo(str(path), arcname=name)
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            with open(path, "rb") as f:  # noqa: SIM115 - closed by the with
-                tf.addfile(info, f)
-            if chunk := sink.take():
-                yield chunk
-    if chunk := sink.take():
-        yield chunk
+    """Yield the set as one uncompressed tar: its archives are already compressed, so nothing is re-wrapped.
+
+    No piece is larger than ``EXPORT_BLOCK``, however large an archive is. A file that ends early breaks the
+    download off: a tar that looks whole must not hold less than its index says.
+    """
+    sent = 0
+    for name in names:
+        with open(setdir / name, "rb") as f:
+            st = os.fstat(f.fileno())
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime, info.mode = st.st_size, st.st_mtime, st.st_mode
+            head = info.tobuf(tarfile.PAX_FORMAT)
+            yield head
+            left = info.size
+            while left:
+                block = f.read(min(EXPORT_BLOCK, left))
+                if not block:
+                    raise OSError(f"{name} ended early while it was exported")
+                left -= len(block)
+                yield block
+        pad = -info.size % tarfile.BLOCKSIZE
+        if pad:
+            yield bytes(pad)
+        sent += len(head) + info.size + pad
+    end = 2 * tarfile.BLOCKSIZE
+    yield bytes(end + -(sent + end) % tarfile.RECORDSIZE)
 
 
 @router.get("/backups/{set_id}/export", dependencies=[Depends(require_recent_reauth)],
