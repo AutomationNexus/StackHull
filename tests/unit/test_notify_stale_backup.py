@@ -125,6 +125,13 @@ def test_no_schedule_or_no_set_yet_sends_nothing(w):
     assert w.hours(60) == 0 and w.tries == []
 
 
+def test_sets_that_never_finish_send_one_message(w):
+    w.set("incomplete")
+    assert w.hours(48) == 0
+    w.set("incomplete")
+    assert w.hours(24 * 5) == 1
+
+
 def test_a_message_that_failed_for_good_arrives_after_the_channel_is_repaired(w):
     w.down.add("n1")
     w.set("ok")

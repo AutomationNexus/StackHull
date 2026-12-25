@@ -411,12 +411,17 @@ A set is marked `partial`, and a notification is sent, when:
 - a database had to be left out;
 - any other file is missing from the copy although the app was stopped.
 
-When the newest set failed, or no set has completed for 48 hours (also when none was started), the panel
+When the newest set failed, or no set has completed for 48 hours (also when no new one was started), the panel
 shows "Backups need attention" and one `backup_stale` notification is sent. The next one comes only after
 a good set and a new problem. It counts as sent once one channel has delivered it: when every channel failed,
 it is sent again a day later, at most 14 times. When no channel has the event, it is sent within about an hour
 after you give the event to one. A notification channel that existed before this event was added has to be
 given the event under Settings, Notifications.
+
+This looks at sets of the whole host, not at a copy of one app, and only while a backup schedule is set. As long
+as no set has ever completed, the 48 hours count from the oldest attempt that the Backups page still lists. A host
+that has never started a set gets neither the item nor the notification, so run the first backup yourself
+(`hull backup run`) and check that it completes.
 
 A symlinked app config root is never followed: that app's archive fails with an `ArchiveError`.
 
