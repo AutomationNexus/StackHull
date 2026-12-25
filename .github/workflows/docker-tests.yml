@@ -46,6 +46,16 @@ jobs:
           docker version
           docker compose version
           sudo iptables --version
+      # The runner has no GPU; the kernel's virtual one gives the GPU test a render node to open.
+      - name: virtual render node
+        run: |
+          if ! sudo modprobe vgem; then
+            sudo apt-get update -q
+            sudo apt-get install -yq "linux-modules-extra-$(uname -r)"
+            sudo modprobe vgem
+          fi
+          sudo udevadm settle
+          ls -l /dev/dri
       - name: tests
         shell: bash
         run: |
