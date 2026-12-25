@@ -265,6 +265,7 @@ def test_the_hand_steps_bring_the_old_version_back(host):
     time.sleep(15)
     assert running() is None and os.readlink(OPT / "current") == f"venv-{host.new}"
     ts = last()[0]
+    # docs/troubleshooting.md, "StackHull does not start after an update", has the same commands: change both together
     steps = f"""
         set -eu
         systemctl stop stackhull

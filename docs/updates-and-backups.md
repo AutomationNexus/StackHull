@@ -262,6 +262,11 @@ Or from the panel (Updates; asks for re-auth). An update installs exactly the ve
 4. It waits for the panel to report the new version. On failure it switches back, **restores the
    database backup**, restarts and removes the failed venv.
 
+When the finisher is killed, systemd starts it again and it goes on where it stopped. After a server restart it is
+gone; StackHull then closes the record by the version that runs, with the reason `interrupted`: `ok` when it is the new
+one, `failed` when it is the old one. What to do in each case, and the way back by hand when the new version does not
+start, is in [troubleshooting](troubleshooting.md#a-stackhull-update-was-cut-off).
+
 Two venvs are kept. A target that is not newer than the running version is refused, and a
 self-update is refused while a migration is running.
 
@@ -346,6 +351,10 @@ step back**: to the version the last successful update replaced, whose venv is k
   `failed` with the reason and nothing is touched.
 - The old version must come up healthy. If it does not, the newer version and its live database come back.
   If putting them back fails, the service is started all the same and the error is recorded.
+- An update that ended `ok` with the reason `interrupted` can be rolled back too. It is refused only when its database
+  copy is damaged; restore a [backup](#restore-the-manager) made before the update instead.
+- A rollback that a server restart cut off before its switch ends `failed`, reason `interrupted`, and the newer version
+  runs. Start the rollback again.
 - It is recorded as `system.self_rollback`.
 
 The last three `hull.db` backups under `selfupdate/` are kept, plus the one a rollback needs.
