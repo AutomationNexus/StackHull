@@ -55,6 +55,7 @@ apps:
       RUSTDESK_PATH: where the app's files live under the config mount
       SERVER_BACKEND: the protocol mode StackHull provisions around
       TCP_UDP_SERVICE_PORT: the TCP/UDP service port clients and the forwarders use
+      TRUST_PROXY: the edge is the only proxy allowed to set the client address
       WEB_CONSOLE_PORT: the WebConsole port the edge route and probes expect
       WS_HBBR_HOST: the WebSocket bind the nginx bridge expects
       WS_HBBR_PORT: the WebSocket host port the nginx bridge expects
