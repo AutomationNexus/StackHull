@@ -87,6 +87,51 @@ def test_collisions_and_duplicates_are_refused():
     bad(with_settings(SETTING, settings_extra_env={"enabled": True, "container": "ghost"}), "unknown container")
 
 
+def declared(*secrets, **extra):
+    return with_settings(SETTING, settings_extra_env={"enabled": True, "secrets": list(secrets), **extra})
+
+
+KEY = {"env": "TRAKT_CLIENT_SECRET", "label": "Trakt client secret", "help": "From your Trakt API app."}
+
+
+def test_a_pack_declares_which_extra_variables_are_secret():
+    m = parse_manifest(yaml.safe_dump(declared(KEY, {"env": "TMDB_KEY", "label": "TMDB key"})), "demo/app.yml")
+    spec = m.settings_extra_env
+    assert [(x.env, x.label, x.help) for x in spec.secrets] == [
+        ("TRAKT_CLIENT_SECRET", "Trakt client secret", "From your Trakt API app."), ("TMDB_KEY", "TMDB key", None)]
+    assert spec.declares("TMDB_KEY") and not spec.declares("LOG_LEVEL")
+    assert parse_manifest(yaml.safe_dump(with_settings(SETTING)), "demo/app.yml").settings_extra_env.secrets == ()
+
+
+@pytest.mark.parametrize(("entries", "msg"), [
+    ([KEY, KEY], "TRAKT_CLIENT_SECRET is listed twice"),
+    ([{**KEY, "env": "LOG_LEVEL"}], "LOG_LEVEL is already set by"),  # a setting has it
+    ([{**KEY, "env": "TZ"}], "TZ is managed by StackHull"),
+    ([{**KEY, "env": "HTTPS_PROXY"}], "HTTPS_PROXY is managed by StackHull"),
+    ([{**KEY, "env": "COMPOSE_X"}], "not allowed"),
+    ([{**KEY, "env": "not-a-name"}], "invalid environment variable name"),
+    ([{**KEY, "env": "Lower_Case"}], "invalid environment variable name"),
+    ([{**KEY, "env": "N" * 125}], "is too long"),
+    ([{"env": "TMDB_KEY"}], "label"),
+    ([{**KEY, "label": ""}], "label"),
+    ([{**KEY, "help": "two\nlines"}], "printable"),
+    ([{**KEY, "value": "x"}], "value"),  # a pack never ships the value
+    ([{"env": f"K{i}", "label": "k"} for i in range(51)], "at most 50"),
+])
+def test_declared_secret_rules(entries, msg):
+    bad(declared(*entries), msg)
+
+
+def test_a_declared_secret_may_not_take_a_name_the_pack_sets_itself():
+    d = declared({**KEY, "env": "API_KEY"})
+    bad({**d, "secrets": [{"name": "key", "kind": "api_key", "harvest": "none", "env": "API_KEY"}]}, "API_KEY is already set by")
+    bad({**d, "secrets": [{"name": "extra_env_api_key", "kind": "api_key", "harvest": "none"}]}, "one of the app's secrets")
+    main = d["containers"]["main"]
+    fixed = {**main, "env": {**main.get("env", {}), "API_KEY": "x"}}
+    bad({**d, "containers": {**d["containers"], "main": fixed}}, "API_KEY is already set by")
+    bad(declared(KEY, enabled=False), "needs settings_extra_env.enabled: true")
+
+
 # -- options, API ---------------------------------------------------------------------------
 
 

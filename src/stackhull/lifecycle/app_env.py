@@ -7,25 +7,14 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from typing import Any
 
-from stackhull.apps.manifest import GENERATED_ENV, AppManifest, SettingSpec
-from stackhull.core import naming
+from stackhull.apps.manifest import EXTRA_ENV_MAX as MAX_ENTRIES
+from stackhull.apps.manifest import EXTRA_ENV_RE, SECRET_NAME_MAX, AppManifest, SettingSpec, owned_env
 from stackhull.render.compose import extra_secret_name as secret_name
 
-MAX_ENTRIES = 50
 MAX_VALUE = 4096
-_NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]{0,127}")
-_OWNED = frozenset({
-    "PATH", "HOME", "TZ", *GENERATED_ENV,  # StackHull sets these (TZ from the general settings)
-    "NODE_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "BASH_ENV", "ENV", "PERL5OPT", "RUBYOPT",  # code injection
-    "GCONV_PATH", "HOSTALIASES", "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES",
-    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"})  # fmt: skip
-_OWNED_PREFIX = ("LD_", "DOCKER_", "COMPOSE_", naming.ENV_PREFIX, "PYTHON", "SSL_CERT_")
-_OWNED_SUFFIX = ("_PROXY",)
-SECRET_NAME_MAX = 128  # the SecretStore's cap on a name
 Bad = Callable[[str, str], None]
 
 
@@ -57,9 +46,9 @@ def check_settings(m: AppManifest, value: Any, bad: Bad) -> None:
 
 def name_problem(m: AppManifest, name: str) -> str | None:
     """Return why ``name`` may not be an extra variable, or ``None``."""
-    if not _NAME_RE.fullmatch(name):
+    if not EXTRA_ENV_RE.fullmatch(name):
         return "must be an environment variable name (capital letters, digits, underscore)"
-    if name in _OWNED or name.startswith(_OWNED_PREFIX) or name.endswith(_OWNED_SUFFIX):
+    if owned_env(name):
         return f"{name} is managed by StackHull"
     c = m.all_containers[m.settings_extra_env.container]
     taken = {*c.env, *(s.env for s in m.secrets if s.env and m.settings_extra_env.container in s.containers),
