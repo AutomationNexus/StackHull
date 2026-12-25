@@ -628,7 +628,10 @@ def run_backup(rt: Any, apps: list[str] | None = None, *, pinned: bool = False,
             "SELECT id, params_json FROM jobs WHERE kind = ? AND status IN ('queued','running') ORDER BY id LIMIT 1",
             (KIND,)).fetchone()  # fmt: skip
     if row is None:  # it ended in between
-        return rt.runner.submit(KIND, params, actor=actor)
+        try:
+            return rt.runner.submit(KIND, params, actor=actor)
+        except JobConflict:  # and the next one is there already
+            raise BackupBusy("Another backup has just started. Wait until it is done, then start this one again.") from None
     if _wanted(json.loads(row["params_json"])) != _wanted(redact_leaves(params)):  # the stored copy is redacted
         raise BackupBusy(f"Another backup is running (job {row['id']}). Wait until it is done, then start this one again.")
     return int(row["id"])

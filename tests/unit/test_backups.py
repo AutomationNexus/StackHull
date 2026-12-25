@@ -1042,6 +1042,16 @@ def test_the_nightly_backup_waits_for_another_one_instead_of_being_lost(world):
         s.stop()
 
 
+def test_a_backup_that_loses_the_place_twice_is_busy_and_tried_again(world, monkeypatch):
+    def taken(*a, **k):
+        raise run.JobConflict("backup.run is queued or running")  # and gone again when it is looked up
+
+    monkeypatch.setattr(world.rt.runner, "submit", taken)
+    with pytest.raises(run.BackupBusy, match="Another backup has just started") as err:
+        run.run_backup(world.rt, actor="scheduler")
+    assert err.value.retry_in == 300.0
+
+
 def test_a_pinned_run_is_marked_and_classed_pinned(world):
     rec = go(world.rt, pinned=True)
     assert rec.status == "succeeded"
