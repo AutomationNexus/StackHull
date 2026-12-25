@@ -133,6 +133,7 @@ is requested, so a missing record never costs an order at Let's Encrypt.
   that: the DNS run that creates the record queues it. StackHull reads its own list of the zone for this and does
   not ask a DNS server early, because that server would remember "no such name" for some minutes. When no record
   will come (the address of the name is not proven), the certificate is still tried once after the DNS run.
+  A wildcard record that someone else adds does not release a waiting certificate at once; the daily check does.
 - With `dns.mode = review`, the certificate is tried at once, as before, and again when you approve the new
   record.
 - When the preflight still finds no address, StackHull tries again after about 10 minutes, at most 5 times, and
