@@ -101,7 +101,7 @@ def test_only_lasting_cards_count_and_no_raw_value_is_kept():
     many = Box(cards={"eth0": C1, "eth1": C2, "docker0": C3, "vethab": C3, "br-1": C3}, random=("eth1",))
     assert machine.present(many) == one
     inside = Box(cards={"eth0": C1, "docker0": C3}, devices=False)  # a container's card has no device behind it
-    assert machine.present(inside) == one
+    assert machine.present(inside).cards == one.cards and not machine.present(inside).real
     assert C1 not in one.dump() and ID_A not in one.dump()
 
 
@@ -161,6 +161,25 @@ def test_a_card_can_be_added_and_the_old_one_removed_later(rt):
         go(rt, Zone())
         assert machine.held(rt) is None
         assert mark(rt) == machine.present(rt.host).dump()
+
+
+def test_a_real_card_that_appears_after_a_virtual_one_holds_nothing(rt):
+    rt.host = Box(cards={"ztabcdef": C2})  # the real card was not up yet when the mark was made
+    go(rt, Zone())
+    rt.host = Box(cards={"ztabcdef": C2, "eth0": C1})
+    assert machine.held(rt) is None
+    go(rt, Zone())
+    assert mark(rt) == machine.present(rt.host).dump()  # the real card is the mark from now on
+    rt.host = Box(cards={"eth0": C3})
+    assert machine.held(rt) == machine.WHY["other"]
+
+
+def test_virtual_cards_never_stand_in_for_a_real_one():
+    real, virtual = machine.present(Box()), machine.present(Box(cards={"lxdbr0": C2}))
+    assert machine.compare(real, virtual) == "unsure"  # a copied disk may look like this, so it is held
+    assert machine.compare(virtual, machine.present(Box(ID_B))) == "other"
+    assert machine.compare(virtual, machine.present(Box(None))) == "unsure"
+    assert machine.compare(virtual, machine.present(Box(cards={"lxdbr0": C3}))) == "other"
 
 
 def test_the_hold_ends_by_itself_when_the_machine_is_back(rt):

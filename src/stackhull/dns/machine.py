@@ -8,9 +8,11 @@ still moves its records by itself.
 
 What counts as the same machine: an equal machine id and at least one network card in common, so an added card, a
 new order or a bond (the cards' permanent addresses count) holds nothing. Another machine id, or not one card in
-common, is another machine. Something that could be read before and cannot be read now is ``unsure``: held for as
-long as it lasts. A card whose address is made up at every boot is left out; without any other card the machine id
-decides alone. No mark yet (a new install, or one updated from a version without it) is recorded and not held.
+common, is another machine. A card without a device behind it (the only kind inside a container) counts only while
+there is no real one, and the two kinds are never compared: with the same machine id, a real card that appears later
+takes over, and real cards that are gone are ``unsure``. Something that could be read before and cannot be read now
+is ``unsure`` too: held for as long as it lasts. A card whose address is made up at every boot is left out; without
+any other card the machine id decides alone. No mark yet (a new install, or one updated from a version without it) is recorded and not held.
 """
 
 from __future__ import annotations
@@ -57,17 +59,18 @@ class Machine:
 
     id: str | None = None
     cards: frozenset[str] = frozenset()
+    real: bool = False  # the cards have a device behind them
 
     def dump(self) -> str:
         """Return the stored form."""
-        return json.dumps({"id": self.id, "cards": sorted(self.cards)}, sort_keys=True)
+        return json.dumps({"id": self.id, "cards": sorted(self.cards), "real": self.real}, sort_keys=True)
 
 
 def _hash(kind: str, value: str) -> str:
     return hashlib.sha256(f"stackhull {kind} {value.strip().lower()}".encode()).hexdigest()[:20]
 
 
-def _cards(host: Any) -> frozenset[str]:
+def _cards(host: Any) -> tuple[frozenset[str], bool]:
     real, other = set(), set()
     for row in host.ip_json("link", "show") or []:
         name, addr = str(row.get("ifname") or ""), row.get("permaddr") or row.get("address")
@@ -80,22 +83,22 @@ def _cards(host: Any) -> frozenset[str]:
             real.add(_hash("card", addr))
         elif not name.startswith(VIRTUAL):  # a container's own card has no device behind it
             other.add(_hash("card", addr))
-    return frozenset(real or other)
+    return frozenset(real or other), bool(real)
 
 
 def present(host: Any) -> Machine:
     """Read the machine StackHull runs on; whatever cannot be read is left empty (never raises)."""
-    mid, cards = None, frozenset()
+    mid, cards, real = None, frozenset(), False
     try:
         text = next((t.strip() for f in ID_FILES if (t := host.read_text(f)) and t.strip()), "")
         mid = _hash("id", text) if text and text != "uninitialized" else None
     except Exception:
         log.debug("the machine id could not be read", exc_info=True)
     try:
-        cards = _cards(host)
+        cards, real = _cards(host)
     except Exception:
         log.debug("the network cards could not be read", exc_info=True)
-    return Machine(mid, cards)
+    return Machine(mid, cards, real)
 
 
 def compare(was: Machine, now: Machine) -> str:
@@ -103,7 +106,11 @@ def compare(was: Machine, now: Machine) -> str:
     if was.id and now.id and was.id != now.id:
         return OTHER
     if was.cards and now.cards:
-        return SAME if was.cards & now.cards else OTHER
+        if was.cards & now.cards:
+            return SAME
+        if was.real == now.real:
+            return OTHER
+        return SAME if now.real and was.id and was.id == now.id else UNSURE
     if not was.cards and was.id and was.id == now.id:
         return SAME
     return UNSURE
@@ -115,7 +122,7 @@ def _stored(db: Any) -> Machine | None:
         return None
     try:
         got = json.loads(raw)
-        return Machine(got["id"], frozenset(got["cards"]))
+        return Machine(got["id"], frozenset(got["cards"]), bool(got.get("real", True)))
     except (ValueError, TypeError, KeyError):
         return Machine()  # unreadable: matches nothing, so it is held and not overwritten
 
@@ -141,7 +148,7 @@ def note(rt: Any) -> None:
     if _state(rt) is not None:
         return
     was, now = _stored(rt.db) or Machine(), present(rt.host)
-    new = Machine(now.id or was.id, now.cards or was.cards)
+    new = Machine(now.id or was.id, now.cards or was.cards, now.real if now.cards else was.real)
     if new != was:
         store.set_state(rt.db, MARK, new.dump())
 
