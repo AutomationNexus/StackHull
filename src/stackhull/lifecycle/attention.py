@@ -269,10 +269,16 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
         restoring = _interrupted_updates(ctx)
     except Exception:  # the update item cannot tell: list every row here rather than hide one
         restoring = {}
+    try:  # by job id: the stored params of a rotation have the secret's name masked
+        marked = {m.get("job") for m in _rotation_marks(ctx)}
+    except Exception:  # as above
+        marked = set()
     for r in conn.execute("SELECT id, kind, app_id, params_json, started_at, finished_at FROM jobs"
                           " WHERE status = 'interrupted' AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
         if r["kind"] in _UPDATE_KINDS and r["started_at"] and r["app_id"] in restoring:
             continue  # ``update.interrupted`` reports this app: it says to roll back, not to retry
+        if r["kind"] == "secret.rotate" and r["started_at"] and r["id"] in marked:
+            continue  # ``rotation.interrupted`` reports this one
         groups.setdefault((r["kind"], r["app_id"]), []).append(r)
     out = []
     for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
@@ -418,23 +424,28 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
     return out
 
 
-def _rotation_interrupted(ctx: Ctx) -> list[Item]:
-    """Report each rotation the manager died in, until the credential is rotated again or checked as accepted.
+def _rotation_marks(ctx: Ctx) -> list[dict[str, Any]]:
+    """Return the marks of cut-off rotations that are reported: of an installed app and a secret it still has.
 
     A secret the app's definition no longer names is left out: nobody could rotate it, so it would stay for ever.
     """
     from stackhull.lifecycle import rotate
 
-    installed, out = set(records.installed_apps(ctx.rt.db)), []
+    installed = set(records.installed_apps(ctx.rt.db))
     known = {(m.id, s.name) for m in ctx.rt.registry.all() for s in m.secrets}
-    for mark in rotate.interrupted(ctx.rt):
+    return [m for m in rotate.interrupted(ctx.rt) if m["app"] in installed and (m["app"], m["secret"]) in known]
+
+
+def _rotation_interrupted(ctx: Ctx) -> list[Item]:
+    """Report each rotation the manager died in, until the credential is rotated again or checked as accepted."""
+    out = []
+    for mark in _rotation_marks(ctx):
         app_id, name = mark["app"], mark["secret"]
-        if app_id in installed and (app_id, name) in known:
-            out.append(Item(f"rotation.interrupted:{app_id}:{name}", "rotation.interrupted", "warning",
-                            f"Password rotation of {app_id} was interrupted",
-                            f"The rotation of {name} of {app_id} was interrupted. StackHull and the app may have "
-                            "different passwords now. Rotate it again.",
-                            app_id, mark.get("at"), ("Open app", f"/apps/{app_id}")))  # fmt: skip
+        out.append(Item(f"rotation.interrupted:{app_id}:{name}", "rotation.interrupted", "warning",
+                        f"Password rotation of {app_id} was interrupted",
+                        f"The rotation of {name} of {app_id} was interrupted. StackHull and the app may have "
+                        "different passwords now. Rotate it again.",
+                        app_id, mark.get("at"), ("Open app", f"/apps/{app_id}")))  # fmt: skip
     return out
 
 

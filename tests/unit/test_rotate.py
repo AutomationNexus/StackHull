@@ -1149,3 +1149,32 @@ def test_a_save_that_fails_after_the_app_took_the_value_says_how_to_recover(rt, 
     assert tried[0] not in str(err.value) and tried[0] not in " ".join(ctx.lines)
     assert value(rt) == (tried[0] if kept else old)
     assert len(marks(rt)) == 1
+
+
+def test_a_rotation_cut_off_by_a_restart_is_one_item_and_one_without_a_mark_is_still_reported(
+    rt, hooks, synced, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    from stackhull.core.db import now_iso
+    from stackhull.lifecycle import attention
+
+    def items():
+        ctx = attention.Ctx(rt, datetime.now(UTC))
+        return sorted(i.id for i in (*attention._jobs_interrupted(ctx), *attention._rotation_interrupted(ctx)))
+
+    def row(job_id, started):
+        with rt.db.transaction() as conn:
+            conn.execute("INSERT INTO jobs(id, kind, app_id, status, created_at, started_at, finished_at, actor, log_path)"
+                         " VALUES (?, 'secret.rotate', 'web', 'interrupted', ?, ?, ?, 'operator', 'l')",
+                         (job_id, now_iso(), started, now_iso()))  # fmt: skip
+
+    kill_mid_rotation(rt, monkeypatch)  # marked with job 4711
+    row(4711, now_iso())
+    assert items() == ["rotation.interrupted:web:pw"]
+    row(4712, now_iso())  # started, but cut off before it touched the app: no mark
+    assert items() == ["jobs.interrupted:secret.rotate:web", "rotation.interrupted:web:pw"]
+    with rt.db.transaction() as conn:
+        conn.execute("DELETE FROM jobs WHERE id = 4712")
+    monkeypatch.setattr("stackhull.lifecycle.records.installed_apps", lambda db: [])
+    assert items() == ["jobs.interrupted:secret.rotate:web"]  # its mark is not shown, so the job is
