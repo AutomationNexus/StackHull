@@ -62,8 +62,8 @@ On Windows, use `python -I -X utf8` for helper scripts (`-I` ignores `PYTHONIOEN
 
 Work on a feature branch from `dev`, open a PR against `dev`, and let CI (`.github/workflows/ci.yml`)
 run; `CONTRIBUTING.md` says who merges it. `dev` reaches `main` only through the Promote dev to main
-workflow, and the `main guard` job refuses any other pull request to `main`. Never push directly to
-`dev` or `main`.
+workflow, and the `main guard` check fails on any other pull request to `main`. Never push directly
+to `dev` or `main`.
 
 A release is a signed-off `vX.Y.Z` tag on `main` with `pyproject.toml`'s `version` set to the same
 `X.Y.Z` in the commit being tagged. The tag triggers `.github/workflows/release.yml`, which refuses

@@ -53,8 +53,9 @@ floating tag where the pin policy requires an exact version is a finding.
 
 Step 3's rule that workflow logic comes from the shared workflows does not apply to this
 repo's own `ci.yml` and `release.yml`, nor to its other self-contained workflows
-(`codeql.yml`, `dependency-review.yml`, `docs.yml`, `lock-audit.yml`,
-`release-testpypi.yml`). For those, check instead:
+(`codeql.yml`, `dependency-review.yml`, `docker-tests.yml`, `docs.yml`,
+`keep-prs-current.yml`, `lock-audit.yml`, `main-guard.yml`, `release-testpypi.yml`). For
+those, check instead:
 
 - **Pinned actions**: every third-party action is pinned to a full commit SHA with its
   version in a comment; a downloaded tool is checked against a checksum.

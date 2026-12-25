@@ -1,0 +1,49 @@
+name: Main guard
+
+# main takes the promote's branch or dev, and never a file that belongs on dev only.
+# This is not a job of ci.yml, because an open pull request that is moved from dev to main fires
+# only `edited`, and there every change of a title would run the whole suite again.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  main-guard:
+    name: main guard
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: check the source branch and the files
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          failed=0
+          case "$HEAD_REPO:$HEAD_REF" in
+            "$GITHUB_REPOSITORY:dev" | "$GITHUB_REPOSITORY:sync/publish-main-"*) ;;
+            *)
+              echo "::error::The source branch must be dev or sync/publish-main-* of this repository. Open the pull request against dev."
+              failed=1
+              ;;
+          esac
+          patterns="$(grep -vE '^[[:space:]]*(#|$)' .github/dev-only-paths | tr -d '\r')"
+          if [ -z "$patterns" ]; then
+            echo "::error::.github/dev-only-paths is missing or holds no pattern."
+            exit 1
+          fi
+          status=0
+          found="$(git ls-files -z | tr '\0' '\n' | grep -iE -e "$patterns")" || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::These files belong on dev only (.github/dev-only-paths):"
+            printf '%s\n' "$found" | sed 's/^/  /'
+            failed=1
+          elif [ "$status" -ne 1 ]; then
+            echo "::error::A pattern in .github/dev-only-paths is not valid."
+            failed=1
+          fi
+          exit "$failed"

@@ -1,4 +1,4 @@
-"""The ``main guard`` job of ci.yml: what a pull request to ``main`` may hold and where it may come from."""
+"""The ``main guard`` workflow: what a pull request to ``main`` may hold and where it may come from."""
 
 from __future__ import annotations
 
@@ -16,13 +16,12 @@ MANIFEST = ".github/dev-only-paths"
 BASH = shutil.which("bash")
 
 
-def _job() -> dict:
-    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
-    return workflow["jobs"]["main-guard"]
+def _workflow() -> dict:
+    return yaml.safe_load((ROOT / ".github" / "workflows" / "main-guard.yml").read_text(encoding="utf-8"))
 
 
 def _step() -> dict:
-    steps = [step for step in _job()["steps"] if "run" in step]
+    steps = [step for step in _workflow()["jobs"]["main-guard"]["steps"] if "run" in step]
     assert len(steps) == 1
     return steps[0]
 
@@ -50,8 +49,12 @@ def _guard(tmp_path: Path, *paths: str, ref: str = "dev", repo: str = REPO, mani
 needs_bash = pytest.mark.skipif(BASH is None, reason="no bash on this host")
 
 
-def test_the_guard_runs_for_pull_requests_to_main_only() -> None:
-    assert _job()["if"] == "github.event_name == 'pull_request' && github.base_ref == 'main'"
+def test_the_guard_runs_for_every_pull_request_to_main_and_for_one_that_is_moved_there() -> None:
+    """``edited`` is the only event of a pull request whose base changes; a skipped job would count as passed."""
+    workflow = _workflow()
+    types = ["opened", "synchronize", "reopened", "edited"]
+    assert workflow[True] == {"pull_request": {"branches": ["main"], "types": types}}  # YAML reads `on` as True
+    assert "if" not in workflow["jobs"]["main-guard"]
 
 
 def test_the_branch_name_reaches_the_script_through_the_environment() -> None:

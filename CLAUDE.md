@@ -40,8 +40,8 @@ Report a security problem as `SECURITY.md` says, never in a public issue or pull
    `main`, which starts `release.yml`. The steps are in `CONTRIBUTING.md`, "Releases".
 
 `main` takes pull requests only from `dev` or the promote's `sync/publish-main-*` branch, and none
-that holds a dev-only path; the `main guard` job in `ci.yml` checks both. Commits carry a GitHub
-noreply address.
+that holds a dev-only path; the `main guard` job in `main-guard.yml` checks both. Commits carry a
+GitHub noreply address.
 
 ## QA gates
 
