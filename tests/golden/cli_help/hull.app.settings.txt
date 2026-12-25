@@ -8,7 +8,7 @@ options:
   --set KEY=VALUE       set a setting
   --reset KEY           put a setting back to its default
   --env NAME=VALUE      add or change an extra environment variable (NAME=- reads the value from one stdin line)
-  --secret              store the --env values of this call as secrets (write-only)
+  --secret              store the --env values of this call as secrets (write-only); a name the app declares as a secret is always stored as one
   --unset-env NAME      remove an extra variable
   --exposure {internal,lan,domain}
                         move the app to internal, a LAN port or its domain (DNS, certificates, ports and the login follow; the app restarts once)
