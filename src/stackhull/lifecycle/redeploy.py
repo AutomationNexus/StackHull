@@ -36,6 +36,7 @@ from stackhull.lifecycle import (
     sidecar_net,
     stack_net,
     stackfiles,
+    vpn_hold,
     vpn_listeners,
 )
 from stackhull.lifecycle.health import (
@@ -548,6 +549,12 @@ def join_pending(ctx: JobContext, app_id: str, *, timeout: float | None = None) 
     return True
 
 
+def refuse_vpn_held(rt: Any, app_id: str) -> None:
+    """Refuse to start an app that is held because it ran outside its VPN; only a redeploy may (``vpn_hold``)."""
+    if app_id in vpn_hold.held(rt):
+        raise LifecycleError(vpn_hold.why(app_id))
+
+
 def restart_app(ctx: JobContext, app_id: str, *, timeout: float | None = None
                 ) -> dict[str, tuple[str | None, str]]:  # fmt: skip
     """Restart for real, verify ``StartedAt`` moved, then gate; never ``compose up``.
@@ -565,6 +572,7 @@ def restart_app(ctx: JobContext, app_id: str, *, timeout: float | None = None
             if started := ((rt.docker.inspect_container(n) or {}).get("State") or {}).get("StartedAt"):
                 stamps[n] = (None, started)
         return stamps
+    refuse_vpn_held(ctx.runtime, app_id)
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose restart`, and before any step
     ctx.step("restart")
     recreate_if_gone(ctx, app_id)  # a stopped member on a replaced tunnel cannot be restarted
@@ -581,6 +589,7 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
     records.set_desired_state(ctx.runtime.db, app_id, "running")  # intent first: a crash still wants a start
     if join_pending(ctx, app_id, timeout=timeout):  # no tunnel of its own to start in: join the shared one
         return
+    refuse_vpn_held(ctx.runtime, app_id)
     missing, _ = _absent(ctx.runtime, app_id)
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose start` / `compose up`
     ctx.step("start")

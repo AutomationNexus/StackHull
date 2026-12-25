@@ -557,6 +557,12 @@ adguard, betterdesk); the panel shows why.
   network; starting the app recreates it on the VPN. A start never reuses a VPN app's old plain
   container. The doctor fails while a VPN app runs outside a tunnel and warns while a failed join holds
   one stopped (`vpn.applied`); the panel marks the app "VPN not applied".
+- StackHull looks every two minutes for an app that runs outside the tunnel although its VPN is on. It stops
+  such an app, sends one message and shows it under Needs attention. The app stays stopped, and a start or a
+  restart is refused, until you redeploy it: only a redeploy builds the container from the present settings. An
+  app whose VPN you just turned on or off and did not redeploy yet is left alone.
+- When the tunnel is not healthy after a boot, its apps stay stopped and one message names them. They start
+  again by themselves once the tunnel is healthy.
 - One namespace has one set of ports, 127.0.0.1 included. After an app joins, installs or updates on
   the tunnel, StackHull reads the namespace's live listeners; a port that two members hold, or that a
   member lost to another, fails the job (an update is rolled back), and the doctor reports it

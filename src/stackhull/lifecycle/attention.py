@@ -175,12 +175,16 @@ def _app_exited(ctx: Ctx) -> list[Item]:
 
 
 def _vpn_namespace(ctx: Ctx) -> list[Item]:
-    from stackhull.lifecycle import shared_vpn
+    from stackhull.lifecycle import shared_vpn, vpn_hold
 
     if not shared_vpn.deployed(ctx.rt):  # no member: no daemon inspect at all
         return []
     stuck = shared_vpn.stuck_members(ctx.rt) or []
-    return [Item(f"vpn.namespace:{a}", "vpn.namespace", "critical", f"{a} lost the VPN tunnel",
+    held = [Item(f"vpn.outside:{a}", "vpn.namespace", "critical", f"{a} ran outside its VPN",
+                 f"StackHull stopped {a}: it ran outside its VPN although its VPN is on. Redeploy it to start it again "
+                 "inside the VPN.", a, None, ("Open app", f"/apps/{a}"))
+            for a in sorted(vpn_hold.held(ctx.rt))]  # fmt: skip
+    return held + [Item(f"vpn.namespace:{a}", "vpn.namespace", "critical", f"{a} lost the VPN tunnel",
                  f"{a} is not attached to the live VPN tunnel.", a, None, ("Open VPN settings", "/settings/vpn"))
             for a in sorted(stuck)]  # fmt: skip
 
