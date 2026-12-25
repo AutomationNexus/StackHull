@@ -11,8 +11,10 @@ from _forward_helpers import A6, Host, widen
 from test_backups import world  # noqa: F401
 from test_backups_manager_restore import Host as Manager
 
+from stackhull.core import naming
 from stackhull.core.db import Database
 from stackhull.core.jobs import JobRunner
+from stackhull.core.settings import SettingsStore
 from stackhull.dns import doctor, machine, reconcile, restore, store
 
 ID_A, ID_B = "a" * 32, "b" * 32
@@ -262,12 +264,14 @@ def test_doctor_names_the_hold_and_the_way_out_without_an_address(rt):
 # -- the manager restore -------------------------------------------------------------------------------------------
 
 
-def _edit(path, state=None, history=None, old=False):
-    """Set the DNS state and the schema history; ``old``: as a version before the last migration left it."""
+def _edit(path, state=None, history=None, old=False, mode=None):
+    """Set the DNS state, the DNS mode and the schema history; ``old``: as a version before the last migration left it."""
     db = Database(path)
     try:
         if state:
             store.set_states(db, state)
+        if mode:
+            SettingsStore(db).update("dns", {"mode": mode}, actor="operator")
         if history:
             db.connection().execute("UPDATE schema_version SET applied_at=?", (history,))
         if old:
@@ -286,10 +290,10 @@ def restored(world, tmp_path, monkeypatch):  # noqa: F811
     """Restore a set with DNS state ``in_set`` over a live install with ``live``; return the state after it."""
     monkeypatch.setattr(machine, "SystemHostProbe", Box)
 
-    def do(in_set, live, *, same_install, cut=None, old=False, ran=True):
-        _edit(world.rt.db.path, {**(RAN if ran else {}), **in_set}, "2026-01-01T00:00:00Z", old)
+    def do(in_set, live, *, same_install, cut=None, old=False, ran=True, modes=(None, None)):
+        _edit(world.rt.db.path, {**(RAN if ran else {}), **in_set}, "2026-01-01T00:00:00Z", old, modes[0])
         h = Manager(tmp_path, world)
-        _edit(h.db, live, "2026-01-01T00:00:00Z" if same_install else "2026-02-02T00:00:00Z")
+        _edit(h.db, live, "2026-01-01T00:00:00Z" if same_install else "2026-02-02T00:00:00Z", mode=modes[1])
         if cut:
             monkeypatch.setattr(machine, "after_restore", cut)
         code = h.go()
@@ -367,6 +371,77 @@ def test_the_mark_a_set_of_the_same_install_carries_decides_when_the_live_state_
 def test_a_restore_on_a_held_copy_stays_held(restored):
     got = restored({}, {machine.MARK: THERE}, same_install=True)
     assert got.code == 0 and got.mark == THERE and got.why == machine.WHY["other"]
+
+
+@pytest.mark.parametrize(("in_set", "live", "modes", "mark", "why"), [
+    # a hold of the machine stays, whatever the set says
+    ({machine.MARK: HERE}, {machine.MARK: HERE, machine.HOLD: "restored"}, ("auto", "auto"), HERE, "restored"),
+    ({machine.MARK: HERE}, {machine.MARK: THERE}, ("auto", "auto"), THERE, "other"),
+    # a set that names another machine, or this one before its card was replaced, says so itself
+    ({machine.MARK: THERE}, {machine.MARK: HERE}, ("auto", "auto"), THERE, "other"),
+    ({machine.MARK: THERE}, {machine.MARK: HERE}, ("auto", "off"), THERE, "other"),
+    # DNS was off here and the set would switch it on
+    ({}, {machine.MARK: HERE}, ("auto", "off"), None, "restored"),
+    ({}, {machine.MARK: HERE}, ("review", "off"), None, "restored"),
+    # an ordinary restore on the same machine
+    ({machine.MARK: HERE}, {machine.MARK: HERE}, ("auto", "off"), HERE, None),
+    ({}, {machine.MARK: HERE}, ("auto", "auto"), HERE, None),
+    ({}, {machine.MARK: HERE}, ("auto", "review"), HERE, None),
+    ({}, {machine.MARK: HERE}, ("off", "off"), HERE, None),
+    ({}, {machine.MARK: HERE}, ("off", "auto"), HERE, None)])  # fmt: skip
+def test_a_restore_on_the_same_install_weighs_both_marks_and_modes(restored, in_set, live, modes, mark, why):
+    got = restored(in_set, live, same_install=True, modes=modes)
+    assert got.code == 0 and got.mark == mark and got.why == (why and machine.WHY[why])
+    assert ("DNS is on hold" in got.text) is bool(why)
+
+
+def test_a_set_that_never_managed_a_zone_is_not_held_where_dns_was_off(restored):
+    got = restored({}, {machine.MARK: HERE}, same_install=True, ran=False, modes=("auto", "off"))
+    assert got.code == 0 and got.mark == HERE and got.why is None
+
+
+@pytest.fixture
+def judge(tmp_path, monkeypatch):
+    """Settle a set's database against a replaced one, without the rest of the restore; return the hold's reason."""
+    monkeypatch.setattr(machine, "SystemHostProbe", Box)
+    old = tmp_path / ".pre-restore-20260601T100000Z"
+    old.mkdir()
+    paths = tmp_path / naming.DB_FILE, old / naming.DB_FILE
+
+    def do(in_set, live, modes, spoil=None, times=1):
+        for path, state, mode in zip(paths, (in_set, live), modes, strict=True):
+            db = Database(path)
+            db.migrate()
+            db.close()
+            _edit(path, state, "2026-01-01T00:00:00Z", mode=mode)
+        if spoil is not None:
+            db = Database(paths[spoil])
+            db.connection().execute("UPDATE settings SET value_json='{\"mode\": 7}' WHERE key='dns'")
+            db.close()
+        for _ in range(times):
+            machine.after_restore(paths[0], old)
+        db = Database(paths[0])
+        try:
+            return machine.held(SimpleNamespace(db=db, host=Box()))
+        finally:
+            db.close()
+
+    return do
+
+
+@pytest.mark.parametrize("spoil", [0, 1], ids=["set", "replaced"])
+@pytest.mark.parametrize("ran", [True, False])
+def test_a_mode_that_cannot_be_read_holds_only_a_set_that_managed_a_zone(judge, spoil, ran):
+    got = judge(RAN if ran else {}, {machine.MARK: HERE}, ("auto", "auto"), spoil)
+    assert got == (machine.WHY["restored"] if ran else None)
+
+
+@pytest.mark.parametrize(("in_set", "modes", "why"), [
+    ({}, ("auto", "off"), "restored"), ({machine.MARK: THERE}, ("auto", "auto"), "other"),
+    ({}, ("auto", "auto"), None)])  # fmt: skip
+def test_settling_the_hold_twice_ends_the_same(judge, in_set, modes, why):
+    """``finish-restore --go-on`` settles again what a cut-off restore had settled."""
+    assert judge({**RAN, **in_set}, {machine.MARK: HERE}, modes, times=2) == (why and machine.WHY[why])
 
 
 def test_a_fault_while_settling_the_hold_keeps_the_restore_and_holds_dns(restored):

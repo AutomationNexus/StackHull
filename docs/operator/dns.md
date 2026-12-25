@@ -100,12 +100,13 @@ the review queue, whatever explains it, and no DNS backup can be restored. The a
 | The real network card appeared after a virtual one (a VPN or bridge) | No. The real card counts from then on. |
 | The only network card, or the machine id, was replaced; the system was installed again | Yes, until you release it. |
 | StackHull was restored from a set of another machine, or its disk was copied | Yes, until you release it. |
-| StackHull was restored on the machine it runs on | Normally no; yes if StackHull cannot tell from the set. |
+| StackHull was restored on the machine it runs on | Normally no; yes if StackHull cannot tell from the set, or the set names another machine. |
 | The machine id or the cards cannot be read | Yes, for as long as that lasts. |
 | The first run after an update from a version that did not remember the machine | No. This machine is remembered. |
 
-A restore on the same machine normally needs no release. DNS can still go on hold when the set does not name its
-machine, for example a set from before an earlier restore. Then run `hull dns release`.
+A restore on the same machine normally needs no release. DNS can still go on hold when the set names another machine
+(also this one before its network card was replaced), or when it names none, for example a set from before an earlier
+restore, or one that would switch DNS on where it was `off`. Then run `hull dns release`.
 
 **To release it**, first stop the other install, or set its DNS mode to `off`. **The other install does not learn of the
 release**: on its own machine it is not on hold, so it goes on writing its own addresses, and the two would overwrite

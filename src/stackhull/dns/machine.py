@@ -17,6 +17,7 @@ any other card the machine id decides alone. No mark yet (a new install, or one 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -31,6 +32,7 @@ from typing import Any
 from stackhull.core import activity, naming, state_migration
 from stackhull.core.checks import SystemHostProbe
 from stackhull.core.db import Database
+from stackhull.core.settings import SettingsStore
 from stackhull.dns import store
 from stackhull.dns.facts import BRIDGE_PREFIXES
 
@@ -181,6 +183,15 @@ def _replaced(root: Path) -> tuple[dict[int, str], str | None, str | None]:
     return history, state.get(MARK), state.get(HOLD)
 
 
+def _mode(path: Path) -> str | None:
+    """Return the DNS mode in the database at ``path``; ``None`` when it cannot be read."""
+    with contextlib.suppress(Exception), closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        db: Any = SimpleNamespace(connection=lambda: conn)
+        return SettingsStore(db).get("dns").mode
+    return None
+
+
 def _same_install(was: dict[int, str], mine: dict[int, str], replaced: Path) -> bool:
     """Say whether two schema histories are of one install: no two installs share theirs.
 
@@ -199,6 +210,8 @@ def after_restore(path: Path, replaced: Path) -> str | None:
 
     ``replaced`` is the directory with the state it replaced. When that was the same install (the two databases
     share their schema history, see ``_same_install``), this machine keeps what it had: its mark, or its hold.
+    When it was not on hold, another mark in the set decides, and a set without one is held if it would switch DNS
+    on where it was off (a clone kept quiet). Settling twice ends the same (``finish-restore --go-on``).
     Otherwise the set keeps the mark it carries, which decides at the next run; a set without one, from an install
     that did manage a zone, is held here. That includes the same install with neither mark nor hold: a VM cloned
     before the mark existed shares the history too, and the set can bring back the mode ``auto``.
@@ -207,11 +220,20 @@ def after_restore(path: Path, replaced: Path) -> str | None:
     db = Database(path)
     try:
         mine = dict(tuple(r) for r in db.connection().execute("SELECT version, applied_at FROM schema_version"))
+        rt, ran = SimpleNamespace(db=db, host=SystemHostProbe()), store.has_state(db, "last_run")
+        own = {k: store.get_state(db, k) for k in (MARK, HOLD)}
         if (mark or hold) and _same_install(history, mine, replaced):
-            store.set_states(db, {MARK: mark, HOLD: hold})
-        elif not store.get_state(db, MARK) and store.has_state(db, "last_run"):
+            was, now = _mode(state_migration.existing_db(replaced)), _mode(path)
+            with db.transaction():
+                store.set_states(db, {MARK: mark, HOLD: hold})
+                if _state(rt) not in ("restored", OTHER):  # it was not on hold here: the set has a say
+                    if own[MARK] and own[MARK] != mark:
+                        store.set_states(db, own)
+                    elif not own[MARK] and ran and (None in (was, now) or (was == "off" and now != "off")):
+                        store.set_states(db, {MARK: None, HOLD: "restored"})
+        elif not own[MARK] and ran:
             store.set_state(db, HOLD, "restored")
-        why = held(SimpleNamespace(db=db, host=SystemHostProbe()))
-        return f"DNS is on hold: {why}. {WAY_OUT}" if why and store.has_state(db, "last_run") else None
+        why = held(rt)
+        return f"DNS is on hold: {why}. {WAY_OUT}" if why and ran else None
     finally:
         db.close()

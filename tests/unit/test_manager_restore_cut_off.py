@@ -370,7 +370,8 @@ def dns_state(runs):
 
 @pytest.mark.parametrize(("in_set", "same", "mark", "why"), [
     ({machine.MARK: THERE}, False, THERE, "other"), ({}, False, None, "restored"),
-    ({machine.MARK: THERE}, True, HERE, None)], ids=["another-machine", "no-mark", "same-install"])  # fmt: skip
+    ({machine.MARK: THERE}, True, THERE, "other"), ({}, True, HERE, None)],
+    ids=["another-machine", "no-mark", "same-install-another-mark", "same-install"])  # fmt: skip
 def test_a_cut_off_restore_judges_dns_when_it_goes_on_and_not_when_it_goes_back(
         dns_runs, monkeypatch, in_set, same, mark, why):  # fmt: skip
     runs = dns_runs(in_set, same_install=same)
