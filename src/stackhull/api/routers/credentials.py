@@ -534,6 +534,7 @@ def forget_credentials(app_id: str, body: ForgetIn, rt: Runtime, ignore_pending_
             for name in sorted(kept & asked):
                 if rt.secrets.delete(name):  # one row per deletion, so a later failure never hides an earlier one
                     removed.append(name)
+                    rotate.forget_marks(rt, app_id, {name})
                     activity.record(rt.db, actor="operator", action=FORGET_KIND, target=app_id,
                                     detail={"removed": [name]})  # fmt: skip
     except LockBusy:

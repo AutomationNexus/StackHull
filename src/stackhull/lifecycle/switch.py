@@ -1037,8 +1037,12 @@ def _unpin(rt: Any, set_id: str) -> bool:
 
 def _retire_secrets(rt: Any, app_id: str) -> list[str]:
     """Delete the parked app's own secrets (names only are returned and logged)."""
+    from stackhull.lifecycle import rotate  # inside: it loads the hook modules
+
     names = [m.name for m in rt.secrets.list() if m.owner_app == app_id or m.name.startswith(f"{app_id}.")]
-    return [n for n in names if rt.secrets.delete(n)]
+    gone = [n for n in names if rt.secrets.delete(n)]
+    rotate.forget_marks(rt, app_id)
+    return gone
 
 
 HOLDS_DATA = ("parked", "interrupted", "running", "rolling_back", "rolled_back")

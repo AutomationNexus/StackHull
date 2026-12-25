@@ -139,6 +139,14 @@ def confirmed(rt: Any, app_id: str, name: str) -> None:
         _settle(rt, app_id, name)
 
 
+def forget_marks(rt: Any, app_id: str, secrets: Any = None) -> None:
+    """Drop the marks of ``app_id``'s deleted secrets (``<app>.<name>``; None: all of them): no value is left to check."""
+    prefix = f"{MARK}{app_id}:"  # an app id holds no colon, so this never reaches another app's marks
+    for name in [key.removeprefix(prefix) for key in runtime_state.keys(rt.db, prefix)]:
+        if secrets is None or f"{app_id}.{name}" in secrets:
+            _settle(rt, app_id, name)
+
+
 def spec_of(m: Any, name: str) -> Any:
     """Return the manifest's secret ``name`` or raise ``KeyError``."""
     for s in m.secrets:

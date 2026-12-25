@@ -133,9 +133,12 @@ def _forget_retired(ctx: JobContext, app_id: str) -> None:
     token). A retired network still in use (a Prometheus not redeployed since 1.x) is kept and logged; the doctor's
     network check names it until it goes.
     """
+    from stackhull.lifecycle import rotate  # inside: it loads the hook modules
+
     rt = ctx.runtime
     owned = [m.name for m in rt.secrets.list() if m.owner_app == app_id]
     gone = sum(bool(rt.secrets.delete(name)) for name in owned)
+    rotate.forget_marks(rt, app_id)
     ctx.log(f"deleted {gone} secret(s) of {app_id}")
     for short in linknet.RETIRED:
         name = naming.link_network(short)

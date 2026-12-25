@@ -10,8 +10,9 @@ from _lifecycle_helpers import StubCtx, serve
 
 from stackhull.api.routers import apps as apps_router
 from stackhull.apps.registry import Registry
+from stackhull.core import runtime_state
 from stackhull.docker.controller import MANAGED_LABEL
-from stackhull.lifecycle import drift, records
+from stackhull.lifecycle import drift, records, rotate
 from stackhull.lifecycle.install import install_app
 from stackhull.lifecycle.remove import remove_app, remove_preview
 
@@ -51,6 +52,13 @@ def test_a_retired_app_is_removed_with_its_secrets_and_the_retired_network(rt):
     assert [m.name for m in rt.secrets.list() if m.owner_app == APP] == []
     assert "hull-pve" not in rt.docker.networks
     assert _doctor(rt) is None
+
+
+def test_removing_a_retired_app_forgets_its_rotation_marks_and_no_other_apps(rt):
+    rotate._mark(StubCtx(rt), APP, "api_token")
+    rotate._mark(StubCtx(rt), f"{APP}-two", "api_token")  # its id starts with the removed app's
+    remove_app(StubCtx(rt), APP)
+    assert runtime_state.keys(rt.db, rotate.MARK) == [f"{rotate.MARK}{APP}-two:api_token"]
 
 
 def test_an_unknown_app_that_was_never_installed_is_still_a_404(rt):
