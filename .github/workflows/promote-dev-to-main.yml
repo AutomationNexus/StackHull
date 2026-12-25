@@ -5,12 +5,12 @@ on:
     inputs:
       bump-type:
         description: >-
-          Version bump applied on promote. patch/minor/major bump pyproject.toml
-          from the latest vX.Y.Z tag; choose none when the version and its release
-          notes were already prepared on dev (see CONTRIBUTING, Releases).
+          Version bump applied on promote. Keep none: the version and its release
+          notes are prepared on dev first (see CONTRIBUTING, Releases).
+          patch/minor/major bump pyproject.toml from the latest vX.Y.Z tag.
         type: choice
         options: [patch, minor, major, none]
-        default: patch
+        default: none
 
 permissions:
   actions: write
