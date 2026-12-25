@@ -827,10 +827,12 @@ def test_a_pending_snapshot_of_an_ended_job_reads_as_interrupted(upd, status, wa
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 import yaml  # noqa: E402
 
 from stackhull.backups import archive, restore, run  # noqa: E402
+from stackhull.updates.rollback_network import BY_HAND  # noqa: E402
 
 
 def kept(upd):
@@ -1102,6 +1104,27 @@ def test_an_app_moved_to_another_network_after_the_update_refuses_the_rollback(u
     applied_update(upd)
     monkeypatch.setattr(stack_net, "app_network", lambda db, m: "hull-manage")
     assert_refused(upd, "bring back network ")
+
+
+def section(title):
+    """Return the text of one section of the updates page, without its line breaks."""
+    text = (Path(__file__).parents[2] / "docs" / "updates-and-backups.md").read_text(encoding="utf-8")
+    assert text.count(f"### {title}\n") == 1
+    return " ".join(re.split(r"\n##+ ", text.split(f"### {title}\n")[1])[0].split())
+
+
+def test_a_refusal_no_setting_undoes_names_the_way_out_by_hand(upd, monkeypatch):
+    """The operator cannot set back what StackHull or a newer pack changed, so the text must not only say that."""
+    applied_update(upd)
+    edit_compose(upd, lambda web: web.update(networks={"hull-gone": {}}))
+    with pytest.raises(apply.RollbackRefused) as e:
+        roll(upd, dry_run=True)
+    said = str(e.value)
+    assert "network hull-gone" in said and "If you changed this yourself, set it back" in said
+    assert "no setting brings it back" in said and said.endswith(f"{BY_HAND}.")
+    title = re.search(r'"(.+)" in docs/updates-and-backups.md$', BY_HAND)[1]
+    way = section(title)
+    assert "snapshots/<app>/<job>" in way and "Do not delete it" in way and "hull update <app>" in way
 
 
 def test_an_old_fixed_address_refuses_the_rollback(upd):

@@ -170,10 +170,9 @@ an update, and a change that needs a redeploy (exposure, closing legacy ports, d
 update of `<app>` was interrupted. Roll it back first." A scheduled update skips the app. When a redeploy was
 refused, for example one for a new certificate, StackHull queues one by itself after the rollback.
 
-If the rollback is refused because a VPN, port or network setting changed, set it back first; the setting is saved
-even though its redeploy is refused. If the rollback cannot run at all and you accept the data as it is now, move
-the folder `snapshots/<app>/<job>` out of StackHull's state folder (the item names the job). This gives up the way
-back to the data from before the update; a redeploy then works again.
+If the rollback is refused because you changed a VPN, port or network setting, set it back first; the setting is
+saved even though its redeploy is refused. When no setting helps, see
+[When a rollback is not possible](#when-a-rollback-is-not-possible).
 
 An interrupted update stays the restore point, and the item stays, only while all of these hold:
 
@@ -192,6 +191,25 @@ while an update or a rollback of the app is queued or running.
 
 Image cleanup keeps the digests of the current and the previous deployment, so a rollback never
 needs a pull. It never runs a blind `docker image prune`.
+
+### When a rollback is not possible
+
+Some refusals cannot be undone by a setting: StackHull itself moved the app to another network since the snapshot,
+a newer app pack no longer has a port, or the snapshot cannot be read. When the update had ended well there is
+nothing to do: the app runs, and a redeploy and an update work. When Needs attention shows the app, a redeploy and an
+update stay refused until you decide by hand which data to keep. Look first whether the item names a folder of an
+earlier try: it may hold the only copy of the app's newer data.
+
+1. Move the folder `snapshots/<app>/<job>` out of StackHull's state folder (the item names the job). Do not delete it:
+   it is the only copy of the data from before the update. A redeploy and an update then work again.
+2. Choose the data:
+   - **Keep the data as it is now.** If the app's folder is missing or mixed, stop the app and put the folder the item
+     named in its place. Then update the app by hand (`hull update <app>`), so that the new version runs on the data it
+     may already have changed. A redeploy would start the old version on it: use it only when no update is offered.
+   - **Go back to the data from before the update.** Stop the app, rename its folder, make an empty one with the same
+     name and owner, and unpack `config.tar.gz` of the moved snapshot into it. Copy the paths the snapshot leaves out
+     from the renamed folder. Then redeploy the app (`hull redeploy <app>`).
+3. Delete the moved snapshot and the renamed folder only when the app has run well for a while.
 
 ## Generation upgrades
 

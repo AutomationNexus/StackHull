@@ -17,6 +17,9 @@ import yaml
 from stackhull.apps import linknet, vpn
 from stackhull.lifecycle import alloc, records, stack_net
 
+# where a refusal sends the operator when no setting helps; the docs section of that name says what to do
+BY_HAND = 'see "When a rollback is not possible" in docs/updates-and-backups.md'
+
 
 def _address(value: Any) -> str:
     try:
@@ -69,7 +72,7 @@ def check(rt: Any, m: Any, compose: Path) -> tuple[list[str], str | None]:
     try:
         mode, *old = _old(compose, m.id)
     except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError, UnicodeDecodeError):
-        return [], f"the snapshot of {m.id} cannot be read ({compose}); nothing was changed"
+        return [], f"the snapshot of {m.id} cannot be read ({compose}); nothing was changed. To go on without it, {BY_HAND}."
     was_on = mode.startswith(("container:", "service:"))
     if on and not was_on:
         return [], (f"the VPN of {m.id} is on, but it was off when this snapshot was taken: the old version would run "
@@ -79,7 +82,8 @@ def check(rt: Any, m: Any, compose: Path) -> tuple[list[str], str | None]:
         return [], (f"the VPN of {m.id} is off, but it was on when this snapshot was taken. Turn the VPN of {m.id} on, "
                     "roll back, and turn it off again.")  # fmt: skip
     if mode == "host" and m.all_containers["main"].network_mode != "host":
-        return [], f"{m.id} ran on the host's own network when this snapshot was taken, and its settings no longer allow it"
+        return [], (f"{m.id} ran on the host's own network when this snapshot was taken, and its app pack no longer "
+                    f"allows it. No setting changes that: {BY_HAND}.")  # fmt: skip
     try:
         new = _present(rt, m, app, on)
     except (alloc.AllocationError, alloc.PortError) as exc:
@@ -88,8 +92,9 @@ def check(rt: Any, m: Any, compose: Path) -> tuple[list[str], str | None]:
     more = [f"{n} {v}" for n, a, b in zip(names, old, new, strict=True) for v in sorted(a - b)]
     if more:
         return [], (f"the network settings of {m.id} changed since this snapshot was taken; it would bring back "
-                    f"{', '.join(more)}. Set this back in the network settings of {m.id}, roll back, and change it "
-                    "again.")  # fmt: skip
+                    f"{', '.join(more)}. If you changed this yourself, set it back in the settings of {m.id}, roll "
+                    "back, and change it again. If you did not, StackHull moved the app to another network or a newer "
+                    f"app pack no longer has it, and no setting brings it back: {BY_HAND}.")  # fmt: skip
     less = [f"{n} {v}" for n, a, b in ((names[0], old[0], new[0]), (names[2], old[2], new[2])) for v in sorted(b - a)]
     if less:
         return [f"The snapshot does not have {', '.join(less)}; redeploy {m.id} after the rollback to add it."], None
