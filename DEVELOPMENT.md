@@ -25,7 +25,7 @@ Run these before every PR:
 ```bash
 python -m pip install -e ".[dev]"      # Python 3.12+
 
-ruff check src tests
+ruff check .
 python -m pytest tests/unit tests/contract tests/golden -q --no-cov
 git diff --check
 
@@ -53,15 +53,17 @@ CI runs the same suite on every PR. `CS_E2E_BASE_URL` points it at a real instal
 mode); tests tagged `@fake-only` skip there. Never commit `frontend/e2e/.auth`, `test-results` or
 `playwright-report`.
 
-**Real-Docker tests** (`tests/realdocker/`) need a Linux daemon and are skipped in CI, where there is
-none; `docs/development/testing.md` covers how to run them.
+**Real-Docker tests** (`tests/realdocker/`) need a Linux daemon. CI runs them every week in the
+`Docker tests` workflow, not on a pull request; `docs/development/testing.md` covers how to run them.
 
 On Windows, use `python -I -X utf8` for helper scripts (`-I` ignores `PYTHONIOENCODING`).
 
 ## Branches and releases
 
-`main` is the only long-lived branch. Work on a feature branch, open a PR, and let CI
-(`.github/workflows/ci.yml`) run; a maintainer merges it. Never push directly to `main`.
+Work on a feature branch from `dev`, open a PR against `dev`, and let CI (`.github/workflows/ci.yml`)
+run; `CONTRIBUTING.md` says who merges it. `dev` reaches `main` only through the Promote dev to main
+workflow, and the `main guard` check fails on any other pull request to `main`. Never push directly
+to `dev` or `main`.
 
 A release is a signed-off `vX.Y.Z` tag on `main` with `pyproject.toml`'s `version` set to the same
 `X.Y.Z` in the commit being tagged. The tag triggers `.github/workflows/release.yml`, which refuses

@@ -30,7 +30,7 @@ and their pass/fail status, plus the exact failure output for anything that fail
 
 QA gate commands:
 
-- `python -m ruff check src tests`
+- `python -m ruff check .`
 - `PYTHONPATH=./src python -m pytest tests/unit tests/contract tests/golden -q --no-cov`
 - `git diff --check`
 

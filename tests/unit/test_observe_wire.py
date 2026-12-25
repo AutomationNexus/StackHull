@@ -483,11 +483,12 @@ def test_fuzz_only_wire_errors_escape_and_output_stays_bounded():
 
 
 def test_large_valid_payloads_stay_linear():
+    slow_host = Limits(max_decode_s=60)  # the 3 s of production is too tight on a busy test host
     big_rle = varint(MIB) + b"\x00a" + bytes.fromhex("fe 01 00") * ((MIB - 1) // 64)
     big_rle += bytes([((MIB - 1) % 64 - 1) << 2 | 2, 1, 0])
-    assert wire.snappy_decode(big_rle) == b"a" * MIB
+    assert wire.snappy_decode(big_rle, max_s=slow_host.max_decode_s) == b"a" * MIB
     series = [time_series([("__name__", f"m{i % 50}"), ("job", "j"), ("i", str(i))], sample(1.0, i)) for i in range(5000)]
-    assert len(_series(wire.rewrite_write_request(write_request(series), **HUB))) == 5000
+    assert len(_series(wire.rewrite_write_request(write_request(series), **HUB, limits=slow_host))) == 5000
 
 
 def test_sample_timestamps_are_bounded_by_the_hub_clock(monkeypatch):

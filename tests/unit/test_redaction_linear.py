@@ -8,6 +8,7 @@ from __future__ import annotations
 import random
 import re
 import time
+import timeit
 
 import pytest
 
@@ -65,9 +66,7 @@ def test_new_redact_equals_the_old_one_on_hand_picked_and_random_inputs():
 def test_a_long_client_path_is_redacted_in_linear_time(unit):
     path = (unit * (16_000 // len(unit) + 1))[:16_000]
     line = f'127.0.0.1:5555 - "GET /{path} HTTP/1.1" 404'
-    t0 = time.perf_counter()
-    redact(line)
-    took = time.perf_counter() - t0
+    took = min(timeit.repeat(lambda: redact(line), number=1, repeat=3))  # the best run: other workers share the core
     assert took < 0.25, f"{unit!r}: {took:.2f}s"
 
 

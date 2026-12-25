@@ -26,7 +26,7 @@ concurrency:
 jobs:
   update:
     name: Update behind pull requests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Mint CI-Bot token

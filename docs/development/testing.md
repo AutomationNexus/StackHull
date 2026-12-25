@@ -4,17 +4,19 @@
 
 ```
 PYTHONPATH=./src python -m pytest tests/unit tests/contract tests/golden -q --no-cov -n auto -p no:cacheprovider
-python -m ruff check src tests
+python -m ruff check .
 git diff --check
 ```
 
 CI runs `tests/unit tests/contract tests/golden` on Python 3.12 and 3.13, with coverage and the floor from
-`[tool.coverage.report] fail_under` in `pyproject.toml`; a separate `integration (docker)` job runs the light
+`[tool.coverage.report] fail_under` in `pyproject.toml`. A test that needs the whole file in one process skips itself
+in that parallel run, so its file has a second step without `-n`. A separate `integration (docker)` job runs the light
 `tests/integration` set against the runner's Docker daemon (20-minute timeout), and a `bandit -ll -r src` job is
 the security-lint gate (`ruff check` is the other). `tests/realdocker` (see below) and the heavy integration
-tests are not run there, so running `tests/` locally collects more than CI does; for the CI unit set, name the
-three directories. `tests/unit/test_gate_m5.py` can be slow under a parallel full run; rerun that file alone if
-it times out.
+tests run in the `Docker tests` workflow (`.github/workflows/docker-tests.yml`), every week and by hand, never on a
+pull request. Running `tests/` locally therefore collects more than CI does; for the CI unit set, name the three
+directories. `tests/unit/test_gate_m5.py` starts many Bash processes and is slow on Windows, where a single test can
+take more than a minute in a parallel run.
 
 ## Integration tests (`tests/integration/`)
 
@@ -24,10 +26,9 @@ a ping, they skip. CI sets `CS_TEST_DOCKER=1` in the `integration (docker)` job,
 only the light set: tests also marked `docker_heavy` skip with a reason there, because they
 need root, iptables, long image pulls or a test host that reaches the container bridge
 (`test_qbittorrent_ipv6_announce_capture.py`, `test_migrate_adopted_network_probe.py`, `test_probe_v6_real.py`,
-`test_vpn_killswitch.py`, `test_shared_vpn_real.py` and `test_link_network_real.py`). The
-link-network test is also marked as an expected failure: its fixture builds a runtime without a
-database, and the network allocator now records its pick there. To run the heavy set too,
-set `CS_TEST_DOCKER_HEAVY=1`. To run everything locally on Linux with a daemon:
+`test_vpn_killswitch.py`, `test_shared_vpn_real.py` and `test_link_network_real.py`). To run the
+heavy set too, set `CS_TEST_DOCKER_HEAVY=1`, as the weekly `Docker tests` workflow does. To run
+everything locally on Linux, as root and with a daemon:
 
 ```
 CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 PYTHONPATH=./src python -m pytest tests/integration -q --no-cov
@@ -37,8 +38,8 @@ CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 PYTHONPATH=./src python -m pytest tests/
 
 The network guarantees of the per-stack segmentation (Docker network isolation, live joins and their loss on
 recreate, default routes, per-net DNS aliases, the gluetun port filter) cannot be asserted against fake Docker.
-`tests/realdocker/` asserts them against a live daemon; CI has none, so the normal gate collects those tests
-and skips them.
+`tests/realdocker/` asserts them against a live daemon; the normal gate names three other directories, and only the
+weekly `Docker tests` workflow runs these.
 
 They run on Linux only (WSL Ubuntu is the reference host: Docker Engine ≥ 28, Compose ≥ 2.40), against the
 local default daemon only (`DOCKER_HOST` unset or exactly `unix:///var/run/docker.sock`, `docker context show`

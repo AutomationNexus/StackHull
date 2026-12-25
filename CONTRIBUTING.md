@@ -18,7 +18,7 @@ cd frontend && npm ci && cd ..
 Run the checks before opening a pull request:
 
 ```sh
-ruff check src tests
+ruff check .
 python -m pytest tests/unit tests/contract tests/golden -q --no-cov
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 ```
@@ -62,8 +62,8 @@ prepared on `dev` first:
    `src/stackhull/updates/release_notes.md` and the `## [X.Y.Z] - YYYY-MM-DD`
    heading to `CHANGELOG.md`.
 2. **Promote** — a maintainer runs the **Promote dev to main** workflow with
-   `bump-type: none`, which opens a promotion pull request and merges `dev` into
-   `main` once CI is green, without changing the prepared version. `patch`, `minor`
+   `bump-type: none` (the default), which opens a promotion pull request and merges
+   `dev` into `main` once CI is green, without changing the prepared version. `patch`, `minor`
    and `major` bump `pyproject.toml` from the latest `vX.Y.Z` tag on the promotion
    branch, which cannot add a notes section — CI fails unless that section already
    exists, so releases use the prepare step.

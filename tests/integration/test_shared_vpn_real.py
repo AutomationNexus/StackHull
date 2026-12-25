@@ -1,8 +1,8 @@
 """The shared VPN's join, cascade, rollback and healing on a real daemon.
 
-Docker pins ``network_mode: container:cs-vpn-gluetun`` to the tunnel's id at create time, so a member
+Docker pins ``network_mode: container:hull-vpn-gluetun`` to the tunnel's id at create time, so a member
 must be recreated, not restarted, once the tunnel is; and a joiner that publishes its own ports must
-free them before ``cs-vpn`` takes them over. A busybox container with a healthcheck stands in for
+free them before ``hull-vpn`` takes them over. A busybox container with a healthcheck stands in for
 gluetun, so no VPN is needed. Needs Linux and Docker (``-m "linux and docker"``) and a test host that
 reaches the container bridge, as ``test_lifecycle_real.py``. Marked ``docker_heavy`` for that reason, so it
 needs ``CS_TEST_DOCKER_HEAVY=1`` on such a host.
@@ -29,6 +29,7 @@ from _render_helpers import SETTINGS  # noqa: E402
 
 from stackhull.apps import vpn  # noqa: E402
 from stackhull.apps.registry import Registry  # noqa: E402
+from stackhull.core import naming  # noqa: E402
 from stackhull.core.checks import SystemHostProbe  # noqa: E402
 from stackhull.core.db import Database  # noqa: E402
 from stackhull.core.secrets import SecretStore  # noqa: E402
@@ -62,7 +63,7 @@ def page(port: int) -> str:
 
 def test_members_move_onto_a_recreated_shared_tunnel(state_dir, tmp_path, busybox, monkeypatch):
     tag = secrets.token_hex(3)
-    a, b, c, net = f"svpa{tag}", f"svpb{tag}", f"svpc{tag}", f"cs-svp{tag}"
+    a, b, c, net = f"svpa{tag}", f"svpb{tag}", f"svpc{tag}", f"{naming.PREFIX}svp{tag}"
     settings = Settings.model_validate({**SETTINGS, "network": {**SETTINGS["network"], "name": net}})
     ports = {app_id: free_port() for app_id in (a, b, c)}
     for app_id, port in ports.items():
@@ -100,7 +101,7 @@ def test_members_move_onto_a_recreated_shared_tunnel(state_dir, tmp_path, busybo
         return dataclasses.replace(result, compose_yaml=yaml.safe_dump(doc).encode("utf-8"))
 
     def stand_in(*args, **kw):
-        """The real cs-vpn render with busybox for gluetun: same name, network, aliases and ports."""
+        """The real hull-vpn render with busybox for gluetun: same name, network, aliases and ports."""
         result = real_tunnel(*args, **kw)
         doc = yaml.safe_load(result.compose_yaml)
         g = doc["services"][vpn.SHARED_SERVICE]
@@ -128,12 +129,12 @@ def test_members_move_onto_a_recreated_shared_tunnel(state_dir, tmp_path, busybo
         return ctx
 
     def mode(app_id):
-        return docker.inspect_container(f"cs-{app_id}")["HostConfig"]["NetworkMode"]
+        return docker.inspect_container(naming.container(app_id))["HostConfig"]["NetworkMode"]
 
     def on_tunnel(*ids):
         tid = docker.inspect_container(vpn.SHARED_CONTAINER)["Id"]
         for app_id in ids:
-            assert docker.inspect_container(f"cs-{app_id}")["State"]["Running"], app_id
+            assert docker.inspect_container(naming.container(app_id))["State"]["Running"], app_id
             assert mode(app_id) == f"container:{tid}", app_id
 
     docker.network_create(net, driver="bridge", enable_ipv6=False, ipam=[], labels={MANAGED_LABEL: "true"})
@@ -151,8 +152,8 @@ def test_members_move_onto_a_recreated_shared_tunnel(state_dir, tmp_path, busybo
         # b's main still holds its port, then a cannot restart onto the recreated tunnel
         ctx = join(b)
         on_tunnel(a, b)
-        assert shared_vpn.deployed(rt) == sorted([a, b]) and page(ports[b]) == b  # cs-vpn publishes it now
-        assert f"stopping cs-{b} to free its ports" in ctx.text
+        assert shared_vpn.deployed(rt) == sorted([a, b]) and page(ports[b]) == b  # hull-vpn publishes it now
+        assert f"stopping {naming.container(b)} to free its ports" in ctx.text
 
         # a join whose tunnel never turns healthy: every member back on the restored tunnel, c on its own
         box["fail"] = True
@@ -166,7 +167,7 @@ def test_members_move_onto_a_recreated_shared_tunnel(state_dir, tmp_path, busybo
         on_tunnel(a, b)
         assert "warning" not in failed.text, failed.text
         assert shared_vpn.deployed(rt) == sorted([a, b]) and not mode(c).startswith("container:")
-        assert not docker.inspect_container(f"cs-{c}")["State"]["Running"]  # a failed plain joiner stays stopped
+        assert not docker.inspect_container(naming.container(c))["State"]["Running"]  # a failed plain joiner stays stopped
         assert f"{c}: left stopped" in failed.text, failed.text
 
         # healing: the tunnel recreated behind the manager's back leaves both members on a dead namespace

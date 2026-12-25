@@ -42,7 +42,7 @@ def hub(papi, monkeypatch):
 def test_sixteen_mib_of_empty_unknown_fields_hits_the_field_budget():
     raw = b"\x28\x00" * (8 * MIB)  # field 5, varint 0: unknown, dropped, but each one still costs a parse step
     with pytest.raises(TooLarge, match="too many fields"):
-        wire.rewrite_write_request(raw, **HUB)
+        wire.rewrite_write_request(raw, **HUB, limits=Limits(max_decode_s=NO_DEADLINE))
     with pytest.raises(TooLarge, match="too many fields"):
         wire.rewrite_write_request(b"\x28\x00" * 11, **HUB, limits=Limits(max_fields=10))
     assert wire.rewrite_write_request(b"\x28\x00" * 10, **HUB, limits=Limits(max_fields=10)) == b""
@@ -51,7 +51,7 @@ def test_sixteen_mib_of_empty_unknown_fields_hits_the_field_budget():
 def test_one_series_of_millions_of_empty_samples_is_too_large():
     raw = write_request([time_series([("__name__", "up")], b"\x12\x00" * 8_000_000)])
     with pytest.raises(TooLarge, match="too many samples"):
-        wire.rewrite_write_request(raw, **HUB)
+        wire.rewrite_write_request(raw, **HUB, limits=Limits(max_decode_s=NO_DEADLINE))
 
 
 def test_histograms_count_as_samples_and_the_count_comes_back_from_the_same_pass():
@@ -67,9 +67,9 @@ def test_many_two_byte_copies_hit_the_snappy_op_budget():
     block = varint(1 + 4 * copies) + b"\x00a" + b"\x01\x01" * copies
     assert len(block) <= DEFAULT_LIMITS.max_compressed_bytes
     with pytest.raises(TooLarge, match="too many literals and copies"):
-        wire.snappy_decode(block)
+        wire.snappy_decode(block, max_s=NO_DEADLINE)
     with pytest.raises(TooLarge):
-        wire.rewrite_remote_write(block, **HUB)
+        wire.rewrite_remote_write(block, **HUB, limits=Limits(max_decode_s=NO_DEADLINE))
     small = varint(1 + 4 * 10) + b"\x00a" + b"\x01\x01" * 10
     assert wire.snappy_decode(small, max_ops=11) == b"a" * 41
     with pytest.raises(TooLarge):
