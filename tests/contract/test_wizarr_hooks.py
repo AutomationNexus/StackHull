@@ -33,6 +33,10 @@ def test_manifest_shape():
         (302, "/settings/", "on"),  # up to 2026.12.1: an admin exists, no media server yet
         (302, "/admin", "on"),  # up to 2026.12.1: an admin and a media server exist
         (302, "/login?next=%2Fsetup%2F", "on"),  # from 2026.12.2: an admin exists
+        (302, "/login?next=http://example.com/setup/", "on"),
+        (302, "http://example.com/login?next=%2Fsetup%2F", "on"),
+        (302, "http://example.com/setup/", "unknown"),
+        (302, "http://example.com", "unknown"),
         (308, "/setup/", "unknown"),  # the bare /setup redirect proves nothing
         (302, "/setup/", "unknown"),
         (302, "/elsewhere", "unknown"),

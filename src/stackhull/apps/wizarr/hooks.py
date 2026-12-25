@@ -9,7 +9,7 @@ check that step, so the operator's "Done" tick on ``plex-setup`` is the answer.
 
 from __future__ import annotations
 
-from urllib.parse import urlsplit
+import re
 
 from stackhull.lifecycle.hooks import ChecklistPending
 
@@ -24,7 +24,9 @@ def setup_check(ctx):
     r = ctx.http.get("/setup/")
     if r.status == 200:
         return "off"
-    target = urlsplit(r.headers.get("location", "")).path
+    target = re.split(r"[?#]", r.headers.get("location", ""), maxsplit=1)[0]
+    if "://" in target:  # an absolute address: only its path counts
+        target = "/" + target.partition("://")[2].partition("/")[2]
     return "on" if r.status in (301, 302, 303) and target in SETUP_CLOSED else "unknown"
 
 

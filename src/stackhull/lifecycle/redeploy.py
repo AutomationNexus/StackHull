@@ -1062,7 +1062,8 @@ def redeploy_app(
         if kept:
             ctx.log(reinstall.note(m, kept))
             for key, old in kept.items():
-                tag, digest = _pin_or_running(ctx, app_id, key, m.all_containers[key], old)
+                pinned = _pin_or_running(ctx, app_id, key, m.all_containers[key], old)
+                tag, digest = pinned or (old["tag"], old["digest"])  # never the catalog's older pin
                 images = {**(images or {}), key: {"tag": tag, "digest": digest}}
         ctx.step("render")
         sw, dep_id = _prepare(ctx, m, app, active, plan, **_pinned(images))
