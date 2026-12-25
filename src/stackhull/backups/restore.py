@@ -924,7 +924,8 @@ def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: 
         return 1
     shutil.rmtree(rec.stage_path, ignore_errors=True)
     if dns_hold and urgent:  # a DNS run can begin with the start; said again at the end
-        out(dns_hold)
+        with contextlib.suppress(OSError):  # a closed output must not keep the service stopped
+            out(dns_hold)
     host.systemctl("start")
     if host.healthy is not None and not host.healthy():
         host.systemctl("stop")

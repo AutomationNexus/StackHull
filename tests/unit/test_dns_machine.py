@@ -401,6 +401,24 @@ def test_the_advice_for_a_hold_that_cannot_be_written_comes_before_the_start_and
     assert len(advice) == 2 and advice[0] < start < done < advice[1]
 
 
+def test_a_closed_output_does_not_keep_the_service_stopped(restored, monkeypatch):
+    def broken(*a):
+        raise RuntimeError("synthetic")
+
+    class Closed(list):
+        def append(self, line):
+            if "set the DNS mode to `off`" in line and "systemctl start" not in self:
+                raise BrokenPipeError
+            super().append(line)
+
+    real = Manager.go
+    monkeypatch.setattr(store, "set_state", broken)
+    monkeypatch.setattr(Manager, "_ctl", lambda self, action: self.out.append(f"systemctl {action}") or 0)
+    monkeypatch.setattr(Manager, "go", lambda self: setattr(self, "out", Closed()) or real(self))
+    got = restored({}, {}, same_install=False, cut=broken)
+    assert got.code == 0 and "systemctl start" in got.text and "restored the manager" in got.text
+
+
 def test_the_start_records_the_mark_before_the_first_run(rt):
     rt2 = SimpleNamespace(db=rt.db, settings=rt.settings, host=rt.host, runner=SimpleNamespace(
         add_listener=lambda f: None), store=SimpleNamespace(add_listener=lambda f: None))  # fmt: skip
