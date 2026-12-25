@@ -59,6 +59,7 @@ from anyio import to_thread
 from fastapi import APIRouter, Request, Response
 from starlette.requests import ClientDisconnect
 
+from stackhull.api.auth import client_ip
 from stackhull.api.errors import ApiError, ErrorCode
 from stackhull.api.hosts import INGEST_LOGS_PATH, INGEST_METRICS_PATH
 from stackhull.core import naming
@@ -111,11 +112,12 @@ def _hub_own(settings: Any, agent: Any) -> bool:
 
 
 def _client(request: Request) -> str:
-    return str((request.scope.get("client") or ("-",))[0])
+    """Return the sender's address: the forwarded one behind a trusted proxy, else the TCP peer, as the login does."""
+    return client_ip(request) or "-"
 
 
 def _refuse(request: Request, why: str) -> ApiError:
-    """Return the 401; the log line names the reason and the peer, never the header."""
+    """Return the 401; the log line names the reason and the sender, never the header."""
     key = redact(f"ingest:{why}:{_client(request)}")[:100]
     warn_limited(log, key, "refused observe push: %s from %s", why, _client(request))
     return ApiError(ErrorCode.UNAUTHORIZED, "authentication required", headers=dict(_UNAUTHORIZED))

@@ -541,3 +541,18 @@ def test_sinks_map_store_answers(monkeypatch, papi):
 
 def test_sinks_missing_reads_installed_apps(papi):
     assert sinks.missing(papi.rt) == ["prometheus", "loki"]
+
+
+@pytest.mark.parametrize(("trusted", "named"), [(True, "192.0.2.77"), (False, "172.30.0.5")])
+def test_a_refused_push_names_the_sender_behind_a_trusted_proxy_only(hub, monkeypatch, caplog, trusted, named):
+    from stackhull.api import auth as web
+    from stackhull.core import logsetup
+
+    monkeypatch.setattr(web, "trusted_proxy_peers", lambda: frozenset({"172.30.0.5"} if trusted else ()))
+    monkeypatch.setattr(web, "_refresh_peers", lambda: None)
+    logsetup.reset_limits()
+    client = hub.api.client(base=BRIDGE, peer=("172.30.0.5", 40000), token=False)
+    r = client.post(METRICS, content=b"x", headers={"X-Forwarded-For": "198.51.100.1, 192.0.2.77"})
+    assert r.status_code == 401
+    lines = [m for m in caplog.messages if "refused observe push" in m]
+    assert len(lines) == 1 and lines[0].endswith(f"from {named}")
