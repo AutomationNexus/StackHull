@@ -65,32 +65,34 @@ def trusted_proxy_peers() -> frozenset[str]:
 
 
 def _refresh_peers() -> None:
-    """Re-read the peers, at most once per 10 s; any failure leaves the set empty (fail closed)."""
+    """Re-read the peers, at most once per 10 s; any failure leaves the set empty (fail closed).
+
+    The time is taken after the lookup: a caller that waited for a slow one uses its result, never its own lookup.
+    """
     global _peers, _peer_stamp
     with _peer_lock:
         if _peer_source is None or time.monotonic() - _peer_stamp < _PEER_REFRESH_SECONDS:
             return
-        _peer_stamp = time.monotonic()
         try:
             _peers = frozenset(_peer_source())
         except Exception:
             log.warning("could not read the edge proxy addresses")
             _peers = frozenset()
+        _peer_stamp = time.monotonic()
 
 
 def refresh_peers_forced() -> None:
     """Re-read the peers now, at most once per 2 s (never per request); fail closed like ``_refresh_peers``."""
     global _peers, _peer_stamp, _force_stamp
     with _peer_lock:
-        now = time.monotonic()
-        if _peer_source is None or now - _force_stamp < _FORCE_REFRESH_SECONDS:
+        if _peer_source is None or time.monotonic() - _force_stamp < _FORCE_REFRESH_SECONDS:
             return
-        _force_stamp = _peer_stamp = now
         try:
             _peers = frozenset(_peer_source())
         except Exception:
             log.warning("could not read the edge proxy addresses")
             _peers = frozenset()
+        _force_stamp = _peer_stamp = time.monotonic()
 
 
 REMOTE_ACCESS_SCOPE = "stackhull.remote_access"  # set by the remote access guard only, after it checked the peer

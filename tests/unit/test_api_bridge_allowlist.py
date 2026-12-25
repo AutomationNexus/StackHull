@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -238,3 +239,30 @@ def test_a_plain_request_looks_no_proxy_up_for_its_headers(cli):
     api_auth.set_peer_source(lambda: calls.append(1) or frozenset())
     assert api.client(base=LOOPBACK, peer=CONTAINER, token=False).get("/api/health").status_code == 200
     assert calls == []
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize(("refresh", "takes"), [("_refresh_peers", 11.0), ("refresh_peers_forced", 2.2)])
+def test_requests_that_waited_for_a_slow_lookup_share_its_result(monkeypatch, refresh, takes, fails):
+    now, calls, start = [1000.0], [], threading.Barrier(8)
+    monkeypatch.setattr(api_auth, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def slow_lookup():
+        calls.append(1)
+        now[0] += takes  # longer than the refresh interval, on the patched clock only
+        if fails:
+            raise OSError("no answer")
+        return frozenset({TRAEFIK[0]})
+
+    def request():
+        start.wait(10)
+        getattr(api_auth, refresh)()
+
+    api_auth.set_peer_source(slow_lookup)
+    threads = [threading.Thread(target=request) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert len(calls) == 1
+    assert api_auth.trusted_proxy_peers() == (frozenset() if fails else frozenset({TRAEFIK[0]}))
