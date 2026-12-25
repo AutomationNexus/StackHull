@@ -390,7 +390,8 @@ Go back by hand only when all of this is true:
   with one exception: when the log says `database has unknown migrations`, the way back of an old finisher was cut off
   half way. Then do steps 1 to 4 and 6.
 
-Run the steps as root, one after the other, and stop when one fails. The paths are those of a default install.
+Run the steps as root, one after the other, and stop when one fails. The paths are those of a default install: when
+`state_dir` in `/etc/stackhull/hull.toml` names another folder, use that one instead of `/var/lib/stackhull`.
 
 1. Stop the service, so that nothing writes to the database:
 

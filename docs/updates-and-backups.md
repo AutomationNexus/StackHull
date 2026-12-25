@@ -351,8 +351,8 @@ step back**: to the version the last successful update replaced, whose venv is k
   `failed` with the reason and nothing is touched.
 - The old version must come up healthy. If it does not, the newer version and its live database come back.
   If putting them back fails, the service is started all the same and the error is recorded.
-- An update that ended `ok` with the reason `interrupted` can be rolled back too. It is refused only when its database
-  copy is damaged; restore a [backup](#restore-the-manager) made before the update instead.
+- An update that ended `ok` with the reason `interrupted` can be rolled back too. All refusals above apply to it, and
+  one more: when its database copy is damaged. Then restore a [backup](#restore-the-manager) made before the update.
 - A rollback that a server restart cut off before its switch ends `failed`, reason `interrupted`, and the newer version
   runs. Start the rollback again. If the old database was put back already, the changes made since the update are only
   in `selfupdate/<rollback time>/hull.db`; see [troubleshooting](troubleshooting.md#a-stackhull-update-was-cut-off).
