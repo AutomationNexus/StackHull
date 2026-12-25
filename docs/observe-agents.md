@@ -74,8 +74,8 @@ agent on the panel's Observe page, or in the `observe.agents` settings.
    (rather than `enable --now`) makes an Alloy that already runs read the new config.
 5. **Proxmox nodes:** install the backup script, service and timer, create the textfile directory the README
    names, and `systemctl enable --now hull-backup-metrics.timer`. The script reads the backup jobs with `pvesh`
-   and writes `hull_backup_*` series, including each guest's expected backup interval. StackHull never installs
-   it over SSH.
+   and writes `hull_backup_*` series, including each guest's expected backup interval. Guests marked as a
+   template are left out. StackHull never installs it over SSH.
 
 `hull observe agent show pve1` reports `ok` after the first push. To rotate a token, mint a second one,
 replace the value in the environment file, restart Alloy, then `hull observe agent token revoke pve1 <token-id>`.
