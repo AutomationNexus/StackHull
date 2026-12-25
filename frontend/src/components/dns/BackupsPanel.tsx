@@ -12,7 +12,7 @@ function RestoreQuestion({ backup, onRestore, onCancel }: { backup: Backup; onRe
   const plan = useApi<RestorePlan>(`/api/dns/backups/${backup.id}/plan`)
   const p = plan.data
   return (
-    <ConfirmDialog title={`Restore ${backup.taken_at}?`} confirmLabel={p?.over_cap ? 'Restore anyway' : 'Confirm restore'} 
+    <ConfirmDialog title={`Restore ${backup.taken_at}?`} confirmLabel={p?.over_cap ? 'Restore anyway' : 'Confirm restore'}
       confirmDisabled={!p} onConfirm={() => onRestore(p?.over_cap ?? false)} onCancel={onCancel}>
       {plan.error && <p role="alert">{plan.error}</p>}
       {!p && !plan.error && <p role="status">Reading the zone to see what this changes…</p>}
