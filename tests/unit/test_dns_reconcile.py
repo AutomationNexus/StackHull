@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import urllib.error
 import logging
 from types import SimpleNamespace
 
@@ -186,6 +188,65 @@ def test_the_reason_of_a_waiting_delete_follows_the_new_record_and_the_queue_row
     assert reconcile.apply_pending(rt, [row("create", NEW).id], client=client(zone)).applied == 1
     now = row("delete", V4)
     assert now.id == was.id and "approve" not in now.reason
+
+
+class Strict(Zone):
+    """Refuses an identical address record as Cloudflare does; ``keep``: record ids whose delete fails."""
+
+    keep = ()
+
+    def __call__(self, req, timeout=None):
+        method, body = req.get_method(), json.loads(req.data) if req.data else {}
+        twin = any((r["type"], r["name"], r["content"]) == (body.get("type"), body.get("name"), body.get("content"))
+                   for r in self.records.values())  # fmt: skip
+        if (method == "POST" and twin) or (method == "DELETE" and req.full_url.rsplit("/", 1)[-1] in self.keep):
+            self.calls.append((method, "refused", None))
+            raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(b'{"success": false, "errors": []}'))
+        return super().__call__(req, timeout)
+
+
+def identical(rt, mode="review"):
+    """An IPv4-only name whose A a new ``nat`` row takes over at the same address; the zone and the queue rows."""
+    rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    zone = Strict()
+    moved_run(rt, zone, V4, V4)
+    rt.store.update("dns", {"mode": mode}, actor="operator")
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+    moved_run(rt, zone, V4, V4)
+    zone.calls.clear()
+    return zone, {p.action: p for p in store.list_pending(rt.db) if V4 in p.record_json}
+
+
+def test_an_identical_record_is_replaced_when_its_delete_and_the_create_are_approved_together(rt):
+    zone, rows = identical(rt)
+    assert "together with the new record" in rows["delete"].reason
+    res = reconcile.apply_pending(rt, [p.id for p in rows.values()], client=client(zone))
+    assert (res.applied, res.skipped, res.failed) == (2, 0, 0)
+    assert [c[0] for c in zone.writes()] == ["DELETE", "POST"] and contents(zone) == [("A", V4)]
+    [rec] = [r for r in zone.records.values() if r["name"] == PANEL]
+    assert "[manual:" in rec["comment"]
+    moved_run(rt, zone, V4, V4)
+    assert store.list_pending(rt.db) == []
+
+
+@pytest.mark.parametrize("how", ["fails", "skipped"])
+def test_an_identical_record_that_was_not_deleted_keeps_its_place_and_the_create_waits(rt, how):
+    zone, rows = identical(rt)
+    [old] = [i for i, r in zone.records.items() if r["name"] == PANEL]
+    if how == "fails":
+        zone.keep = (old,)
+    else:
+        zone.records[old]["ttl"] = 1234  # changed since review
+    res = reconcile.apply_pending(rt, [p.id for p in rows.values()], client=client(zone))
+    assert res.applied == 0 and "POST" not in [c[0] for c in zone.calls] and contents(zone) == [("A", V4)]
+    assert {p.id for p in rows.values()} <= {p.id for p in store.list_pending(rt.db)}
+    assert len(res.rows) == 2 and all(r["status"] in ("failed", "skipped") and r["reason"] for r in res.rows)
+
+
+def test_an_identical_record_makes_a_create_approved_alone_stale(rt):
+    zone, rows = identical(rt)
+    res = reconcile.apply_pending(rt, [rows["create"].id], client=client(zone))
+    assert [r["reason"] for r in res.rows] == ["changed since review"] and zone.writes() == []
 
 
 def test_a_removed_nat_row_never_costs_an_ipv4_only_name_its_last_address(rt, monkeypatch):

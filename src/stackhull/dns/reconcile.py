@@ -735,11 +735,16 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
         res.rows.append({"item": _pending_item(p) or "", "status": status, "reason": reason})
 
     gone = {str(p.live_id) for p in chosen if p.action == "delete"}
+    def twins(rec: Record) -> set[str]:
+        """Return the ids of the live records identical to ``rec``; Cloudflare refuses a second one."""
+        return {str(lv.id) for lv in live if (lv.record.type, lv.record.name) == (rec.type, rec.name)
+                and lv.record.content == normalize_content(rec.type, rec.content)}  # fmt: skip
+
     pin_ids = {lv.id for lv in live if lv.record.type == "TLSA" and lv.record.owner != "foreign"
                and lv.record.name == X.tlsa_name(zone)}  # fmt: skip
     all_pins = bool(pin_ids) and pin_ids <= gone  # the approval removes every StackHull pin at once
     ready: list[tuple[store.Pending, Record, bool]] = []  # the row, its record, whether it is a re-stamp
-    for p in chosen:
+    for p in sorted(chosen, key=lambda p: p.action != "delete"):  # a create looks at the deletes approved with it
         if p.action not in store.PENDING_ACTIONS:  # a legacy row (``update_foreign``) no handler writes any more
             store.drop_pending(rt.db, p.id)  # settled once: it would fail every apply; the next run re-plans it
             res.skipped += 1  # nothing was written; the approval counts show it beside its row
@@ -773,9 +778,8 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             log_line(f"dns apply: delete {rec.type} at {mask(rec.name, zone)} refused: {why}")
             row(p, "skipped", f"refused: {why}")
             continue
-        if p.action == "create":
-            stale = any(lv.record.type == rec.type and lv.record.name == rec.name
-                        and lv.record.content == normalize_content(rec.type, rec.content) for lv in live)  # fmt: skip
+        if p.action == "create":  # an identical record goes first when its delete is approved too
+            stale = bool(twins(rec) - {str(q.live_id) for q, _, _ in ready if q.action == "delete"})
         else:
             got = by_id.get(str(p.live_id))
             stale = got is None or _snapshot(_live_dict(got)) != _snapshot(body.get("live"))
@@ -786,6 +790,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             continue
         ready.append((p, rec, is_restamp(p, body)))
     ready.sort(key=lambda pr: pr[0].action != "delete")  # a delete frees the name a create needs (CNAME)
+    deleted: set[str] = set()
     if ready:
         try:
             res.backup_id = _backup(rt, live, zone)
@@ -793,7 +798,11 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             return _finish(rt, RunResult("failed", f"backup: {_why(exc)}"), actor, PENDING_APPLIED, log_line)
     for p, rec, restamp in ready:
         try:
+            if p.action == "create" and twins(rec) - deleted:
+                raise WriteRefused("the identical record it replaces was not deleted")
             _write(client, zid, p.action, rec, p.live_id, by_id.get(str(p.live_id)), restamp=restamp)
+            if p.action == "delete":
+                deleted.add(str(p.live_id))
             store.drop_pending(rt.db, p.id)
             res.applied += 1
             row(p, "applied")
