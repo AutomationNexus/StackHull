@@ -15,7 +15,7 @@ from test_backups import activity_text, fake_set, go, index, log_text, world  # 
 from stackhull.backups import restore, run
 from stackhull.core.settings import Retention
 from stackhull.docker.controller import ContainerSummary
-from stackhull.lifecycle import redeploy
+from stackhull.lifecycle import redeploy, vpn_hold
 from stackhull.lifecycle.health import HealthGateFailed
 
 OK = SimpleNamespace(ok=True, output_tail=[])
@@ -111,6 +111,34 @@ def test_restore_puts_the_archived_config_back_around_a_stop_and_start(world, ca
     assert leftovers(world) == ["Alpha", "Beta"]
     assert "backup.restore" in activity_text(world.rt)
     assert "synthetic-alpha-secret-value" not in activity_text(world.rt) + log_text(world.rt, rec)
+
+
+class HeldDocker(Docker):
+    """An app held outside its VPN: the main container is stopped, its database container runs."""
+
+    def list_containers(self, labels, all=True):
+        return [ContainerSummary("hull-alpha", "", "", "exited", ""),
+                ContainerSummary("hull-alpha-db", "", "", "running", "")]  # fmt: skip
+
+    def start_container(self, name):
+        self.calls.append(f"start:{name}")
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_restore_of_a_held_app_never_starts_its_main_container(world, calls, monkeypatch, fails):  # noqa: F811
+    d = make_set(world)
+    (live(world) / "config.txt").write_text("changed\n", encoding="utf-8")
+    world.rt.docker = HeldDocker(calls, running=False)
+    (world.rt.paths.root / "vpn-holds.json").write_text('{"held": {"alpha": "x"}}', encoding="utf-8")
+    monkeypatch.setattr(vpn_hold, "held", lambda rt: {"alpha"})
+    if fails:
+        monkeypatch.setattr(restore, "swap", lambda *a: (_ for _ in ()).throw(OSError("synthetic")))
+    rec = restore_job(world, d.name)
+    assert rec.status == ("failed" if fails else "succeeded"), rec.error
+    want = "changed\n" if fails else "alpha config\n"
+    assert (live(world) / "config.txt").read_text(encoding="utf-8") == want
+    assert [c for c in calls if c.startswith("start")] == ["start:hull-alpha-db"] and "gate" not in calls
+    assert "its main container stays stopped" in log_text(world.rt, rec)
 
 
 def test_excluded_paths_of_the_live_dir_are_carried_over(world, calls):  # noqa: F811

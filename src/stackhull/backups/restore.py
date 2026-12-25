@@ -37,7 +37,7 @@ from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.paths import StatePaths, state_dir
 from stackhull.core.secrets import SecretStore
 from stackhull.core.settings import SettingsStore
-from stackhull.lifecycle import drift, records
+from stackhull.lifecycle import drift, records, vpn_hold
 from stackhull.lifecycle.health import container_name
 from stackhull.lifecycle.redeploy import (
     LifecycleError, reapply_hooks, refuse_pending_join, restart_app, start_app, stop_app,
@@ -488,7 +488,9 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                 refuse_pending_join(rt, app_id, "a restore")
             # start it again only when that is the recorded intent; a lingering sidecar of an
             # operator-stopped app is stopped for the swap and the app stays stopped
-            was_running = running and records.wants_running(rt.db, app_id)
+            held = running and vpn_hold.is_held(rt, app_id)  # its main container ran outside the VPN: never started
+            rest = vpn_hold.running_rest(rt, app_id) if held else []
+            was_running = running and not held and records.wants_running(rt.db, app_id)
             ctx.step("stop")  # the last point where cancel is honoured
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
@@ -503,6 +505,8 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             swapped = True
             if was_running:
                 start_app(nc, app_id)
+            elif held:
+                vpn_hold.start_rest(rt, app_id, rest, nc.log)
             elif installed:
                 ctx.log(f"{app_id} was stopped before the restore; it is left stopped")
         except Exception as exc:
@@ -526,11 +530,16 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                     start_app(nc, app_id)
                 except Exception as again:  # reported below, the original error leads
                     ctx.log(f"the previous config did not come back healthy ({type(again).__name__})")
+            elif held:
+                vpn_hold.start_rest(rt, app_id, rest, nc.log)
             raise LifecycleError(f"restore of {app_id} failed; the previous config was put back") from exc
         shutil.rmtree(pre, ignore_errors=True)
         nc.log("removed the pre-restore copy")
         restarted: list[str] = []
         for dep in deps:
+            if vpn_hold.is_held(rt, dep):
+                nc.log(f"{dep} is held because it ran outside its VPN; it is not restarted")
+                continue
             if run._running(rt, dep) and records.wants_running(rt.db, dep):
                 restart_app(nc, dep)  # their mounts still point at the old inode
                 restarted.append(dep)

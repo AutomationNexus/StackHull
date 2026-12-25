@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import pytest
 from _lifecycle_helpers import StubCtx
-from test_shared_vpn import on_tunnel
+from test_shared_vpn import MANAGED, on_tunnel
 from test_shared_vpn import srt as _srt
 from test_shared_vpn_boot_check import deployed_member, methods
 from test_shared_vpn_fail_closed import plain_main
 
 from stackhull import notify
 from stackhull.apps import vpn
+from stackhull.backups import run as backup_run
 from stackhull.core import activity, locks
 from stackhull.lifecycle import records, redeploy, shared_vpn, vpn_hold
 
@@ -89,6 +90,42 @@ def test_a_start_or_restart_of_a_held_app_is_refused(srt, sunk, start):
     with pytest.raises(redeploy.LifecycleError, match="hull redeploy a"):
         start(StubCtx(srt), "a")
     assert not is_up(srt)
+
+
+def with_sidecar(rt, app_id="a"):
+    """Give the member a running second container, as an app with its own database has."""
+    rt.docker.add_container(f"hull-{app_id}-db", project=f"hull-{app_id}", service=f"{app_id}-db", labels=MANAGED)
+
+
+def back_up(rt, monkeypatch, app_id="a"):
+    """Stop the whole app for a copy and end the stop, as a backup does; return the gates it ran."""
+    gates = []
+    monkeypatch.setattr(backup_run, "health_gate", lambda ctx, m, **kw: gates.append(app_id))
+    monkeypatch.setattr(backup_run.stack_net, "reapply_app", lambda *a: None)
+    ctx = StubCtx(rt)
+    with backup_run._stopper(ctx, rt, app_id, None, [])():
+        assert not is_up(rt, app_id) and not is_up(rt, f"{app_id}-db")
+    return gates
+
+
+def test_a_backup_leaves_the_main_container_of_a_held_app_stopped(srt, sunk, monkeypatch):
+    outside(srt)
+    with_sidecar(srt)
+    shared_vpn._watch(srt)
+    assert vpn_hold.held(srt) == {"a"} and not is_up(srt) and is_up(srt, "a-db")
+    assert back_up(srt, monkeypatch) == []  # no gate: the app is not up and is not meant to be
+    assert not is_up(srt) and is_up(srt, "a-db")  # as the hold had left it
+    shared_vpn._watch(srt)
+    assert [e for e, _ in sunk] == ["vpn_outside"]  # and no second message
+
+
+def test_a_backup_starts_a_healthy_member_again(srt, sunk, monkeypatch):
+    deployed_member(srt)
+    with_sidecar(srt)
+    monkeypatch.setattr(srt.docker, "compose_start", lambda project, stack, **kw: [
+        srt.docker.start_container(n) for n in ("hull-a", "hull-a-db")])  # fmt: skip
+    assert back_up(srt, monkeypatch) == ["a"]
+    assert is_up(srt) and is_up(srt, "a-db")
 
 
 def test_a_held_app_started_past_stackhull_is_stopped_again(srt, sunk):

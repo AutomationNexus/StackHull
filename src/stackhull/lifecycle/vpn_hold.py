@@ -8,10 +8,13 @@ written only by the VPN watch (``shared_vpn``). It is apart from the mount holds
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
+from stackhull.core import naming
 from stackhull.core.atomic import atomic_write
 from stackhull.core.db import now_iso
+from stackhull.docker.controller import DockerError, DockerUnavailable
 from stackhull.lifecycle.health import container_name, in_tunnel, on_shared, vpn_group
 from stackhull.apps import vpn
 
@@ -61,6 +64,35 @@ def held(rt: Any) -> set[str]:
     """
     return {a for a in _load(rt)
             if _applied(rt, a) and not in_tunnel(_mode(rt.docker.inspect_container(container_name(a, "main"))))}
+
+
+def is_held(rt: Any, app_id: str) -> bool:
+    """Say whether ``app_id`` is held; one on file counts as held too while Docker cannot say."""
+    if app_id not in _load(rt):
+        return False
+    try:
+        return app_id in held(rt)
+    except (DockerError, DockerUnavailable):
+        return True
+
+
+def running_rest(rt: Any, app_id: str) -> list[str]:
+    """Return the app's running containers but its main one, by name: what a hold leaves up."""
+    found = rt.docker.list_containers({"com.docker.compose.project": naming.project(app_id)})
+    return sorted(c.name for c in found if c.state == "running" and c.name != container_name(app_id, "main"))
+
+
+def start_rest(rt: Any, app_id: str, names: list[str], log: Callable[[str], None]) -> None:
+    """Start ``names`` again after a job stopped the whole held app; its main container stays stopped.
+
+    ``compose start`` would start main as well, outside the VPN.
+    """
+    log(f"{app_id} ran outside its VPN and is held: its main container stays stopped until a redeploy")
+    for name in names:
+        try:
+            rt.docker.start_container(name)
+        except (DockerError, DockerUnavailable) as exc:  # the job's own work is done; the others still get their start
+            log(f"warning: {name} could not start again: {exc}")
 
 
 def add(rt: Any, app_id: str) -> None:
