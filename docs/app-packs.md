@@ -160,6 +160,42 @@ participates in updates (the same digest poll, ceilings and rollback), links, ba
 checks and the store. It is listed with its pack on the App packs page; `hull pack list` names the
 apps each pack provides.
 
+## Extra settings that are secret
+
+An app can read a key from an environment variable that only some users need, such as an API key of another service.
+List such names in `app.yml`, so that StackHull stores their values as secrets only:
+
+```yaml
+settings_extra_env:
+  secrets:
+    - env: TRAKT_CLIENT_SECRET
+      label: Trakt client secret
+      help: From your application's page on Trakt. Leave it empty to run without Trakt.
+    - env: TMDB_API_KEY
+      label: TMDB API key
+```
+
+`env` and `label` are required, `help` is optional. A name is written in capital letters, digits and underscores,
+stands in the list once, and may not be one StackHull owns (such as `TZ`) or one the manifest already sets. The list
+holds at most 50 names, and needs the extra variables to be on (no `enabled: false`).
+
+- The app's Settings tab shows one field per name under Advanced, with the label, the help and "set" or "not set". The
+  value can be replaced or removed, never read back. On the command line, `hull app settings <app> --env
+  TMDB_API_KEY=-` reads it from stdin and stores it as a secret, with or without `--secret`.
+- The API refuses a plain value for such a name and answers only whether it is set.
+- A declared secret is optional: the app gets the variable once a value is stored. The dialog that installs an app
+  does not ask for it.
+
+**A name that was a plain variable before.** A value saved before the pack declared the name keeps working. The doctor
+check `apps.plain_secrets` names the app and the variable until the next save of the app's settings, which moves the
+value to the secret store and removes it from the stored settings. Redeploy the app afterwards, since its rendered
+compose file holds the old text until then. A value that contains a single quote cannot be a secret and needs a new
+one. Backups and update snapshots made earlier are not rewritten, so a new key from the service is the safer way. A value already
+stored with `--secret` needs nothing.
+
+**Version.** A StackHull older than 2.6.0 does not know `secrets` and refuses the app's manifest. A pack that uses the
+list sets `min_manager: 2.6.0` in `pack.yml`, which gives the clearer message.
+
 ## Credentials a pack seeds itself
 
 StackHull keeps every secret an app declares in its own store and checks it against the app. A pack can use
