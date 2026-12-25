@@ -30,9 +30,6 @@ jobs:
     name: heavy integration tests
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    env:
-      CS_TEST_DOCKER: "1"
-      CS_TEST_DOCKER_HEAVY: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -49,11 +46,21 @@ jobs:
           docker version
           docker compose version
           sudo iptables --version
+      # The runner has no GPU; the kernel's virtual one gives the GPU test a render node to open.
+      - name: virtual render node
+        run: |
+          if ! sudo modprobe vgem; then
+            sudo apt-get update -q
+            sudo apt-get install -yq "linux-modules-extra-$(uname -r)"
+            sudo modprobe vgem
+          fi
+          sudo udevadm settle
+          ls -l /dev/dri
       - name: tests
         shell: bash
         run: |
-          # The sudo of this image ignores -E, so each switch is passed by name.
-          sudo env "PATH=$PATH" "CS_TEST_DOCKER=$CS_TEST_DOCKER" "CS_TEST_DOCKER_HEAVY=$CS_TEST_DOCKER_HEAVY" \
+          # The sudo of this image ignores -E, so the switches are set behind it.
+          sudo env "PATH=$PATH" CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 \
             python -m pytest tests/integration -q -rs --no-cov -p no:randomly | tee result.txt
           # Only the tests that order a real certificate may skip: they need a domain and a token.
           if grep '^SKIPPED' result.txt | grep -v 'test_lego_staging'; then
