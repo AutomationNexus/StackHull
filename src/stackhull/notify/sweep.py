@@ -221,7 +221,7 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     ctx.log(f"health sweep done, {len(raised)} new failure(s)")
     try:
         if stale_backup.check(ctx.runtime):
-            ctx.log("backups need attention: message sent")
+            ctx.log("backups need attention: message queued")
     except Exception:
         log.exception("the check for stale backups failed")
 
