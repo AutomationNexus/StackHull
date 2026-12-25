@@ -674,6 +674,25 @@ test('hub fields that were edited and then hidden by another role neither block 
   expect(body(f, 'PUT /api/settings/observe')).toEqual({ retention_logs_days: 7 })
 })
 
+test('looking at another role and back keeps what was typed, and the save bar counts only what is on the page', async () => {
+  const f = open([], { 'PUT /api/settings/observe': res({}) })
+  const hosts = await screen.findByLabelText('Ingest host names')
+  await userEvent.type(hosts, 'a.example.com')
+  await userEvent.clear(screen.getByLabelText('Silent after'))
+  await userEvent.type(screen.getByLabelText('Silent after'), '120')
+  expect(screen.getByText('2 unsaved changes')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: 'Spoke' }))
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument() // the role
+  await userEvent.type(screen.getByLabelText('Hub URL'), 'https://hub.example.com')
+  expect(screen.getByText('2 unsaved changes')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: 'Hub' }))
+  expect(screen.getByLabelText('Ingest host names')).toHaveValue('a.example.com')
+  expect(screen.getByLabelText('Silent after')).toHaveValue('120')
+  expect(screen.getByText('2 unsaved changes')).toBeInTheDocument()
+  await save()
+  await waitFor(() => expect(body(f, 'PUT /api/settings/observe')).toEqual({ agent_silent_s: 120, ingest_hosts: ['a.example.com'] }))
+})
+
 test.each([
   ['answers later', settings({ retention_logs_days: 7 })],
   ['fails', res({ code: 'internal', message: 'no answer' }, 500)],

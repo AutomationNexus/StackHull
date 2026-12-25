@@ -211,10 +211,22 @@ test('saved values built on every render do not loop', async () => {
   expect(result.current).toMatchObject({ count: 0, status: 'saved' })
 })
 
-test('undo drops the edit of one key and leaves the others', () => {
-  const { result } = form()
-  act(() => { result.current.set('zone', 'Europe/Berlin'); result.current.set('port', 81) })
-  act(() => result.current.undo('port'))
-  expect(result.current.values).toEqual({ ...SAVED, zone: 'Europe/Berlin' })
-  expect(result.current.count).toBe(1)
+test('the edit of a field that is hidden is kept, but not counted, checked or sent until it shows again', async () => {
+  const { result } = form({
+    hidden: (v) => (v.zone === 'UTC' ? [] : ['port']),
+    validate: (v) => (v.port > 65535 ? { port: 'Too high.' } : {}),
+  })
+  act(() => { result.current.set('hosts', ['b']); result.current.set('port', 70000) })
+  expect(result.current).toMatchObject({ count: 2, consequence: 'Restarts Traefik.' })
+  act(() => result.current.set('zone', 'Europe/Berlin'))
+  expect(result.current).toMatchObject({ count: 2, consequence: '', values: { port: 70000 } })
+  await act(async () => { expect(await result.current.save()).toBe(true) })
+  expect(save.net).toHaveBeenCalledWith(expect.anything(), ['hosts'])
+  expect(result.current).toMatchObject({ count: 0, dirty: false })
+  act(() => result.current.set('zone', 'UTC'))
+  expect(result.current).toMatchObject({ count: 2, values: { port: 70000 } })
+  await act(async () => { expect(await result.current.save()).toBe(false) })
+  expect(result.current.row('port').error).toBe('Too high.')
+  act(() => result.current.discard())
+  expect(result.current.values.port).toBe(80)
 })

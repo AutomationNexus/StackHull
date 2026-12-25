@@ -53,13 +53,15 @@ const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.s
  * Pass the query's own `saved` object, not one built on every render: a new object counts as a reload, and the values
  * this form saved itself are shown only until the first reload after the save.
  */
-export function useSettingsForm<T extends object>({ saved, sections, defaults, validate, onSaved }: {
+export function useSettingsForm<T extends object>({ saved, sections, defaults, validate, hidden, onSaved }: {
   saved: T
   sections: readonly SettingsSection<T>[]
   /** Values a setting can be put back to; a key that is missing here gets no reset button. */
   defaults?: Partial<T>
   /** Messages per field; only fields of sections with edits stop a save. */
   validate?: (values: T) => Partial<Record<Key<T>, string>>
+  /** Keys whose fields are not on the page for these values. Their edits are kept, but not counted, checked or sent. */
+  hidden?: (values: T) => readonly Key<T>[]
   /** After at least one section was saved, also when a later one failed: reload the page's data here. */
   onSaved?: (sections: string[]) => void
 }) {
@@ -80,7 +82,8 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
   const base = { ...saved, ...(own.at === saved ? own.values : {}) } as T
   const values = { ...base, ...edits } as T
   const changed = (key: Key<T>) => key in edits && !sameValue(edits[key], base[key])
-  const changedIn = (s: SettingsSection<T>) => s.keys.filter(changed)
+  const away = hidden?.(values) ?? []
+  const changedIn = (s: SettingsSection<T>) => s.keys.filter((k) => changed(k) && !away.includes(k))
   const dirtySections = sections.filter((s) => changedIn(s).length > 0)
   const count = sections.reduce((n, s) => n + changedIn(s).length, 0)
 
@@ -104,11 +107,6 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
     if (failure?.fields[key] !== undefined) setFailure({ ...failure, fields: without(failure.fields, (k) => k === key) })
   }
 
-  /** Drops the edit of one key, for a field that is not on the page any more. */
-  function undo(key: Key<T>) {
-    setEdits((e) => without(e, (k) => k === key))
-  }
-
   function discard() {
     setEdits({})
     setFailure(null)
@@ -129,7 +127,7 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
     if (running.current || dirtySections.length === 0) return false
     const sent = values
     const todo = dirtySections.map((s) => ({ section: s, keys: changedIn(s) }))
-    const wrong: Partial<Record<Key<T>, string>> = validate?.(sent) ?? {}
+    const wrong: Partial<Record<Key<T>, string>> = without(validate?.(sent) ?? {}, (k) => (away as readonly string[]).includes(k))
     const bad = todo.find(({ section }) => section.keys.some((k) => wrong[k]))
     if (bad) {
       const inTodo = new Set<string>(todo.flatMap(({ section }) => [...section.keys]))
@@ -177,7 +175,6 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
     /** What the fields show: the saved values with the edits on top. */
     values,
     set,
-    undo,
     /** Back to the default (not to the saved value: that is `discard`). */
     reset: (key: Key<T>) => { if (defaults && key in defaults) set(key, defaults[key] as T[Key<T>]) },
     changed,
