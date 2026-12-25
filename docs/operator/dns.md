@@ -27,13 +27,33 @@ The tag is read with the product name spelled either `Stackhull` or `StackHull` 
 - **AAAA** comes from the host's global IPv6 (for example `2001:db8::10`). Docker bridges are ignored.
 - **A** is published only when the *inside forward check* proved that the NAT forwards the port to this host.
   The public IPv4 is learned from outside; it is cached and marked stale when the last fetch failed. With no
-  proof, a live StackHull A is kept as it is and nothing is created or deleted. `hull dns status` and Settings, DNS show
+  proof, StackHull keeps a live A of its own as it is and creates none by itself. `hull dns status` and Settings, DNS show
   the proof per port: `ok`, `no` or `unknown`.
 - A proof counts only for the address it was made for, for 24 hours. When the public IPv4 changes, the A records
-  of the panel, the apps and the mail host keep the old address until the ports answer at the new one (doctor
-  `dns.v4_unproven`). An address that could not be learned in this run is never written without your review.
+  of the panel, the apps and the mail host move by themselves as soon as the ports answer at the new one. Until then
+  they keep the old address, and the change waits in the review queue. See
+  [When the public IPv4 changes](#when-the-public-ipv4-changes). An address that could not be learned in this run is
+  never written without your review.
 - A manual row set to `nat` is the exception: its A follows the public IPv4 without a proof, because StackHull
   cannot test the ports of another host.
+
+### When the public IPv4 changes
+
+The ports are tested from the server itself, through the public address. **That test may never succeed**, even when
+the server can be reached from outside: one required port is closed, or the router does not send traffic from
+inside back in (no hairpin NAT, also called NAT loopback). The A records then keep the old address for as long as
+you do nothing. Doctor `dns.v4_unproven` names them, and each one waits as an update in the review queue; the entry
+says when the old address does not answer for this server either.
+
+1. Run `hull forwards list` and open the ports that are missing. When they answer, the next run moves the records.
+2. If the ports are open (test them from a mobile connection, not from your LAN), approve the change:
+   `hull dns pending`, then `hull dns apply <id>`. This is needed again after every change of the address.
+3. If the address changes often and the router has no hairpin NAT, add a manual row for the name:
+   `hull dns manual add <name> --v4 nat`. Its A follows the public IPv4 without a test. The row takes over the whole
+   name, so add `--v6-suffix` to keep an IPv6 address there. Then approve the delete of the old record.
+
+After several failed tests at an address the record already has, StackHull offers to delete the A record, but only
+while the name keeps another address. It never offers to remove the last one for this reason.
 
 ## Modes
 
@@ -74,16 +94,19 @@ the review queue, whatever explains it, and no DNS backup can be restored. The a
 
 | What happened | Hold? |
 |---|---|
-| The public IPv4 or the IPv6 prefix changed | No. The records move by themselves, as before. |
+| The IPv6 prefix changed | No. The records move by themselves. |
+| The public IPv4 changed | No. The records move once the ports answer there; until then [the change waits for review](#when-the-public-ipv4-changes). |
 | A network card was added, renamed or put in a bond | No. |
+| The real network card appeared after a virtual one (a VPN or bridge) | No. The real card counts from then on. |
 | The only network card, or the machine id, was replaced; the system was installed again | Yes, until you release it. |
 | StackHull was restored from a set of another machine, or its disk was copied | Yes, until you release it. |
 | StackHull was restored on the machine it runs on | No. |
 | The machine id or the cards cannot be read | Yes, for as long as that lasts. |
 | The first run after an update from a version that did not remember the machine | No. This machine is remembered. |
 
-**To release it**, first make sure that the other install no longer manages the zone: stop it, or set its DNS mode to
-`off`. Then run `hull dns release` (it asks; `--yes` skips that and is needed without a terminal), or choose
+**To release it**, first stop the other install, or set its DNS mode to `off`. **The other install does not learn of the
+release**: on its own machine it is not on hold, so it goes on writing its own addresses, and the two would overwrite
+each other. Then run `hull dns release` (it asks; `--yes` skips that and is needed without a terminal), or choose
 **Release the hold** under Settings, DNS (asks for your password). From then on this machine manages the zone, and
 in `auto` mode a run starts at once.
 
@@ -155,7 +178,7 @@ the apex):
 ## The review queue
 
 Everything StackHull will not do by itself waits in the queue (Settings, DNS, Review; `hull dns pending`): deletes,
-adopts and changes that touch a foreign record. A queued item is tied to the exact live record, so an approval
+adopts, changes that touch a foreign record, and the move of an A record to a public IPv4 that is not proven yet. A queued item is tied to the exact live record, so an approval
 never moves to a record that changed since. Approving in the panel needs a recent re-auth; the CLI on the host does not ask for one. Doctor `dns.pending_review`
 counts the waiting items.
 
@@ -292,7 +315,7 @@ Cloudflare call is made for this.
 | `dns.token_scope` | No token, an invalid token, the zone not visible (Zone:Read), or a 403 on a write (DNS:Edit). Store a valid token and run `hull dns verify`. |
 | `dns.drift` | The last run failed or left automatic changes unapplied. Run `hull dns run` and read `hull dns plan`. |
 | `dns.pending_review` | Items wait for you: `hull dns pending`. |
-| `dns.v4_unproven` | A name has no proven IPv4 forward (and no IPv6: it is unreachable). Fix the router's port forward; see [networking.md](../networking.md). |
+| `dns.v4_unproven` | A name has no proven IPv4 forward (and no IPv6: it is unreachable). Fix the router's port forward; see [networking.md](../networking.md). Or an A record still points to an old address: see [When the public IPv4 changes](#when-the-public-ipv4-changes). |
 | `dns.ptr` | The reverse DNS of the mail host is not `mail.<zone>`. Set it at your provider. |
 | `dns.dnssec` | Live probe: the zone does not validate (no AD bit; usually the DS at the registrar is missing or stale), validation fails outright (fail), or the zone is unsigned while TLSA is on (warn; TLSA stays unpublished). Falls back to the cached Cloudflare fact when no resolver answers. |
 | `dns.tlsa` | Live probe of `_25._tcp.mail.<zone>`: no served pin matches the served mail key (fail), the record is absent or invalid (fail), the next rotation pin is not published (warn), or a key change is held (warn). See the rollover above. |
