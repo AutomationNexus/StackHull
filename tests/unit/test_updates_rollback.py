@@ -776,7 +776,7 @@ def test_a_failed_rollback_the_app_has_moved_on_from_blocks_nothing(upd, since):
 def test_a_failed_rollback_stays_open_until_something_put_the_app_in_order(upd, since):
     failed_rollback_record(upd)
     settled(upd, since[0], 6, since[1])  # a start can run the new version's containers: it proves nothing
-    assert interrupted_items(upd) and apply.interrupted_refusal(upd.rt, "web") == UNFINISHED
+    assert interrupted_items(upd) and apply.interrupted_refusal(upd.rt, "web").startswith(UNFINISHED)
 
 
 def test_a_rollback_that_put_the_data_back_does_not_block_a_redeploy(upd):
@@ -1125,6 +1125,12 @@ def test_a_refusal_no_setting_undoes_names_the_way_out_by_hand(upd, monkeypatch)
     title = re.search(r'"(.+)" in docs/updates-and-backups.md$', BY_HAND)[1]
     way = section(title)
     assert "snapshots/<app>/<job>" in way and "Do not delete it" in way and "hull update <app>" in way
+
+
+def test_a_refused_redeploy_and_its_item_name_the_way_out_too(upd):
+    interrupted_update(upd)
+    (item,) = interrupted_items(upd)
+    assert apply.interrupted_refusal(upd.rt, "web").endswith(f"{BY_HAND}.") and item["detail"].endswith(f"{BY_HAND}.")
 
 
 def test_an_old_fixed_address_refuses_the_rollback(upd):

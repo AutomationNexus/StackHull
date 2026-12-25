@@ -1260,7 +1260,8 @@ def interrupted_refusal(rt: Any, app_id: str) -> str | None:
     if found is None or not found[1]["open"]:
         return None
     what = "rollback of {} did not finish" if rollback_unfinished(found[1]) else "update of {} was interrupted"
-    return f"The last {what.format(app_id)}. {ROLL_BACK_FIRST}"
+    return (f"The last {what.format(app_id)}. {ROLL_BACK_FIRST} "
+            f"If the rollback is refused too, {rollback_network.BY_HAND}.")  # fmt: skip
 
 
 def _redeploy_refused(rt: Any, app_id: str, since: int) -> None:
@@ -1399,7 +1400,8 @@ def _config_effect(rt: Any, app_id: str, snap: Path, data: dict[str, Any]) -> tu
     try:
         need = size if isinstance(size, int) else restore._uncompressed(snap / "config.tar.gz")
     except (OSError, EOFError, tarfile.TarError, zlib.error):
-        return warnings, f"the snapshot of {app_id} cannot be read ({snap / 'config.tar.gz'}); nothing was changed"
+        return warnings, (f"the snapshot of {app_id} cannot be read ({snap / 'config.tar.gz'}); nothing was changed. "
+                          f"To go on without it, {rollback_network.BY_HAND}.")  # fmt: skip
     need = int((need + sum(_tree_size(p) for p in carried.values())) * 1.1)
     free = _free_bytes(live if os.path.ismount(live) else live.parent)
     if free < need:
@@ -1438,7 +1440,8 @@ class _Rollback(_Update):
         row = rt.db.connection().execute("SELECT id FROM deployments WHERE app_id = ? AND rev = ?",
                                          (self.id, snap["source_rev"])).fetchone()  # fmt: skip
         if row is None:
-            raise UpdateFailed(f"the deployment {snap['source_rev']} of {self.id} no longer exists")
+            raise UpdateFailed(f"the deployment {snap['source_rev']} of {self.id} no longer exists; "
+                               f"{rollback_network.BY_HAND}")  # fmt: skip
         # before anything is stopped, and again after the preview: settings can change while the job waits
         if why := (rollback_network.check(rt, self.m, self.snap / "stack" / "compose.yml")[1]
                    or _config_effect(rt, self.id, self.snap, snap)[1]):

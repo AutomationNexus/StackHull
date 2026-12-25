@@ -408,6 +408,7 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
     it puts back the config only), as does the stack being back on its recorded render before any rollback started.
     """
     from stackhull.updates import apply  # inside: updates imports lifecycle
+    from stackhull.updates.rollback_network import BY_HAND
 
     out = []
     for app_id, snap in _interrupted_updates(ctx).items():
@@ -432,7 +433,8 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
                   + ", so a redeploy and an update are refused until then. "
                   f"Restore the previous version with "
                   f"`hull update {app_id} --rollback`, or Roll back on the app's Actions tab.{lost} "
-                  f"The replaced folder is kept beside the app's folder.{left}")  # fmt: skip
+                  f"The replaced folder is kept beside the app's folder.{left} "
+                  f"If the rollback is refused, {BY_HAND}.")  # fmt: skip
         out.append(Item(f"update.interrupted:{app_id}", "update.interrupted", "warning",
                         f"Rollback of {app_id} did not finish" if done else f"Update of {app_id} was interrupted",
                         detail, app_id, snap.get("created_at"),

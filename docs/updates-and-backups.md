@@ -166,9 +166,11 @@ attention shows "Update of `<app>` was interrupted", and the rollback preview wa
 
 **Do not redeploy an app whose update was interrupted: roll it back first.** The new version may already have
 changed the app's data, and a redeploy would start the old version on it. StackHull therefore refuses a redeploy,
-an update, and a change that needs a redeploy (exposure, closing legacy ports, detaching a network) with "The last
-update of `<app>` was interrupted. Roll it back first." A scheduled update skips the app. When a redeploy was
-refused, for example one for a new certificate, StackHull queues one by itself after the rollback.
+an update, and a change that needs a redeploy (exposure, closing legacy ports, detaching a network, a new secret,
+the move to the stack network) with "The last update of `<app>` was interrupted. Roll it back first." It also names
+[the section to read](#when-a-rollback-is-not-possible) when the rollback is refused too. A start is refused only when
+it would have to make a container anew. A scheduled update skips the app. When a redeploy was refused, for example one
+for a new certificate, StackHull queues one by itself after the rollback.
 
 If the rollback is refused because you changed a VPN, port or network setting, set it back first; the setting is
 saved even though its redeploy is refused. When no setting helps, see
