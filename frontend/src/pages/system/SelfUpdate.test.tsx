@@ -41,10 +41,13 @@ test('update available: the button opens a confirm dialog and Update posts, then
   expect(screen.getByText(/An update is in progress/)).toHaveAttribute('role', 'status')
 })
 
-const startUpdate = async (after: () => Schemas['SelfUpdateOut']) => {
+const startUpdate = async (after: () => Schemas['SelfUpdateOut'] | null) => {
   const f = stubFetch({
     [GET]: res(info({ latest: '1.1.0', update_available: true })),
-    [POLL]: () => res(after()),
+    [POLL]: () => {
+      const now = after()
+      return now ? res(now) : res({ code: 'internal', message: 'restarting' }, 503) // null: the panel does not answer
+    },
     'POST /api/system/self-update': res({ job_id: 5, ts: '20261023T100000Z' }, 202),
   })
   render(<SelfUpdate />)
@@ -70,6 +73,19 @@ test('a job that failed while the server still finishes the update keeps saying 
   await vi.waitFor(() => expect(sentCount(f, POLL)).toBeGreaterThan(0))
   expect(screen.getByText(/An update is in progress/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Update to 1.1.0' })).toBeNull()
+})
+
+test('after a job was interrupted, a failed read gives nothing back and the page asks again until it gets an answer', async () => {
+  let answers = false
+  const f = await startUpdate(() => (answers ? info({ latest: '1.1.0', update_available: true }) : null))
+  act(() => FakeEventSource.instances[0].emit({ type: 'status', status: 'interrupted' }))
+  // the read of the end, then one of the polls: both without an answer
+  await vi.waitFor(() => expect(sentCount(f, POLL)).toBeGreaterThan(1), { timeout: 10_000 })
+  expect(screen.getByText(/An update is in progress/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Update to 1.1.0' })).toBeNull()
+  answers = true
+  expect(await screen.findByRole('button', { name: 'Update to 1.1.0' }, { timeout: 10_000 })).toBeEnabled()
+  expect(screen.queryByText(/An update is in progress/)).toBeNull()
 })
 
 test('a job that succeeded waits for the restarted panel to report the result', async () => {
