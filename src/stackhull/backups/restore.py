@@ -490,6 +490,7 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             carried = carried_paths(live, entry.get("excludes") or []) if live.is_dir() else []
             carry_over(live, stage, carried, lchown)
             ctx.log(f"carried over {len(carried)} excluded path(s) from the live dir")
+            cut_off.sync_all()  # the most of it while the app still runs; the record's own syncs are short then
             running = installed and run._running(rt, app_id)  # any container: the live dir is in use
             if running:  # its start would be a join: nothing is stopped or swapped
                 refuse_pending_join(rt, app_id, "a restore")
@@ -906,8 +907,8 @@ def finish_manager(*, go_on: bool, host: ManagerHost, out: Callable[[str], None]
             rec.drop()
             out("the restore was cut off before it moved anything; start the service with `systemctl start stackhull`")
             return 0
-        if go_on and not rec.can_go_on():
-            raise RestoreError("the parts of the set are not complete any more; put the previous ones back with "
+        if go_on and (why := rec.fault()):
+            raise RestoreError(f"{why}; nothing was changed. Put the previous parts back with "
                                f"`{naming.cmd('backup', cut_off_manager.FINISH, '--go-back')}`")  # fmt: skip
         if host.systemctl("stop") != 0:
             raise RestoreError("could not stop the stackhull unit; nothing was changed")

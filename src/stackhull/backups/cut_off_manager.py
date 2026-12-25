@@ -7,14 +7,19 @@ Where each part is can be read from the disk, so both directions can be cut off 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
+import shutil
+import sqlite3
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from stackhull.backups.cut_off import exists, sync_dir
+from stackhull.backups import keys
+from stackhull.backups.cut_off import exists, free_name, sync_all, sync_dir
 from stackhull.core import naming
 from stackhull.core.atomic import atomic_write
 
@@ -26,18 +31,11 @@ FINISH = "finish-restore"
 _STAGE = re.compile(r"\.restore-\d{8}T\d{6}Z")
 _OLD = re.compile(r"\.pre-restore-\d{8}T\d{6}Z")
 _PART = re.compile(r"[A-Za-z0-9][\w.-]*")
+_TABLES = {"schema_version", "settings", "secrets_index", "apps"}  # in every release's database that can be restored
 
 
 def _is_side(name: str) -> bool:
     return any(name == f"{db}{s}" for db in (naming.DB_FILE, naming.OLD_DB_FILE) for s in naming.DB_SIDE)
-
-
-def _free(path: Path) -> Path:
-    n, out = 1, path
-    while exists(out):
-        n += 1
-        out = path.with_name(f"{path.name}-{n}")
-    return out
 
 
 @dataclass
@@ -69,8 +67,8 @@ class ManagerRecord:
         return self.state / self.old
 
     def mark(self, phase: str) -> None:
-        """Write the record with ``phase``."""
-        sync_dir(self.state)
+        """Write the record with ``phase``; the parts and the moves before it are made durable first."""
+        sync_all(self.state, self.stage_path, self.old_path)
         self.phase = phase
         doc = {"schema": SCHEMA, "set": self.set_id, "stage": self.stage, "old": self.old, "parts": self.parts,
                "had": self.had, "new": self.new, "phase": phase}  # fmt: skip
@@ -78,8 +76,9 @@ class ManagerRecord:
 
     def drop(self) -> None:
         """Remove the record once the moves before it are durable."""
-        sync_dir(self.state)
+        sync_all(self.state, self.stage_path, self.old_path)
         self.file.unlink(missing_ok=True)
+        sync_dir(self.state)  # a record that comes back after a power cut would hold up a finished restore
 
     def _is_old(self, name: str) -> bool:
         """Return whether the part in place is the one from before the restore."""
@@ -95,9 +94,55 @@ class ManagerRecord:
             exists(self.state / n) and n not in self.had and not exists(self.stage_path / n) for n in self.new)
 
     def can_go_on(self) -> bool:
-        """Return whether every part of the set is still there."""
+        """Return whether every part of the set is still there and its database is not empty."""
+        db = self._set_part(naming.DB_FILE)
         return self.phase == "move" and self.stage_path.is_dir() and all(
-            exists(self.stage_path / n) or (exists(self.state / n) and not self._is_old(n)) for n in self.new)
+            exists(self.stage_path / n) or (exists(self.state / n) and not self._is_old(n)) for n in self.new
+        ) and db.is_file() and db.stat().st_size > 0
+
+    def _set_part(self, name: str) -> Path:
+        """Return where the set's part is: still in the stage, or in place."""
+        return self.stage_path / name if exists(self.stage_path / name) else self.state / name
+
+    def fault(self) -> str | None:
+        """Return why the restore cannot be finished with the parts of the set, or ``None``. Changes no part.
+
+        A power cut can leave files that are there and empty, so the database is opened (a copy of it: opening may
+        write beside it) and the files it needs are looked at.
+        """
+        if not self.can_go_on():
+            return "the parts of the set are not complete any more"
+        try:
+            with tempfile.TemporaryDirectory(prefix=".check-", dir=self.stage_path) as tmp:
+                copy = Path(tmp) / naming.DB_FILE
+                for side in ("", *(s for s in naming.DB_SIDE if s != "-shm")):
+                    src = self._set_part(naming.DB_FILE)
+                    src = src.with_name(f"{src.name}{side}")
+                    if src.is_file():
+                        shutil.copyfile(src, copy.with_name(src.name))
+                with contextlib.closing(sqlite3.connect(copy)) as conn:
+                    if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                        return "the database of the set is damaged"
+                    if _TABLES - {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}:
+                        return "the database of the set is not complete"
+                    names = [str(r[0]) for r in conn.execute("SELECT name FROM secrets_index")]
+        except (OSError, sqlite3.Error) as exc:
+            return f"the database of the set cannot be read ({type(exc).__name__})"
+        return self._secrets_fault(names)
+
+    def _secrets_fault(self, names: list[str]) -> str | None:
+        if "secrets" not in self.new:
+            return None
+        folder = self._set_part("secrets")
+        # A file that is missing was missing in the set too, which a restore accepts. An empty one is never written.
+        empty = [n for n in (*names, keys.NAME) if (folder / n).is_file() and (folder / n).stat().st_size == 0]
+        before = (self.state if self._is_old("secrets") else self.old_path) / "secrets" / keys.NAME
+        try:
+            if empty or (before.is_file() and (folder / keys.NAME).read_bytes() != before.read_bytes()):
+                return "the secrets of the set are not complete"
+        except OSError as exc:
+            return f"the secrets of the set cannot be read ({type(exc).__name__})"
+        return None
 
     def place(self) -> None:
         """Move the old parts aside and the set's parts in; run again after a cut, it does what is left.
@@ -112,7 +157,7 @@ class ManagerRecord:
             if self._is_old(name):
                 os.rename(live, self.old_path / name)
             elif exists(live) and (exists(new) or (waiting and _is_side(name) and name not in self.new)):
-                os.rename(live, _free(self.old_path / f"{name}.made-since"))
+                os.rename(live, free_name(self.old_path / f"{name}.made-since"))
             if exists(new):
                 os.rename(new, live)
 
@@ -132,7 +177,7 @@ class ManagerRecord:
                 if self._is_old(name):
                     continue
                 if exists(live):
-                    os.rename(live, _free(self.stage_path / name))
+                    os.rename(live, free_name(self.stage_path / name))
                 if exists(old):
                     os.rename(old, live)
             except OSError:

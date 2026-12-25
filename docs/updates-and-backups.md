@@ -538,11 +538,13 @@ The restore is a job (asks for re-auth in the panel). It stops the app, puts the
 restarts the apps that mount it, runs the app's setup steps again and re-syncs its links.
 
 If StackHull stops in the middle of a restore (a power cut, for example), the next start puts the previous config
-folder back when the restore was still moving folders. If the restored data was already in place, or something wrote
-to the app's folder since, nothing is moved: **Needs attention** names the folder with the data from before the
-restore (`.hull-pre-restore-<App>-<time>`, beside the app's folder, or inside it when that is a mount point). Delete
-it when you no longer need it. While an app's own folder is missing and such a folder is there, StackHull does not
-start, redeploy, update or restore the app; the message says how to put the folder back.
+folder back when the restore was still moving folders. The app is not started then: start it yourself, and restart
+the apps that use its folder. If the restored data was already in place, or something wrote to the app's folder since
+(or StackHull cannot rule that out), nothing is moved: **Needs attention** names the folder with the data from before
+the restore (`.hull-pre-restore-<App>-<time>`, beside the app's folder, or inside it when that is a mount point).
+Delete it when you no longer need it. While an app's own folder is missing and such a folder is there, StackHull does
+not start, redeploy, update or restore the app; the message says how to put the folder back. A folder that ends in a
+number instead of a time comes from a rollback of an update that was cut off: run `hull update <app> --rollback`.
 
 ### Mail
 
@@ -585,8 +587,11 @@ root; both work without the service:
 
 ```
 hull backup finish-restore --go-back   # put the state from before the restore back
-hull backup finish-restore --go-on     # finish the restore, while all parts of the set are still there
+hull backup finish-restore --go-on     # finish the restore with the parts of the set
 ```
+
+`--go-on` first checks that all parts of the set are still there and that its database and secrets are whole. If they
+are not, it changes nothing and names `--go-back`.
 
 A set holds no app packs. On a new host, the restore lists the installed apps that no bundled app,
 custom app or pack on this host defines. Add the pack that provides each with `hull pack add`, then

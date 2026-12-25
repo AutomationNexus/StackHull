@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -13,12 +14,31 @@ from test_backups import world  # noqa: F401
 from test_backups_restore import calls, live, make_set, restore_job  # noqa: F401
 
 from stackhull.backups import cut_off, restore
+from stackhull.core import jobs
 from stackhull.lifecycle import attention, redeploy
 from stackhull.lifecycle.health import HealthGateFailed
 
 BEFORE = {"config.txt": "changed\n", "extra.txt": "only live\n", "sub/deep.txt": "deep\n"}
 OLD = ".hull-pre-restore-Alpha-20260101T000000Z"
 STAGE = ".hull-restore-Alpha-set"
+
+
+HELD: dict[str, int] = {}  # the job locks this process took, by file name
+
+
+@pytest.fixture(autouse=True)
+def _a_process_that_can_die(monkeypatch):
+    """Know the job locks, so ``start`` can free those of a dead process; and do not flush the whole test host."""
+    real = jobs._take_file_lock
+
+    def take(path):
+        if (fd := real(path)) is not None:
+            HELD[path.name] = fd
+        return fd
+
+    HELD.clear()
+    monkeypatch.setattr(jobs, "_take_file_lock", take)
+    monkeypatch.setattr(os, "sync", lambda: None, raising=False)
 
 
 class Killed(BaseException):
@@ -72,7 +92,8 @@ def reset(world):  # noqa: F811
 def start(world):  # noqa: F811
     """Do what the start does, and wait for the deletions it leaves to the background."""
     for r in world.rt.db.connection().execute("SELECT id FROM jobs WHERE status = 'running'").fetchall():
-        world.rt.runner._set_status(r["id"], "interrupted")  # sweep() skips it: this process still has its lock
+        jobs._unlock(HELD.pop(f"{r['id']}.lock"))  # the kernel does this when a process dies
+        world.rt.runner._set_status(r["id"], "interrupted")
     cut_off.recover(world.rt)
     for t in threading.enumerate():
         if t.name == "restore-tidy":
@@ -258,3 +279,138 @@ def test_the_restore_module_writes_its_record_before_the_first_move(world, calls
     monkeypatch.setattr(restore, "swap", lambda *a: (at_swap.extend(records(world)), real(*a))[1])
     assert restore_job(world, d.name).status == "succeeded"
     assert len(at_swap) == 1 and records(world) == []
+
+
+def test_the_data_is_on_the_disk_before_the_record_says_so_and_before_the_old_copy_goes(world, calls, monkeypatch):  # noqa: F811
+    d = make_set(world)
+    seen = []
+    write_record, rmtree = cut_off.atomic_write, shutil.rmtree
+
+    def noted(path, data, *a, **k):
+        seen.append(json.loads(data)["phase"])
+        return write_record(path, data, *a, **k)
+
+    def deleted(path, *a, **k):
+        if "-pre-restore-" in str(path):
+            seen.append("delete")
+        return rmtree(path, *a, **k)
+
+    monkeypatch.setattr(os, "sync", lambda: seen.append("sync"), raising=False)
+    monkeypatch.setattr(cut_off, "atomic_write", noted)
+    monkeypatch.setattr(shutil, "rmtree", deleted)
+    assert restore_job(world, d.name).status == "succeeded"
+    assert seen[0] == "sync"  # the restored files, while the app still runs
+    assert seen[1:] == ["sync", "swap", "sync", "swapped", "sync", "done", "delete"]
+
+
+def test_the_start_flushes_too_before_it_finishes_the_deletion(world, monkeypatch):  # noqa: F811
+    reset(world)
+    write(world.cfg / OLD, {"config.txt": "old\n"})
+    record(world, phase="done")
+    seen, delete = [], cut_off._delete
+    monkeypatch.setattr(os, "sync", lambda: seen.append("sync"), raising=False)
+    monkeypatch.setattr(cut_off, "_delete", lambda *a: (seen.append("delete"), delete(*a)))
+    start(world)
+    assert seen[:2] == ["sync", "delete"] and hidden(world) == [] and tree(live(world)) == BEFORE
+
+
+def test_what_only_the_restored_app_made_does_not_stay_beside_the_old_data(world, monkeypatch):  # noqa: F811
+    """A mount point, cut off on the way back: a side file of the restored database would damage the old one."""
+    reset(world)
+    as_mount(world, monkeypatch)
+    old = live(world) / OLD
+    old.mkdir()
+    for name in sorted(p.name for p in live(world).iterdir() if p.name != OLD):
+        os.rename(live(world) / name, old / name)
+    write(live(world), {"config.txt": "from the set\n", "config.txt-wal": "of the restored app\n", "made/x": "new\n"})
+    kept = live(world) / ".hull-before-rollback-7"
+    write(kept, {"config.txt": "kept by hand\n"})
+    record(world, phase="back", mount=True, had=["config.txt", "extra.txt", "sub"], new=["config.txt", "sub"])
+    start(world)
+    assert tree(live(world)) == BEFORE and records(world) == [] and items(world) == []
+    assert hidden(world, mount=True) == [kept.name] and (kept / "config.txt").is_file()
+
+
+def test_a_folder_put_back_by_hand_with_its_old_times_is_not_deleted(world):  # noqa: F811
+    reset(world)
+    write(world.cfg / OLD, {"config.txt": "old\n"})
+    for p in live(world).rglob("*"):  # as `cp -a` does: written now, with the times of the source
+        if p.is_file():
+            os.utime(p, (1_000_000_000, 1_000_000_000))
+    record(world, at=time.time() - 60)
+    start(world)
+    assert tree(live(world)) == BEFORE and hidden(world) == [OLD]
+    (item,) = items(world)
+    assert str(world.cfg / OLD) in item.detail
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_file_the_restore_itself_moved_in_does_not_count_as_written_since(world, monkeypatch, known):  # noqa: F811
+    """At a mount point the rename itself gives a file a new ctime; its size and mtime tell it from another one."""
+    reset(world)
+    as_mount(world, monkeypatch)
+    old, f = live(world) / OLD, live(world) / "config.txt"
+    old.mkdir()
+    os.rename(f, old / f.name)
+    write(live(world), {"config.txt": "from the set\n"})
+    os.utime(f, (1_000_000_000, 1_000_000_000))
+    signs = {"config.txt": [f.stat().st_size, f.stat().st_mtime_ns if known else 1]}
+    record(world, mount=True, had=["config.txt"], new=["config.txt"], signs=signs, at=time.time() - 60)
+    start(world)
+    if known:
+        assert tree(live(world)) == BEFORE and hidden(world, mount=True) == []
+    else:
+        assert f.read_text(encoding="utf-8") == "from the set\n" and hidden(world, mount=True) == [OLD]
+
+
+def test_a_second_process_leaves_the_record_of_a_running_restore_alone(world):  # noqa: F811
+    reset(world)
+    os.rename(live(world), world.cfg / OLD)
+    write(world.cfg / STAGE, {"config.txt": "from the set\n"})
+    job, _ = world.rt.runner._insert(restore.KIND, {}, "alpha", "operator", "running", take_lock=True)
+    f = record(world, job=job)
+    before = f.read_bytes()
+    cut_off.recover(world.rt)
+    assert f.read_bytes() == before and hidden(world) == [OLD, STAGE] and not live(world).exists()
+    start(world)  # that process is gone now
+    assert tree(live(world)) == BEFORE and records(world) == []
+
+
+def test_a_folder_of_a_cut_off_rollback_says_to_roll_back(world):  # noqa: F811
+    reset(world)
+    old = world.cfg / ".hull-pre-restore-Alpha-12"
+    os.rename(live(world), old)
+    why = cut_off.refusal(world.rt, "alpha")
+    assert "`hull update alpha --rollback`" in why and str(old) in why
+    assert "mv " not in why and "before a restore" not in why
+    (item,) = items(world)
+    assert item.title == "A rollback of alpha was cut off" and item.detail == why
+
+
+def test_an_app_that_was_put_back_says_why_it_is_stopped(world, monkeypatch):  # noqa: F811
+    reset(world)
+    job, _ = world.rt.runner._insert(restore.KIND, {}, "alpha", "operator", "running", take_lock=True)
+    os.rename(live(world), world.cfg / OLD)
+    record(world, job=job)
+    monkeypatch.setattr(attention, "_app_state", lambda *a: ("stopped", []))
+    ctx = SimpleNamespace(rt=world.rt, memo={})
+    monkeypatch.setattr(attention, "_app_containers", lambda ctx: {})
+    monkeypatch.setattr(attention.records, "wants_running", lambda db, app: app == "alpha")
+    start(world)
+    (item,) = attention._app_exited(ctx)
+    assert "A restore of it was cut off" in item.detail and "Start it, then restart the apps" in item.detail
+    later, _ = world.rt.runner._insert("app.start", {}, "alpha", "operator", "running", take_lock=True)
+    world.rt.runner._set_status(later, "failed")
+    (item,) = attention._app_exited(ctx)
+    assert "restore" not in item.detail  # tried since: that job says what is wrong
+
+
+def test_data_on_a_new_empty_folder_names_both_other_folders(world):  # noqa: F811
+    reset(world)
+    os.rename(live(world), world.cfg / OLD)
+    write(world.cfg / STAGE, {"config.txt": "from the set\n"})
+    write(live(world), {"new.txt": "written since\n"})
+    record(world)
+    start(world)
+    (item,) = items(world)
+    assert str(world.cfg / STAGE) in item.detail and "holds neither" in item.detail and "mix" not in item.detail

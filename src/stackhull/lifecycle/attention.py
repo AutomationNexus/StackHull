@@ -8,6 +8,7 @@ cache. A later WP adds a source by calling ``register(name, fn)`` from its own m
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
@@ -154,9 +155,13 @@ def _app_sources(ctx: Ctx, want: str) -> list[Item]:
         state, judged = _app_state(rt, app_id, by_app.get(app_id, []))
         act = ("Open app", f"/apps/{app_id}")
         if want == "exited" and state in ("stopped", "absent"):
+            detail = f"{app_id} should be running but its containers are {state}."
+            with contextlib.suppress(Exception):  # the reason is an extra: the item must not depend on it
+                if cut_off.undone(rt, app_id):
+                    detail += (" A restore of it was cut off, so its previous config folder was put back and it was "
+                               "not started. Start it, then restart the apps that use its folder.")
             out.append(Item(f"app.exited:{app_id}", "app.exited", "critical", f"{app_id} is not running",
-                            f"{app_id} should be running but its containers are {state}.", app_id,
-                            _last_stop_time(rt, app_id), act))  # fmt: skip
+                            detail, app_id, _last_stop_time(rt, app_id), act))  # fmt: skip
         elif want == "unhealthy":
             sick = [c for c in judged if c.state == "running" and c.health == "unhealthy"]
             if state == "partial" or sick:
@@ -486,7 +491,7 @@ def _restore_interrupted(ctx: Ctx) -> list[Item]:
     for r in cut_off.reports(ctx.rt, records.installed_apps(ctx.rt.db)):
         since = r["at"] and datetime.fromtimestamp(r["at"], UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
         out.append(Item(f"restore.interrupted:{r['app']}:{r['folder']}".rstrip(":"), "restore.interrupted", "warning",
-                        f"A restore of {r['app']} was cut off", r["text"], r["app"], since,
+                        f"A {r['what']} of {r['app']} was cut off", r["text"], r["app"], since,
                         ("Open app", f"/apps/{r['app']}")))  # fmt: skip
     return out
 

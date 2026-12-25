@@ -13,7 +13,7 @@ from test_backups_manager_restore import Host, h  # noqa: F401
 from test_restore_cut_off import Cut, Killed
 
 from stackhull import cli
-from stackhull.backups import cut_off_manager, restore
+from stackhull.backups import cut_off_manager, keys, restore
 from stackhull.core import naming
 from stackhull.core.runtime import BootstrapConfig, BootstrapError, open_runtime
 
@@ -86,7 +86,8 @@ class Runs:
 
 
 @pytest.fixture
-def runs(h, tmp_path):  # noqa: F811
+def runs(h, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(restore.os, "sync", lambda: None, raising=False)  # do not flush the whole test host
     return Runs(h, tmp_path)
 
 
@@ -229,3 +230,62 @@ def test_without_a_record_the_command_changes_nothing(runs):
     runs.fresh()
     assert runs.finish(go_on=False) == 1 and "nothing was changed" in runs.out[-1]
     assert runs.calls == [] and runs.is_old()
+
+
+def half(runs, monkeypatch):
+    """Cut a restore off before its first part is in place, so every part of the set is still in the stage."""
+    runs.fresh()
+    assert runs.killed(monkeypatch, 6, runs.restore)
+    (stage,) = [p for p in runs.state.iterdir() if p.name.startswith(".restore-")]
+    assert "--go-on" in cut_off_manager.refusal(runs.state) and (stage / naming.DB_FILE).is_file()
+    runs.calls.clear()
+    return stage
+
+
+def _empty(db):
+    db.write_bytes(b"")
+
+
+def _garbage(db):
+    db.write_bytes(b"\0" * db.stat().st_size)
+
+
+def _no_tables(db):
+    db.unlink()
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE other (x)")
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.parametrize("damage", [_empty, _garbage, _no_tables])
+def test_going_on_refuses_a_set_whose_database_did_not_reach_the_disk(runs, monkeypatch, damage):
+    stage = half(runs, monkeypatch)
+    damage(stage / naming.DB_FILE)
+    seen = sorted(p.relative_to(runs.state).as_posix() for p in runs.state.rglob("*"))
+    assert runs.finish(go_on=True) == 1
+    assert "nothing was changed" in runs.out[-1] and "finish-restore --go-back" in runs.out[-1]
+    assert sorted(p.relative_to(runs.state).as_posix() for p in runs.state.rglob("*")) == seen and runs.calls == []
+    if damage is _empty:
+        assert "--go-on" not in cut_off_manager.refusal(runs.state)
+    assert runs.finish(go_on=False) == 0 and runs.is_old()
+
+
+def test_going_on_refuses_a_set_whose_key_is_empty(runs, monkeypatch):
+    stage = half(runs, monkeypatch)
+    (stage / "secrets" / keys.NAME).write_bytes(b"")
+    assert runs.finish(go_on=True) == 1 and "secrets of the set" in runs.out[-1] and runs.calls == []
+    assert runs.finish(go_on=False) == 0 and runs.is_old()
+
+
+def test_the_parts_are_on_the_disk_before_the_record_and_the_record_goes_for_good(runs, monkeypatch):
+    runs.fresh()
+    seen = []
+    write_record, sync_dir = cut_off_manager.atomic_write, cut_off_manager.sync_dir
+    record = runs.state / cut_off_manager.RECORD
+    monkeypatch.setattr(cut_off_manager.os, "sync", lambda: seen.append("sync"), raising=False)
+    monkeypatch.setattr(cut_off_manager, "atomic_write", lambda *a, **k: (seen.append("record"), write_record(*a, **k)))
+    monkeypatch.setattr(cut_off_manager, "sync_dir",
+                        lambda p: (seen.append(("folder", record.exists())), sync_dir(p)))  # fmt: skip
+    assert runs.restore() == 0
+    assert seen == ["sync", "record", "sync", ("folder", False)]

@@ -4,12 +4,14 @@ A restore writes ``<state>/restores/<app>.<time>.json`` before its first move an
 gone or back in place. A record that is still there at the start belongs to a restore the manager died in:
 
 * ``swap`` or ``back``: the moves had not ended. The old folder goes back, unless something wrote to the app's
-  folder since then; that is never replaced, only reported.
+  folder since then (or may have); that is never replaced, only reported.
 * ``swapped``: the restored data is in place and was not checked yet. Both folders stay, the old one is reported.
 * ``done``: the restored app was healthy, only the old copy was still being deleted. The deletion is finished.
 
-Only records of the form written here are acted on. A folder without one (an earlier version left it) is never
-moved; it is named, and an app whose own folder is missing beside it is not started on an empty one.
+The data is forced to disk before each of these phases is written, so a record never claims more than a power cut
+leaves. Only records of the form written here are acted on, and none whose job still runs in another process. A
+folder without one (an earlier version left it) is never moved; it is named, and an app whose own folder is missing
+beside it is not started on an empty one.
 """
 
 from __future__ import annotations
@@ -40,6 +42,8 @@ PHASES = (*MOVING, "swapped", "done")
 _TAGS = "|".join(sorted({naming.TAG, naming.OLD_TAG}))
 _STAGE = re.compile(rf"\.(?:{_TAGS})-restore-[^/\\]+")
 _OLD = re.compile(rf"\.(?:{_TAGS})-pre-restore-[^/\\]+")
+_KEPT = re.compile(rf"\.(?:{_TAGS})-before-rollback-")  # what a rollback by hand set aside, see ``run.KEPT_DIR``
+_ROLLBACK = re.compile(r"-\d+$")  # the end of a folder name of an update rollback: the job's id, not a time
 _APP = re.compile(r"[a-z0-9][a-z0-9_-]*")
 exists = os.path.lexists
 
@@ -57,6 +61,27 @@ def sync_dir(path: Path) -> None:
             os.fsync(fd)
         finally:
             os.close(fd)
+
+
+def sync_all(*folders: Path) -> None:
+    """Force all written data to disk, and the renames in ``folders`` that exist.
+
+    A record only orders the steps after a power cut when the files it speaks of are on the disk before it.
+    """
+    if (sync := getattr(os, "sync", None)) is not None:  # not on Windows
+        sync()
+    for f in folders:
+        if f.is_dir():
+            sync_dir(f)
+
+
+def free_name(path: Path) -> Path:
+    """Return ``path``, or the first of ``path-2``, ``path-3``, ... that is not taken."""
+    n, out = 1, path
+    while exists(out):
+        n += 1
+        out = path.with_name(f"{path.name}-{n}")
+    return out
 
 
 def _raise(exc: OSError) -> None:
@@ -79,8 +104,24 @@ def holds_files(path: Path) -> bool:
     return next(_files(path), None) is not None
 
 
-def _used_since(path: Path, at: float) -> bool:
-    return any(p.lstat().st_mtime > at for p in _files(path))
+def _sign(path: Path) -> list[int]:
+    st = path.lstat()
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _used_since(path: Path, at: float, sign: list[int] | None = None) -> bool:
+    """Return whether a file at or under ``path`` was written, or put there, after ``at``.
+
+    A copy that keeps the times has an old mtime, but not an old ctime. The restore's own rename sets the ctime of
+    a file too: ``sign`` is what such a file looked like before it.
+    """
+    for p in _files(path):
+        if p == path and sign is not None and _sign(p) == sign:
+            continue
+        st = p.lstat()
+        if max(st.st_mtime, st.st_ctime) > at:
+            return True
+    return False
 
 
 def _remove_empty(path: Path) -> None:
@@ -103,6 +144,7 @@ class AppRecord:
     new: list[str] = field(default_factory=list)  # and the entries moved in
     phase: str = "swap"
     at: float = 0.0
+    signs: dict[str, list[int]] = field(default_factory=dict)  # size and mtime of the files among ``new``
 
     @property
     def where(self) -> Path:
@@ -110,18 +152,22 @@ class AppRecord:
         return self.live if self.mount else self.live.parent
 
     @property
+    def stage_path(self) -> Path:
+        """Return the folder with the restored data, until it is in place."""
+        return self.where / self.stage
+
+    @property
     def old_path(self) -> Path:
         """Return the folder with the data from before the restore."""
         return self.where / self.old
 
     def mark(self, phase: str) -> None:
-        """Write the record with ``phase``; the moves before it are made durable first."""
-        if self.where.is_dir():
-            sync_dir(self.where)
+        """Write the record with ``phase``; the data and the moves before it are made durable first."""
+        sync_all(self.where, self.live, self.stage_path, self.old_path)
         self.phase, self.at = phase, time.time()
         doc = {"schema": SCHEMA, "app": self.app, "job": self.job, "live": str(self.live), "stage": self.stage,
                "old": self.old, "mount": self.mount, "had": self.had, "new": self.new, "phase": phase,
-               "at": self.at}  # fmt: skip
+               "at": self.at, "signs": self.signs}  # fmt: skip
         atomic_write(self.file, json.dumps(doc, sort_keys=True).encode("utf-8"))
 
     def drop(self) -> None:
@@ -130,6 +176,7 @@ class AppRecord:
             if self.where.is_dir():
                 sync_dir(self.where)
             self.file.unlink(missing_ok=True)
+            sync_dir(self.file.parent)
         except OSError as exc:
             log.warning("could not remove the restore record %s (%s)", self.file, type(exc).__name__)
 
@@ -141,7 +188,8 @@ def _parse(file: Path) -> AppRecord | None:
         if d["schema"] != SCHEMA or d["phase"] not in PHASES or not isinstance(d["mount"], bool):
             return None
         rec = AppRecord(file, d["app"], d["job"], Path(d["live"]), d["stage"], d["old"], d["mount"],
-                        list(d["had"]), list(d["new"]), d["phase"], float(d["at"]))  # fmt: skip
+                        list(d["had"]), list(d["new"]), d["phase"], float(d["at"]),
+                        dict(d.get("signs") or {}))  # fmt: skip
         ok = (_APP.fullmatch(rec.app) and file.name.startswith(f"{rec.app}.") and rec.live.is_absolute()
               and _STAGE.fullmatch(rec.stage) and _OLD.fullmatch(rec.old)
               and all(isinstance(n, str) and n not in ("", ".", "..") and not re.search(r"[/\\]", n)
@@ -186,8 +234,10 @@ def begin(root: Path, app_id: str, job: int | None, live: Path, stage: Path, pre
     def names(d: Path) -> list[str]:
         return sorted(n for n in os.listdir(d) if n not in (stage.name, pre.name) and not n.startswith(keep))
 
+    had, new = (names(live), names(stage)) if mount else ([], [])
+    signs = {n: _sign(stage / n) for n in new if (stage / n).is_symlink() or not (stage / n).is_dir()}
     rec = AppRecord(folder / f"{app_id}.{pre.name.rsplit('-', 1)[-1]}.json", app_id, job, live, stage.name, pre.name,
-                    mount, names(live) if mount else [], names(stage) if mount else [])  # fmt: skip
+                    mount, had, new, signs=signs)  # fmt: skip
     rec.mark("swap")
     return rec
 
@@ -197,7 +247,7 @@ def begin(root: Path, app_id: str, job: int | None, live: Path, stage: Path, pre
 
 def _back(rec: AppRecord) -> bool:
     """Put the old folder back; ``False`` (nothing moved) when the app's folder was written to since the cut."""
-    live, old, stage = rec.live, rec.old_path, rec.where / rec.stage
+    live, old, stage = rec.live, rec.old_path, rec.stage_path
     if not rec.mount:
         if exists(live):
             if stage.is_dir():  # the restored copy never got there, so this was made since
@@ -210,15 +260,18 @@ def _back(rec: AppRecord) -> bool:
                 os.rename(live, stage)
         os.rename(old, live)
         return True
+    # On the way back every old entry had been moved out and the restored app had run: what is here and was not put
+    # back yet is from the set or made by that app (a database's side file, say) and must not stay beside old data.
+    back = rec.phase == "back"
     out, empty = [], []
     for name in sorted(os.listdir(live)):
-        if name in (rec.stage, rec.old) or _OLD.fullmatch(name) or _STAGE.fullmatch(name):
+        if name in (rec.stage, rec.old) or _OLD.fullmatch(name) or _STAGE.fullmatch(name) or _KEPT.match(name):
             continue
         aside = exists(old / name)
         if name in rec.had and not aside:
             continue  # the old one: never moved, or back already
-        if name in rec.new and not exists(stage / name):
-            if _used_since(live / name, rec.at):
+        if back or (name in rec.new and not exists(stage / name)):
+            if _used_since(live / name, rec.at, rec.signs.get(name)):
                 return False
             out.append(name)
         elif aside:
@@ -227,7 +280,7 @@ def _back(rec: AppRecord) -> bool:
             empty.append(name)
     stage.mkdir(mode=0o700, exist_ok=True)
     for name in out:
-        os.rename(live / name, stage / name)
+        os.rename(live / name, free_name(stage / name))
     for name in empty:
         _remove_empty(live / name)
     for name in sorted(os.listdir(old)):
@@ -248,7 +301,7 @@ def _tidy(rec: AppRecord, extra: list[Path]) -> None:
 
     The stage gets another name first, because a new restore of the same set uses the same one.
     """
-    stage = rec.where / rec.stage
+    stage = rec.stage_path
     trash = stage.with_name(f"{rec.stage}-{rec.file.name.split('.')[-2]}")
     if stage.is_dir():
         shutil.rmtree(trash, ignore_errors=True)
@@ -268,10 +321,11 @@ def _settle(rt: Any, rec: AppRecord) -> None:
             _tidy(rec, [])
         return
     if rec.phase == "done" and holds_files(rec.live):
+        sync_all(rec.where, rec.live)
         _tidy(rec, [rec.old_path])
     elif rec.phase in MOVING:
         if _back(rec):
-            sync_dir(rec.where)
+            sync_all(rec.where, rec.live)
             log.warning("a restore of %s was cut off; its previous config folder is back in %s", rec.app, rec.live)
             activity.record(rt.db, actor="system", action="backup.restore_undone", target=rec.app,
                             detail={"job": rec.job, "folder": str(rec.live)})  # fmt: skip
@@ -290,6 +344,8 @@ def recover(rt: Any) -> None:
     for rec in app_records(rt.paths.root):
         newest, _ = rec.app not in seen, seen.add(rec.app)
         try:
+            if rec.job is not None and rt.runner.is_alive(rec.job):
+                continue  # a second manager process: the restore still runs in the first and ends its own record
             if newest:
                 _settle(rt, rec)
             elif not exists(rec.old_path) and rec.where.is_dir():
@@ -315,9 +371,24 @@ def _unrecorded(live: Path) -> Path | None:
 
 
 def _by_hand(app_id: str, live: Path, old: Path) -> str:
+    if _ROLLBACK.search(old.name):  # its snapshot and record know more than the folder does
+        return (f"The config folder {live} of {app_id} is missing: a rollback of its last update was cut off, and {old} "
+                f"holds the data from before that rollback. Run `{naming.cmd('update', app_id, '--rollback')}`: it "
+                "finishes the rollback and takes what it needs from there. If that is refused, see \"When a rollback "
+                "is not possible\" in the documentation.")  # fmt: skip
     return (f"The config folder {live} of {app_id} is missing, and {old} holds its data from before a restore that "
             f"was cut off. Put it back with `mv {shlex.quote(str(old))} {shlex.quote(str(live))}`, then try again. "
             f"To go on without that data, move {old} to another place first.")  # fmt: skip
+
+
+def _left_by_earlier(rt: Any, app_id: str) -> tuple[Path, Path] | None:
+    """Return the app's missing folder and the old one beside it that no record speaks of."""
+    try:
+        live = Path(rt.settings.paths.config_root) / rt.registry.get(app_id).name
+        old = _unrecorded(live)
+    except (ValueError, OSError):  # no definition of the app, or a folder that cannot be listed
+        return None
+    return (live, old) if old is not None else None
 
 
 def refusal(rt: Any, app_id: str) -> str | None:
@@ -331,12 +402,35 @@ def refusal(rt: Any, app_id: str) -> str | None:
             return (f"A restore of {app_id} was cut off, and {rec.old_path} holds data from before it. Restart "
                     "StackHull (`systemctl restart stackhull`) to put it back, then try again. If this message "
                     f"stays, move the data to {rec.live} by hand and delete {rec.file}.")  # fmt: skip
-    try:
-        live = Path(rt.settings.paths.config_root) / rt.registry.get(app_id).name
-        old = _unrecorded(live)
-    except (ValueError, OSError):  # no definition of the app, or a folder that cannot be listed
-        return None
-    return _by_hand(app_id, live, old) if old is not None else None
+    found = _left_by_earlier(rt, app_id)
+    return _by_hand(app_id, *found) if found is not None else None
+
+
+def undone(rt: Any, app_id: str) -> bool:
+    """Return whether the start put the app's folder back and no job of the app ran since (a start, say)."""
+    conn = rt.db.connection()
+    row = conn.execute("SELECT detail_json FROM activity WHERE action = 'backup.restore_undone' AND target = ?"
+                       " ORDER BY id DESC LIMIT 1", (app_id,)).fetchone()  # fmt: skip
+    job = json.loads(row["detail_json"]).get("job") if row is not None else None
+    return job is not None and conn.execute("SELECT 1 FROM jobs WHERE app_id = ? AND id > ? LIMIT 1",
+                                            (app_id, job)).fetchone() is None  # fmt: skip
+
+
+def _kept_text(rec: AppRecord) -> str:
+    """Say what lies where when both folders are kept."""
+    end = f"Check the app, and start it if it is stopped; delete {rec.old_path} when you do not need it any more."
+    if not rec.stage_path.is_dir() or not any(rec.stage_path.iterdir()):
+        return (f"A restore of {rec.app} did not finish. Its config folder {rec.live} may hold the restored data or a "
+                f"mix, and {rec.old_path} holds the data from before the restore. StackHull does not delete it. "
+                f"{end}")  # fmt: skip
+    if rec.mount:
+        return (f"A restore of {rec.app} did not finish. Its config folder {rec.live} holds a mix, {rec.old_path} holds "
+                f"the data from before the restore, and {rec.stage_path} the restored data that is not in place. "
+                f"StackHull keeps both until {rec.old_path} is gone. {end}")  # fmt: skip
+    return (f"A restore of {rec.app} was cut off while its config folder {rec.live} was away, and something has written "
+            f"to a new, empty one since. {rec.old_path} holds the data from before the restore, {rec.stage_path} the "
+            f"restored data; {rec.live} holds neither. To use one of them, stop the app and put that folder in place of "
+            f"{rec.live}. StackHull keeps both until {rec.old_path} is gone. {end}")  # fmt: skip
 
 
 def reports(rt: Any, installed: list[str]) -> list[dict[str, Any]]:
@@ -350,11 +444,11 @@ def reports(rt: Any, installed: list[str]) -> list[dict[str, Any]]:
             continue
         text = refusal(rt, rec.app) if rec.app not in named else None
         named.add(rec.app)
-        out.append({"app": rec.app, "job": rec.job, "at": rec.at, "folder": rec.old, "text": text or (
-            f"A restore of {rec.app} did not finish. Its config folder {rec.live} may hold the restored data or a mix, "
-            f"and {rec.old_path} holds the data from before the restore. StackHull does not delete it. Check the app; "
-            "delete that folder when you do not need it any more.")})  # fmt: skip
+        out.append({"app": rec.app, "job": rec.job, "at": rec.at, "folder": rec.old, "what": "restore",
+                    "text": text or _kept_text(rec)})  # fmt: skip
     for app_id in installed:
         if app_id not in named and (text := refusal(rt, app_id)) is not None:
-            out.append({"app": app_id, "job": None, "at": None, "folder": "", "text": text})
+            found = _left_by_earlier(rt, app_id)
+            what = "rollback" if found is not None and _ROLLBACK.search(found[1].name) else "restore"
+            out.append({"app": app_id, "job": None, "at": None, "folder": "", "what": what, "text": text})
     return out
