@@ -874,13 +874,15 @@ def _put_manager_back(rec: cut_off_manager.ManagerRecord) -> tuple[bool, str]:
     return True, "the previous manager state was put back"
 
 
-def _judge_dns(paths: StatePaths, replaced: Path) -> str | None:
-    """Settle whether this machine may manage the DNS zone of the restored state; return what to tell the operator.
+def _judge_dns(paths: StatePaths, replaced: Path) -> tuple[str | None, bool]:
+    """Settle whether this machine may manage the DNS zone of the restored state.
 
-    A failure does not undo the restore. DNS is held then: the zone may belong to the machine the set comes from.
+    Return what to tell the operator, and whether they must know it before the service starts: DNS should be on hold
+    and is not. A failure does not undo the restore. DNS is held then: the zone may belong to the machine the set
+    comes from.
     """
     try:
-        return dns_machine.after_restore(paths.db, replaced)
+        return dns_machine.after_restore(paths.db, replaced), False
     except Exception as exc:
         log.warning("judging the DNS zone after the restore failed", exc_info=True)
         why = f"StackHull could not tell whether another install manages the DNS zone ({type(exc).__name__})"
@@ -893,8 +895,8 @@ def _judge_dns(paths: StatePaths, replaced: Path) -> str | None:
     except Exception:
         log.warning("holding DNS after the restore failed", exc_info=True)
         return (f"{why}, and DNS could not be put on hold. If another install manages the zone, set the DNS mode to "
-                "`off` here now (Settings, DNS), or this install may move its records.")  # fmt: skip
-    return f"DNS is on hold: {why}. {dns_machine.WAY_OUT}"
+                "`off` here as soon as the panel opens (Settings, DNS), or this install may move its records."), True
+    return f"DNS is on hold: {why}. {dns_machine.WAY_OUT}", False
 
 
 def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: Callable[[str], None]) -> int:
@@ -913,7 +915,7 @@ def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: 
         rec.place()
         os.chmod(state / naming.DB_FILE, 0o600)
         _regenerate(StatePaths(state), rec.set_id)
-        dns_hold = _judge_dns(StatePaths(state), pre)  # before the record goes: `--go-on` must not skip it
+        dns_hold, urgent = _judge_dns(StatePaths(state), pre)  # before the record goes: `--go-on` must not skip it
         rec.drop()  # before the start: the service refuses to start beside an open record
     except BaseException as exc:  # the previous state goes back whatever failed, Ctrl-C included
         out(f"the restore failed part-way; {undo()}")
@@ -921,6 +923,8 @@ def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: 
             raise
         return 1
     shutil.rmtree(rec.stage_path, ignore_errors=True)
+    if dns_hold and urgent:  # a DNS run can begin with the start; said again at the end
+        out(dns_hold)
     host.systemctl("start")
     if host.healthy is not None and not host.healthy():
         host.systemctl("stop")
