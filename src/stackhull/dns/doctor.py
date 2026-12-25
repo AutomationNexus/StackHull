@@ -38,6 +38,10 @@ LIVE_TIMEOUT = 3.0  # the live DNS probes' per-resolver timeout (s)
 TOKEN_FIX = ("a Cloudflare API token with Zone:Read and DNS:Edit for the zone "
              "(DNS Read/Edit also covers the DNSSEC status read used by TLSA)")  # fmt: skip
 TOKEN_SET = "store it with `hull cert cloudflare-token` (reads stdin) or under Settings → Certificates"
+OLD_A_FIX = ("check the port forwards with `hull forwards list`; when the ports are open, approve the waiting change "
+             "(`hull dns pending`, then `hull dns apply <id>`). When they can never be tested from here (a router "
+             "without hairpin NAT), a manual row of kind host with IPv4 `nat` follows the public IPv4 without a "
+             "test: `hull dns manual add <name> --v4 nat`, plus `--v6-suffix` to keep its IPv6")  # fmt: skip
 PENDING_FIX = "review them with `hull dns pending` or under Settings → DNS"
 DS_FIX = "check the DS record at your registrar (Cloudflare's DNSSEC page shows what to publish)"
 MODES = {"off": "DNS management off (StackHull does not touch the zone)", "review": "review (StackHull plans, never writes)",
@@ -232,21 +236,36 @@ def check_pending(ctx: CheckContext) -> CheckResult | None:
 
 
 def check_v4_unproven(ctx: CheckContext) -> CheckResult | None:
-    """``dns.v4_unproven``: names without a proven IPv4 forward; a name with neither family fails."""
+    """``dns.v4_unproven``: names without a proven IPv4 forward; a name with neither family fails.
+
+    A name whose A record still carries an old address is told apart, with the two ways out: nothing moves it by
+    itself while the ports do not answer at the new address, and that may never happen.
+    """
     if not _on(ctx):
         return None
     if stale := _stale(ctx, V4):
         return stale
     h = _health(ctx)
-    unknown, v6_only, dead = (sorted(h.get(k) or []) for k in ("unknown_a", "v6_only", "unreachable"))
-    data = {"unknown_a": unknown, "v6_only": v6_only, "unreachable": dead}
+    unknown, v6_only, dead, old, kept = (
+        sorted(h.get(k) or []) for k in ("unknown_a", "v6_only", "unreachable", "old_a", "kept_a"))  # fmt: skip
+    data = {"unknown_a": unknown, "v6_only": v6_only, "unreachable": dead, "old_a": old}
     fix = "check the IPv4 port forwards with `hull forwards list`"
-    if dead:
-        return CheckResult(V4, "fail", f"unreachable (no IPv6 and no proven IPv4): {', '.join(dead)}", fix, data)
-    if unknown or v6_only:
-        parts = [f"IPv6 only, the IPv4 forward is not proven: {', '.join(unknown)}" if unknown else "",
-                 f"the IPv4 forward failed: {', '.join(v6_only)}" if v6_only else ""]
-        return CheckResult(V4, "warn", "; ".join(p for p in parts if p), fix, data)
+    if old and machine.held(ctx):
+        fix = f"DNS is on hold, settle that first: {machine.WAY_OUT}"
+    elif old:
+        fix = OLD_A_FIX
+    rest = [n for n in unknown if n not in {*dead, *old, *kept}]
+    parts = {
+        "unreachable (no IPv6 and no proven IPv4)": dead,
+        "the A record still points to an old address, because the ports have not answered at the present public "
+        "IPv4": old,
+        "the A record stays as it is, the IPv4 forward is not proven": [n for n in unknown if n in kept],
+        "IPv6 only, the IPv4 forward is not proven": rest,
+        "the IPv4 forward failed": [n for n in v6_only if n not in {*dead, *old}],
+    }
+    if dead or unknown or v6_only:
+        text = "; ".join(f"{what}: {', '.join(names)}" for what, names in parts.items() if names)
+        return CheckResult(V4, "fail" if dead else "warn", text, fix, data)
     return CheckResult(V4, "ok", "every name has a proven IPv4 forward or none is needed", data=data)
 
 

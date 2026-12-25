@@ -364,7 +364,8 @@ def _survey(rt: Any, client: CloudflareClient, zone: str, fetch: Callable[[str],
 def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int) -> dict[str, Any]:
     """Return what the doctor reads of this run: counts and masked labels, never an address.
 
-    ``unreachable``: a name with no AAAA this run and no proven A (neither family). ``held``: auto items a
+    ``old_a``: names without a proven IPv4 whose A record carries another address than the public one; ``kept_a``: the
+    others that have an A record. ``unreachable``: a name with no AAAA this run and no proven A (neither family). ``held``: auto items a
     rail moved to review (stale facts, family wipe, the write cap), by type; the mode's own hold and the machine hold are not drift.
     ``foreign_mx``: live MX records at the apex that do not point at ``mail.<zone>`` (foreign or manual).
     """
@@ -375,12 +376,19 @@ def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int) -> dict[
         if i.cls == REVIEW and "; held: " in i.reason and not i.reason.endswith((f"held: {mode} mode",
                                                                                             machine.ITEM_WHY)):  # fmt: skip
             held[i.record.type] = held.get(i.record.type, 0) + 1
+    has_a: dict[str, set[str]] = {}
+    for lv in s.live:
+        if lv.record.type == "A" and lv.record.owner != "foreign" and lv.record.name in s.want.unknown_a | s.want.v6_only:
+            has_a.setdefault(lv.record.name, set()).add(lv.record.content)
+    old_a = {n for n, got in has_a.items() if (new := s.want.unproven.get(n)) is not None and new.content not in got}
     mx = f"mail.{zone}"
     foreign_mx = sum(lv.record.type == "MX" and lv.record.name == zone
                      and normalize_content("MX", lv.record.content).rstrip(".").lower() != mx for lv in s.live)  # fmt: skip
     return {
         "unknown_a": sorted(mask(n, zone) for n in s.want.unknown_a),
         "v6_only": sorted(mask(n, zone) for n in s.want.v6_only),
+        "old_a": sorted(mask(n, zone) for n in old_a),
+        "kept_a": sorted(mask(n, zone) for n in has_a.keys() - old_a),
         "unreachable": sorted(mask(n, zone) for n in (s.want.unknown_a | s.want.v6_only) if n not in v6_at),
         "held": held, "failed": failed, "forbidden": forbidden, "foreign_mx": foreign_mx,
         "dkim": None if s.dkim is None else {"status": s.dkim.status, "reason": s.dkim.reason},
