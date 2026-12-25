@@ -361,12 +361,12 @@ def _survey(rt: Any, client: CloudflareClient, zone: str, fetch: Callable[[str],
     return Survey(zone, zid, facts, want, live, plan, dkim, hold)
 
 
-def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int) -> dict[str, Any]:
+def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int, created: Iterable[Record] = ()) -> dict[str, Any]:
     """Return what the doctor reads of this run: counts and masked labels, never an address.
 
     ``old_a``: names without a proven IPv4 whose A record carries another address than the public one; ``kept_a``: the
-    others that have an A record. ``beside_a``: names with a wanted A where the delete of an A with another address
-    waits. ``unreachable``: a name with no AAAA this run and no proven A (neither family). ``held``: auto items a
+    others that have an A record. ``beside_a``: names with a wanted A that is live (``created``: written by this
+    run) where the delete of an A with another address waits; not one the operator rejected. ``unreachable``: a name with no AAAA this run and no proven A (neither family). ``held``: auto items a
     rail moved to review (stale facts, family wipe, the write cap), by type; the mode's own hold and the machine hold are not drift.
     ``foreign_mx``: live MX records at the apex that do not point at ``mail.<zone>`` (foreign or manual).
     """
@@ -383,9 +383,10 @@ def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int) -> dict[
             has_a.setdefault(lv.record.name, set()).add(lv.record.content)
     old_a = {n for n, got in has_a.items() if (new := s.want.unproven.get(n)) is not None and new.content not in got}
     want_a = {(r.name, r.content) for r in s.want.records if r.type == "A"}
-    names_a = {n for n, _ in want_a}
+    live_a = {(r.name, r.content) for r in (*(lv.record for lv in s.live), *created) if r.type == "A"}
+    names_a, no = {n for n, _ in want_a & live_a}, set(rejected(rt))
     beside = {i.record.name for i in s.plan.items if (i.action, i.record.type) == ("delete", "A")
-              and i.record.name in names_a and (i.record.name, i.record.content) not in want_a}  # fmt: skip
+              and i.id not in no and i.record.name in names_a and (i.record.name, i.record.content) not in want_a}  # fmt: skip
     mx = f"mail.{zone}"
     foreign_mx = sum(lv.record.type == "MX" and lv.record.name == zone
                      and normalize_content("MX", lv.record.content).rstrip(".").lower() != mx for lv in s.live)  # fmt: skip
@@ -630,7 +631,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
     if any(i.record.type == "TLSA" for i in auto):
         _relist_pins(rt, client, zone, zid)
     try:
-        store.set_state(rt.db, HEALTH, json.dumps({"at": now_iso(), **_health(rt, s, failed, forbidden)},
+        store.set_state(rt.db, HEALTH, json.dumps({"at": now_iso(), **_health(rt, s, failed, forbidden, created)},
                                                   sort_keys=True))  # fmt: skip
         store.set_state(rt.db, HOST_V6, None if s.facts.host_v6 is None else str(s.facts.host_v6))
     except Exception as exc:  # the doctor's view only; the run itself stands

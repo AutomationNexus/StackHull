@@ -41,8 +41,9 @@ TOKEN_SET = "store it with `hull cert cloudflare-token` (reads stdin) or under S
 OLD_A_FIX = ("check the port forwards with `hull forwards list`; when the ports are open, approve the waiting change "
              "(`hull dns pending`, then `hull dns apply <id>`). When they can never be tested from here (a router "
              "without hairpin NAT), a manual row of kind host with IPv4 `nat` follows the public IPv4 without a "
-             "test: `hull dns manual add <name> --v4 nat`, plus `--v6-suffix` to keep its IPv6; then approve the "
-             "delete of the old A record too, or both stay in the zone")  # fmt: skip
+             "test: `hull dns manual add <name> --v4 nat`, plus `--v6-suffix` to keep its IPv6; then approve the new A "
+             "record first, if it waits for review, and after it approve the delete of the old one (until then both "
+             "stay in the zone)")  # fmt: skip
 BESIDE_FIX = "approve the delete of the old A record (`hull dns pending`, then `hull dns apply <id>`)"
 PENDING_FIX = "review them with `hull dns pending` or under Settings → DNS"
 DS_FIX = "check the DS record at your registrar (Cloudflare's DNSSEC page shows what to publish)"
