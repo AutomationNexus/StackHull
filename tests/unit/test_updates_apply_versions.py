@@ -245,6 +245,24 @@ def test_a_manual_rollback_restores_the_old_tag(upd):
 
 
 @pytest.mark.parametrize("upd", [V], indirect=True)
+def test_a_rollback_also_marks_the_redeploys_of_the_version_it_leaves(upd):
+    """The update, then a redeploy of the same version: neither may count as the version that ran last."""
+    db = upd.rt.db
+    upd.reg.answers["example.com/web:1.2.4"] = NEW
+    assert upd.run(manual=True).status == "succeeded"
+    records.activate(db, records.insert_deployment(db, "web", image_refs={"main": main_ref(upd)}, render_hash="x"))
+    rec = upd.rt.runner.run_inline(apply.ROLLBACK, {"app": "web", "actor": "operator"}, app_id="web",
+                                   actor="operator")  # fmt: skip
+    assert rec.status == "succeeded", rec.error
+    rows = db.connection().execute(
+        "SELECT status, image_refs_json FROM deployments WHERE app_id = 'web' ORDER BY rev").fetchall()
+    by_status = [(r["status"], json.loads(r["image_refs_json"])["main"]["tag"]) for r in rows]
+    assert by_status[-3:] == [("active", "1.2.3"), ("rolled_back", "1.2.4"), ("rolled_back", "1.2.4")]
+    records.mark_removed(db, "web")
+    assert records.last_superseded(db, "web").image_refs["main"]["tag"] == "1.2.3"
+
+
+@pytest.mark.parametrize("upd", [V], indirect=True)
 def test_a_manual_update_takes_the_rolled_back_tag_before_the_next_check(upd):
     """Without waiting for a check: a rollback clears ``available_tag``, so a manual apply reads ``held_tag``."""
     upd.reg.answers["example.com/web:1.2.4"] = NEW

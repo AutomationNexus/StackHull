@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -43,10 +43,24 @@ test('rollback asks first, with the data-loss sentence, then queues the job', as
   const f = stubFetch({ 'POST /api/switches/4/rollback': res({ job_id: 12 }, 202) })
   show(sw(), onJob)
   await userEvent.click(screen.getByRole('button', { name: 'Roll back to betterdesk' }))
-  expect(screen.getByRole('alertdialog', { name: 'Roll back?' })).toHaveTextContent('data created in the new app during the window is lost')
+  expect(screen.getByRole('dialog', { name: 'Roll back to betterdesk?' })).toHaveTextContent('data created in the new app during the window is lost')
   expect(sent(f, 'POST /api/switches/4/rollback')).toBeUndefined()
   await userEvent.click(screen.getByRole('button', { name: 'Confirm rollback' }))
   await vi.waitFor(() => expect(onJob).toHaveBeenCalledWith(12))
+})
+
+test('Keep sends nothing and gives the focus back, and a refused rollback says so in the question', async () => {
+  const f = stubFetch({ 'POST /api/switches/4/rollback': res({ code: 'conflict', message: 'a job is running' }, 409) })
+  show(sw())
+  const ask = screen.getByRole('button', { name: 'Roll back to betterdesk' })
+  await userEvent.click(ask)
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Keep' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(ask).toHaveFocus()
+  expect(sent(f, 'POST /api/switches/4/rollback')).toBeUndefined()
+  await userEvent.click(ask)
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm rollback' }))
+  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('a job is running')
 })
 
 test('rollback asks for a re-auth and retries once', async () => {
@@ -102,10 +116,13 @@ test('removing an alias asks first, then says the DNS delete waits in review', a
   const f = stubFetch({ [DEL]: res(removed) })
   render(<SwitchAliases group={{ ...aliasGroup, fqdn: 'desk.example.com' }} onChanged={onChanged} />)
   expect(screen.getByText('desk.example.com')).toBeInTheDocument()
+  const spoken = screen.getByRole('status') // there before it speaks, or a screen reader misses the result
+  expect(spoken).toBeEmptyDOMElement()
   await userEvent.click(screen.getByRole('button', { name: 'Remove betterdesk' }))
+  expect(screen.getByRole('dialog', { name: 'Remove the alias betterdesk.example.com?' })).toBeInTheDocument()
   expect(sent(f, DEL)).toBeUndefined() // not before the confirm
   await userEvent.click(screen.getByRole('button', { name: 'Confirm remove' }))
-  expect(await screen.findByRole('status')).toHaveTextContent('the DNS delete waits in DNS review')
+  await vi.waitFor(() => expect(spoken).toHaveTextContent('the DNS delete waits in DNS review'))
   expect(sent(f, DEL)?.headers['X-CSRF-Token']).toBe('tok')
   expect(onChanged).toHaveBeenCalled()
 })
@@ -118,7 +135,7 @@ test('the alias removal needs a re-auth and retries once', async () => {
   render(<SwitchAliases group={aliasGroup} onChanged={vi.fn()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Remove betterdesk' }))
   await userEvent.click(screen.getByRole('button', { name: 'Confirm remove' }))
-  expect(await screen.findByRole('status')).toHaveTextContent('DNS review')
+  await vi.waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('DNS review'))
   expect(requestReauth).toHaveBeenCalledTimes(1)
 })
 
@@ -127,7 +144,7 @@ test('the result message stays when the last alias is gone', async () => {
   const { rerender } = render(<SwitchAliases group={aliasGroup} onChanged={vi.fn()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Remove betterdesk' }))
   await userEvent.click(screen.getByRole('button', { name: 'Confirm remove' }))
-  await screen.findByRole('status')
+  await vi.waitFor(() => expect(screen.getByRole('status')).not.toBeEmptyDOMElement())
   rerender(<SwitchAliases group={{ ...aliasGroup, aliases: [] }} onChanged={vi.fn()} />) // the reload came back empty
   expect(screen.getByRole('status')).toHaveTextContent('the DNS delete waits in DNS review')
 })

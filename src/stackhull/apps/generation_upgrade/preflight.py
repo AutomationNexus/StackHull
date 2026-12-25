@@ -1,9 +1,10 @@
 """The checks every generation upgrade shares; a provider adds its own (``Provider.preflight``).
 
 Framework-owned, in this order: a v1 migration applied but not finalized (``migration_unfinalized``), the app not
-installed (``not_installed``), the host not on the provider's from-generation (``generation``) and a newest run of
-the hop left ``restore_needed`` (``restore_needed``: a new upgrade over it would bury its snapshot). Nothing here
-mutates. ``recheck`` is the part a provider runs again under its locks, right before its first write.
+installed (``not_installed``), the host not on the provider's from-generation (``generation``), an update or a
+rollback of the app that did not finish (``update_unfinished``) and a newest run of the hop left
+``restore_needed`` (``restore_needed``: a new upgrade over it would bury its snapshot). Nothing here mutates.
+``recheck`` is the part a provider runs again under its locks, right before its first write.
 """
 
 from __future__ import annotations
@@ -34,6 +35,18 @@ def generation_refusals(rt: Any, app: str, from_generation: int) -> list[Refusal
                     "upgrade one generation at a time, from the one it runs")]  # fmt: skip
 
 
+def update_refusals(rt: Any, app: str) -> list[Refusal]:
+    """Return the ``update_unfinished`` refusal when an update or a rollback of ``app`` did not finish.
+
+    Its data can belong to a newer version than the recorded one then, and an upgrade that fails starts the
+    recorded one again.
+    """
+    from stackhull.updates import apply  # updates imports the lifecycle
+
+    why = apply.interrupted_refusal(rt, app)
+    return [Refusal("update_unfinished", why, f"hull update {app} --rollback")] if why else []
+
+
 def restore_refusals(rt: Any, provider: Provider) -> list[Refusal]:
     """Return the ``restore_needed`` refusal when the hop's newest run failed and was not restored."""
     row = state.latest(rt.db, provider.app, provider.to_generation)
@@ -45,7 +58,8 @@ def restore_refusals(rt: Any, provider: Provider) -> list[Refusal]:
 
 def recheck(rt: Any, provider: Provider) -> list[Refusal]:
     """Return the framework refusals that can change between the preflight and the provider's locks."""
-    return [*generation_refusals(rt, provider.app, provider.from_generation), *restore_refusals(rt, provider)]
+    return [*generation_refusals(rt, provider.app, provider.from_generation),
+            *update_refusals(rt, provider.app), *restore_refusals(rt, provider)]  # fmt: skip
 
 
 def framework_refusals(rt: Any, provider: Provider) -> list[Refusal]:

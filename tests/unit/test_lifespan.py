@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from stackhull.api import lifespan
 from stackhull.api.app import create_app
 from stackhull.api.listeners import ListenOpts
+from stackhull.core import bridge_refusals
 from stackhull.core.localtoken import TOKEN_FILE
 from stackhull.core.scheduler import Interval, Scheduler
 
@@ -188,3 +190,31 @@ def _auth(rt):
     from stackhull.core.localtoken import read_local_token
 
     return {"Authorization": f"Bearer {read_local_token(rt.paths)}"}
+
+
+def test_the_wait_for_a_refused_peer_write_is_longer_than_the_database_waits_for_a_lock(traced):
+    busy_ms = traced.rt.db.connection().execute("PRAGMA busy_timeout").fetchone()[0]
+    assert lifespan.REFUSAL_WRITE_WAIT * 1000 > busy_ms
+
+
+@pytest.mark.parametrize("ends_in_time", [True, False])
+def test_the_database_never_closes_under_a_refused_peer_write(traced, monkeypatch, caplog, ends_in_time):
+    release, started = threading.Event(), threading.Event()
+
+    def blocked_write(db):
+        started.set()
+        release.wait(10)
+
+    monkeypatch.setattr(bridge_refusals, "flush", blocked_write)
+    monkeypatch.setattr(lifespan, "REFUSAL_WRITE_WAIT", 5.0 if ends_in_time else 0.1)
+    try:
+        with TestClient(create_app(), base_url="http://127.0.0.1:8800"):
+            bridge_refusals.schedule(traced.rt.db)
+            assert started.wait(5)
+            if ends_in_time:
+                threading.Timer(0.3, release.set).start()
+        assert ("db.close" in traced.order) is ends_in_time
+        assert ("left open" in caplog.text) is not ends_in_time
+    finally:
+        release.set()
+        assert bridge_refusals.join()

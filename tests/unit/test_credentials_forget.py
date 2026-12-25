@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from _auth_helpers import Browser, freeze, setup_admin
@@ -12,9 +13,10 @@ from test_cli_client import Fake, jdoc, run_with
 
 from stackhull.api.routers import credentials as cred_router
 from stackhull.cli import commands
+from stackhull.core import runtime_state
 from stackhull.core.locks import acquire
 from stackhull.core.secrets import SYSTEM_NAMESPACES
-from stackhull.lifecycle import records, switch_state
+from stackhull.lifecycle import records, rotate, switch_state
 
 APP = "uptime-kuma"  # a retired app: no definition in this release
 PATH = f"/api/apps/{APP}/credentials/forget"
@@ -63,6 +65,15 @@ def test_forget_deletes_the_retired_apps_secrets_and_leaves_the_others(papi):
     assert len(rows) == len(MINE) and {row["target"] for row in rows} == {APP}
     assert sorted(n for row in rows for n in json.loads(row["detail_json"])["removed"]) == MINE
     assert VALUE not in json.dumps(rows)
+
+
+def test_forget_drops_the_rotation_marks_of_the_deleted_secrets_only(papi):
+    rt = papi.rt
+    _store(rt)
+    for app, name in ((APP, "admin_password"), (APP, "api_key"), ("uptime-kuma-push", "token")):
+        rotate._mark(SimpleNamespace(runtime=rt), app, name)
+    assert papi.client().post(PATH, json={"names": [f"{APP}.admin_password"]}).status_code == 200
+    assert runtime_state.keys(rt.db, rotate.MARK) == [f"{rotate.MARK}uptime-kuma-push:token", f"{rotate.MARK}{APP}:api_key"]
 
 
 def test_a_name_left_off_the_confirmed_list_stays(papi):

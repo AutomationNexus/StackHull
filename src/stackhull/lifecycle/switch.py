@@ -55,7 +55,7 @@ from stackhull.lifecycle import (
 from stackhull.lifecycle.health import PROJECT_LABEL
 from stackhull.lifecycle.order import install_plan, removal_blockers
 from stackhull.lifecycle.ownership import config_owner
-from stackhull.lifecycle.redeploy import LifecycleError, redeploy_app, start_app, stop_app
+from stackhull.lifecycle.redeploy import LifecycleError, redeploy_app, refuse_interrupted, start_app, stop_app
 from stackhull.lifecycle.remove import remove_app
 from stackhull.lifecycle.route_takeover import close_open, reopen
 from stackhull.lifecycle.transfer import apply_recipe, hash_files
@@ -232,6 +232,7 @@ def _preflight(ctx: JobContext, p: dict[str, Any]) -> _Run:
     installed = records.installed_apps(rt.db)
     if from_id not in installed:
         raise LifecycleError(f"{from_id} is not installed")
+    refuse_interrupted(rt, from_id)  # a failed switch reinstalls it on its recorded images, on data that may be newer
     if to_id in installed:
         raise LifecycleError(f"{to_id} is already installed")
     if from_m.switch is None or to_m.switch is None or from_m.switch.group != to_m.switch.group:
@@ -1037,8 +1038,12 @@ def _unpin(rt: Any, set_id: str) -> bool:
 
 def _retire_secrets(rt: Any, app_id: str) -> list[str]:
     """Delete the parked app's own secrets (names only are returned and logged)."""
+    from stackhull.lifecycle import rotate  # inside: it loads the hook modules
+
     names = [m.name for m in rt.secrets.list() if m.owner_app == app_id or m.name.startswith(f"{app_id}.")]
-    return [n for n in names if rt.secrets.delete(n)]
+    gone = [n for n in names if rt.secrets.delete(n)]
+    rotate.forget_marks(rt, app_id)
+    return gone
 
 
 HOLDS_DATA = ("parked", "interrupted", "running", "rolling_back", "rolled_back")

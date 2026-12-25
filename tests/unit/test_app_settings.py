@@ -277,3 +277,10 @@ def test_coerce_and_parse():
     assert app_settings.coerce({"key": "k", "type": "int"}, "12") == 12
     assert app_settings.coerce({"key": "k", "type": "string"}, "a=b") == "a=b"
     assert app_settings._pair("A=b=c", "--env") == ("A", "b=c")
+
+
+def test_cli_settings_json_parses_with_secret_and_plain_extras(cli, capsys):
+    extras = [{"name": "A", "secret": False, "value": "1"}, {"name": "B", "secret": True, "value": {"set": True}}]
+    assert run_with(cli, fake(extra_env=extras), "app", "settings", "tuned", "--json") == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert extras in printed.values()

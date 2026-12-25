@@ -1024,6 +1024,8 @@ export interface paths {
         /**
          * Session Info
          * @description Describe the caller's session, including whether a code is owed at the next re-auth.
+         *
+         *     A browser that lost its CSRF cookie gets it again here; without it every change, the log-out too, is refused.
          */
         get: operations["session_info_api_auth_session_get"];
         put?: never;
@@ -1239,7 +1241,7 @@ export interface paths {
         put?: never;
         /**
          * Run Now
-         * @description Queue a backup, or return the running one's id.
+         * @description Queue a backup, or return the running one's id when it makes the same backup (else 409).
          */
         post: operations["run_now_api_backups_run_post"];
         delete?: never;
@@ -4546,7 +4548,10 @@ export interface paths {
         put?: never;
         /**
          * Rollback
-         * @description Queue the rollback to the previous version (needs a recent re-auth; 409 without a snapshot).
+         * @description Queue the rollback to the previous version (needs a recent re-auth).
+         *
+         *     409 without a snapshot, while a rollback of the app is queued or running, and when ``snapshot_job`` is no longer
+         *     the restore point.
          */
         post: operations["rollback_api_updates_rollback__app_id__post"];
         delete?: never;
@@ -8500,6 +8505,11 @@ export interface components {
             capability: string;
             /** Consumer */
             consumer: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "auto" | "manual" | "off";
         };
         /**
          * Listeners
@@ -11360,6 +11370,14 @@ export interface components {
             untested_tag?: string | null;
             /** Untested Version */
             untested_version?: string | null;
+        };
+        /**
+         * UpdateRollbackBody
+         * @description The restore point the operator confirmed: ``snapshot_job`` of the preview (optional for older clients).
+         */
+        UpdateRollbackBody: {
+            /** Snapshot Job */
+            snapshot_job?: number | null;
         };
         /**
          * UpdatesSettings
@@ -19007,7 +19025,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UpdateRollbackBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {

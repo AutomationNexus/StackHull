@@ -394,7 +394,9 @@ def test_an_app_with_no_manifest_is_skipped_with_one_error(rt):
 # -- 13. deterministic --------------------------------------------------------------------------
 
 
-def test_two_calls_are_equal_apart_from_the_stamp_and_every_list_is_sorted(rt):
+def test_two_calls_are_equal_apart_from_the_stamp_and_every_list_is_sorted(rt, monkeypatch):
+    now = datetime.now(UTC)
+    monkeypatch.setattr(net_grants, "_now", lambda: now)  # a grant's seconds left must not tick between the calls
     _link(rt, "qbittorrent", "plex")
     _grant(rt, "firefox", "plex", "hull-media")
     _port_row(rt, "plex", "main", 32400, "tcp", "v6", "::", 32401)

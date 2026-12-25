@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from test_migrate_dryrun import codes, go, section
 from v1_fixture import add_app, build_v1, make_db
@@ -79,3 +81,37 @@ def test_dry_run_blocks_when_data_root_is_not_v1s(tmp_path):
     fx = _v1(tmp_path, [("alice", "/homeserver/data/alice")], home=tmp_path / "elsewhere")
     (tmp_path / "elsewhere").mkdir()
     assert "path_continuity" in codes(go(fx, tmp_path))
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_a_data_folder_that_is_a_link_is_compared_by_its_real_folder(tmp_path, monkeypatch, same):
+    from types import SimpleNamespace
+
+    from stackhull.apps.sftpgo import hooks
+    from stackhull.lifecycle.hookctx import PathsView
+    from stackhull.lifecycle.hooks import LinkFailed
+    from stackhull.migrate import mount_policy
+
+    home, real = tmp_path / "elsewhere", mount_policy._realpath
+    fx = _v1(tmp_path, [("alice", "/homeserver/data/alice")], home=home)
+    (other := tmp_path / "other").mkdir()
+    target = fx.data_root if same else other  # where v1's folder, a link, leads (no real link: Windows)
+    monkeypatch.setattr(mount_policy, "_realpath", lambda p: real(str(target) if Path(p) == home / "data" else p))
+    assert ("path_continuity" in codes(go(fx, tmp_path))) is not same
+
+    root = str(fx.data_root)
+    ctx = SimpleNamespace(files=SimpleNamespace(sqlite_query=lambda *a: []), paths=PathsView(None, None, root),
+                          settings=SimpleNamespace(data_root=root), secrets=SimpleNamespace(kept=lambda n: None))
+    v1 = SimpleNamespace(inspect={"Mounts": [{"Destination": "/homeserver", "Source": str(home)}]})
+    if same:
+        assert hooks.adopt(ctx, v1).notes  # the cut-over agrees with the dry run
+    else:
+        with pytest.raises(LinkFailed, match="is not v1's"):
+            hooks.adopt(ctx, v1)
+
+
+def test_a_folder_that_does_not_answer_is_never_the_same_one(monkeypatch):
+    from stackhull.migrate import mount_policy
+
+    monkeypatch.setattr(mount_policy, "probe_dir", lambda p: ("timeout", "/x"))
+    assert not mount_policy.same_dir("/a", "/b") and mount_policy.same_dir("/a/", "/a")

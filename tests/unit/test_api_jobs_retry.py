@@ -83,3 +83,15 @@ def test_unknown_job_is_404(api):
 def test_every_retriable_kind_is_a_registered_job_kind():
     """A typo in the recovery allowlist would be a dead entry nothing ever matches."""
     assert jobs.RETRIABLE <= set(jobs._KINDS)
+
+
+@pytest.mark.parametrize("stored", ['{"a": "****"}', '{"secret": ****}', "{broken", "[1]"])
+def test_masked_or_unreadable_params_refuse_and_queue_nothing(api, stored):
+    old = _finished(api, "t.retry", "failed")
+    with api.rt.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET params_json = ? WHERE id = ?", (stored, old))
+    r = api.client().post(f"/api/jobs/{old}/retry")
+    assert r.status_code == 409 and r.json()["code"] == "not_retriable"
+    assert "repeat the action" in r.json()["message"]
+    assert api.rt.db.connection().execute("SELECT count(*) FROM jobs").fetchone()[0] == 1
+    assert api.client().get("/api/jobs").status_code == 200

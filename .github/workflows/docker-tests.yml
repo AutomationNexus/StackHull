@@ -1,0 +1,70 @@
+name: Docker tests
+
+# The tests that need root, iptables, long image pulls or a recent Docker: the VPN kill
+# switch, the shared VPN, the link network, the IPv6 probes and the network isolation of
+# the stacks. ci.yml skips them, because they are too slow and too close to the host for
+# every pull request.
+#
+# Both jobs run one test at a time: the tests share the daemon and sweep their leftovers.
+
+on:
+  schedule:
+    - cron: "15 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  integration:
+    name: heavy integration tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CS_TEST_DOCKER: "1"
+      CS_TEST_DOCKER_HEAVY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      # Fails when no daemon answers; without this the tests would all skip and look green.
+      - name: versions
+        run: |
+          uname -r
+          docker version
+          docker compose version
+          sudo iptables --version
+      - run: sudo -E env "PATH=$PATH" python -m pytest tests/integration -q -rs --no-cov -p no:randomly
+
+  realdocker:
+    name: network isolation tests
+    # Needs Docker Engine 28 and Compose 2.40 or newer. With DOCKER_REAL=1 the suite fails,
+    # and does not skip, on a host it cannot use (tests/realdocker/_guard.py).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      DOCKER_REAL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - name: versions
+        run: |
+          uname -r
+          docker version
+          docker compose version
+          docker context show
+      - run: sudo -E env "PATH=$PATH" python -m pytest tests/realdocker -q -rs --no-cov -p no:randomly

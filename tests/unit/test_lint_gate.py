@@ -16,6 +16,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = ROOT / "pyproject.toml"
@@ -48,7 +49,7 @@ def _pinned_ruff() -> str:
 
 @pytest.mark.skipif(not _installed("ruff"), reason="ruff is not installed (dev extra missing)")
 def test_ruff_check_is_clean() -> None:
-    result = _run("-m", "ruff", "check", "src", "tests", timeout=300)
+    result = _run("-m", "ruff", "check", ".", timeout=300)
     assert result.returncode == 0, f"ruff reported findings:\n{result.stdout}{result.stderr}"
 
 
@@ -180,6 +181,21 @@ def test_ci_builds_with_the_release_build_pin() -> None:
     }
     assert all(pins.values()), f"each workflow must install build pinned with ==, got {pins}"
     assert pins["ci.yml"] == pins["release.yml"], f"ci.yml and release.yml pin different build versions: {pins}"
+
+
+def test_ci_runs_every_file_that_needs_one_process_without_workers() -> None:
+    """A test that skips itself in an xdist worker checks nothing in the parallel step, so its file gets its own."""
+    marker = "worker" + "input"  # split, so that this file does not find itself
+    needing = {
+        path.relative_to(ROOT).as_posix()
+        for tier in ("unit", "contract", "golden")
+        for path in (ROOT / "tests" / tier).rglob("*.py")
+        if marker in path.read_text(encoding="utf-8")
+    }
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    runs = [step.get("run", "") for step in workflow["jobs"]["test"]["steps"]]
+    serial = {word for run in runs if "pytest" in run and not re.search(r"\s-n\b", run) for word in run.split()}
+    assert not needing - serial, f"no pytest step without -n names {sorted(needing - serial)}"
 
 
 def test_release_refuses_a_tag_off_main() -> None:

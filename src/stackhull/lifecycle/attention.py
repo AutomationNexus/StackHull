@@ -175,12 +175,16 @@ def _app_exited(ctx: Ctx) -> list[Item]:
 
 
 def _vpn_namespace(ctx: Ctx) -> list[Item]:
-    from stackhull.lifecycle import shared_vpn
+    from stackhull.lifecycle import shared_vpn, vpn_hold
 
     if not shared_vpn.deployed(ctx.rt):  # no member: no daemon inspect at all
         return []
     stuck = shared_vpn.stuck_members(ctx.rt) or []
-    return [Item(f"vpn.namespace:{a}", "vpn.namespace", "critical", f"{a} lost the VPN tunnel",
+    held = [Item(f"vpn.outside:{a}", "vpn.namespace", "critical", f"{a} ran outside its VPN",
+                 f"StackHull stopped {a}: it ran outside its VPN although its VPN is on. Redeploy it to start it again "
+                 "inside the VPN.", a, None, ("Open app", f"/apps/{a}"))
+            for a in sorted(vpn_hold.held(ctx.rt))]  # fmt: skip
+    return held + [Item(f"vpn.namespace:{a}", "vpn.namespace", "critical", f"{a} lost the VPN tunnel",
                  f"{a} is not attached to the live VPN tunnel.", a, None, ("Open VPN settings", "/settings/vpn"))
             for a in sorted(stuck)]  # fmt: skip
 
@@ -256,8 +260,7 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
     later successful rollback (the advised way out), never the other way round: an update that found nothing to do
     still succeeds. A started update or rollback
     of an app that ``update.interrupted`` reports is left to that item (one warning, whose advice is a rollback).
-    Any other one is reported here: one that died before it left a restore point open, or a rollback of an applied
-    update.
+    Any other one is reported here: one that died before it left a restore point open or marked one.
     """
     from stackhull.core.jobs import RETRIABLE
     from stackhull.core.redaction import MASK
@@ -269,10 +272,16 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
         restoring = _interrupted_updates(ctx)
     except Exception:  # the update item cannot tell: list every row here rather than hide one
         restoring = {}
+    try:  # by job id: the stored params of a rotation have the secret's name masked
+        marked = {m.get("job") for m in _rotation_marks(ctx)}
+    except Exception:  # as above
+        marked = set()
     for r in conn.execute("SELECT id, kind, app_id, params_json, started_at, finished_at FROM jobs"
                           " WHERE status = 'interrupted' AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
         if r["kind"] in _UPDATE_KINDS and r["started_at"] and r["app_id"] in restoring:
             continue  # ``update.interrupted`` reports this app: it says to roll back, not to retry
+        if r["kind"] == "secret.rotate" and r["started_at"] and r["id"] in marked:
+            continue  # ``rotation.interrupted`` reports this one
         groups.setdefault((r["kind"], r["app_id"]), []).append(r)
     out = []
     for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
@@ -395,26 +404,72 @@ def _interrupted_updates(ctx: Ctx) -> dict[str, dict[str, Any]]:
 
 
 def _update_interrupted(ctx: Ctx) -> list[Item]:
-    """Report each installed app whose newest update stopped mid-flight and was not restored since.
+    """Report each installed app whose newest update, or its rollback, stopped mid-flight and was not restored since.
 
     The manager died during the update, or while the update's rollback put the old version back, so the stack on
     disk, the config and the containers may be any mix of the two while the database still names the old one.
     Nothing restores it on its own. The item is exactly ``--rollback``'s source being an open interrupted snapshot
-    (``apply.interrupted_restore_point``): a rollback, a later update that applies or a redeploy that succeeds
-    clears it (a backup restore does not: it puts back the config only), as does the stack being back on its
-    recorded render before any rollback started.
+    (``apply.interrupted_restore_point``): a rollback clears it; until then a redeploy and an update are refused
+    (``apply.interrupted_refusal``). A deployment that still replaced it clears it too (a backup restore does not:
+    it puts back the config only), as does the stack being back on its recorded render before any rollback started.
     """
+    from stackhull.updates import apply  # inside: updates imports lifecycle
+    from stackhull.updates.rollback_network import BY_HAND
+
     out = []
     for app_id, snap in _interrupted_updates(ctx).items():
         job = snap.get("job_id")
-        how = "was being rolled back when the manager stopped" if snap.get("outcome") == "rolling_back" \
+        done = apply.rollback_unfinished(snap)  # a rollback is what did not finish, not the update
+        how = "was being rolled back when the manager stopped" if snap.get("outcome") == "rolling_back" and not done \
             else "stopped before it finished"  # fmt: skip
-        detail = (f"The update of {app_id}{f' (job {job})' if job else ''} {how}, so the app may "
-                  f"run a mix of the old and new version. Restore the previous version with "
-                  f"`hull update {app_id} --rollback`, or Roll back on the app's Actions tab.")  # fmt: skip
+        try:
+            left = "".join(f" An earlier try left {p}, which may hold the only copy of newer data; StackHull does not "
+                           "delete it." for p in apply.left_folders(ctx.rt, app_id))  # fmt: skip
+        except (ValueError, OSError):  # no manifest, or a folder that cannot be listed: the item itself still shows
+            left = ""
+        try:
+            lost = " " + apply.replaced_text(ctx.rt.registry.get(app_id).name, snap["created_at"])
+        except (KeyError, TypeError, ValueError):  # a record without a readable date
+            lost = ""
+        detail = (f"The {'rollback' if done else 'update'} of {app_id}"
+                  f"{f' (restore point: job {job})' if job and done else f' (job {job})' if job else ''} {how}, so the "
+                  "app may run a mix of the old and new version. Do not redeploy it: "
+                  + ("the version and the data may not fit" if done else
+                     "the old version would run on data the new one may have changed")
+                  + ", so a redeploy and an update are refused until then. "
+                  f"Restore the previous version with "
+                  f"`hull update {app_id} --rollback`, or Roll back on the app's Actions tab.{lost} "
+                  f"The replaced folder is kept beside the app's folder.{left} "
+                  f"If the rollback is refused, {BY_HAND}.")  # fmt: skip
         out.append(Item(f"update.interrupted:{app_id}", "update.interrupted", "warning",
-                        f"Update of {app_id} was interrupted", detail, app_id, snap.get("created_at"),
+                        f"Rollback of {app_id} did not finish" if done else f"Update of {app_id} was interrupted",
+                        detail, app_id, snap.get("created_at"),
                         ("Open app", f"/apps/{app_id}")))  # fmt: skip
+    return out
+
+
+def _rotation_marks(ctx: Ctx) -> list[dict[str, Any]]:
+    """Return the marks of cut-off rotations that are reported: of an installed app and a secret it still has.
+
+    A secret the app's definition no longer names is left out: nobody could rotate it, so it would stay for ever.
+    """
+    from stackhull.lifecycle import rotate
+
+    installed = set(records.installed_apps(ctx.rt.db))
+    known = {(m.id, s.name) for m in ctx.rt.registry.all() for s in m.secrets}
+    return [m for m in rotate.interrupted(ctx.rt) if m["app"] in installed and (m["app"], m["secret"]) in known]
+
+
+def _rotation_interrupted(ctx: Ctx) -> list[Item]:
+    """Report each rotation the manager died in, until the credential is rotated again or checked as accepted."""
+    out = []
+    for mark in _rotation_marks(ctx):
+        app_id, name = mark["app"], mark["secret"]
+        out.append(Item(f"rotation.interrupted:{app_id}:{name}", "rotation.interrupted", "warning",
+                        f"Password rotation of {app_id} was interrupted",
+                        f"The rotation of {name} of {app_id} was interrupted. StackHull and the app may have "
+                        "different passwords now. Rotate it again.",
+                        app_id, mark.get("at"), ("Open app", f"/apps/{app_id}")))  # fmt: skip
     return out
 
 
@@ -513,7 +568,9 @@ def _backup_stale(ctx: Ctx) -> list[Item]:
         return []
     good = conn.execute("SELECT ts FROM backups WHERE scope = 'all' AND status IN ('ok','partial')"
                         " ORDER BY ts DESC LIMIT 1").fetchone()  # fmt: skip
-    when = _dt(good["ts"]) if good else None
+    # Before the first good set the time counts from the oldest attempt, so sets that never finish are reported too.
+    start = good or conn.execute("SELECT ts FROM backups WHERE scope = 'all' ORDER BY ts LIMIT 1").fetchone()
+    when = _dt(start["ts"])
     if last["status"] == "failed":
         detail = "The newest backup failed."
     elif when and ctx.now - when > _STALE_BACKUP:  # whatever the newest row says (a full disk leaves 'incomplete')
@@ -522,6 +579,11 @@ def _backup_stale(ctx: Ctx) -> list[Item]:
         return []
     return [Item("backup.stale", "backup.stale", "warning", "Backups need attention", detail, None,
                  good["ts"] if good else None, ("Open backups", "/settings/backups"))]  # fmt: skip
+
+
+def backup_stale(rt: Any, now: datetime) -> list[Item]:
+    """Return the ``backup.stale`` item as of ``now``, for the notifier that reports it once."""
+    return _backup_stale(Ctx(rt, now))
 
 
 def _disk_low(ctx: Ctx) -> list[Item]:
@@ -561,7 +623,8 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
                ("jobs.stalled", _jobs_stalled), ("jobs.overdue", _jobs_overdue),
-               ("jobs.interrupted", _jobs_interrupted), ("update.interrupted", _update_interrupted)):  # fmt: skip
+               ("jobs.interrupted", _jobs_interrupted), ("update.interrupted", _update_interrupted),
+               ("rotation.interrupted", _rotation_interrupted)):  # fmt: skip
     register(_n, _f)
 
 

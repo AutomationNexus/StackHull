@@ -18,10 +18,10 @@ services:
       io.stackhull.app: traefik
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:133663114901278f3046bea78f7c173a43ed4d258063357ec90cb3115ff9871c
+      io.stackhull.render-hash: sha256:44236963ecaed8b717620ca40fc9ffcdc03dc8565b4b0f32116d187f9f5be17a
       io.stackhull.rev: '1'
       io.stackhull.service: traefik
-      io.stackhull.tag: v3.7.19
+      io.stackhull.tag: v3.7.23
     logging:
       driver: json-file
       options:

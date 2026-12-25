@@ -5,9 +5,12 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from typing import Any
 
 MASK = "****"
 MIN_VALUE_LEN = 6  # shorter values would mangle ordinary text
+# a key whose text value is a credential
+SECRET_KEY = re.compile(r"(?i)api[_-]?key|token|password|secret|passwd|authorization")
 
 # _USERINFO and _KEYVAL run on client-controlled text (an access-log path) on the event loop, so each is anchored at
 # the start of a maximal run and scans the run once (possessive quantifiers); a start at every inner character was
@@ -105,6 +108,22 @@ def redact(text: str) -> str:
     text = _USERINFO.sub(rf"\1{MASK}@", text)
     text = _AUTH.sub(rf"\1\2 {MASK}", text)
     return _KEYVAL.sub(rf"\1{MASK}", text)
+
+
+def redact_leaves(obj: Any, key: str = "") -> Any:
+    """Return a copy of ``obj`` with its texts redacted and its structure kept, so its JSON stays valid.
+
+    A non-empty text directly under a credential-like key becomes the mask. ``True``, ``False``, ``None`` and numbers
+    stay as they are, and so does the shape of lists and groups; the texts in them are redacted one by one. Redacting
+    the encoded JSON instead writes a bare mask where a value was. An object that is not JSON is returned as it is.
+    """
+    if isinstance(obj, dict):
+        return {redact(k) if isinstance(k, str) else k: redact_leaves(v, str(k)) for k, v in obj.items()}
+    if isinstance(obj, list | tuple):
+        return [redact_leaves(v) for v in obj]
+    if isinstance(obj, str):
+        return MASK if obj and SECRET_KEY.search(key) else redact(obj)
+    return obj
 
 
 def redact_summary_line(line: str) -> str:

@@ -50,6 +50,9 @@ privilege allowlist, login policy, host-collision rules and dependency graph. Tw
   pack already provides keeps working when the pack is replaced;
 - a pack app id may never shadow a bundled app, a dev fixture app or another pack's app.
 
+An app that reads the client's address from a forwarded header needs to know which proxy to trust: give its setting
+`"{{ network.trusted_cidrs }}"` in `env:`, the comma-separated networks Traefik reaches the app from.
+
 A `webhook-sink` provide declares the `webhook:` block its endpoint accepts (`fields`, optionally
 `require`); a pack whose sink omits it still loads, with a warning in the log, so an app that is
 already installed and linked keeps working.

@@ -17,12 +17,14 @@ from pathlib import Path
 from stackhull.apps.generations import installed_generation
 from stackhull.apps.registry import RegistryError
 from stackhull.core.checks import CheckContext, CheckResult, register_check
+from stackhull.core.limitedread import read_regular
 from stackhull.lifecycle import records
 from stackhull.links import stalwart_roles as roles
 from stackhull.render.compose import config_dir
 
 CHECK = "apps.stalwart_exchange"
 APP = "stalwart"
+_MAX = 4096  # bytes of a mark file
 MARK, FAIL = "cs-role-permissions", "cs-role-permissions-failed"
 LABEL = "io.stackhull.tag"
 FIX = ("run `hull redeploy stalwart` to retry the automatic step; if it keeps failing, add the permissions by hand "
@@ -31,7 +33,7 @@ FIX = ("run `hull redeploy stalwart` to retry the automatic step; if it keeps fa
 
 def _read(root: Path, name: str) -> str | None:
     try:
-        return (root / name).read_text(encoding="ascii")
+        return read_regular(root / name, _MAX).decode("ascii")
     except (OSError, ValueError):
         return None
 

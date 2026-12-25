@@ -74,6 +74,37 @@ def test_mutation_without_csrf_header_rejected(api):
     assert Browser(api).get("/api/auth/setup").status_code == 200
 
 
+@pytest.mark.parametrize("panel", [False, True])
+@pytest.mark.parametrize("held", ["lost", "stale"])
+def test_a_browser_that_lost_its_csrf_cookie_gets_it_back_from_the_session(api, monkeypatch, held, panel):
+    b, other = (_panel(api, monkeypatch) if panel else Browser(api)), Browser(api)
+    _login(other)
+    at_login = cookies_of(_login(b))["hull_csrf"]
+    assert "hull_csrf" not in cookies_of(b.get("/api/auth/session"))  # it holds the right one: nothing to renew
+    if held == "lost":
+        del b.cookies["hull_csrf"]
+    else:
+        b.cookies["hull_csrf"] = other.cookies["hull_csrf"]
+    assert b.post("/api/auth/logout").status_code == 403
+    jar = cookies_of(b.get("/api/auth/session"))
+    assert list(jar) == ["hull_csrf"]
+    assert jar["hull_csrf"].value == at_login.value and dict(jar["hull_csrf"]) == dict(at_login)
+    assert b.post("/api/auth/logout").status_code == 204
+    assert other.post("/api/auth/logout").status_code == 204  # bound to its own session, not touched
+
+
+def test_no_csrf_cookie_without_a_valid_admin_session(api, monkeypatch):
+    b = _panel(api, monkeypatch)
+    sso = cookies_of(_login(b))["hull_sso"].value
+    admin = b.cookies["hull_admin"]
+    assert b.post("/api/auth/logout").status_code == 204
+    for cookie in ("", f"hull_admin={admin}", "hull_admin=made-up", f"hull_sso={sso}"):
+        r = b.client.get("/api/auth/session", headers={**PANEL, "cookie": cookie})
+        assert r.status_code == 401 and "set-cookie" not in r.headers
+    r = api.client().get("/api/auth/session", headers={"cookie": "hull_admin=made-up"})  # the local token has no session
+    assert r.status_code == 401 and "set-cookie" not in r.headers
+
+
 def test_cross_site_origin_refused_on_login_and_setup(api):
     b = Browser(api)
     for path, body in (("/api/auth/login", {"username": USER, "password": PASSWORD}),

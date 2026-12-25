@@ -17,9 +17,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from stackhull import __version__
 from stackhull.api.deps import bind_runtime, require_admin, require_csrf
-from stackhull.api.errors import SECURITY_HEADERS, register_error_handlers
+from stackhull.api.errors import SECURITY_HEADERS, ErrorCode, error_response, register_error_handlers
 from stackhull.api.bridge import BridgeAllowlist
-from stackhull.api.hosts import HostAllowlist, HostPolicy
+from stackhull.api.hosts import INGEST_PATHS, HostAllowlist, HostPolicy
 from stackhull.api.lifespan import lifespan
 from stackhull.api.reqid import RequestId
 from stackhull.api.shell_sessions import ShellSessions
@@ -119,7 +119,7 @@ class SecurityHeaders:
             if message["type"] == "http.response.start":
                 headers = message.setdefault("headers", [])
                 present = {k.lower() for k, _ in headers}
-                extra = {**SECURITY_HEADERS, **hsts_headers(HTTPConnection(scope))}
+                extra = {**SECURITY_HEADERS, **await hsts_headers(HTTPConnection(scope))}
                 if api:
                     extra["Cache-Control"] = "no-store"
                 for key, value in extra.items():
@@ -128,6 +128,44 @@ class SecurityHeaders:
             await send(message)
 
         await self.app(scope, receive, wrapped)
+
+
+# The largest text a panel form sends is 256 KiB (a compose file or a routes file); JSON escaping can make that up to
+# six times longer.
+MAX_BODY = 4 * 1024 * 1024
+
+
+class BodyLimit:
+    """Pure ASGI middleware: 413 for a request body over ``MAX_BODY``, before any login check reads it.
+
+    FastAPI reads the whole body into memory before it runs a route's login check. A body that names no length is
+    counted while it arrives. The observe push routes check the caller first and have their own cap.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Refuse by ``Content-Length``, else pass the request on with a counted body."""
+        if scope["type"] != "http" or scope.get("path", "") in INGEST_PATHS:
+            await self.app(scope, receive, send)
+            return
+        length = HTTPConnection(scope).headers.get("content-length", "")
+        if length.isdecimal() and int(length[:20]) > MAX_BODY:
+            response = error_response(ErrorCode.TOO_LARGE, "the request body is too large")
+            await response(scope, receive, send)
+            return
+        got = 0
+
+        async def counted() -> Message:
+            nonlocal got
+            message = await receive()
+            got += len(message.get("body") or b"")
+            if got > MAX_BODY:
+                raise StarletteHTTPException(413)  # the reader stops here; the error handler answers
+            return message
+
+        await self.app(scope, counted, send)
 
 
 # Every API router, in include order; later WPs append. Each router carries its own `/api`
@@ -176,6 +214,7 @@ def create_app(runtime: Any = None) -> FastAPI:
     register_error_handlers(app)
     for router in ROUTERS:
         app.include_router(router)
+    app.add_middleware(BodyLimit)  # innermost: a refused host or bridge peer never gets this far
     app.add_middleware(BridgeAllowlist)  # the bridge listener serves three paths to a non-Traefik peer
     app.add_middleware(HostAllowlist, policy=app.state.host_policy)
     app.add_middleware(SecurityHeaders)

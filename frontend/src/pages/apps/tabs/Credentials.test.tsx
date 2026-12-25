@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -18,7 +18,7 @@ afterEach(() => {
 const app = { id: 'sonarr', name: 'Sonarr', installed: true } as Schemas['AppDetail']
 const cred = (name: string, over: Partial<Schemas['CredentialOut']> = {}): Schemas['CredentialOut'] => ({
   name, label: name, kind: 'api_key', harvest: 'preseed', rotatable: true, set: true, rotated_at: '2026-10-01T00:00:00Z',
-  links: [{ consumer: 'prowlarr', capability: 'arr_tv' }], derived_from: null, in_use: true, source: null, ...over,
+  links: [{ consumer: 'prowlarr', capability: 'arr_tv', mode: 'auto' }], derived_from: null, in_use: true, source: null, ...over,
 })
 const list = (...c: Schemas['CredentialOut'][]) => res({ app: 'sonarr', credentials: c })
 const show = (busy = false, onJob = vi.fn()) =>
@@ -110,9 +110,56 @@ test('Rotate and Re-harvest appear only where they apply, and hand the job over'
   expect(screen.getAllByRole('button', { name: 'Re-harvest' })).toHaveLength(1)
   expect(screen.getByText('Made by the app: rotate it inside the app, then Re-harvest.')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Rotate' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Rotate secret' }))
   await userEvent.click(screen.getByRole('button', { name: 'Re-harvest' }))
   expect(onJob.mock.calls).toEqual([[3], [4]])
   expect(sent(f, 'POST /api/apps/sonarr/credentials/api_key/rotate')).toBeDefined()
+})
+
+test.each([
+  ['Rotate', 'Rotate api_key of Sonarr?', 'Sonarr restarts with a new value that StackHull makes, and the value in use now stops working.'],
+  ['Reset to this value', 'Reset api_key of Sonarr?', 'Sonarr restarts with the value you entered, and the value in use now stops working.'],
+])('%s asks first, names the app, the effect and the linked apps, and Cancel sends nothing', async (button, title, effect) => {
+  const f = stubFetch({ ...auth, 'GET /api/apps/sonarr/credentials': list(cred('api_key')) })
+  show()
+  await userEvent.type(await screen.findByLabelText('New value for api_key'), 'test-value-1')
+  await userEvent.click(screen.getByRole('button', { name: button }))
+  const ask = screen.getByRole('dialog', { name: title })
+  expect(ask).toHaveTextContent(effect)
+  expect(ask).toHaveTextContent('These linked apps get the new value by themselves: prowlarr.')
+  expect(ask).not.toHaveTextContent('by hand')
+  await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(f.mock.calls.filter((c) => (c[1]?.method ?? 'GET') !== 'GET')).toEqual([])
+  expect(screen.getByLabelText('New value for api_key')).toHaveValue('test-value-1') // still there for a second try
+})
+
+test('the question names only automatic links as served, and the others as work by hand', async () => {
+  const link = (consumer: string, mode: 'auto' | 'manual' | 'off', capability = 'arr_tv') => ({ consumer, capability, mode })
+  stubFetch({ ...auth, 'GET /api/apps/sonarr/credentials': list(cred('api_key', {
+    links: [link('prowlarr', 'auto'), link('bazarr', 'manual'), link('homepage', 'off'), link('seerr', 'auto'), link('seerr', 'manual', 'arr')],
+  })) })
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Rotate' }))
+  const ask = screen.getByRole('dialog', { name: 'Rotate api_key of Sonarr?' })
+  expect(ask).toHaveTextContent('These linked apps get the new value by themselves: prowlarr.')
+  expect(ask).toHaveTextContent('These linked apps have to be changed by hand, their link is not automatic: bazarr, homepage, seerr.')
+})
+
+test.each<[string, Partial<Schemas['CredentialOut']>, string, string]>([
+  ['a stored value goes back, and that can fail', {},
+    'StackHull puts the value it has stored back. If that fails too, the app can stay down, and the job says which value it most likely holds.', 'nothing to put back'],
+  ['without a stored value nothing goes back', { set: false },
+    'there is nothing to put back: if the app does not come up healthy, it can stay down, and the job says what became of the new value.', 'puts the value'],
+  ['without the stored value its hook needs, the job changes nothing', { set: false, harvest: 'none' },
+    'the job stops before it changes anything. Enter the value the app uses now with Use as current value first.', 'restarts with'],
+])('the question says what a failed rotation leaves: %s', async (_case, over, says, never) => {
+  stubFetch({ ...auth, 'GET /api/apps/sonarr/credentials': list(cred('api_key', over)) })
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Rotate' }))
+  const ask = screen.getByRole('dialog', { name: 'Rotate api_key of Sonarr?' })
+  expect(ask).toHaveTextContent(says)
+  expect(ask).not.toHaveTextContent(never)
 })
 
 test('job buttons are disabled while a job runs', async () => {
@@ -148,6 +195,7 @@ test('the enter form clears its input after submit and never shows the value, al
   expect(document.body).not.toHaveTextContent('test-value-1')
   await userEvent.type(box, 'test-value-2')
   await userEvent.click(screen.getByRole('button', { name: 'Reset to this value' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Reset secret' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('not deployed yet')
   expect(box).toHaveValue('')
   expect(document.body).not.toHaveTextContent('test-value-2')
@@ -166,6 +214,7 @@ test('reset is offered for every rotatable secret, preseed or hooked harvest-non
   expect(screen.getAllByRole('button', { name: 'Reset to this value' })).toHaveLength(2)
   await userEvent.type(screen.getByLabelText('New value for api_key'), 'test-value-1')
   await userEvent.click(screen.getAllByRole('button', { name: 'Reset to this value' })[0])
+  await userEvent.click(screen.getByRole('button', { name: 'Reset secret' }))
   await vi.waitFor(() => expect(onJob).toHaveBeenCalledWith(6))
 })
 
@@ -177,6 +226,7 @@ test('Rotate hides a revealed value, which the job is about to replace', async (
   await userEvent.click(await screen.findByRole('button', { name: 'Reveal' }))
   expect(await screen.findByLabelText('Revealed api_key')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Rotate' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Rotate secret' }))
   expect(screen.queryByLabelText('Revealed api_key')).toBeNull()
   expect(document.body).not.toHaveTextContent('test-value-1')
 })
@@ -190,6 +240,7 @@ test('Reset to this value hides a revealed value', async () => {
   expect(await screen.findByLabelText('Revealed api_key')).toBeInTheDocument()
   await userEvent.type(screen.getByLabelText('New value for api_key'), 'test-value-2')
   await userEvent.click(screen.getByRole('button', { name: 'Reset to this value' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Reset secret' }))
   expect(screen.queryByLabelText('Revealed api_key')).toBeNull()
 })
 

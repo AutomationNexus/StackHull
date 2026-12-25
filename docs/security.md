@@ -67,19 +67,39 @@ it, and no path or digest is ever logged alongside a value.
 These actions ask for the password again (and the second-factor code when it is on), unless you
 confirmed it within `auth.reauth_window`:
 
-- revealing a secret, setting a secret's value, rotating a secret;
-- changing an app's login mode;
-- the web shell;
-- any restore, and an update rollback;
-- the migration's apply, rollback and finalize;
-- changing the session policy (`session_ttl`, `session_idle`, `reauth_window`);
-- storing a Cloudflare token;
-- creating a notification channel with a secret, or changing a channel's destination, kind or
-  secret;
-- changing the VPN credentials or endpoint;
-- starting a self-update from the panel;
-- turning on Exchange for Stalwart, and undoing a route takeover when the old route has no StackHull login;
-- changing the password while the second factor is on (needs a code).
+- **Secrets and keys:** revealing, setting or rotating a secret; deleting the kept credentials of a removed app;
+  storing a Cloudflare token; adding or removing a registry login; revealing the backup recovery key or confirming
+  that you saved it.
+- **Signing in to the panel:** turning the second factor on or off; changing the session policy (`session_ttl`,
+  `session_idle`, `reauth_window`). Changing the password always asks for the current one, and for a code while the
+  second factor is on.
+- **The web shell:** turning it on, and opening one.
+- **Who can reach an app:** changing its login mode or its exposure, or closing its ports; installing it with its own
+  login only, when that is not its default; turning on Exchange for Stalwart; creating or importing external routes,
+  pointing one to another backend, or changing one that has no StackHull login; undoing a route takeover when the old
+  route has no StackHull login.
+- **App settings that carry a credential or open more than the app:** the VPN credentials or endpoint (of one app or
+  of the shared VPN), any extra variable, access to every app's config folder for code-server, and the token or
+  repository of the Profilarr database.
+- **The panel's own address and network:** changing the domain once the setup is done, the trusted panel proxies and
+  panel hosts, and remote access.
+- **DNS and certificates:** any change of the DNS settings; applying held changes; adding, changing or deleting a
+  manual record; reading the zone for records to import, and importing them; marking existing records as StackHull's
+  own again; restoring a DNS backup; adding or removing a certificate.
+- **Backups:** any restore, turning encryption on or off, checking a backup set, and downloading one.
+- **Updates:** rolling an app back; a major update, one above the tested version, or any while a migration is not
+  finalized; skipping or holding a version, or ending a hold; starting or rolling back a self-update; turning the
+  automatic self-update on, or changing the update window.
+- **Large changes to an app:** switching to another app, its rollback and its finalize, and removing the old name that
+  a switch kept; a generation upgrade, its rollback and its finalize; installing an app with imported data; creating,
+  changing or deleting a custom app; removing an app pack.
+- **The host:** the migration's apply, rollback and finalize; creating the storage folders or
+  correcting their owner; running a failed job again; the VPN leak check.
+- **Observe and other sites:** changing the hub or site settings; making an agent token; storing or removing this
+  site's push token; deleting credentials that 1.x left behind.
+- **Notifications:** creating a channel with a secret, or changing a channel's destination, kind or secret.
+
+Switching the web shell or the automatic self-update off does not ask.
 
 The CLI on the host uses a local token that only root can read; it counts as re-authenticated,
 because root on the host already controls everything.
@@ -373,9 +393,10 @@ than its general rules, because the feature needs it.
   For its tiles' widgets it keeps the keys of the apps you link to it in `config/services.yaml`, in plain text,
   readable by root and the media group (mode 0640), and inside the Homepage container; the qBittorrent entry is
   its WebUI username and password. Those never go to the browser. Homepage has no login of its own: the StackHull
-  sign-in covers it at the edge, and it is never offered on a LAN port. Another container in the Manage stack can
-  still call its API port directly and make it ask a linked app for the numbers a widget shows (never a key),
-  which is why the widget set stays small and read-only.
+  sign-in covers it at the edge, and it is never offered on a LAN port. Its port has no login for other containers:
+  any container on a network Homepage is on can call it and make it ask a linked app for the numbers a widget shows
+  (never a key), which is why the widget set stays small and read-only. Those networks are the Manage stack's, the
+  Observe network, and the stack network of each app it is linked to, while the link is active.
 - **The download-pipeline exporters** (Sonarr, Radarr, Lidarr, Prowlarr, SABnzbd and qBittorrent each have one) sit on
   their app's stack network, where they reach the app, and on `hull-observe`, where Prometheus reaches them. Only those six
   listed sidecars may; a custom app cannot. An exporter publishes no port and has no web route. Its app's API key (or
@@ -399,8 +420,8 @@ than its general rules, because the feature needs it.
   config and data under the paths you choose. The bundled app hooks run inside the manager, as
   root.
 - **The local token counts as re-auth** for the CLI (see above).
-- **The web shell** opens a shell in an app's container from the browser. It asks for re-auth every
-  time.
+- **The web shell** opens a shell in an app's container from the browser. Turning it on and
+  opening a shell both ask for re-auth.
 - **Traefik publishes ports 80 and 443** on the host when a domain is set, and any port of an app's raw TCP route
   while `edge.raw_tcp` is on (Plex: 32400). Those raw ports are outside the StackHull sign-in, by design: the
   app's own login is the only gate, and the app sees every client as the Traefik container

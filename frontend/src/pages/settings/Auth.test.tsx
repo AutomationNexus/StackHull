@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { configureClient } from '../../api/client'
@@ -174,6 +174,22 @@ test('enrolling shows the QR and the secret, confirms with a code, and hands out
   await waitFor(() => expect(screen.queryAllByTestId('recovery-code')).toHaveLength(0))
 })
 
+test('turning the factor off asks first: Cancel sends nothing, a refusal stays in the question', async () => {
+  const f = stubFetch(routes(null, {
+    'GET /api/auth/totp': totp(true),
+    'DELETE /api/auth/totp': res({ code: 'internal', message: 'disk full' }, 500),
+  }))
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: 'Turn off two-factor authentication' }))
+  expect(screen.getByRole('dialog', { name: 'Turn off two-factor authentication?' })).toHaveTextContent('the password alone opens this panel')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(sent(f, 'DELETE /api/auth/totp')).toBeUndefined()
+  await userEvent.click(screen.getByRole('button', { name: 'Turn off two-factor authentication' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
+  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('disk full')
+})
+
 test('turning the factor off asks for re-auth and retries the DELETE', async () => {
   let deletes = 0
   stubFetch(routes(null, {
@@ -185,7 +201,9 @@ test('turning the factor off asks for re-auth and retries the DELETE', async () 
   configureClient({ onUnauthorized: vi.fn(), requestReauth: async () => true })
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Turn off two-factor authentication' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
   await waitFor(() => expect(deletes).toBe(2))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
 // The 422 names the field it is about; the message belongs at that field, not only in the generic line under the form.

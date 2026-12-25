@@ -36,6 +36,7 @@ from stackhull.lifecycle.install import install_app
 from stackhull.lifecycle.switch_names import group_hosts
 from stackhull.lifecycle.redeploy import (
     LifecycleError,
+    refuse_interrupted,
     redeploy_app,
     restart_app,
     start_app,
@@ -397,7 +398,12 @@ def _bring_up(ctx: JobContext, domain: bool, static_changed: bool) -> bool:
     before = _started(rt)
     app = records.get_app(rt.db, TRAEFIK)
     if domain and app is not None and app.installed:
-        redeploy_app(ctx, TRAEFIK)  # a changed edge port recreates it
+        try:  # the files are written and Traefik watches them: only a changed edge port has to wait
+            refuse_interrupted(rt, TRAEFIK)
+        except LifecycleError as exc:
+            ctx.log(f"{TRAEFIK} is not redeployed: {exc} The next edge apply after that does it")
+        else:
+            redeploy_app(ctx, TRAEFIK)  # a changed edge port recreates it
     if static_changed and _started(rt) == before:  # the file watcher only covers dynamic/
         restart_app(ctx, TRAEFIK)
         return True
@@ -859,6 +865,8 @@ def set_app_edge(
     moved = new_exposure != rec.exposure
     target = _row_fields(rec, exposure=new_exposure, auth_mode=new_auth,
                          **({"publish_legacy": False} if moved else {}))  # fmt: skip
+    if moved or stuck is not None:  # it would redeploy: refused before anything is written
+        refuse_interrupted(rt, app_id)
     _replace_stuck(ctx, m, rec, stuck, target)
     narrows = _narrows(m, _row_fields(rec), target)
     journal = _journal_open(ctx, "move", rec, target)
@@ -944,6 +952,7 @@ def close_ports(ctx: JobContext, app_id: str) -> None:
             raise _refused(app_id, stuck)
         ctx.log(f"{app_id}: it publishes no legacy host ports")
         return
+    refuse_interrupted(rt, app_id)
     _replace_stuck(ctx, m, rec, stuck, target)  # a close always redeploys and checks the ports
     narrows = _narrows(m, _row_fields(rec), target)
     journal = _journal_open(ctx, "close", rec, target)

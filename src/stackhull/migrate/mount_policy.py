@@ -209,6 +209,17 @@ def probe_dir(path: str) -> tuple[str, str]:
     return box[0] if box else ("timeout", path)
 
 
+def same_dir(a: str, b: str) -> bool:
+    """Say whether two paths name one folder: the same text, or the same real folder behind a link.
+
+    A folder that is missing or does not answer in time (:func:`probe_dir`) counts as another one.
+    """
+    if Path(a) == Path(b):
+        return True
+    one, two = probe_dir(a), probe_dir(b)
+    return one[0] == two[0] == "dir" and one[1] == two[1]
+
+
 def observed_roots(ctx: Any, s: Any, table: MountTable, reread: Any) -> dict[str, dict[str, Any]]:
     """Record the mount covering each set v1 root, the root filesystem included.
 

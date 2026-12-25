@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _lifecycle_helpers import cut_off_rollback
 
 from stackhull.apps import generations
 from stackhull.apps import stalwart_upgrade as su
@@ -561,6 +562,14 @@ def test_a_refused_preflight_changes_nothing(env, monkeypatch):
     assert env.calls == [] and su.latest(env.rt.db) is None and env.rt.docker.calls == []
 
 
+def test_an_unfinished_rollback_refuses_the_upgrade(env):
+    cut_off_rollback(env.rt, "stalwart")
+    _ctx, exc = go(env)
+    assert isinstance(exc, job.Refused) and exc.code == "update_unfinished"
+    assert "hull update stalwart --rollback" in str(exc)
+    assert env.calls == [] and su.latest(env.rt.db) is None and env.rt.docker.calls == []
+
+
 def test_the_kind_is_registered_single_flight():
     from stackhull.apps.generation_upgrade import job as _gu_job  # noqa: F401  (registers the kind)
     from stackhull.core import jobs
@@ -664,6 +673,20 @@ def test_the_generation_and_tag_are_checked_again_under_the_locks(env, monkeypat
     monkeypatch.setattr(pf, "preflight", moved)
     ctx, exc = go(env)
     assert isinstance(exc, job.Refused) and exc.code == "generation"
+    assert ctx.held == [job.LOCKS] and env.calls == [] and su.latest(env.rt.db) is None
+
+
+def test_an_unfinished_rollback_is_checked_again_under_the_locks(env, monkeypatch):
+    real = pf.preflight
+
+    def cut_off(rt):
+        rep = real(rt)
+        cut_off_rollback(rt, "stalwart")  # a rollback died between P0 and the locks
+        return rep
+
+    monkeypatch.setattr(pf, "preflight", cut_off)
+    ctx, exc = go(env)
+    assert isinstance(exc, job.Refused) and exc.code == "update_unfinished"
     assert ctx.held == [job.LOCKS] and env.calls == [] and su.latest(env.rt.db) is None
 
 

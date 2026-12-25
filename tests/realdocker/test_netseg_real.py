@@ -1,8 +1,8 @@
 """Real-Docker network tests for the per-stack segmentation: every fact the 2026-12-01 experiments
 established on WSL Ubuntu, asserted against a live daemon.
 
-Skipped unless ``DOCKER_REAL=1`` and the local default daemon answers (see :mod:`realdocker._guard`); CI has no
-daemon, so the normal gate collects and skips these. Run them serially on Linux (WSL Ubuntu is the reference host)::
+Skipped unless ``DOCKER_REAL=1`` and the local default daemon answers (see :mod:`realdocker._guard`); the
+weekly Docker workflow runs these, the normal gate does not. Run them serially on Linux (WSL Ubuntu is the reference host)::
 
     DOCKER_REAL=1 PYTHONPATH=./src python -m pytest tests/realdocker -q --no-cov -p no:cacheprovider
 

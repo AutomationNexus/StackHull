@@ -182,6 +182,83 @@ def test_the_real_bundled_catalog_is_reported_from_repo_data():
             assert row.ceiling_exempt is not None, row
 
 
+class FakeUpstream:
+    """A registry that answers from ``tags``; an exception there is raised, as a registry that is down."""
+
+    def __init__(self, tags, truncated=False):
+        self.tags, self.truncated, self.asked = tags, truncated, []
+
+    def __call__(self, image):
+        self.asked.append(image)
+        answer = self.tags[image]
+        if isinstance(answer, Exception):
+            raise answer
+        return SimpleNamespace(tags=answer, truncated=self.truncated)
+
+
+def _image(name, tag, update):
+    return SimpleNamespace(image=f"example.com/{name}", tag=tag, update=update)
+
+
+def _upstream(containers, tags, **kwargs):
+    fake = FakeUpstream({f"example.com/{name}": answer for name, answer in tags.items()}, **kwargs)
+    rows = ceiling_report.upstream(FakeRegistry([_manifest("alpha", containers)]), fake)
+    return {row.container: (row.inside, row.newest, row.state) for row in rows}, fake.asked
+
+
+def test_upstream_shows_the_newest_release_against_the_pin_and_the_ceiling():
+    rows, asked = _upstream(
+        {"main": _image("a", "1.2.3", _update(ceiling="1.2")), "b": _image("b", "1.2.3", _update(ceiling="1.2")),
+         "c": _image("c", "1.2.3", _update(ceiling="1.2")), "d": _image("d", "1.2.3", None),
+         "e": _image("a", "1.2.9", _update(exempt="x")), "f": _image("a", "latest", _update(exempt="x"))},
+        {"a": ["1.2.9", "1.3.0", "1.10.0", "2.0.0-rc.1", "latest"], "b": ["1.2.4", "1.2.3"], "c": ["1.2.3", "1.1.0"]})
+    assert rows == {
+        "main": ("1.2.9", "1.10.0", "newer release above the ceiling"), "b": ("1.2.4", "1.2.4", "newer release"),
+        "c": (None, None, "current"), "d": (None, None, "no version rule"),
+        "e": ("1.10.0", "1.10.0", "newer release"), "f": (None, None, "the pin is not a version")}
+    assert sorted(asked) == ["example.com/a", "example.com/b", "example.com/c"]  # once per image, never without a rule
+
+
+def test_an_upstream_that_does_not_answer_is_a_line_and_never_a_failure(capsys):
+    registry = FakeRegistry([_manifest("alpha", {"main": _image("a", "1.2.3", _update(ceiling="1.2"))}),
+                             _manifest("beta", {"main": _image("b", "1.2.3", _update(ceiling="1.2"))})])
+    down = FakeUpstream({"example.com/a": TimeoutError("secret detail"), "example.com/b": ["1.2.4"]})
+    assert ceiling_report.main(["--upstream"], registry=registry, list_tags=down) == 0
+    out = capsys.readouterr().out
+    assert "| alpha | 0 | main | 1.2.3 | 1.2 | - | - | no answer (TimeoutError) |" in out
+    assert "| beta | 0 | main | 1.2.3 | 1.2 | 1.2.4 | 1.2.4 | newer release |" in out
+    assert "2 containers: 1 with a newer release, 1 whose registry did not answer." in out
+    assert "secret detail" not in out
+
+
+def test_a_tag_list_that_was_cut_short_is_never_called_current():
+    rows, _ = _upstream({"main": _image("a", "1.2.3", _update(ceiling="1.2"))}, {"a": ["1.2.3"]}, truncated=True)
+    assert rows["main"] == (None, None, "the tag list was cut short")
+
+
+def test_a_tag_cannot_write_markup_into_the_summary():
+    row = ceiling_report.Upstream("alpha", 0, "main", "1", None, "<img src=x>|`[a](b)", None, "newer release")
+    assert not set("<>`[]") & set(ceiling_report.render_upstream([row]))
+
+
+def test_the_registry_client_is_built_without_a_login():
+    assert ceiling_report._registry_tags().__self__._settings.registries.entries == []
+
+
+def test_the_scheduled_check_can_only_read_and_write_its_summary():
+    import yaml
+
+    path = ROOT / ".github" / "workflows" / "app-pack-versions.yml"
+    text = path.read_text(encoding="utf-8")
+    doc = yaml.safe_load(text)
+    assert doc["permissions"] == {"contents": "read"}
+    assert set(doc[True]) == {"schedule", "workflow_dispatch"}  # YAML reads the key ``on`` as true
+    [job] = doc["jobs"].values()
+    assert "permissions" not in job and "secrets." not in text and "gh " not in text
+    for uses in (s["uses"] for s in job["steps"] if "uses" in s):
+        assert len(uses.partition("@")[2]) == 40, uses
+
+
 def test_the_tool_stays_outside_the_package():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     build = pyproject["tool"]["hatch"]["build"]

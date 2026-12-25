@@ -46,7 +46,7 @@ def probes(rt):
 
 
 def check(rt):
-    return preflight.check_vpn_ipv6(SimpleNamespace(db=rt.db, docker=rt.docker))
+    return preflight.check_vpn_ipv6(SimpleNamespace(db=rt.db, docker=rt.docker, settings=rt.settings))
 
 
 def test_a_tunnel_that_drops_ipv6_warns_with_the_hint_and_prints_no_address(rt):

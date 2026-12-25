@@ -47,7 +47,7 @@ def _load_shapes():
 
 
 def lockup_svg(width: int, height: int, glyph: str, word: str) -> str:
-    """The lockup (mark, then ``StackHull`` in Archivo 700) on a 136 x 32 grid, drawn at ``width`` x ``height``."""
+    """Return the lockup (mark, then ``StackHull`` in Archivo 700) on a 136 x 32 grid, drawn at ``width`` x ``height``."""
     shapes = _load_shapes()
     paths = "".join(f'<path d="{d}"/>' for d in (shapes.SLAB + shapes.SLOT, *shapes.CHEVRONS))
     return (
@@ -59,6 +59,7 @@ def lockup_svg(width: int, height: int, glyph: str, word: str) -> str:
 
 
 def page(body: str, width: int, height: int, background: str) -> str:
+    """Return the HTML page that draws ``body`` on ``background`` with the Archivo font inlined."""
     return (
         "<!doctype html><meta charset=utf-8><style>"
         f"@font-face{{font-family:'Archivo Variable';font-weight:100 900;font-stretch:62% 125%;"
@@ -69,6 +70,7 @@ def page(body: str, width: int, height: int, background: str) -> str:
 
 
 def chrome() -> str:
+    """Return the path of an installed Chrome or Chromium."""
     candidates = [
         os.environ.get("CHROME", ""),
         shutil.which("google-chrome") or "",
@@ -84,6 +86,7 @@ def chrome() -> str:
 
 
 def shoot(html: str, width: int, height: int, *, transparent: bool) -> Image.Image:
+    """Take a headless browser screenshot of ``html`` at ``width`` x ``height``."""
     with tempfile.TemporaryDirectory() as tmp:
         src, shot = Path(tmp) / "page.html", Path(tmp) / "shot.png"
         src.write_text(html, encoding="utf-8")
@@ -96,6 +99,7 @@ def shoot(html: str, width: int, height: int, *, transparent: bool) -> Image.Ima
 
 
 def save(img: Image.Image, name: str) -> None:
+    """Write ``img`` as an optimised PNG to the docs assets."""
     path = DOCS_ASSETS / name
     img.save(path, "PNG", optimize=True)
     print(f"wrote {path} ({path.stat().st_size} bytes)")

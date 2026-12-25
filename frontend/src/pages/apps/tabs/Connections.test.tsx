@@ -16,6 +16,12 @@ const link = (id: number, status: string, over: Partial<Schemas['LinkOut']> = {}
   last_sync: '2026-10-18T10:00:00Z', last_error: null, last_writes: 2, hint: null, managed: [], ...over,
 })
 
+/** Choose a mode and press Apply; choosing alone does nothing. */
+const pickMode = async (mode: string) => {
+  await userEvent.selectOptions(await screen.findByLabelText('Mode of sonarr to prov4'), mode)
+  await userEvent.click(screen.getByRole('button', { name: 'Apply: Mode of sonarr to prov4' }))
+}
+
 test('each status renders, and Take over only for exists-unmanaged and conflict', async () => {
   const statuses = ['ok', 'pending', 'error', 'inactive', 'checklist', 'exists-unmanaged', 'conflict']
   stubFetch({ 'GET /api/apps/sonarr/links': res(statuses.map((s, i) => link(i + 1, s, s === 'conflict' ? { hint: 'Take over to adopt it', last_error: 'slot taken' } : {}))) })
@@ -40,8 +46,8 @@ test('mode off lists the entries that will be deleted and only then puts', async
   })
   const onJob = vi.fn()
   render(<Connections app={app} busy={false} onJob={onJob} />)
-  await userEvent.selectOptions(await screen.findByLabelText('Mode of sonarr to prov4'), 'off')
-  expect(screen.getByRole('alertdialog')).toHaveTextContent('Will be deleted from sonarr: Sonarr (HULL), hull.')
+  await pickMode('off')
+  expect(screen.getByRole('dialog', { name: 'Turn off the link sonarr to prov4?' })).toHaveTextContent('Will be deleted from sonarr: Sonarr (HULL), hull.')
   expect(sent(f, 'PUT /api/links/4/mode')).toBeUndefined()
   await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
   expect(JSON.parse(sent(f, 'PUT /api/links/4/mode')?.body as string)).toEqual({ mode: 'off' })
@@ -55,8 +61,8 @@ test('mode off with nothing recorded says so, and a null job shows no job view',
   })
   const onJob = vi.fn()
   render(<Connections app={app} busy={false} onJob={onJob} />)
-  await userEvent.selectOptions(await screen.findByLabelText('Mode of sonarr to prov4'), 'off')
-  expect(screen.getByRole('alertdialog')).toHaveTextContent('Nothing to delete from sonarr.')
+  await pickMode('off')
+  expect(screen.getByRole('dialog')).toHaveTextContent('Nothing to delete from sonarr.')
   await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
   expect(onJob).not.toHaveBeenCalled()
   expect(f.mock.calls.filter((c) => c[0] === '/api/apps/sonarr/links')).toHaveLength(2) // reloaded
@@ -65,10 +71,28 @@ test('mode off with nothing recorded says so, and a null job shows no job view',
 test('Keep the link cancels without a request', async () => {
   const f = stubFetch({ 'GET /api/apps/sonarr/links': res([link(4, 'ok')]) })
   render(<Connections app={app} busy={false} onJob={vi.fn()} />)
-  await userEvent.selectOptions(await screen.findByLabelText('Mode of sonarr to prov4'), 'off')
+  await pickMode('off')
   await userEvent.click(screen.getByRole('button', { name: 'Keep the link' }))
-  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByLabelText('Mode of sonarr to prov4')).toHaveValue('auto')
+  expect(screen.getByLabelText('Mode of sonarr to prov4')).toHaveFocus()
   expect(sent(f, 'PUT /api/links/4/mode')).toBeUndefined()
+})
+
+test('a mode is sent only with Apply, and a refusal to turn the link off stays in the question', async () => {
+  const f = stubFetch({
+    'GET /api/apps/sonarr/links': res([link(4, 'ok')]),
+    'PUT /api/links/4/mode': (init) => (String(init.body).includes('manual')
+      ? res({ job_id: null }) : res({ code: 'conflict', message: 'a job is running' }, 409)),
+  })
+  render(<Connections app={app} busy={false} onJob={vi.fn()} />)
+  await userEvent.selectOptions(await screen.findByLabelText('Mode of sonarr to prov4'), 'manual')
+  expect(sent(f, 'PUT /api/links/4/mode')).toBeUndefined()
+  await userEvent.click(screen.getByRole('button', { name: 'Apply: Mode of sonarr to prov4' }))
+  expect(JSON.parse(sent(f, 'PUT /api/links/4/mode')?.body as string)).toEqual({ mode: 'manual' })
+  await pickMode('off')
+  await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
+  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('a job is running')
 })
 
 test('Test shows ok or the message, Sync and Re-sync hand the job over', async () => {

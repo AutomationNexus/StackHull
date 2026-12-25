@@ -12,14 +12,17 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
+import tarfile
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from stackhull.apps.generations import manifest_for
-from stackhull.backups import restore, run
-from stackhull.core import activity, safecopy
+from stackhull.backups import archive, restore, run
+from stackhull.core import activity, naming, safecopy
 from stackhull.core.atomic import atomic_write
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobCancelled, JobContext, register_kind
@@ -27,17 +30,19 @@ from stackhull.core.paths import ensure_dir
 from stackhull.core.redaction import redact
 from stackhull.core.scheduler import Daily
 from stackhull.core.settings import parse_window
-from stackhull.docker.controller import ProjectName
+from stackhull.docker.controller import DockerError, DockerUnavailable, ProjectName
 from stackhull.docker.images import HELPER_IMAGES
 from stackhull.docker.registry_client import RegistryError, write_docker_config
 from stackhull.lifecycle import alloc, link_net, records, redeploy, stack_net, stackfiles, vpn_listeners
 from stackhull.lifecycle import pcd_check
-from stackhull.lifecycle.health import HealthGateFailed, container_name, health_gate, namespace_gone
+from stackhull.lifecycle.health import PROJECT_LABEL, HealthGateFailed, container_name, health_gate, namespace_gone
 from stackhull.lifecycle.hookctx import run_phase
 from stackhull.lifecycle.order import start_order
+from stackhull.lifecycle.redeploy import LifecycleError
+from stackhull.lifecycle.remove import _refuse_mounts
 from stackhull.links import reconcile
 from stackhull.notify import emit
-from stackhull.updates import check, notes_link, series, versions
+from stackhull.updates import check, notes_link, rollback_network, series, versions
 from stackhull.updates.policy import above_ceiling, effective_auto_update, follows_release, update_source
 
 log = logging.getLogger(__name__)
@@ -49,11 +54,18 @@ QUARANTINE_BASE = 15  # minutes; doubles per failure
 QUARANTINE_MAX = 24 * 60
 SOURCES = ("applied", "rollback_failed")  # snapshot outcomes a rollback may always use
 # an update the manager died in (``interrupted``), or died in while putting the old version back (``rolling_back``):
-# a rollback source, and the Needs attention item, only while ``_still_open`` holds
+# a rollback source only while ``_still_open`` holds
 OPEN = ("interrupted", "rolling_back")
+# while ``_still_open`` holds for one of these, Needs attention shows it and a redeploy and an update are refused
+UNFINISHED = (*OPEN, "rollback_failed")
 # job kinds whose success since an interruption settles it: the app was redeployed or rolled back. A backup
 # restore is not here: it puts back the config only, never the stack on disk or the images.
 SETTLES = ("app.redeploy", ROLLBACK)
+ROLL_BACK_FIRST = "Roll it back first."  # in every refused redeploy or update; ``_redeploy_refused`` looks for it
+
+
+def _free_bytes(path: Path) -> int:  # a seam for the tests
+    return shutil.disk_usage(path).free
 
 
 def _now() -> datetime:
@@ -551,7 +563,8 @@ class _Update:
             os.replace(res.path, self.snap / "config.tar.gz")
             os.chmod(self.snap / "config.tar.gz", 0o600)
             (self.snap / "apps").rmdir()
-            config = {"sha256": res.sha256, "excludes": run.app_excludes(self.rt, self.id, base, manifest)}
+            excludes = run.app_excludes(self.rt, self.id, base, manifest)
+            config = {"sha256": res.sha256, "excludes": excludes, "size": archive.measure(base, excludes)[0]}
         atomic_write(self.snap / "snapshot.json", json.dumps({
             "job_id": self.ctx.job_id, "source_rev": self.active.rev, "render_hash": self.active.render_hash,
             "image_refs": self.active.image_refs, "outcome": "pending", "config": config,
@@ -680,6 +693,25 @@ class _Update:
                    **({"untested": acked} if acked else {}))  # fmt: skip
         _set_outcome(self.snap, "applied")
         prune_snapshots(self.rt, self.id, self.ctx.job_id)
+        self._drop_kept()
+
+    def _drop_kept(self) -> None:
+        """Delete the folders of rollbacks by hand that ended well: the app has moved on. Never fails the update.
+
+        The folder of one that failed or was cut off stays for good: it may hold the only copy of the app's data.
+        """
+        for path in _deletable_folders(self.rt, self.id):
+            try:
+                if path.is_symlink():
+                    raise LifecycleError(f"{path} is a link")
+                _refuse_mounts(path)
+                shutil.rmtree(path)
+            except (OSError, LifecycleError) as exc:
+                self.ctx.log(f"could not delete the folder an earlier rollback kept ({path}): {redact(str(exc))}; "
+                             "delete it by hand")  # fmt: skip
+                continue
+            self.ctx.log(f"deleted the folder an earlier rollback kept: {path}")
+            self._done("update.kept_folder_deleted", path=str(path))
 
     def _clear_untested(self, conn: Any, key: str, tag: str) -> None:
         """Clear the untested offer once the applied ``tag`` is at or above it (it is no longer news)."""
@@ -705,31 +737,79 @@ class _Update:
 
     # -- step 8
 
-    def _put_config(self) -> None:
-        """Restore ``config.tar.gz`` through the staging and swap; excluded live paths are carried."""
-        cfg = _read(self.snap).get("config")
+    def _stop(self, ctx: Any) -> None:
+        """Stop the app, and prove it: nothing is put back under a container that may still write to it.
+
+        A stop that reports a failure is fine when no container of the project runs (a compose file that never
+        started one). While Docker does not answer nobody can tell, so its error ends the rollback here, with the
+        stack and the config untouched and the snapshot still a rollback source.
+        """
+        res = self.rt.docker.compose_stop(ProjectName.for_app(self.id), self.stack, on_line=ctx.log)
+        if res is not None and not res.ok:
+            up = [c.name for c in self.rt.docker.list_containers({PROJECT_LABEL: naming.project(self.id)})
+                  if c.state not in ("created", "exited", "dead")]
+            if up:
+                raise _Step("rollback", f"{', '.join(sorted(up))} could not be stopped")
+
+    def _put_config(self, keep: bool = False) -> None:
+        """Restore ``config.tar.gz`` through the staging and swap; excluded live paths are carried.
+
+        ``keep`` (a rollback by hand) leaves the replaced folder beside the new one under a ``KEPT_DIR`` name and
+        sets ``self.kept``: the snapshot can be weeks old, so the folder may hold the only copy of what came since.
+
+        The swap is noted in the snapshot's record before its first rename and the note goes after its last one. A
+        rollback that finds a note knows where the cut-off one left the data (``_cut_folders``): excluded paths that
+        are missing in the app's folder come from there.
+        """
+        data = _read(self.snap)
+        cfg = data.get("config")
         if cfg is None:
+            self._data_back(data["outcome"])
             return
         live, name = run._app_base(self.rt, self.id)[0], self.m.name
-        mount = live.is_dir() and os.path.ismount(live)
-        where = live if mount else live.parent
+        mount, where = _swap_place(live)
+        self.cut = _cut_folders(live, data)
+        for note in data.get("swap") or []:  # the cut-off one's staging: copies only
+            if _STAGE.fullmatch(str(note.get("stage"))):
+                shutil.rmtree(where / note["stage"], ignore_errors=True)
+        folders = [f for f in (live, *self.cut) if f.is_dir()]
         stage = where / f".hull-restore-{name}-{self.ctx.job_id}"
         pre = where / f".hull-pre-restore-{name}-{self.ctx.job_id}"
+        if keep and live.is_dir():
+            pre = _free_name(where / f"{'' if mount else name}{run.KEPT_DIR}{self.ctx.job_id}")
         lchown = restore.lchown_fn()
         shutil.rmtree(stage, ignore_errors=True)
         try:
             restore.extract(self.snap / "config.tar.gz", stage, lchown)
-            if live.is_dir():
-                st = os.stat(live)
+            if folders:
+                st = os.stat(folders[0])
                 os.chmod(stage, safecopy.low_mode(st.st_mode))  # a setgid bit is EPERM in the unit
                 if lchown:
                     lchown(str(stage), st.st_uid, st.st_gid)
-                restore.carry_over(live, stage, restore.carried_paths(live, cfg["excludes"]), lchown)
+                for f in folders:  # the live one first: what it still has is newer
+                    restore.carry_over(f, stage, restore.carried_paths(f, cfg["excludes"]), lchown)
+            if live.is_dir():
+                if keep:  # named before the move: a death half way must not hide where it went
+                    self.ctx.log(f"the present folder {live} moves to {pre} and is kept there")
+                note = {"to": pre.name, "stage": stage.name}
+                with contextlib.nullcontext() if keep else contextlib.suppress(OSError):
+                    _set_outcome(self.snap, data["outcome"], swap=[*(data.get("swap") or []), note], data_back=False)
             restore.swap(live, stage, pre, mount)
+            self._data_back(data["outcome"], swap=[])
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
+            if keep and os.path.lexists(pre):
+                self.kept = pre
             raise
-        shutil.rmtree(pre, ignore_errors=True)
+        if not keep:
+            shutil.rmtree(pre, ignore_errors=True)
+        elif os.path.lexists(pre):
+            self.kept = pre
+
+    def _data_back(self, outcome: str, **extra: Any) -> None:
+        """Note that the app's data is the snapshot's again; without the note a failed rollback only stays open."""
+        with contextlib.suppress(OSError):
+            _set_outcome(self.snap, outcome, data_back=True, **extra)
 
     def _put_images(self, ctx: Any) -> None:
         for key, ref in _read(self.snap)["image_refs"].items():
@@ -747,7 +827,7 @@ class _Update:
         until a restore finishes. A mark that cannot be written is logged and the restore goes on.
         """
         try:
-            _set_outcome(self.snap, "rolling_back", rolling_back_job=self.ctx.job_id)
+            _set_outcome(self.snap, "rolling_back", rolling_back_job=self.ctx.job_id, data_back=False)
         except (OSError, ValueError) as exc:
             ctx.log(f"could not mark the snapshot of {self.id} as rolling back ({type(exc).__name__})")
 
@@ -759,7 +839,7 @@ class _Update:
         old = {k: f"{r['repo']}@{r['digest']}" for k, r in snap["image_refs"].items() if k in self.sel}
         self._mark_rolling_back(ctx)
         try:
-            rt.docker.compose_stop(ProjectName.for_app(self.id), self.stack, on_line=ctx.log)
+            self._stop(ctx)
             self._put_stack()
             if snap["render_hash"] not in (self.stack / "compose.yml").read_text(encoding="utf-8"):
                 raise _Step("rollback", "the restored stack does not match its recorded render hash")
@@ -799,6 +879,11 @@ class _Update:
         ctx = self.ctx
         if self.app is None or not self.app.installed or self.active is None:
             raise UpdateFailed(f"{self.id} is not installed")
+        if why := interrupted_refusal(self.rt, self.id):  # its snapshot would keep data the dead update changed
+            if self.manual:
+                raise UpdateFailed(why)
+            self.ctx.log(why)  # Needs attention shows it until it is rolled back
+            return False
         if not self.manual and self.until is not None and _now() >= self.until:
             ctx.log(f"the update window closed; {self.id} was not started")
             return False
@@ -839,8 +924,8 @@ class _Update:
         try:
             new = {k: f"{self.m.all_containers[k].image}@{v[3]}" for k, v in self.sel.items()}  # as rendered
             self._recreate(nc, new, pull_never=False)
-        except _Step as step:
-            self._rollback(nc, step)
+        except Exception as exc:  # whatever broke after `up` (Docker went away), the old version comes back
+            self._rollback(nc, exc if isinstance(exc, _Step) else _Step("recreate", f"{type(exc).__name__}: {exc}"))
         self._success()
         self._post_update()
         stackfiles.harvest(self.rt, self.id, self.dep_id, ctx=self.ctx)
@@ -1015,6 +1100,17 @@ class NothingToRollBack(Exception):  # the 409 answer's message
     """No snapshot of this app is a rollback source (``_restore_source``)."""
 
 
+class RestorePointChanged(NothingToRollBack):
+    """The newest restore point is not the one the operator saw in the preview."""
+
+    def __init__(self) -> None:
+        super().__init__("The restore point changed. Look at the preview again.")
+
+
+class RollbackRefused(NothingToRollBack):
+    """There is a source, but restoring it now would do harm; the message says why and what to do."""
+
+
 def _snapshot_dirs(rt: Any, app_id: str) -> list[Path]:
     """Return the app's snapshot dirs, newest job first."""
     root = rt.paths.root / "snapshots" / app_id
@@ -1023,15 +1119,15 @@ def _snapshot_dirs(rt: Any, app_id: str) -> list[Path]:
 
 
 def _outcome(conn: Any, data: dict[str, Any]) -> str | None:
-    """Return a snapshot's outcome; a ``pending`` one whose update job was interrupted reads as ``interrupted``.
+    """Return a snapshot's outcome; a ``pending`` one whose update job has ended reads as ``interrupted``.
 
-    That is the snapshot the startup hook could not mark (or a death before the deployment row existed): the job is
-    over, so nothing will ever finish it.
+    That is the snapshot the startup hook could not mark (or a death before the deployment row existed), or one
+    whose job ended without writing its verdict: the job is over, so nothing will ever finish it.
     """
     outcome = data.get("outcome")
     if outcome == "pending" and isinstance(data.get("job_id"), int):
         row = conn.execute("SELECT status FROM jobs WHERE id = ? AND kind = ?", (data["job_id"], KIND)).fetchone()
-        if row is not None and row["status"] == "interrupted":
+        if row is not None and row["status"] not in ("queued", "running"):
             return "interrupted"
     return outcome
 
@@ -1066,29 +1162,62 @@ def _settled_since(conn: Any, app_id: str, job_id: int) -> bool:
     return False
 
 
+def _on_old_version(rt: Any, app_id: str, data: dict[str, Any]) -> bool:
+    """Return True when every container of the app was made from the images the snapshot recorded.
+
+    A stopped container counts. Docker not answering, or nothing recorded, proves nothing. Before the host rename
+    a container still has its old name.
+    """
+    docker, images = getattr(rt, "docker", None), data.get("image_refs")
+    if docker is None or not images:
+        return False
+    try:
+        for key, ref in _refs(images).items():
+            name = container_name(app_id, key)
+            info = (docker.inspect_container(name)
+                    or docker.inspect_container(naming.OLD_TAG + name.removeprefix(naming.TAG)))  # fmt: skip
+            if info is None or info["Config"].get("Image") != ref:
+                return False
+    except (DockerError, DockerUnavailable, KeyError, TypeError, AttributeError):
+        return False
+    return True
+
+
 def _still_open(rt: Any, app_id: str, data: dict[str, Any], outcome: str, active_rev: int | None) -> bool:
-    """Return True while an ``interrupted`` or ``rolling_back`` snapshot is still the app's restore point.
+    """Return True while an ``UNFINISHED`` snapshot still waits for its rollback.
 
-    This is the one rule for both. It holds while all of these hold, and never again once one fails:
+    This is the one rule for all of them. It holds while all of these hold, and never again once one fails:
 
-    * the app's active deployment is still the one the update started from (``source_rev``): a later deployment
-      (an applied update, a redeploy onto a new render, a rollback that swapped rows) means the app runs that one;
+    * the app's active deployment is still the one the update started from (``source_rev``), or, for a rollback by
+      hand, the one it started on (``active_rev``, the updated version's when the update had ended well): a later
+      deployment (an applied update, a redeploy onto a new render, a rollback that swapped rows) means the app runs
+      that one;
     * no redeploy or rollback of the app succeeded since the update died, or since its rollback started
       (``rolling_back_job``). A backup restore does not count: it puts back the config only;
     * for ``interrupted`` only: the stack on disk is not back on its recorded render. A redeploy that reused the
-      active deployment, or a death before the new stack was written, leaves it there. ``rolling_back`` skips this
-      check: the update's own rollback puts the stack back first, and the config and containers after it.
+      active deployment, or a death before the new stack was written, leaves it there. The others skip this
+      check: a rollback puts the stack back first, and the config and containers after it;
+    * for ``rollback_failed`` only: the old data is not back (``data_back``) under the old version's deployment.
+      When it is, only the start of the old version failed, so a redeploy starts the right version on the right
+      data, and one more rollback would replace what the app stored since. A record of an older release does not
+      say it (no ``data_back``); there the containers do (``_on_old_version``), since a rollback makes them from the
+      old images only after the data is back.
+
+    A successful start is no proof: it can run the new version's containers.
 
     ``source_snapshot``, ``prune_snapshots`` and ``interrupted_restore_point`` all go through ``_restore_source``,
     so the rollback, the cleanup and the Needs attention item never disagree.
     """
-    if active_rev is None or data.get("source_rev") != active_rev:
+    if active_rev is None or data.get("active_rev", data.get("source_rev")) != active_rev:
         return False
-    since = data.get("rolling_back_job") if outcome == "rolling_back" else None
+    if outcome == "rollback_failed" and active_rev == data.get("source_rev") and (
+            data["data_back"] is True if "data_back" in data else _on_old_version(rt, app_id, data)):  # fmt: skip
+        return False
+    since = data.get("rolling_back_job") if outcome != "interrupted" else None
     since = since if isinstance(since, int) else data.get("job_id")
     if not isinstance(since, int) or _settled_since(rt.db.connection(), app_id, since):
         return False
-    if outcome == "rolling_back":
+    if outcome != "interrupted":
         return True
     render, text = data.get("render_hash"), _stack_compose(rt, app_id)
     return not (render and text is not None and render in text)
@@ -1096,6 +1225,10 @@ def _still_open(rt: Any, app_id: str, data: dict[str, Any], outcome: str, active
 
 def _restore_source(rt: Any, app_id: str) -> tuple[Path, dict[str, Any]] | None:
     """Return the newest snapshot a rollback may restore and its record (``outcome`` as ``_outcome`` reads it).
+
+    ``open`` in the record is ``_still_open``: program and data of the app may not fit until it is rolled back.
+    A failed rollback is closed too by a later update that was rolled back well: the old version was healthy on the
+    data after it (an older release did not refuse that update).
 
     ``applied`` and ``rollback_failed`` always qualify, as before; ``interrupted`` and ``rolling_back`` only while
     ``_still_open``. A closed one is skipped, so the walk falls through to the older source exactly as it would
@@ -1105,14 +1238,18 @@ def _restore_source(rt: Any, app_id: str) -> tuple[Path, dict[str, Any]] | None:
     active = conn.execute("SELECT rev FROM deployments WHERE app_id = ? AND status = 'active'",
                           (app_id,)).fetchone()  # fmt: skip
     active_rev = active["rev"] if active is not None else None
+    healthy = False  # a newer update went back to the active deployment and that was healthy
     for d in _snapshot_dirs(rt, app_id):
         try:
             data = _read(d)
             outcome = _outcome(conn, data)
         except (OSError, ValueError, TypeError, AttributeError):
             continue
-        if outcome in SOURCES or (outcome in OPEN and _still_open(rt, app_id, data, outcome, active_rev)):
-            return d, {**data, "outcome": outcome}
+        healthy = healthy or (outcome == "rolled_back" and data.get("source_rev") == active_rev)
+        is_open = (outcome in UNFINISHED and not (healthy and outcome == "rollback_failed")
+                   and _still_open(rt, app_id, data, outcome, active_rev))  # fmt: skip
+        if outcome in SOURCES or is_open:
+            return d, {**data, "outcome": outcome, "open": is_open}
     return None
 
 
@@ -1125,8 +1262,7 @@ def source_snapshot(rt: Any, app_id: str) -> Path | None:
 def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
     """Return the record of an interrupted update the operator has not restored yet, or ``None``.
 
-    That is the rollback source itself (``_restore_source``) when it is an open ``interrupted`` or ``rolling_back``
-    snapshot, so the item names exactly what ``--rollback`` would restore. Nothing is reported while an update or a
+    That is the rollback source itself (``_restore_source``) when it is an open ``UNFINISHED`` snapshot, so the item names exactly what ``--rollback`` would restore. Nothing is reported while an update or a
     rollback of the app is queued or running (its own outcome decides).
     """
     busy = rt.db.connection().execute(
@@ -1135,30 +1271,192 @@ def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
     if busy is not None:
         return None
     found = _restore_source(rt, app_id)
-    return found[1] if found is not None and found[1]["outcome"] in OPEN else None
+    return found[1] if found is not None and found[1]["open"] else None
+
+
+def interrupted_refusal(rt: Any, app_id: str) -> str | None:
+    """Return why ``app_id`` may not be redeployed or updated now: an update or a rollback of it did not finish.
+
+    Asked by the jobs themselves under the app's lock, so unlike ``interrupted_restore_point`` it looks past
+    queued and running jobs: the one that asks would hide the answer.
+    """
+    found = _restore_source(rt, app_id)
+    if found is None or not found[1]["open"]:
+        return None
+    what = "rollback of {} did not finish" if rollback_unfinished(found[1]) else "update of {} was interrupted"
+    return (f"The last {what.format(app_id)}. {ROLL_BACK_FIRST} "
+            f"If the rollback is refused too, {rollback_network.BY_HAND}.")  # fmt: skip
+
+
+def _redeploy_refused(rt: Any, app_id: str, since: int) -> None:
+    """Queue one redeploy when any was refused since update job ``since`` died, so its change is not lost.
+
+    A certificate, a port or a mail policy change queues its redeploy only once. An app that is meant to be
+    stopped is only created again, never started.
+    """
+    rows = rt.db.connection().execute(
+        "SELECT params_json FROM jobs WHERE kind = 'app.redeploy' AND app_id = ? AND id > ? AND status = 'failed'"
+        " AND error LIKE ?", (app_id, since, f"%{ROLL_BACK_FIRST}%")).fetchall()  # fmt: skip
+    if not rows:
+        return
+    params: dict[str, Any] = {"app": app_id}
+    if not records.wants_running(rt.db, app_id):
+        params["create_only"] = True
+    elif any(json.loads(r["params_json"]).get("attach_cert") for r in rows):
+        params["attach_cert"] = True
+    rt.runner.submit("app.redeploy", params, app_id=app_id, actor="system")
+
+
+_STAGE = re.compile(r"\.hull-restore-[^/\\]+")
+_REPLACED = re.compile(r"[^/\\]*\.hull-(?:before-rollback|pre-restore)-[^/\\]+")
+
+
+def _swap_place(live: Path) -> tuple[bool, Path]:
+    """Return whether the app's folder is a mount point (it cannot be renamed), and where its copies lie."""
+    mount = live.is_dir() and os.path.ismount(live)
+    return mount, live if mount else live.parent
+
+
+def _cut_folders(live: Path, data: dict[str, Any]) -> list[Path]:
+    """Return the folders the app's data moved to in a folder swap that never ended, newest first."""
+    where = _swap_place(live)[1]
+    names = [str(n.get("to")) for n in reversed(data.get("swap") or [])]
+    return [where / n for n in names if _REPLACED.fullmatch(n) and (where / n).is_dir()]
+
+
+def rollback_unfinished(data: dict[str, Any]) -> bool:
+    """Return True when a rollback is what did not finish: it failed, or the update itself had ended well."""
+    return (data.get("outcome") == "rollback_failed"
+            or data.get("active_rev", data.get("source_rev")) != data.get("source_rev"))  # fmt: skip
 
 
 def _refs(images: dict[str, Any]) -> dict[str, str]:
     return {k: f"{r['repo']}@{r['digest']}" for k, r in images.items()}
 
 
+def _free_name(path: Path) -> Path:
+    """Return ``path``, or it with the first free ``-<n>``: nothing kept is ever written over."""
+    n, out = 1, path
+    while os.path.lexists(out):
+        n += 1
+        out = path.with_name(f"{path.name}-{n}")
+    return out
+
+
+def kept_folders(rt: Any, app_id: str) -> list[Path]:
+    """Return the folders earlier rollbacks by hand kept for ``app_id``: beside its folder, or inside a mount."""
+    live = run._app_base(rt, app_id)[0]
+    out: list[Path] = []
+    for where, prefix in ((live.parent, live.name), (live, "")):
+        rx = re.compile(re.escape(f"{prefix}{run.KEPT_DIR}") + r"\d+(-\d+)?")
+        if where.is_dir():
+            out += sorted(p for p in where.iterdir() if rx.fullmatch(p.name))
+    return out
+
+
+def _deletable_folders(rt: Any, app_id: str) -> list[Path]:
+    """Return the kept folders of ``app_id`` whose rollback ended well: only these may an update delete.
+
+    Read from the ``update.restored`` activity rows (never pruned, unlike the snapshots); the folder's name holds
+    the rollback's job id. A folder no row names is one a failed or cut-off rollback left.
+    """
+    names = set()
+    for r in rt.db.connection().execute(
+            "SELECT detail_json FROM activity WHERE action = 'update.restored' AND target = ?", (app_id,)):  # fmt: skip
+        try:
+            detail = json.loads(r["detail_json"])
+            path = detail.get("kept_folder")
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if isinstance(path, str) and not detail.get("kept_for_good"):
+            names.add(re.split(r"[/\\]", path)[-1])
+    return [p for p in kept_folders(rt, app_id) if p.name in names]
+
+
+def left_folders(rt: Any, app_id: str) -> list[Path]:
+    """Return the kept folders rollbacks that failed or were cut off left: only the operator deletes them."""
+    done = _deletable_folders(rt, app_id)
+    return [p for p in kept_folders(rt, app_id) if p not in done]
+
+
+def _when(created_at: str) -> str:
+    return datetime.fromisoformat(created_at).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def replaced_text(name: str, created_at: str) -> str:
+    """Return the one sentence every surface says about what a rollback replaces."""
+    return f"Everything {name} stored since {_when(created_at)} is replaced, for example mail, passwords or accounts."
+
+
+def _tree_size(path: Path) -> int:
+    if not path.is_dir() or path.is_symlink():
+        return path.lstat().st_size
+    return archive.measure(path)[0]
+
+
+def _config_effect(rt: Any, app_id: str, snap: Path, data: dict[str, Any]) -> tuple[list[str], str | None]:
+    """Return what a rollback does to the app's folder as warnings, and why it cannot (too little free space).
+
+    The replaced folder is kept, so the restored copy and the excluded paths copied into it need their own room.
+    """
+    live, manifest, _ = run._app_base(rt, app_id)
+    cfg, cut = data.get("config"), _cut_folders(live, data)
+    folders = [f for f in (live, *cut) if f.is_dir()]
+    if cfg is None:  # the folder did not exist when the snapshot was taken
+        return [f"{live} is not put back; the old version runs on the present data."], None
+    if not folders:
+        return [], None
+    warnings = [replaced_text(manifest.name, data["created_at"]),
+                "The replaced folder is kept beside the app's folder until the next successful update of the app."]
+    warnings += [f"An earlier rollback stopped half way. What the app stored before it is in {f}; StackHull does not "
+                 "delete it." for f in cut]  # fmt: skip
+    excludes = [g for g in cfg.get("excludes") or [] if not g.startswith(run.KEPT_DIR)]
+    carried: dict[str, Path] = {}
+    for f in folders:
+        for rel in restore.carried_paths(f, excludes):
+            carried.setdefault(rel, f / rel)
+    for g in excludes:
+        rx = [archive.glob_re(g)]
+        if any(archive._matches(rx, r) for r in carried):
+            shown = re.sub(r"(/\*{1,2})+$", "", g)
+            warnings.append(f"{live / shown} is not put back; the old version runs on the present data.")
+    size = cfg.get("size")
+    try:
+        need = size if isinstance(size, int) else restore._uncompressed(snap / "config.tar.gz")
+    except (OSError, EOFError, tarfile.TarError, zlib.error):
+        return warnings, (f"the snapshot of {app_id} cannot be read ({snap / 'config.tar.gz'}); nothing was changed. "
+                          f"To go on without it, {rollback_network.BY_HAND}.")  # fmt: skip
+    need = int((need + sum(_tree_size(p) for p in carried.values())) * 1.1)
+    free = _free_bytes(live if os.path.ismount(live) else live.parent)
+    if free < need:
+        return warnings, (f"not enough free space to roll {app_id} back: the present folder is kept, so it needs about "
+                          f"{need >> 20} MiB in {live.parent}, {free >> 20} MiB are free. Free some space first.")
+    return warnings, None
+
+
 class _Rollback(_Update):
     """``update.rollback``: step 8's stop, stack, config, images and recreate against the newest source."""
 
-    def __init__(self, ctx: JobContext, app_id: str, actor: str) -> None:
+    def __init__(self, ctx: JobContext, app_id: str, actor: str, snapshot_job: int | None = None) -> None:
         super().__init__(ctx, app_id, True, actor)
+        self.kept: Path | None = None  # where the replaced folder went
+        self.cut: list[Path] = []  # where a cut-off rollback had moved the app's data
         found = _restore_source(self.rt, app_id)
         if found is None:
             raise UpdateFailed(f"nothing to roll back to for {app_id}")
+        if snapshot_job is not None and found[1]["job_id"] != snapshot_job:
+            raise UpdateFailed(str(RestorePointChanged()))  # another job ran first: never one more version back
         self.snap, self.data = found
 
     def run(self) -> bool:
         """Restore the snapshot and swap the deployment statuses; the snapshot becomes ``restored``.
 
-        An open ``interrupted`` or ``rolling_back`` snapshot's ``source_rev`` is the deployment still active (the
-        update never committed), so nothing is swapped and no digest is held: only the stack, config and containers
-        come back in line with the database. It is marked ``rolling_back`` before the app is stopped, so a manager
-        death part way leaves it the rollback source and the Needs attention item open.
+        The ``source_rev`` of an update that never committed is the deployment still active, so nothing is swapped
+        and no digest is held: only the stack, config and containers come back in line with the database.
+
+        Every source is marked ``rolling_back`` before the app is stopped, with the deployment active now: until a
+        rollback ends well the snapshot stays the source, Needs attention shows it, and a redeploy and an update are
+        refused. Without that mark nothing is touched. The mark is taken back when the app could not even be stopped.
         """
         ctx, rt, snap = self.ctx, self.rt, self.data
         if self.app is None or not self.app.installed or self.active is None:
@@ -1166,31 +1464,55 @@ class _Rollback(_Update):
         row = rt.db.connection().execute("SELECT id FROM deployments WHERE app_id = ? AND rev = ?",
                                          (self.id, snap["source_rev"])).fetchone()  # fmt: skip
         if row is None:
-            raise UpdateFailed(f"the deployment {snap['source_rev']} of {self.id} no longer exists")
+            raise UpdateFailed(f"the deployment {snap['source_rev']} of {self.id} no longer exists; "
+                               f"{rollback_network.BY_HAND}")  # fmt: skip
+        # before anything is stopped, and again after the preview: settings can change while the job waits
+        if why := (rollback_network.check(rt, self.m, self.snap / "stack" / "compose.yml")[1]
+                   or _config_effect(rt, self.id, self.snap, snap)[1]):
+            raise UpdateFailed(why)
         nc = restore.Committed(ctx)  # nothing cancels a rollback
-        if snap["outcome"] in OPEN:
-            self._mark_rolling_back(nc)
+        record = self.snap / "snapshot.json"
+        try:
+            before = record.read_bytes()
+            _set_outcome(self.snap, "rolling_back", rolling_back_job=ctx.job_id, active_rev=self.active.rev)
+        except (OSError, ValueError) as exc:
+            raise UpdateFailed(f"the rollback of {self.id} could not be recorded ({type(exc).__name__}); nothing was "
+                               "changed. Check the free space of StackHull's state folder.") from None  # fmt: skip
+        touched = False
         try:
             nc.step("stop")
-            rt.docker.compose_stop(ProjectName.for_app(self.id), self.stack, on_line=ctx.log)
+            self._stop(ctx)
+            touched = True
             nc.step("restore the stack and config")
             self._put_stack()
             if snap["render_hash"] not in (self.stack / "compose.yml").read_text(encoding="utf-8"):
                 raise _Step("rollback", "the restored stack does not match its recorded render hash")
-            self._put_config()
+            self._put_config(keep=True)
             self._put_images(nc)
             self._recreate(nc, _refs(snap["image_refs"]), pull_never=True, gate_hook=False)
         except Exception as exc:  # reported as one failure below
             ctx.log(f"rollback failed ({type(exc).__name__}): {redact(str(exc))}")
-            restore.log_tail(rt, self.id, ctx)
+            if not touched:
+                with contextlib.suppress(OSError):
+                    atomic_write(record, before)
+            with contextlib.suppress(Exception):  # Docker may be what failed
+                restore.log_tail(rt, self.id, ctx)
             self._emit("update_failed", error="rollback", reason="manual")
-            self._done("update.rollback_failed")
+            if touched:
+                with contextlib.suppress(OSError):  # it then stays ``rolling_back``, which means the same here
+                    _set_outcome(self.snap, "rollback_failed")
+            self._done("update.rollback_failed", **self._kept_detail())
+            where = f". What the app stored before is kept at {self.kept}; StackHull does not delete it" \
+                if self.kept else ""  # fmt: skip
             raise UpdateFailed(f"the rollback of {self.id} failed; fix the cause and run "
-                               f"`hull update {self.id} --rollback` again") from None
+                               f"`hull update {self.id} --rollback` again{where}") from None
         now, was = snap["image_refs"], self.active.image_refs
         with rt.db.transaction() as conn:
             if row["id"] != self.active.id:
-                conn.execute("UPDATE deployments SET status = 'rolled_back' WHERE id = ?", (self.active.id,))
+                # with the redeploys in between: none of them may count as the version that ran last
+                conn.execute("UPDATE deployments SET status = 'rolled_back' WHERE id = ? OR (app_id = ? AND rev > ? "
+                             "AND status IN ('active', 'superseded'))",
+                             (self.active.id, self.id, snap["source_rev"]))  # fmt: skip
                 conn.execute("UPDATE deployments SET status = 'active' WHERE id = ?", (row["id"],))
             for key, r in now.items():  # the restored digest, and the one rolled off: held from scheduled updates
                 if key in was and was[key]["digest"] != r["digest"]:
@@ -1202,20 +1524,39 @@ class _Rollback(_Update):
                     conn.execute("UPDATE updates SET tag = ?, held_tag = ?, available_tag = NULL, "
                                  "available_version = NULL, bump = NULL WHERE app_id = ? AND container = ?",
                                  (r["tag"], was[key]["tag"], self.id, key))  # fmt: skip
-        _set_outcome(self.snap, "restored")
-        self._done("update.restored", source=snap["job_id"], rev=snap["source_rev"])
+        _set_outcome(self.snap, "restored", **self._kept_detail())
+        self._done("update.restored", source=snap["job_id"], rev=snap["source_rev"], **self._kept_detail())
         prune_snapshots(rt, self.id, ctx.job_id)
+        if self.kept and not self.cut:
+            ctx.log(f"the replaced folder of {self.id} is kept at {self.kept}; the next successful update of "
+                    f"{self.id} deletes it")  # fmt: skip
+        for path in left_folders(rt, self.id):
+            ctx.log(f"an earlier rollback of {self.id} that did not finish left a folder, which may hold the only copy "
+                    f"of newer data. StackHull does not delete it: {path}")  # fmt: skip
         return True
+
+    def _kept_detail(self) -> dict[str, str]:
+        if not self.kept:
+            return {}
+        # after a cut-off swap the app's data can lie in both folders, so no update deletes this one either
+        return {"kept_folder": str(self.kept), **({"kept_for_good": True} if self.cut else {})}
 
 
 def _rollback_job(ctx: JobContext, p: dict[str, Any]) -> None:
     rt, app_id = ctx.runtime, p["app"]
     with ctx.locked(f"app:{app_id}"):  # no render, so no `network`
-        _Rollback(ctx, app_id, p.get("actor", "operator")).run()
+        rollback = _Rollback(ctx, app_id, p.get("actor", "operator"), p.get("snapshot_job"))
+        since = rollback.data["job_id"] if rollback.data["outcome"] != "applied" else None
+        rollback.run()
     try:  # after the lock is released, as its own job: the config changed back
         reconcile.request_sync(rt, {"app": app_id}, actor="system")
     except Exception:
         log.exception("link sync after the rollback of %s was not queued", app_id)
+    if since is not None:
+        try:
+            _redeploy_refused(rt, app_id, since)
+        except Exception:
+            log.exception("the refused redeploy of %s was not queued again after its rollback", app_id)
 
 
 def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:
@@ -1225,8 +1566,16 @@ def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:
         raise NothingToRollBack(f"nothing to roll back to for {app_id}")
     snap = found[1]
     age = (_now() - datetime.fromisoformat(snap["created_at"])).total_seconds()
-    warnings = ["config changes made since the snapshot are lost"]
-    if snap["outcome"] in OPEN:  # the recorded digests are the old ones; the containers may not be
+    net, refused = rollback_network.check(rt, manifest_for(rt, app_id), found[0] / "stack" / "compose.yml")
+    if refused:
+        raise RollbackRefused(refused)
+    warnings, refused = _config_effect(rt, app_id, *found)
+    if refused:
+        raise RollbackRefused(refused)
+    warnings += net
+    if snap["open"] and rollback_unfinished(snap):
+        warnings.append("an earlier rollback did not finish; the containers may run either version")
+    elif snap["open"]:  # the recorded digests are the old ones; the containers may not be
         warnings.append(f"update job {snap['job_id']} was interrupted before it finished; the containers may run "
                         "the new images even where the current digest shows the old one")  # fmt: skip
     return {"app": app_id, "snapshot_job": snap["job_id"], "source_rev": snap["source_rev"],
@@ -1236,13 +1585,27 @@ def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:
             "warnings": warnings}  # fmt: skip
 
 
-def rollback_to_previous(rt: Any, app_id: str, *, dry_run: bool = False,
-                         actor: str = "operator") -> int | dict[str, Any]:
-    """Preview (``dry_run``) or queue ``update.rollback``; raises ``NothingToRollBack`` without a source."""
+def rollback_pending(rt: Any, app_id: str) -> bool:
+    """Return True while a rollback of ``app_id`` is queued or running."""
+    return rt.db.connection().execute(
+        "SELECT 1 FROM jobs WHERE kind = ? AND app_id = ? AND status IN ('queued','running') LIMIT 1",
+        (ROLLBACK, app_id)).fetchone() is not None  # fmt: skip
+
+
+def rollback_to_previous(rt: Any, app_id: str, *, dry_run: bool = False, actor: str = "operator",
+                         snapshot_job: int | None = None) -> int | dict[str, Any]:
+    """Preview (``dry_run``) or queue ``update.rollback``; raises ``NothingToRollBack`` without a source.
+
+    ``snapshot_job`` is the restore point the operator saw; another one now raises ``RestorePointChanged``. The job
+    carries the number and checks it again under the app lock, so two rollbacks never go back two versions.
+    """
     preview = rollback_preview(rt, app_id)
     if dry_run:
         return preview
-    return rt.runner.submit(ROLLBACK, {"app": app_id, "actor": actor}, app_id=app_id, actor=actor)
+    if snapshot_job is not None and snapshot_job != preview["snapshot_job"]:
+        raise RestorePointChanged()
+    return rt.runner.submit(ROLLBACK, {"app": app_id, "actor": actor, "snapshot_job": preview["snapshot_job"]},
+                            app_id=app_id, actor=actor)  # fmt: skip
 
 
 # -- the window, apply-all and the scheduler entry

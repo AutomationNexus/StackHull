@@ -33,8 +33,8 @@ def pipe(name: str) -> str:
 def print_json(obj: Any) -> None:
     """Print an API body unchanged.
 
-    ``say_json``'s redactor would rewrite ``"token": {"set": true}``. The bodies printed here carry facts only,
-    never a value (the API's contract).
+    ``say_json`` would mask a text under a key such as ``"secret"``, also when it is only a name. The bodies printed
+    here carry facts only, never a value (the API's contract).
     """
     sys.stdout.write(json.dumps(obj, indent=2) + "\n")
     sys.stdout.flush()

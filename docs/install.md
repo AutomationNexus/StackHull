@@ -56,7 +56,7 @@ the wheel sha256 PyPI publishes for the release.
 
 | Flag | Meaning |
 |---|---|
-| `--version X.Y.Z` | Install this release instead of the newest. On an installed host this hands over to `hull self-update`. |
+| `--version X.Y.Z` | Install this release instead of the newest. When another version is installed, this hands over to `hull self-update`. |
 | `--wheel FILE` | Install a local wheel instead of the PyPI package (`--wheel-sha256 HEX` checks it) |
 | `--port N` | The panel port (default 8800). Needed on a v1 host, where v1 holds 8800. |
 | `--offline` | No network access: needs `--wheel` and `--find-links DIR` (the dependency wheels), plus `--uv ARCHIVE` (the pinned uv) and `--python PATH` unless an earlier install left them |
@@ -84,9 +84,15 @@ provides a `stackhull` command (a foreign file or link is never replaced). If th
 
 ## Running it again
 
-`install.sh` is idempotent: running it again repairs a broken install (the unit, the links, a
-missing local token) and changes nothing that is right. To move to another release, use
-`hull self-update` ([updates-and-backups.md](updates-and-backups.md)).
+`install.sh` is idempotent: running it again repairs a broken install (the installed files, the unit, the links, a
+missing local token) and changes nothing that is right. It keeps the installed version, also when a newer
+release is out. To move to another release, use `hull self-update`
+([updates-and-backups.md](updates-and-backups.md)), or name the release with `--version X.Y.Z`.
+
+A first install, and a repair that has to build the installed files again, need the network. When the script says it
+"could not read the newest release from pypi.org", check the network and DNS of the host and run it again.
+A version that was installed from a wheel file and is not on PyPI is repaired from that file: run the script with
+`--wheel FILE`.
 
 ## Uninstall
 

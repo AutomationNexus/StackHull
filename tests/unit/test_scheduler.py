@@ -218,6 +218,30 @@ def test_a_queued_twin_skips_the_run_with_one_plain_line(make, caplog):
     assert rec.getMessage() == "schedule demo.job skipped: a demo.job job is already queued or running"
 
 
+@pytest.mark.parametrize("trigger", [Daily("03:30"), Interval(1800)])
+def test_a_refused_run_that_names_a_retry_time_runs_minutes_later(make, trigger, caplog):
+    clock, calls = Clock(local(2026, 6, 1, 3, 0)), []
+    s = make(clock=clock)
+
+    def action(rt):
+        calls.append(clock.t)
+        if len(calls) == 1:
+            exc = JobConflict("busy")
+            exc.retry_in = 300.0
+            raise exc
+
+    start(s, "nightly", trigger, action)
+    with caplog.at_level(logging.INFO):
+        s.run_pending(clock.advance(minutes=30))
+    assert "schedule nightly tries again in 300 s: busy" in caplog.text
+    s.run_pending(clock.advance(minutes=4))
+    assert len(calls) == 1
+    s.run_pending(clock.advance(minutes=1))
+    assert len(calls) == 2
+    s.run_pending(clock.advance(minutes=20))  # and then its natural time again
+    assert len(calls) == 2
+
+
 def test_no_catch_up_after_a_long_gap(make):
     clock = Clock(local(2026, 6, 1, 12, 0))
     s = make(clock=clock)

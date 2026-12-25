@@ -118,7 +118,7 @@ def _area(poly: list[Point]) -> float:
 
 
 def glyph_mask(size: int, *, slot: bool, scale: float = 1.0) -> Image.Image:
-    """The glyph as an ``L`` mask (255 inside) at ``size`` px; ``scale`` shrinks it around the centre."""
+    """Return the glyph as an ``L`` mask (255 inside) at ``size`` px; ``scale`` shrinks it around the centre."""
     ss = 8 if size <= 256 else 4
     big = size * ss
     unit = big / 32 * scale
@@ -139,21 +139,21 @@ def glyph_mask(size: int, *, slot: bool, scale: float = 1.0) -> Image.Image:
 
 
 def tile(size: int) -> Image.Image:
-    """The app-icon form: an opaque teal square with the white glyph at 62 %."""
+    """Return the app-icon form: an opaque teal square with the white glyph at 62 %."""
     img = Image.new("RGB", (size, size), TEAL)
     img.paste(Image.new("RGB", (size, size), WHITE), mask=glyph_mask(size, slot=True, scale=GLYPH_SCALE))
     return img
 
 
 def glyph(size: int, *, slot: bool) -> Image.Image:
-    """The glyph alone in teal on a transparent ground (an ICO frame)."""
+    """Return the glyph alone in teal on a transparent ground (an ICO frame)."""
     img = Image.new("RGBA", (size, size), (*TEAL, 0))
     img.putalpha(glyph_mask(size, slot=slot))
     return img
 
 
 def ico(frames: list[Image.Image]) -> bytes:
-    """An ICO holding each frame as an embedded PNG (every frame is below 256 px)."""
+    """Return an ICO holding each frame as an embedded PNG (every frame is below 256 px)."""
     blobs = []
     for frame in frames:
         buf = BytesIO()
@@ -170,12 +170,14 @@ def ico(frames: list[Image.Image]) -> bytes:
 
 
 def write(name: str, data: bytes) -> None:
+    """Write ``data`` to ``name`` in the public folder and print its size."""
     path = PUBLIC / name
     path.write_bytes(data)
     print(f"wrote {path} ({len(data)} bytes)")
 
 
 def png(img: Image.Image) -> bytes:
+    """Return ``img`` as optimised PNG bytes."""
     buf = BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()

@@ -6,6 +6,7 @@ import { clearMintCutOff, markMintCutOff, mintsCutOff } from '../../components/o
 import { FLEET_POLL_MS } from '../../lib/observe'
 import { SETTINGS_INDEX } from '../../settings-index'
 import { held, res, sent, sentCount, stubFetch } from '../../test/helpers'
+import { renderInDataRouter } from '../../test/dataRouter'
 import { renderAt } from '../../test/render'
 import { Observe } from './Observe'
 
@@ -43,8 +44,8 @@ const lastBody = (f: ReturnType<typeof stubFetch>, key: string) => {
   return JSON.parse(calls.at(-1)?.[1]?.body as string)
 }
 
-const open = (rows: T[], extra: Record<string, ReturnType<typeof res>> = {}, role = 'hub', fed: T = {}) => {
-  const f = stubFetch({
+const stub = (rows: T[], extra: Record<string, ReturnType<typeof res>> = {}, role = 'hub', fed: T = {}) =>
+  stubFetch({
     'GET /api/settings/observe': settings(),
     'GET /api/settings/federation': federation(role, fed),
     'GET /api/observe/push': pushOf(role, fed.hub_url ? { hub_url: fed.hub_url } : {}),
@@ -52,6 +53,8 @@ const open = (rows: T[], extra: Record<string, ReturnType<typeof res>> = {}, rol
     'GET /api/observe/legacy': res({ names: [] }),
     ...extra,
   })
+const open = (...a: Parameters<typeof stub>) => {
+  const f = stub(...a)
   renderAt(<Observe />, '/settings/observe')
   return f
 }
@@ -672,6 +675,51 @@ test('hub fields that were edited and then hidden by another role neither block 
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
   expect(body(f, 'PUT /api/settings/federation')).toEqual({ role: 'off' })
   expect(body(f, 'PUT /api/settings/observe')).toEqual({ retention_logs_days: 7 })
+})
+
+test('looking at another role and back keeps what was typed, and the save bar counts only what is on the page', async () => {
+  const f = open([], { 'PUT /api/settings/observe': res({}) })
+  const hosts = await screen.findByLabelText('Ingest host names')
+  await userEvent.type(hosts, 'a.example.com')
+  await userEvent.clear(screen.getByLabelText('Silent after'))
+  await userEvent.type(screen.getByLabelText('Silent after'), '120')
+  expect(screen.getByText('2 unsaved changes')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: 'Spoke' }))
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument() // the role
+  await userEvent.type(screen.getByLabelText('Hub URL'), 'https://hub.example.com')
+  expect(screen.getByText('2 unsaved changes')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: 'Hub' }))
+  expect(screen.getByLabelText('Ingest host names')).toHaveValue('a.example.com')
+  expect(screen.getByLabelText('Silent after')).toHaveValue('120')
+  expect(screen.getByText('2 unsaved changes')).toBeInTheDocument()
+  await save()
+  await waitFor(() => expect(body(f, 'PUT /api/settings/observe')).toEqual({ agent_silent_s: 120, ingest_hosts: ['a.example.com'] }))
+})
+
+test('saving under another role keeps a hidden edit as unsaved, and leaving the page asks about it', async () => {
+  let role = 'hub'
+  const f = stub([], {
+    'GET /api/settings/federation': (() => federation(role)) as never,
+    'PUT /api/settings/observe': res({}),
+    'PUT /api/settings/federation': (() => { role = 'off'; return res({}) }) as never,
+  })
+  const { router } = renderInDataRouter(<Observe />, '/settings/observe')
+  await userEvent.type(await screen.findByLabelText('Ingest host names'), 'a.example.com')
+  await userEvent.click(screen.getByRole('radio', { name: 'Standalone' }))
+  await userEvent.type(screen.getByLabelText('Keep logs (days)'), '7')
+  await save()
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  await waitFor(() => expect(sentCount(f, 'GET /api/settings/federation')).toBe(2))
+  expect(body(f, 'PUT /api/settings/observe')).toEqual({ retention_logs_days: 7 })
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull() // nothing on the page is unsaved
+
+  await act(() => router.navigate('/other'))
+  const ask = await screen.findByRole('dialog', { name: 'Leave without saving?' })
+  expect(ask).toHaveTextContent('You have 1 unsaved change on this page, 1 of them in fields that are hidden now.')
+  await userEvent.click(within(ask).getByRole('button', { name: 'Stay here' }))
+
+  await userEvent.click(screen.getByRole('radio', { name: 'Hub' }))
+  expect(screen.getByLabelText('Ingest host names')).toHaveValue('a.example.com')
 })
 
 test.each([

@@ -19,6 +19,7 @@ from stackhull.backups.archive import measure
 from stackhull.backups.run import list_sets, run_backup
 from stackhull.migrate import mount_policy, space
 from stackhull.core.checks import CheckContext
+from stackhull.core.jobs import JobConflict
 from stackhull.migrate.apply import REPORT_USED, RUN_IN_PROGRESS, Env, Step, StepError
 from stackhull.migrate.reports import get_report, latest_report
 from stackhull.migrate.snapshot import live_labels, prune, reclaimable, take_snapshot
@@ -127,14 +128,25 @@ def real_probes(env: Env) -> dict[str, tuple[bool, str]]:
 def backup_pinned(env: Env, label: str = "pre-migration") -> str:
     """Take a pinned backup (``pre-migration``, or ``pre-finalize``) and return its set id.
 
-    ``run_backup`` returns an already-running job's id without pinning it, so: wait for that job
-    to finish, then check a new pinned set exists; if not, run our own pinned backup once more.
+    Another backup that is running refuses ours, so wait for it and ask again. Then wait for our job and check that
+    a new pinned set exists; if not, run it once more.
     The job's actor is ``system`` (``core.jobs.ACTORS`` is a closed set); the label names the migration.
     """
     rt, say = env.rt, env.ctx.log
     before = {s["id"] for s in list_sets(rt) if s["pinned"]}
     for attempt in (1, 2):
-        job_id = run_backup(rt, pinned=True, label=label, actor="system")
+        deadline, job_id, waiting = time.monotonic() + BACKUP_TIMEOUT, None, False
+        while job_id is None:
+            try:
+                job_id = run_backup(rt, pinned=True, label=label, actor="system")
+            except JobConflict as exc:
+                if not waiting:
+                    say(f"waiting for the running backup before the pinned {label} backup: {exc}")
+                waiting = True
+                env.ctx.check_cancel()
+                if time.monotonic() > deadline:
+                    raise StepError("backup_timeout") from None
+                time.sleep(1.0)
         deadline = time.monotonic() + BACKUP_TIMEOUT
         while rt.runner.get(job_id).status not in _FINISHED:
             env.ctx.check_cancel()

@@ -1,9 +1,13 @@
 """Report the tested update ceiling of every bundled container (WP-349d).
 
-A maintainer-side tool: read-only, offline (registry data only, no Docker and no
-network), never imported by the package and never shipped in the wheel. Run it
+A maintainer-side tool: read-only, offline by default (registry data only, no Docker and
+no network), never imported by the package and never shipped in the wheel. Run it
 with ``PYTHONPATH=./src python tools/ceiling_report.py`` (``--json`` for machine
 output, ``--root DIR`` to read a partial catalog such as a test fixture).
+
+``--upstream`` also asks each image's registry, without a login, for its tags and prints a
+Markdown table of the newest release against the pin and the ceiling. An upstream that does not
+answer is a line in that table, never a failure: the exit code stays 0.
 
 Per app, generation and container it shows the pinned tag, the manifest's
 ``update.ceiling`` or its ``ceiling_exempt`` reason, whether the pin sits inside
@@ -18,6 +22,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -110,6 +115,94 @@ def _untested_window(update: Any, ceiling: tuple[int, ...] | None) -> str | None
     return f"above {ceiling_text} and below {min(above)[1]}"
 
 
+@dataclass(frozen=True)
+class Upstream:
+    """One container's pin against the newest release its registry lists."""
+
+    app: str
+    generation: int
+    container: str
+    pin: str
+    ceiling: str | None
+    newest: str | None  # the newest release above the pin, whatever the ceiling
+    inside: str | None  # the newest one above the pin that the ceiling allows
+    state: str
+
+
+def upstream(registry: Any, list_tags: Callable[[str], Any]) -> list[Upstream]:
+    """Return one row per container, sorted like ``report``; ``list_tags`` is asked once per image.
+
+    Whatever ``list_tags`` raises becomes the state of that image's rows, so one upstream never hides the others.
+    """
+    seen: dict[str, tuple[list[str], str]] = {}
+    out: list[Upstream] = []
+    for app in registry.all():
+        for generation in registry.generations_of(app.id):
+            containers = registry.get_generation(app.id, generation).all_containers
+            for key in sorted(containers, key=lambda k: (k != "main", k)):
+                spec = containers[key]
+                if spec.update is not None and spec.image not in seen:
+                    seen[spec.image] = _tags(list_tags, spec.image)
+                out.append(_against(app.id, generation, key, spec, *seen.get(spec.image, ([], ""))))
+    return out
+
+
+def _tags(list_tags: Callable[[str], Any], image: str) -> tuple[list[str], str]:
+    """Return the image's tags and what is wrong with the answer (empty when nothing is)."""
+    try:
+        found = list_tags(image)
+        return list(found.tags), "the tag list was cut short" if found.truncated else ""
+    except Exception as exc:  # a registry that is down, slow or answers nonsense
+        return [], f"no answer ({getattr(exc, 'kind', type(exc).__name__)})"
+
+
+def _against(app_id: str, generation: int, key: str, spec: Any, tags: list[str], problem: str) -> Upstream:
+    update = spec.update
+    if update is None:
+        return Upstream(app_id, generation, key, spec.tag, None, None, None, "no version rule")
+    parts = _pin_parts(spec)
+    current = versions.parse(spec.tag, update.scheme, update.series) or (versions.Version(parts, 0, spec.tag) if parts else None)
+    ceiling = versions.parse_ceiling(update.ceiling, update.scheme) if update.ceiling else None
+    if current is None:
+        return Upstream(app_id, generation, key, spec.tag, update.ceiling, None, None, "the pin is not a version")
+    best = versions.newest(tags, current, update.scheme, update.series)
+    allowed = [t for t in tags if (v := versions.parse(t, update.scheme, update.series)) is not None
+               and (ceiling is None or versions.within_ceiling(v, ceiling))]  # fmt: skip
+    inside = versions.newest(allowed, current, update.scheme, update.series)
+    if best is None:
+        state = problem or "current"
+    else:
+        state = "newer release" if best == inside else "newer release above the ceiling"
+        state += f"; {problem}" if problem else ""
+    return Upstream(app_id, generation, key, spec.tag, update.ceiling, best.tag if best else None,
+                    inside.tag if inside else None, state)  # fmt: skip
+
+
+def render_upstream(rows: list[Upstream]) -> str:
+    """Render the rows as Markdown, what needs a look first; a tag comes from outside, so odd characters go."""
+    def cell(value: Any) -> str:
+        return re.sub(r"[^\w .,:;()+/-]", "?", str(value)) if value is not None else "-"
+
+    quiet = ("current", "no version rule")
+    newer = sum(row.newest is not None for row in rows)
+    silent = sum(row.state.startswith("no answer") for row in rows)
+    head = ("app", "generation", "container", "pin", "ceiling", "newest inside the ceiling", "newest", "state")
+    body = [(r.app, r.generation, r.container, r.pin, r.ceiling, r.inside, r.newest, r.state)
+            for r in sorted(rows, key=lambda r: r.state in quiet)]  # fmt: skip
+    lines = ["# App packs against their upstream", "",
+             f"{len(rows)} containers: {newer} with a newer release, {silent} whose registry did not answer.", "",
+             "| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]  # fmt: skip
+    return "\n".join([*lines, *("| " + " | ".join(cell(c) for c in line) + " |" for line in body)])
+
+
+def _registry_tags() -> Callable[[str], Any]:
+    """Return the lookup of the package's own registry client, with default settings and no login."""
+    from stackhull.core.settings import Settings
+    from stackhull.docker.registry_client import RegistryClient
+
+    return RegistryClient(Settings(), None).list_tags  # type: ignore[arg-type]  # no entry, so never asked
+
+
 def render_table(rows: list[Row]) -> str:
     """Render the rows as an aligned plain-text table (exempt reasons are truncated to 60 characters)."""
     header = ("app", "gen", "container", "pin", "ceiling", "pin<=ceiling", "untested window")
@@ -143,11 +236,12 @@ def render_json(rows: list[Row]) -> str:
     return json.dumps([asdict(row) for row in rows], indent=2)
 
 
-def main(argv: list[str] | None = None, registry: Any = None) -> int:
+def main(argv: list[str] | None = None, registry: Any = None, list_tags: Callable[[str], Any] | None = None) -> int:
     """Load the registry and print the report; exit 2 with a clear message when the registry cannot load."""
     parser = argparse.ArgumentParser(description="Report each bundled container's tested update ceiling.")
     parser.add_argument("--json", action="store_true", help="print JSON instead of a table")
     parser.add_argument("--root", metavar="DIR", help="load app manifests from DIR (default: the packaged catalog)")
+    parser.add_argument("--upstream", action="store_true", help="ask the registries for the newest releases (Markdown)")
     args = parser.parse_args(argv)
     if registry is None:
         try:
@@ -155,6 +249,10 @@ def main(argv: list[str] | None = None, registry: Any = None) -> int:
         except (ValueError, OSError) as exc:  # RegistryError is a ValueError; a non-UTF-8 app.yml is too
             print(f"ceiling report: cannot load the app registry: {exc}", file=sys.stderr)
             return 2
+    if args.upstream:
+        found = upstream(registry, list_tags or _registry_tags())
+        print(json.dumps([asdict(row) for row in found], indent=2) if args.json else render_upstream(found))
+        return 0
     rows = report(registry)
     print(render_json(rows) if args.json else render_table(rows))
     return 0

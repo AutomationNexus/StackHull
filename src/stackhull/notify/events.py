@@ -109,6 +109,9 @@ EVENTS: dict[str, EventSpec] = {s.name: s for s in (
         ("error", "A backup failed: {error}."),
         ("", "A backup failed."),
     )),
+    _e("backup_stale", "error", True, "Backups need attention", "since", "since", leads=(  # one per occurrence
+        ("", "The newest backup failed, or no backup has completed in the last 48 hours. Open the Backups page."),
+    ), omit="since"),
     _e("health_failed", "error", True, "App unhealthy: {app}", "app container", "app", HOUR, leads=(
         ("app container", "{app} ({container}) is not passing its health check."),
         ("app", "{app} is not passing its health check."),
@@ -174,6 +177,18 @@ EVENTS: dict[str, EventSpec] = {s.name: s for s in (
            ("tunnel stuck", "Automatic repair of the shared VPN tunnel {tunnel} gave up; still stuck: {stuck}."),
            ("tunnel", "Automatic repair of the shared VPN tunnel {tunnel} gave up after repeated attempts."),
            ("", "Automatic repair of the shared VPN tunnel gave up after repeated attempts."),
+       )),  # fmt: skip
+    _e("vpn_outside", "error", True, "App ran outside its VPN: {app}", "app", "app", HOUR, leads=(
+        ("app", "{app} ran outside its VPN although its VPN is on. StackHull stopped it. Redeploy it to start it again "
+         "inside the VPN."),
+        ("", "An app ran outside its VPN although its VPN is on. StackHull stopped it."),
+    )),
+    _e("vpn_boot_down", "error", True, "VPN apps are stopped: {tunnel} is not healthy", "tunnel stopped",
+       "tunnel", HOUR, leads=(
+           ("tunnel stopped", "The shared VPN tunnel {tunnel} is not healthy, so these apps stay stopped: {stopped}. "
+            "They start again when the tunnel is healthy."),
+           ("tunnel", "The shared VPN tunnel {tunnel} is not healthy, so its apps stay stopped."),
+           ("", "The shared VPN tunnel is not healthy, so its apps stay stopped."),
        )),  # fmt: skip
     _e("switch_parked", "info", True, "Switched: {from_app} to {to_app}", "from_app to_app window_end job_id", leads=(
         ("from_app to_app window_end", "The switch from {from_app} to {to_app} is done; "

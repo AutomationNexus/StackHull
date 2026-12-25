@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from types import SimpleNamespace
 
@@ -88,7 +89,7 @@ def test_unknown_events_and_no_channels_send_nothing(w):
     assert w.sent == []
 
 
-def test_retries_at_10_60_300_seconds_then_one_activity_row(w):
+def test_retries_shortly_then_after_30_minutes_and_2_hours_then_one_activity_row(w):
     w.channel()
     w.results = [SendResult(False, "http", 500)]
     w.emit("cert_failed", name="default", job_id=1)
@@ -105,11 +106,19 @@ def test_retries_at_10_60_300_seconds_then_one_activity_row(w):
     assert len(w.sent) == 3 and w.failed_rows() == []
     w.advance(1)
     assert len(w.sent) == 4
+    w.advance(1799)
+    assert len(w.sent) == 4
+    w.advance(1)
+    assert len(w.sent) == 5
+    w.advance(7199)
+    assert len(w.sent) == 5 and w.failed_rows() == []
+    w.advance(1)
+    assert len(w.sent) == 6
     (row,) = w.failed_rows()
     assert (row["actor"], row["target"]) == ("system", "d1")
     assert json.loads(row["detail_json"]) == {"event": "cert_failed", "error_class": "http", "status": 500}
-    w.advance(5000)
-    assert len(w.sent) == 4 and len(w.failed_rows()) == 1  # nothing further, and no notification about it
+    w.advance(50000)
+    assert len(w.sent) == 6 and len(w.failed_rows()) == 1  # nothing further, and no notification about it
 
 
 def test_a_retry_that_succeeds_stops_retrying(w):
@@ -213,6 +222,114 @@ def test_rate_limit_drops_excess_and_the_next_send_says_how_many(w):
     assert len(w.sent) == 21 and "2 notifications suppressed" in w.sent[-1][1].body
     w.emit("job_failed", job_id=103)
     assert "suppressed" not in w.sent[-1][1].body
+
+
+def test_a_run_of_drops_leaves_one_activity_row(w):
+    w.channel("d1", ["job_failed"])
+    for i in range(23):
+        w.emit("job_failed", job_id=i)
+    (row,) = w.failed_rows()
+    assert json.loads(row["detail_json"]) == {"event": "job_failed", "error_class": "rate_limited", "status": None}
+    w.advance(601)
+    for i in range(100, 122):
+        w.emit("job_failed", job_id=i)
+    assert len(w.failed_rows()) == 2  # a later run of drops is told again
+
+
+@pytest.fixture
+def told(monkeypatch):
+    got = []
+    monkeypatch.setitem(dispatch.OUTCOMES, "health_failed", lambda rt, data, outcome: got.append(outcome))
+    return got
+
+
+def sick(w):
+    return w.emit("health_failed", app="sonarr", container="hull-sonarr")
+
+
+def test_the_outcome_is_told_once_when_the_first_channel_delivers(w, told):
+    w.channel("d1", ["health_failed"])
+    w.channel("d2", ["health_failed"])
+    w.results = [SendResult(False, "http", 500), SendResult(True), SendResult(False, "http", 500)]
+    sick(w)
+    assert told == ["delivered"]
+    for delay in dispatch.RETRY_DELAYS:
+        w.advance(delay)
+    assert told == ["delivered"] and len(w.failed_rows()) == 1
+
+
+def test_no_subscribed_channel_is_unwanted(w, told):
+    w.channel("d1", ["cert_failed"])
+    sick(w)
+    assert told == ["unwanted"]
+
+
+def test_a_channel_switched_off_during_the_waits_no_longer_counts(w, told):
+    w.channel("d1", ["health_failed"])
+    w.results = [SendResult(False, "timeout")]
+    sick(w)
+    w.channel("d1", ["health_failed"], enabled=False)
+    w.advance(10)
+    assert told == ["unwanted"]
+
+
+def test_after_a_final_failure_the_same_event_is_sent_again_at_once(w, told):
+    w.channel("d1", ["health_failed"])
+    w.results = [SendResult(False, "config"), SendResult(True)]
+    sick(w)
+    assert told == ["failed"]
+    sick(w)  # inside the hour in which a delivered message is not repeated
+    assert told == ["failed", "delivered"] and len(w.sent) == 2
+
+
+def test_a_dropped_message_is_failed(w, told):
+    w.channel("d1", ["job_failed", "health_failed"])
+    for i in range(20):
+        w.emit("job_failed", job_id=i)
+    sick(w)
+    assert told == ["failed"] and len(w.failed_rows()) == 1
+
+
+def test_an_error_while_routing_is_failed_not_silence(w, told, monkeypatch):
+    def broken(_db):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(channels, "all_channels", broken)
+    sick(w)
+    assert told == ["failed"]
+
+
+def locked(*a, **kw):
+    raise sqlite3.OperationalError("database is locked")
+
+
+def test_a_result_that_cannot_be_recorded_neither_stops_the_others_nor_hides_the_delivery(w, told, monkeypatch):
+    w.channel("a", ["health_failed"])
+    w.channel("b", ["health_failed"])
+    monkeypatch.setattr(channels, "record_result", locked)
+    w.emit("health_failed", app="sonarr")
+    assert [cid for cid, _ in w.sent] == ["a", "b"] and told == ["delivered"]
+
+
+def test_a_failure_that_cannot_be_recorded_is_still_retried_and_told(w, told, monkeypatch):
+    w.channel("a", ["health_failed"])
+    w.results = [SendResult(False, "http", 500)]
+    monkeypatch.setattr(channels, "record_result", locked)
+    monkeypatch.setattr(dispatch.activity, "record", locked)
+    w.emit("health_failed", app="sonarr")
+    for delay in dispatch.RETRY_DELAYS:
+        assert told == []
+        w.advance(delay)
+    assert len(w.sent) == 1 + len(dispatch.RETRY_DELAYS) and told == ["failed"]
+
+
+def test_an_error_at_one_channel_leaves_the_others_and_the_outcome_alone(w, told, monkeypatch):
+    w.channel("a", ["health_failed"])
+    w.channel("b", ["health_failed"])
+    real = channels.get
+    monkeypatch.setattr(channels, "get", lambda db, cid: locked() if cid == "a" else real(db, cid))
+    w.emit("health_failed", app="sonarr")
+    assert [cid for cid, _ in w.sent] == ["b"] and told == ["delivered"]
 
 
 def test_retries_do_not_count_against_the_rate_limit(w):

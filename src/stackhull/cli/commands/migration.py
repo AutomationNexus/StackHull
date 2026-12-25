@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sqlite3
 from collections.abc import Callable
@@ -49,9 +48,6 @@ def store_report(report: DryRunReport, state_dir: Any) -> dict[str, Any]:
         except (OSError, sqlite3.Error, RuntimeError):
             warn("the report could not be stored in the manager database")
     return {**data, "stored_hint": STORED_HINT}
-
-
-_redact_leaves = reports.redact_leaves
 
 
 def _from_db(state_dir: Any, read: Callable[[Database], Any], default: Any) -> Any:
@@ -114,8 +110,8 @@ def migrate(a: Any) -> int:
         warn("the v1 state could not be read")
         return 1
     data = store_report(report, state_dir)
-    if a.json:  # not say_json: redacting the encoded text turns the plan's "secrets" list into ****
-        print(json.dumps(_redact_leaves(data), indent=2, default=str), flush=True)
+    if a.json:
+        say_json(data)
     else:
         for line in render_text(data):
             say(line)

@@ -228,6 +228,14 @@ def mark_removed(db: Database, app_id: str) -> None:
     drop_option(db, app_id, "workspace_configs")
 
 
+def last_superseded(db: Database, app_id: str) -> DeploymentRecord | None:
+    """Return the newest superseded deployment: for a removed app, the one that ran last."""
+    r = db.connection().execute(
+        "SELECT * FROM deployments WHERE app_id = ? AND status = 'superseded' ORDER BY rev DESC LIMIT 1", (app_id,)
+    ).fetchone()
+    return _deployment(r) if r else None
+
+
 def next_rev(db: Database, app_id: str) -> int:
     """Return the next free ``rev`` (revs are never reused, failed ones included)."""
     r = db.connection().execute(

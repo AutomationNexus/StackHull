@@ -155,6 +155,18 @@ def no_v1_on_this_host(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def restore_ownership_providers(monkeypatch):
+    """Opening a runtime binds the ownership providers to its database; undo that after the test.
+
+    Without it, the next test in the same process asks a database that is already closed.
+    """
+    from stackhull.storage import ownership
+
+    for name in ("_app_dirs_provider", "_app_excludes_provider"):
+        monkeypatch.setattr(ownership, name, getattr(ownership, name))
+
+
+@pytest.fixture(autouse=True)
 def no_raw_capture(monkeypatch):
     """The forward check's arrival probe never opens a packet socket or sends a raw packet in tests.
 

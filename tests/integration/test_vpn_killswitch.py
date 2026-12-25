@@ -1,5 +1,5 @@
 """Kill-switch proof on a real daemon (Linux + Docker, run as root). Marked ``docker_heavy``,
-so it needs ``CS_TEST_DOCKER_HEAVY=1`` and is skipped in CI.
+so it needs ``CS_TEST_DOCKER_HEAVY=1`` and runs in the weekly Docker workflow only.
 
 A busybox probe joins gluetun's namespace (``container:<gluetun>``), the way a VPN-routed app does.
 The first test points gluetun at an RFC 5737 endpoint that never connects: the probe must reach only
