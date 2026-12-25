@@ -6,7 +6,7 @@ containers:
   main:
     # image and tag must equal HELPER_IMAGES["traefik"] (docker/images.py); the digest comes from there
     image: docker.io/library/traefik
-    tag: v3.7.19
+    tag: v3.7.23
     update:
       ceiling_exempt: "helper image that moves with the manager release; the update check never evaluates it"
       scheme: semver

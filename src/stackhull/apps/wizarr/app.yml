@@ -5,7 +5,7 @@ manifest_version: 1
 containers:
   main:
     image: ghcr.io/wizarrrr/wizarr
-    tag: v2026.12.0
+    tag: v2026.12.2
     update:
       ceiling: "2026.12"
       scheme: calver
@@ -45,9 +45,9 @@ capabilities: [vpn]
 exposure: { default: domain, allowed: [internal, lan, domain] }
 auth: { default: app, allowed: [app] }
 own_login: true
-# /setup always answers 308 -> /setup/; /setup/ is 200 while the wizard is open and 302 -> /settings/ once the first admin exists
+# /setup/ is 200 while the first admin can still be made and a redirect afterwards; its target differs between releases
 install_auth: sso
-setup_check: { path: /setup/, expect: ["3xx"], location: /settings/ }
+setup_check: hook
 first_visitor_admin: true  # Wizarr's /setup/ makes the first visitor its admin when none exists, and StackHull preseeds none
 # /health answers 200 once a first admin exists; until then Wizarr's onboarding redirect sends every path but /setup to
 # /setup/ (302), and the install health gate runs before anyone has created that admin, so a 3xx has to pass too

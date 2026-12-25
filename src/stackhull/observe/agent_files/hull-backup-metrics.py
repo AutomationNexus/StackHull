@@ -2,7 +2,7 @@
 """StackHull: write this Proxmox node's vzdump backup status for Alloy's textfile collector.
 
 Installed as /usr/local/sbin/hull-backup-metrics and run by hull-backup-metrics.timer, as root (pvesh needs it).
-It reads the cluster's backup jobs, this node's guests, the backups on the jobs' storages and the recent vzdump
+It reads the cluster's backup jobs, this node's guests (templates left out), the backups on the jobs' storages and the recent vzdump
 tasks, and writes (atomically) one .prom file:
 
   hull_backup_last_success_timestamp_seconds{vmid,storage}  newest backup of the guest on that storage
@@ -110,7 +110,9 @@ def _ids(text):
 def main():
     """Write the textfile; return the exit status."""
     node = socket.gethostname().split(".", 1)[0]
-    guests = {int(g["vmid"]): g for g in pvesh("/cluster/resources", type="vm") if g.get("node") == node}
+    # a template never runs and never changes, so it needs no backup job and none is reported as missing
+    guests = {int(g["vmid"]): g for g in pvesh("/cluster/resources", type="vm")
+              if g.get("node") == node and not int(g.get("template") or 0)}  # fmt: skip
     covered, gap, storages = {}, {}, set()
     for job in pvesh("/cluster/backup") or []:
         if not int(job.get("enabled", 1)) or (job.get("node") and job["node"] != node):

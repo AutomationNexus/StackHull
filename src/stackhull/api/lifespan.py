@@ -109,6 +109,10 @@ SCHEDULES: list[Callable[[Scheduler], None]] = [
 ]
 
 
+# A refused-peer write waits up to the database's busy timeout (5 s) for a lock: the wait at shutdown is longer.
+REFUSAL_WRITE_WAIT = 6.0
+
+
 def _prune(rt: Any) -> int:
     return rt.runner.submit("jobs.prune", {}, actor="scheduler")
 
@@ -166,9 +170,12 @@ def _stop(app: FastAPI, scheduler: Scheduler | None) -> None:
     except Exception as exc:
         log.warning("observe receipts were not written at shutdown (%s)", type(exc).__name__)
     rt.runner.stop(timeout=20)
-    bridge_refusals.join(timeout=2.0)  # a refused-peer write in flight finishes before the database closes
+    written = bridge_refusals.join(timeout=REFUSAL_WRITE_WAIT)
     if app.state.owns_runtime:
-        rt.db.close()
+        if written:
+            rt.db.close()
+        else:  # closing a connection another thread is using can crash the process; its end releases the file safely
+            log.warning("a database write is still waiting at shutdown; the database is left open")
         app.state.runtime = None
 
 

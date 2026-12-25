@@ -411,8 +411,11 @@ half-applied when a set is incomplete.
   activity row, which is what the panel and `hull` report from. The Audit log page hides the rows the
   scheduler makes on its own; turn on Show scheduler entries to see them.
 - **Notifications** — ntfy, Discord, Telegram or SMTP, for events such as a failed update, a
-  certificate problem, a backup failure, a health failure, a link error, a lockout, a VPN or
-  forward drop, a switch expiry and a self-update.
+  certificate problem, a backup failure, stale backups, a health failure, a link error, a lockout, a VPN or
+  forward drop, a switch expiry and a self-update. A message that cannot be sent is tried again after
+  10 seconds, 1 minute, 5 minutes, 30 minutes and 2 hours. A health failure that no channel could deliver
+  is sent again by a later hourly check, at most 3 messages for one failure of an app (a restart of StackHull
+  starts that count again).
   With the bundled ntfy installed on a domain, StackHull adds a channel `ntfy-local` for it by itself (see
   [apps](apps.md)).
 
@@ -427,6 +430,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `jobs.prune` | 04:15 daily | Prune old job rows |
 | `system.drift_check` | 04:45 daily | Container drift (labels, digests) and stack-file drift (`compose.yml`, `.env`, `files/`) |
 | `certs.check` | 05:10 daily | Renew certificates inside 30 days |
+| `certs.record_retry` | every 2 min | Tries a certificate again whose DNS record was missing: about every 10 min, at most 5 times; does nothing otherwise |
 | `credentials.verify` | 05:20 daily | Verify stored app logins |
 | `switch.expiry` | 05:25 daily | Mark expired switch rollbacks |
 | `certs.safety_net` | 05:40 daily | Certificate swap safety net |

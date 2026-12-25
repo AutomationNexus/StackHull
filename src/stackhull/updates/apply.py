@@ -1509,7 +1509,10 @@ class _Rollback(_Update):
         now, was = snap["image_refs"], self.active.image_refs
         with rt.db.transaction() as conn:
             if row["id"] != self.active.id:
-                conn.execute("UPDATE deployments SET status = 'rolled_back' WHERE id = ?", (self.active.id,))
+                # with the redeploys in between: none of them may count as the version that ran last
+                conn.execute("UPDATE deployments SET status = 'rolled_back' WHERE id = ? OR (app_id = ? AND rev > ? "
+                             "AND status IN ('active', 'superseded'))",
+                             (self.active.id, self.id, snap["source_rev"]))  # fmt: skip
                 conn.execute("UPDATE deployments SET status = 'active' WHERE id = ?", (row["id"],))
             for key, r in now.items():  # the restored digest, and the one rolled off: held from scheduled updates
                 if key in was and was[key]["digest"] != r["digest"]:

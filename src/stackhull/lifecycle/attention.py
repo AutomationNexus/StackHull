@@ -537,7 +537,9 @@ def _backup_stale(ctx: Ctx) -> list[Item]:
         return []
     good = conn.execute("SELECT ts FROM backups WHERE scope = 'all' AND status IN ('ok','partial')"
                         " ORDER BY ts DESC LIMIT 1").fetchone()  # fmt: skip
-    when = _dt(good["ts"]) if good else None
+    # Before the first good set the time counts from the oldest attempt, so sets that never finish are reported too.
+    start = good or conn.execute("SELECT ts FROM backups WHERE scope = 'all' ORDER BY ts LIMIT 1").fetchone()
+    when = _dt(start["ts"])
     if last["status"] == "failed":
         detail = "The newest backup failed."
     elif when and ctx.now - when > _STALE_BACKUP:  # whatever the newest row says (a full disk leaves 'incomplete')
@@ -546,6 +548,11 @@ def _backup_stale(ctx: Ctx) -> list[Item]:
         return []
     return [Item("backup.stale", "backup.stale", "warning", "Backups need attention", detail, None,
                  good["ts"] if good else None, ("Open backups", "/settings/backups"))]  # fmt: skip
+
+
+def backup_stale(rt: Any, now: datetime) -> list[Item]:
+    """Return the ``backup.stale`` item as of ``now``, for the notifier that reports it once."""
+    return _backup_stale(Ctx(rt, now))
 
 
 def _disk_low(ctx: Ctx) -> list[Item]:

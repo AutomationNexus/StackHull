@@ -33,6 +33,7 @@ from stackhull.lifecycle import (
     gpu,
     link_net,
     records,
+    reinstall,
     sidecar_net,
     stack_net,
     stackfiles,
@@ -1088,6 +1089,13 @@ def redeploy_app(
             plan = alloc.allocate_app(rt, m, app.options, app.exposure)
         except alloc.AllocationError as exc:
             raise LifecycleError(str(exc)) from None
+        kept = reinstall.newer_refs(rt, m) if installing and not images else {}
+        if kept:
+            ctx.log(reinstall.note(m, kept))
+            for key, old in kept.items():
+                pinned = _pin_or_running(ctx, app_id, key, m.all_containers[key], old)
+                tag, digest = pinned or (old["tag"], old["digest"])  # never the catalog's older pin
+                images = {**(images or {}), key: {"tag": tag, "digest": digest}}
         ctx.step("render")
         sw, dep_id = _prepare(ctx, m, app, active, plan, **_pinned(images))
         change = shared_vpn.reconcile(ctx, app_id)  # a join, a leave, or a member's changed ports or hosts
@@ -1130,7 +1138,16 @@ def redeploy_app(
         files_only = sw.files_changed and not (sw.compose_changed or sw.env_changed)
         if not files_only:  # an unchanged compose_up is a no-op, so files/ needs a restart
             ctx.step("pull")
-            _compose(ctx, "pull", rt.docker.compose_pull, app_id)
+            try:
+                _compose(ctx, "pull", rt.docker.compose_pull, app_id)
+            except LifecycleError as exc:
+                if not kept:
+                    raise
+                raise LifecycleError(
+                    f"{exc}; the kept config of {app_id} was last used by "
+                    f"{', '.join(f'{key} {ref['tag']}' for key, ref in kept.items())}, and an older version could damage "
+                    "it, so nothing was installed. "
+                    + reinstall.after_failed_pull(rt, m, {key: (images or {})[key] for key in kept})) from exc
         ctx.step("up")
         # an old own tunnel publishes the app's ports: a join stopped it already (shared_vpn._free_ports)
         stop_stale_gluetun(ctx, app_id, "the new render runs without it")

@@ -17,8 +17,9 @@ import pytest
 from v1_fixture import _FAST_ARGON2, add_app, build_v1, set_units
 
 from stackhull.apps.registry import Registry
+from stackhull.core.db import Database
 from stackhull.docker.controller import Docker
-from stackhull.migrate import cutover, v1_probes
+from stackhull.migrate import cutover, reports, v1_probes
 from stackhull.migrate.dryrun import Probes, render_text, run_dry_run
 from stackhull.migrate.readonly import ReadOnlyDocker
 from stackhull.migrate.snapshot import take_snapshot
@@ -61,8 +62,28 @@ def test_the_dry_run_is_ok_on_the_drift_fixture(fx, tmp_path):
     rep = go(fx, tmp_path)
     assert rep.blockers == []
     assert all(s.error is None for s in rep.sections)
-    assert sec(rep, 6).data["vaultwarden_admin_token"] == "match"
+    assert sec(rep, 6).data["vaultwarden_admin_check"] == "match"
     assert "vaultwarden" in rep.plan.order
+
+
+def test_the_stored_report_still_says_how_the_admin_token_check_ended(fx, tmp_path):
+    db = Database(tmp_path / "hull.db")
+    db.migrate()
+    try:
+        doc = go(fx, tmp_path).to_dict()
+        reports.store_report(db, doc, "cli")
+        kept = reports.latest_report(db)
+        assert kept["sections"][5]["data"]["vaultwarden_admin_check"] == "match"
+        assert "vaultwarden ADMIN_TOKEN, live .env against the token to import: match" in kept["sections"][5]["lines"]
+        # a report an older release stored under the former key
+        old = json.loads(json.dumps(doc, default=str))
+        old["sections"][5]["data"]["vaultwarden_admin_token"] = old["sections"][5]["data"].pop("vaultwarden_admin_check")
+        with db.transaction() as conn:
+            conn.execute("UPDATE migrate_reports SET report_json = ?", (json.dumps(old),))
+        assert reports.latest_report(db) == old
+        assert render_text(old) == render_text(doc)
+    finally:
+        db.close()
 
 
 def test_no_secret_reaches_text_json_or_logs(fx, tmp_path, caplog, capsys):
@@ -73,7 +94,7 @@ def test_no_secret_reaches_text_json_or_logs(fx, tmp_path, caplog, capsys):
     blob = "\n".join([text, json.dumps(rep.to_dict(), default=str), caplog.text, *capsys.readouterr()])
     leaked = [c for c in secrets_of(fx) if c in blob]
     assert leaked == [], f"{len(leaked)} secret values leaked"  # the count only, never the value
-    assert "ADMIN_TOKEN: match" in text
+    assert "ADMIN_TOKEN, live .env against the token to import: match" in text
 
 
 # ---------------------------------------------------------------- the snapshot and rollback
@@ -190,7 +211,7 @@ def test_a_service_key_wins_over_the_shared_default(fx, tmp_path):
     assert "vaultwarden.admin_token: from passwords.svc.vaultwarden" in sec(rep, 6).lines
     assert "vaultwarden.admin_token" not in sec(rep, 6).data["shared_fallback"]
     # the live hash was made from the shared default, so the token to import no longer matches it
-    assert sec(rep, 6).data["vaultwarden_admin_token"] == "mismatch"
+    assert sec(rep, 6).data["vaultwarden_admin_check"] == "mismatch"
 
 
 @pytest.mark.parametrize(("dotenv", "plain", "want"), [
@@ -223,7 +244,7 @@ def test_a_mismatch_is_a_blocker_without_the_value(fx, tmp_path, caplog):
     _set_live_token(fx, f"ADMIN_TOKEN={other}")
     rep = go(fx, tmp_path)
     assert "vaultwarden_admin_token" in codes(rep)
-    assert sec(rep, 6).data["vaultwarden_admin_token"] == "mismatch" and sec(rep, 6).status == "fail"
+    assert sec(rep, 6).data["vaultwarden_admin_check"] == "mismatch" and sec(rep, 6).status == "fail"
     blob = "\n".join([*render_text(rep.to_dict()), json.dumps(rep.to_dict(), default=str), caplog.text])
     assert not [c for c in secrets_of(fx) if c in blob]
 
@@ -232,12 +253,12 @@ def test_a_plaintext_token_is_a_warning_and_absent_is_quiet(fx, tmp_path):
     plain = fx.canaries()
     _set_live_token(fx, f"ADMIN_TOKEN={plain}")
     rep = go(fx, tmp_path)
-    assert rep.blockers == [] and sec(rep, 6).data["vaultwarden_admin_token"] == "plaintext"
+    assert rep.blockers == [] and sec(rep, 6).data["vaultwarden_admin_check"] == "plaintext"
     assert any("plaintext" in w for w in sec(rep, 6).warnings)
     assert plain not in "\n".join(render_text(rep.to_dict())) + json.dumps(rep.to_dict(), default=str)
     _set_live_token(fx, "")
     rep = go(fx, tmp_path)
-    assert rep.blockers == [] and sec(rep, 6).data["vaultwarden_admin_token"] == "absent"
+    assert rep.blockers == [] and sec(rep, 6).data["vaultwarden_admin_check"] == "absent"
 
 
 def test_the_admin_config_checklist_item_is_kept():

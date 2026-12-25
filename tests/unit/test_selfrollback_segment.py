@@ -62,7 +62,7 @@ def write_apps(tmp_path, only: tuple[str, ...]) -> None:
             continue
         d = tmp_path / "apps" / app_id
         d.mkdir(parents=True, exist_ok=True)
-        image, tag = (("docker.io/library/traefik", "v3.7.19") if app_id == "traefik"
+        image, tag = (("docker.io/library/traefik", "v3.7.23") if app_id == "traefik"
                       else (f"example.com/{app_id}", "1"))  # fmt: skip
         (d / "app.yml").write_text(APP.format(id=app_id, group=group, port=port, extra=net_extra,
                                               image=image, tag=tag), encoding="utf-8")  # fmt: skip

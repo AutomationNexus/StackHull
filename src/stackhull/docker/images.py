@@ -69,14 +69,14 @@ HELPER_IMAGES: Mapping[str, HelperImage] = MappingProxyType(
             "doctor IPv6 probe (glibc, debian-slim)",
             "WP-06",
         ),
-        # Traefik pin: v3.7.19, the latest non-prerelease v3 (registry
-        # listing 2026-11-20). The digest is the multi-arch OCI image index (linux/amd64 and linux/arm64)
-        # from the Docker Hub registry API (HEAD /v2/library/traefik/manifests/v3.7.19,
-        # Docker-Content-Digest), resolved 2026-11-20. The tag 3.7.19 resolves to the same digest.
+        # Traefik pin: v3.7.23, the latest release of the 3.7 line (registry
+        # listing 2026-12-25). The digest is the multi-arch OCI image index (linux/amd64 and linux/arm64)
+        # from the Docker Hub registry API (HEAD /v2/library/traefik/manifests/v3.7.23,
+        # Docker-Content-Digest), resolved 2026-12-25. The tag 3.7.23 resolves to the same digest.
         "traefik": HelperImage(
             "traefik",
-            "docker.io/library/traefik:v3.7.19"
-            "@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4",
+            "docker.io/library/traefik:v3.7.23"
+            "@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968",
             "built-in edge proxy (Traefik)",
             "WP-14",
         ),
