@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -180,11 +181,24 @@ def _replaced(root: Path) -> tuple[dict[int, str], str | None, str | None]:
     return history, state.get(MARK), state.get(HOLD)
 
 
+def _same_install(was: dict[int, str], mine: dict[int, str], replaced: Path) -> bool:
+    """Say whether two schema histories are of one install: no two installs share theirs.
+
+    The restore has migrated the set's database by now, so the versions an older set lacked carry the time of the
+    restore. Those say nothing; the restore's start is in the name of ``replaced``. The oldest version must agree.
+    """
+    m = re.fullmatch(r"\.pre-restore-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z", replaced.name)
+    since = "{}-{}-{}T{}:{}:{}Z".format(*m.groups()) if m else None  # as ``applied_at`` is written
+    both = sorted(was.keys() & mine.keys())
+    return bool(both) and was[both[0]] == mine[both[0]] and all(
+        was[v] == mine[v] or (since is not None and mine[v] >= since) for v in both)
+
+
 def after_restore(path: Path, replaced: Path) -> str | None:
     """Settle the hold of a database just restored to ``path``; return what to tell the operator, if held.
 
     ``replaced`` is the directory with the state it replaced. When that was the same install (the two databases
-    share their schema history, which no two installs do), this machine keeps what it had: its mark, or its hold.
+    share their schema history, see ``_same_install``), this machine keeps what it had: its mark, or its hold.
     A set of any other install keeps the mark it carries, which decides at the next run; a set without one, from
     an install that did manage a zone, is held here.
     """
@@ -192,8 +206,7 @@ def after_restore(path: Path, replaced: Path) -> str | None:
     db = Database(path)
     try:
         mine = dict(tuple(r) for r in db.connection().execute("SELECT version, applied_at FROM schema_version"))
-        both = history.keys() & mine.keys()
-        if both and all(history[v] == mine[v] for v in both):
+        if _same_install(history, mine, replaced):
             if mark or hold:
                 store.set_states(db, {MARK: mark, HOLD: hold})
         elif not store.get_state(db, MARK) and store.has_state(db, "last_run"):

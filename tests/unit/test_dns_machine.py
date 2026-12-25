@@ -262,13 +262,17 @@ def test_doctor_names_the_hold_and_the_way_out_without_an_address(rt):
 # -- the manager restore -------------------------------------------------------------------------------------------
 
 
-def _edit(path, state=None, history=None):
+def _edit(path, state=None, history=None, old=False):
+    """Set the DNS state and the schema history; ``old``: as a version before the last migration left it."""
     db = Database(path)
     try:
         if state:
             store.set_states(db, state)
         if history:
             db.connection().execute("UPDATE schema_version SET applied_at=?", (history,))
+        if old:
+            conn = db.connection()
+            conn.execute("DELETE FROM schema_version WHERE version = (SELECT max(version) FROM schema_version)")
     finally:
         db.close()
 
@@ -282,8 +286,8 @@ def restored(world, tmp_path, monkeypatch):  # noqa: F811
     """Restore a set with DNS state ``in_set`` over a live install with ``live``; return the state after it."""
     monkeypatch.setattr(machine, "SystemHostProbe", Box)
 
-    def do(in_set, live, *, same_install, cut=None):
-        _edit(world.rt.db.path, {**RAN, **in_set}, "2026-01-01T00:00:00Z")
+    def do(in_set, live, *, same_install, cut=None, old=False):
+        _edit(world.rt.db.path, {**RAN, **in_set}, "2026-01-01T00:00:00Z", old)
         h = Manager(tmp_path, world)
         _edit(h.db, live, "2026-01-01T00:00:00Z" if same_install else "2026-02-02T00:00:00Z")
         if cut:
@@ -315,6 +319,31 @@ def test_an_older_set_of_another_install_without_a_mark_is_held(restored):
 def test_a_restore_on_the_same_machine_is_not_held(restored, in_set):
     got = restored(in_set, {machine.MARK: HERE}, same_install=True)
     assert got.code == 0 and got.mark == HERE and got.why is None and "on hold" not in got.text
+
+
+def test_a_set_from_before_the_last_migration_is_not_held_on_the_same_machine(restored):
+    got = restored({}, {machine.MARK: HERE}, same_install=True, old=True)
+    assert got.code == 0 and got.mark == HERE and got.why is None and "on hold" not in got.text
+
+
+def test_a_set_from_before_the_last_migration_of_another_machine_is_held(restored):
+    got = restored({}, {machine.MARK: HERE}, same_install=False, old=True)
+    assert got.code == 0 and got.mark is None and got.why == machine.WHY["restored"] and "on hold" in got.text
+
+
+@pytest.mark.parametrize(("was", "mine", "name", "same"), [
+    ({1: "2026-01-01T00:00:00Z", 2: "2026-02-01T00:00:00Z"}, {1: "2026-01-01T00:00:00Z", 2: "2026-06-01T10:00:00Z"},
+     ".pre-restore-20260601T100000Z", True),  # stamped by this restore
+    ({1: "2026-01-01T00:00:00Z", 2: "2026-02-01T00:00:00Z"}, {1: "2026-01-01T00:00:00Z", 2: "2026-06-01T09:59:59Z"},
+     ".pre-restore-20260601T100000Z", False),  # a copy of the install that was updated by itself
+    ({1: "2026-01-01T00:00:00Z", 2: "2026-02-01T00:00:00Z"}, {1: "2026-01-01T00:00:00Z", 2: "2026-06-01T10:00:00Z"},
+     "elsewhere", False),  # no start to compare with
+    ({1: "2026-01-01T00:00:00Z", 2: "2026-06-01T10:00:00Z"}, {1: "2026-07-01T00:00:00Z", 2: "2026-06-01T10:00:00Z"},
+     ".pre-restore-20260601T100000Z", False),  # a clock that is behind: the oldest version still has to agree
+    ({1: "2026-01-01T00:00:00Z"}, {1: "2026-01-01T00:00:00Z"}, ".pre-restore-20250601T100000Z", True),
+    ({}, {1: "2026-01-01T00:00:00Z"}, ".pre-restore-20260601T100000Z", False)])  # fmt: skip
+def test_which_histories_are_of_one_install(tmp_path, was, mine, name, same):
+    assert machine._same_install(was, mine, tmp_path / name) is same
 
 
 def test_a_restore_on_the_same_machine_before_any_mark_is_not_held(restored):

@@ -350,8 +350,8 @@ def dns_runs(world, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(cut_off, "_syncfs", lambda folder: 0)
     monkeypatch.setattr(machine, "SystemHostProbe", Box)
 
-    def make(in_set, *, same_install=False):
-        _edit(world.rt.db.path, {**RAN, **in_set}, "2026-01-01T00:00:00Z")
+    def make(in_set, *, same_install=False, old=False):
+        _edit(world.rt.db.path, {**RAN, **in_set}, "2026-01-01T00:00:00Z", old)
         h = Host(tmp_path, world)  # noqa: F811
         _edit(h.db, {machine.MARK: HERE}, "2026-01-01T00:00:00Z" if same_install else "2026-02-02T00:00:00Z")
         return Runs(h, tmp_path)
@@ -398,6 +398,32 @@ def test_a_cut_off_restore_judges_dns_when_it_goes_on_and_not_when_it_goes_back(
             assert ("DNS is on hold" in " ".join(runs.out)) == (why is not None), n
     assert stopped > 5 and dns_state(runs) == after  # the run that was not cut off
     assert ("DNS is on hold" in " ".join(runs.out)) == (why is not None)
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["same-machine", "another-machine"])
+@pytest.mark.parametrize("migrated", [False, True], ids=["before-the-migration", "after-it"])
+def test_going_on_with_a_set_from_before_the_last_migration_holds_only_another_machine(
+        dns_runs, monkeypatch, same, migrated):  # fmt: skip
+    runs = dns_runs({}, same_install=same, old=True)
+    if migrated:  # cut where the record would go: the database of the set was migrated in the first run
+        real = cut_off_manager.ManagerRecord.drop
+        runs.fresh()
+        with monkeypatch.context() as mp:
+            cut = Cut(mp, 1)
+
+            def drop(rec):
+                cut.arm()
+                real(rec)
+
+            mp.setattr(cut_off_manager.ManagerRecord, "drop", drop)
+            with pytest.raises(Killed):
+                runs.restore()
+    else:
+        half(runs, monkeypatch)
+    monkeypatch.setattr("stackhull.core.db.now_iso", lambda: "2099-01-01T00:00:00Z")  # long after the cut
+    assert cut_off_manager.refusal(runs.state) and runs.finish(go_on=True) == 0, runs.out
+    assert dns_state(runs) == ((HERE, None) if same else (None, machine.WHY["restored"]))
+    assert ("DNS is on hold" in " ".join(runs.out)) is not same
 
 
 @pytest.mark.parametrize("finish", [False, True], ids=["restore", "go-on"])
