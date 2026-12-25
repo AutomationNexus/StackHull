@@ -73,6 +73,8 @@ omit = ["*/pytest-of-*/*"]
 
 [tool.coverage.report]
 show_missing = true
+# without decimals coverage rounds the total first, so 91.5 % would pass a floor of 92
+precision = 2
 # CI enforces this floor on the unit/contract/golden tier (that job runs coverage;
 # the integration job passes --no-cov). It sits about two points below the measured
 # total (94.1% on Python 3.12 and 3.13), so a PR that deletes a meaningful part of the
