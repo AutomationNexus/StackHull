@@ -54,8 +54,10 @@ QUARANTINE_BASE = 15  # minutes; doubles per failure
 QUARANTINE_MAX = 24 * 60
 SOURCES = ("applied", "rollback_failed")  # snapshot outcomes a rollback may always use
 # an update the manager died in (``interrupted``), or died in while putting the old version back (``rolling_back``):
-# a rollback source, and the Needs attention item, only while ``_still_open`` holds
+# a rollback source only while ``_still_open`` holds
 OPEN = ("interrupted", "rolling_back")
+# while ``_still_open`` holds for one of these, Needs attention shows it and a redeploy and an update are refused
+UNFINISHED = (*OPEN, "rollback_failed")
 # job kinds whose success since an interruption settles it: the app was redeployed or rolled back. A backup
 # restore is not here: it puts back the config only, never the stack on disk or the images.
 SETTLES = ("app.redeploy", ROLLBACK)
@@ -762,6 +764,7 @@ class _Update:
         data = _read(self.snap)
         cfg = data.get("config")
         if cfg is None:
+            self._data_back(data["outcome"])
             return
         live, name = run._app_base(self.rt, self.id)[0], self.m.name
         mount, where = _swap_place(live)
@@ -790,10 +793,9 @@ class _Update:
                     self.ctx.log(f"the present folder {live} moves to {pre} and is kept there")
                 note = {"to": pre.name, "stage": stage.name}
                 with contextlib.nullcontext() if keep else contextlib.suppress(OSError):
-                    _set_outcome(self.snap, data["outcome"], swap=[*(data.get("swap") or []), note])
+                    _set_outcome(self.snap, data["outcome"], swap=[*(data.get("swap") or []), note], data_back=False)
             restore.swap(live, stage, pre, mount)
-            with contextlib.suppress(OSError):  # a note that stays only offers excluded paths again
-                _set_outcome(self.snap, data["outcome"], swap=[])
+            self._data_back(data["outcome"], swap=[])
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
             if keep and os.path.lexists(pre):
@@ -803,6 +805,11 @@ class _Update:
             shutil.rmtree(pre, ignore_errors=True)
         elif os.path.lexists(pre):
             self.kept = pre
+
+    def _data_back(self, outcome: str, **extra: Any) -> None:
+        """Note that the app's data is the snapshot's again; without the note a failed rollback only stays open."""
+        with contextlib.suppress(OSError):
+            _set_outcome(self.snap, outcome, data_back=True, **extra)
 
     def _put_images(self, ctx: Any) -> None:
         for key, ref in _read(self.snap)["image_refs"].items():
@@ -820,7 +827,7 @@ class _Update:
         until a restore finishes. A mark that cannot be written is logged and the restore goes on.
         """
         try:
-            _set_outcome(self.snap, "rolling_back", rolling_back_job=self.ctx.job_id)
+            _set_outcome(self.snap, "rolling_back", rolling_back_job=self.ctx.job_id, data_back=False)
         except (OSError, ValueError) as exc:
             ctx.log(f"could not mark the snapshot of {self.id} as rolling back ({type(exc).__name__})")
 
@@ -1156,9 +1163,9 @@ def _settled_since(conn: Any, app_id: str, job_id: int) -> bool:
 
 
 def _still_open(rt: Any, app_id: str, data: dict[str, Any], outcome: str, active_rev: int | None) -> bool:
-    """Return True while an ``interrupted`` or ``rolling_back`` snapshot is still the app's restore point.
+    """Return True while an ``UNFINISHED`` snapshot still waits for its rollback.
 
-    This is the one rule for both. It holds while all of these hold, and never again once one fails:
+    This is the one rule for all of them. It holds while all of these hold, and never again once one fails:
 
     * the app's active deployment is still the one the update started from (``source_rev``), or, for a rollback by
       hand, the one it started on (``active_rev``, the updated version's when the update had ended well): a later
@@ -1167,19 +1174,26 @@ def _still_open(rt: Any, app_id: str, data: dict[str, Any], outcome: str, active
     * no redeploy or rollback of the app succeeded since the update died, or since its rollback started
       (``rolling_back_job``). A backup restore does not count: it puts back the config only;
     * for ``interrupted`` only: the stack on disk is not back on its recorded render. A redeploy that reused the
-      active deployment, or a death before the new stack was written, leaves it there. ``rolling_back`` skips this
-      check: the update's own rollback puts the stack back first, and the config and containers after it.
+      active deployment, or a death before the new stack was written, leaves it there. The others skip this
+      check: a rollback puts the stack back first, and the config and containers after it;
+    * for ``rollback_failed`` only: the old data is not back (``data_back``) under the old version's deployment.
+      When it is, only the start of the old version failed, so a redeploy starts the right version on the right
+      data, and one more rollback would replace what the app stored since.
+
+    A successful start is no proof: it can run the new version's containers.
 
     ``source_snapshot``, ``prune_snapshots`` and ``interrupted_restore_point`` all go through ``_restore_source``,
     so the rollback, the cleanup and the Needs attention item never disagree.
     """
     if active_rev is None or data.get("active_rev", data.get("source_rev")) != active_rev:
         return False
-    since = data.get("rolling_back_job") if outcome == "rolling_back" else None
+    if outcome == "rollback_failed" and data.get("data_back") is True and active_rev == data.get("source_rev"):
+        return False
+    since = data.get("rolling_back_job") if outcome != "interrupted" else None
     since = since if isinstance(since, int) else data.get("job_id")
     if not isinstance(since, int) or _settled_since(rt.db.connection(), app_id, since):
         return False
-    if outcome == "rolling_back":
+    if outcome != "interrupted":
         return True
     render, text = data.get("render_hash"), _stack_compose(rt, app_id)
     return not (render and text is not None and render in text)
@@ -1189,6 +1203,8 @@ def _restore_source(rt: Any, app_id: str) -> tuple[Path, dict[str, Any]] | None:
     """Return the newest snapshot a rollback may restore and its record (``outcome`` as ``_outcome`` reads it).
 
     ``open`` in the record is ``_still_open``: program and data of the app may not fit until it is rolled back.
+    A failed rollback is closed too by a later update that was rolled back well: the old version was healthy on the
+    data after it (an older release did not refuse that update).
 
     ``applied`` and ``rollback_failed`` always qualify, as before; ``interrupted`` and ``rolling_back`` only while
     ``_still_open``. A closed one is skipped, so the walk falls through to the older source exactly as it would
@@ -1198,13 +1214,16 @@ def _restore_source(rt: Any, app_id: str) -> tuple[Path, dict[str, Any]] | None:
     active = conn.execute("SELECT rev FROM deployments WHERE app_id = ? AND status = 'active'",
                           (app_id,)).fetchone()  # fmt: skip
     active_rev = active["rev"] if active is not None else None
+    healthy = False  # a newer update went back to the active deployment and that was healthy
     for d in _snapshot_dirs(rt, app_id):
         try:
             data = _read(d)
             outcome = _outcome(conn, data)
         except (OSError, ValueError, TypeError, AttributeError):
             continue
-        is_open = outcome in OPEN and _still_open(rt, app_id, data, outcome, active_rev)
+        healthy = healthy or (outcome == "rolled_back" and data.get("source_rev") == active_rev)
+        is_open = (outcome in UNFINISHED and not (healthy and outcome == "rollback_failed")
+                   and _still_open(rt, app_id, data, outcome, active_rev))  # fmt: skip
         if outcome in SOURCES or is_open:
             return d, {**data, "outcome": outcome, "open": is_open}
     return None
@@ -1219,8 +1238,7 @@ def source_snapshot(rt: Any, app_id: str) -> Path | None:
 def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
     """Return the record of an interrupted update the operator has not restored yet, or ``None``.
 
-    That is the rollback source itself (``_restore_source``) when it is an open ``interrupted`` or ``rolling_back``
-    snapshot, so the item names exactly what ``--rollback`` would restore. Nothing is reported while an update or a
+    That is the rollback source itself (``_restore_source``) when it is an open ``UNFINISHED`` snapshot, so the item names exactly what ``--rollback`` would restore. Nothing is reported while an update or a
     rollback of the app is queued or running (its own outcome decides).
     """
     busy = rt.db.connection().execute(
@@ -1233,7 +1251,7 @@ def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
 
 
 def interrupted_refusal(rt: Any, app_id: str) -> str | None:
-    """Return why ``app_id`` may not be redeployed or updated now: an interrupted update is not rolled back yet.
+    """Return why ``app_id`` may not be redeployed or updated now: an update or a rollback of it did not finish.
 
     Asked by the jobs themselves under the app's lock, so unlike ``interrupted_restore_point`` it looks past
     queued and running jobs: the one that asks would hide the answer.
@@ -1241,7 +1259,7 @@ def interrupted_refusal(rt: Any, app_id: str) -> str | None:
     found = _restore_source(rt, app_id)
     if found is None or not found[1]["open"]:
         return None
-    what = "rollback of {} did not finish" if update_completed(found[1]) else "update of {} was interrupted"
+    what = "rollback of {} did not finish" if rollback_unfinished(found[1]) else "update of {} was interrupted"
     return f"The last {what.format(app_id)}. {ROLL_BACK_FIRST}"
 
 
@@ -1281,9 +1299,10 @@ def _cut_folders(live: Path, data: dict[str, Any]) -> list[Path]:
     return [where / n for n in names if _REPLACED.fullmatch(n) and (where / n).is_dir()]
 
 
-def update_completed(data: dict[str, Any]) -> bool:
-    """Return True when the update of this restore point had ended well and only its rollback by hand did not."""
-    return data.get("active_rev", data.get("source_rev")) != data.get("source_rev")
+def rollback_unfinished(data: dict[str, Any]) -> bool:
+    """Return True when a rollback is what did not finish: it failed, or the update itself had ended well."""
+    return (data.get("outcome") == "rollback_failed"
+            or data.get("active_rev", data.get("source_rev")) != data.get("source_rev"))  # fmt: skip
 
 
 def _refs(images: dict[str, Any]) -> dict[str, str]:
@@ -1452,6 +1471,9 @@ class _Rollback(_Update):
             with contextlib.suppress(Exception):  # Docker may be what failed
                 restore.log_tail(rt, self.id, ctx)
             self._emit("update_failed", error="rollback", reason="manual")
+            if touched:
+                with contextlib.suppress(OSError):  # it then stays ``rolling_back``, which means the same here
+                    _set_outcome(self.snap, "rollback_failed")
             self._done("update.rollback_failed", **self._kept_detail())
             where = f". What the app stored before is kept at {self.kept}; StackHull does not delete it" \
                 if self.kept else ""  # fmt: skip
@@ -1521,7 +1543,7 @@ def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:
     if refused:
         raise RollbackRefused(refused)
     warnings += net
-    if snap["open"] and update_completed(snap):
+    if snap["open"] and rollback_unfinished(snap):
         warnings.append("an earlier rollback did not finish; the containers may run either version")
     elif snap["open"]:  # the recorded digests are the old ones; the containers may not be
         warnings.append(f"update job {snap['job_id']} was interrupted before it finished; the containers may run "

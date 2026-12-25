@@ -162,7 +162,7 @@ def test_a_failed_rollback_keeps_the_snapshot_a_source(upd):
     upd.rt.docker.fail_next("compose_up", ComposeResult(False, 1, ("boom",), 0.0))
     rec = run_rollback(upd)
     assert rec.status == "failed" and "hull update web --rollback" in rec.error
-    assert upd.read_snap(upd.snaps()[0])["outcome"] == "rolling_back" and interrupted_items(upd)
+    assert upd.read_snap(upd.snaps()[0])["outcome"] == "rollback_failed" and interrupted_items(upd)
     assert [e for e, _ in upd.events if e == "update_failed"]
     assert UNFINISHED in upd.run().error  # an update would take the old data for the present data
     assert run_rollback(upd).status == "succeeded"  # fixed: run it again
@@ -464,7 +464,7 @@ def test_a_new_update_in_flight_hides_the_item_until_it_finishes(upd):
 
 
 @pytest.mark.parametrize(("newer", "shown"), [("pending", True), ("rolled_back", True), ("applied", False),
-                                              ("restored", False), ("rollback_failed", False)])
+                                              ("restored", False), ("rollback_failed", True)])
 def test_what_a_newer_snapshot_does_to_the_interrupted_item(upd, newer, shown):
     fake_snap(upd, 5, "interrupted")
     fake_snap(upd, 6, newer)
@@ -733,10 +733,70 @@ def test_docker_gone_during_the_rollback_too_leaves_a_restore_point(upd, monkeyp
     assert [d["error"] for e, d in upd.events if e == "update_failed"] == ["rollback"]
     assert (upd.cfg / "settings.json").read_text(encoding="utf-8") == '{"v": 2}'  # nothing swapped under a live app
     back()
+    (item,) = interrupted_items(upd)
+    assert item["title"] == "Rollback of web did not finish" and "hull update web --rollback" in item["detail"]
+    for kind, params in (("app.redeploy", {"attach_cert": True}), (apply.KIND, {"manual": True})):
+        rec = refused(upd, lambda kind=kind, params=params: upd.rt.runner.run_inline(
+            kind, {"app": "web", "actor": "operator", **params}, app_id="web", actor="operator"))
+        assert rec.status == "failed" and UNFINISHED in rec.error
+    with upd.rt.db.transaction() as conn:
+        conn.execute("UPDATE updates SET quarantined_until = NULL")
+    refused(upd, lambda: upd.run(manual=False, actor="scheduler"))
     assert roll(upd, dry_run=True)["snapshot_job"] == int(snap.name)
     assert run_rollback(upd).status == "succeeded"
     assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == before
     assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(OLD)
+    assert interrupted_items(upd) == [] and queued_redeploys(upd) == [{"app": "web", "attach_cert": True}]
+
+
+def failed_rollback_record(upd, **extra):
+    """An automatic rollback that failed, as job 5's snapshot; without ``extra`` as release 2.4.2 wrote it."""
+    snap = fake_snap(upd, 5, "rollback_failed")
+    apply._set_outcome(snap, "rollback_failed", rolling_back_job=5, **extra)
+    return snap
+
+
+@pytest.mark.parametrize("since", ["redeploy", "rollback", "deployment", "later update rolled back"])
+def test_a_failed_rollback_the_app_has_moved_on_from_blocks_nothing(upd, since):
+    """An app that was brought back in order since, by an older release too, is not held back by the old record."""
+    snap = failed_rollback_record(upd)
+    assert interrupted_items(upd) and UNFINISHED in redeploy(upd).error
+    if since == "deployment":
+        dep = records.insert_deployment(upd.rt.db, "web", image_refs=ref(OTHER), render_hash="r")
+        records.activate(upd.rt.db, dep)
+    elif since == "later update rolled back":  # the old version was healthy on the data after it
+        fake_snap(upd, 6, "rolled_back")
+    else:
+        settled(upd, {"redeploy": "app.redeploy", "rollback": apply.ROLLBACK}[since], 6)
+    assert interrupted_items(upd) == [] and apply.interrupted_refusal(upd.rt, "web") is None
+    assert apply.source_snapshot(upd.rt, "web") == snap  # still offered, as before
+
+
+@pytest.mark.parametrize("since", [("app.start", "succeeded"), ("app.redeploy", "failed")])
+def test_a_failed_rollback_stays_open_until_something_put_the_app_in_order(upd, since):
+    failed_rollback_record(upd)
+    settled(upd, since[0], 6, since[1])  # a start can run the new version's containers: it proves nothing
+    assert interrupted_items(upd) and apply.interrupted_refusal(upd.rt, "web") == UNFINISHED
+
+
+def test_a_rollback_that_put_the_data_back_does_not_block_a_redeploy(upd):
+    """Only the start of the old version failed: version and data fit, and another rollback would lose newer data."""
+    before = tree_hash(upd.cfg)
+    orig = upd.rt.docker.compose_up
+
+    def up(*a, **k):
+        if k.get("pull_never"):
+            return ComposeResult(False, 1, ("boom",), 0.0)
+        orig(*a, **k)
+        (upd.cfg / "settings.json").write_text('{"v": 2}', encoding="utf-8")
+        return ComposeResult(False, 1, ("boom",), 0.0)
+
+    upd.rt.docker.compose_up = up
+    assert "the rollback of web failed" in upd.run().error
+    upd.rt.docker.compose_up = orig
+    assert upd.read_snap(upd.snaps()[0])["outcome"] == "rollback_failed" and tree_hash(upd.cfg) == before
+    assert interrupted_items(upd) == [] and apply.interrupted_refusal(upd.rt, "web") is None
+    assert redeploy(upd).status == "succeeded"
 
 
 def test_nothing_is_put_back_while_the_app_cannot_be_stopped(upd):

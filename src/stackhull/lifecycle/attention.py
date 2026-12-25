@@ -412,7 +412,7 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
     out = []
     for app_id, snap in _interrupted_updates(ctx).items():
         job = snap.get("job_id")
-        done = apply.update_completed(snap)  # the update itself had ended well; a rollback by hand did not
+        done = apply.rollback_unfinished(snap)  # a rollback is what did not finish, not the update
         how = "was being rolled back when the manager stopped" if snap.get("outcome") == "rolling_back" and not done \
             else "stopped before it finished"  # fmt: skip
         try:
