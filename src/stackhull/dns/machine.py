@@ -199,16 +199,16 @@ def after_restore(path: Path, replaced: Path) -> str | None:
 
     ``replaced`` is the directory with the state it replaced. When that was the same install (the two databases
     share their schema history, see ``_same_install``), this machine keeps what it had: its mark, or its hold.
-    A set of any other install keeps the mark it carries, which decides at the next run; a set without one, from
-    an install that did manage a zone, is held here.
+    Otherwise the set keeps the mark it carries, which decides at the next run; a set without one, from an install
+    that did manage a zone, is held here. That includes the same install with neither mark nor hold: a VM cloned
+    before the mark existed shares the history too, and the set can bring back the mode ``auto``.
     """
     history, mark, hold = _replaced(replaced)
     db = Database(path)
     try:
         mine = dict(tuple(r) for r in db.connection().execute("SELECT version, applied_at FROM schema_version"))
-        if _same_install(history, mine, replaced):
-            if mark or hold:
-                store.set_states(db, {MARK: mark, HOLD: hold})
+        if (mark or hold) and _same_install(history, mine, replaced):
+            store.set_states(db, {MARK: mark, HOLD: hold})
         elif not store.get_state(db, MARK) and store.has_state(db, "last_run"):
             store.set_state(db, HOLD, "restored")
         why = held(SimpleNamespace(db=db, host=SystemHostProbe()))

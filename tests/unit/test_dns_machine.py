@@ -286,8 +286,8 @@ def restored(world, tmp_path, monkeypatch):  # noqa: F811
     """Restore a set with DNS state ``in_set`` over a live install with ``live``; return the state after it."""
     monkeypatch.setattr(machine, "SystemHostProbe", Box)
 
-    def do(in_set, live, *, same_install, cut=None, old=False):
-        _edit(world.rt.db.path, {**RAN, **in_set}, "2026-01-01T00:00:00Z", old)
+    def do(in_set, live, *, same_install, cut=None, old=False, ran=True):
+        _edit(world.rt.db.path, {**(RAN if ran else {}), **in_set}, "2026-01-01T00:00:00Z", old)
         h = Manager(tmp_path, world)
         _edit(h.db, live, "2026-01-01T00:00:00Z" if same_install else "2026-02-02T00:00:00Z")
         if cut:
@@ -346,9 +346,22 @@ def test_which_histories_are_of_one_install(tmp_path, was, mine, name, same):
     assert machine._same_install(was, mine, tmp_path / name) is same
 
 
-def test_a_restore_on_the_same_machine_before_any_mark_is_not_held(restored):
+def test_a_restore_on_a_copy_that_never_had_a_mark_is_held(restored):
+    """A VM cloned before the mark existed has the same history; only the zone's machine may go on by itself."""
     got = restored({}, {}, same_install=True)
-    assert got.code == 0 and got.why is None and got.hold is None
+    assert got.code == 0 and got.mark is None and got.why == machine.WHY["restored"]
+    assert "DNS is on hold" in got.text and "hull dns release" in got.text
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_a_set_that_never_managed_a_zone_is_not_held(restored, same):
+    got = restored({}, {}, same_install=same, ran=False)
+    assert got.code == 0 and got.why is None and got.hold is None and "on hold" not in got.text
+
+
+def test_the_mark_a_set_of_the_same_install_carries_decides_when_the_live_state_has_none(restored):
+    got = restored({machine.MARK: HERE}, {}, same_install=True)
+    assert got.code == 0 and got.mark == HERE and got.why is None and "on hold" not in got.text
 
 
 def test_a_restore_on_a_held_copy_stays_held(restored):
