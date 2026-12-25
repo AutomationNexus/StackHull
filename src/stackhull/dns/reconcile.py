@@ -24,7 +24,7 @@ from stackhull.core.jobs import JobConflict, JobContext, JobEvent, register_kind
 from stackhull.dns import desired as D
 from stackhull.dns import extras as X
 from stackhull.dns import facts as F
-from stackhull.dns import guard, lan, mail, store
+from stackhull.dns import guard, lan, machine, mail, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError, LiveRecord
 from stackhull.dns.model import Record, comment_for, fqdn, normalize_content
 from stackhull.core import naming
@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 
 KIND = "dns.reconcile"
 EVERY_S = 6 * 3600
+OLD_ASKED = 3  # at most so many old addresses are tested in one run
 OFFSET_S = 1800  # the first run starts half an hour after the forward check's (same interval)
 TRIGGERS = ("app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set_app", "edge.recover_move",
             "net.forward_check", "cert.issue")  # fmt: skip
@@ -219,13 +220,14 @@ def awaits_record(rt: Any, names: Iterable[str]) -> bool:
     """Whether a DNS run still has to settle the address record of one of ``names``.
 
     Only in ``auto`` mode, for a name StackHull publishes itself, and only from its own list: asking a DNS server
-    now would make it remember "no such name". Without a list (no run yet) the answer is no.
+    now would make it remember "no such name". Without a list (no run yet) the answer is no, and so it is while the
+    zone is on hold (``machine``): the run writes nothing then, so the certificate is tried and its failure told.
     """
     zone = fqdn(rt.settings.edge.domain or "")
     if rt.settings.dns.mode != "auto" or not zone or not rt.secrets.exists(TOKEN_SECRET):
         return False
     known = _addressed(rt, zone)
-    if known is None:
+    if known is None or machine.held(rt):
         return False
     ours = {fqdn(n) for n, _source, _kind in D._names(rt, zone, [])}
     return any(n in ours and _name_hash(n) not in known and _name_hash(f"*.{n.partition('.')[2]}") not in known
@@ -328,6 +330,18 @@ class Survey:
     live: list[LiveRecord]
     plan: Plan
     dkim: mail.DkimRead | None = None
+    hold: str | None = None  # why the zone may belong to another machine (``machine.held``)
+
+
+def _dead(rt: Any, want: D.DesiredSet, live: list[LiveRecord], prober: Any) -> set[str]:
+    """Return the addresses of our A records that are not the public IPv4 and where this server does not answer."""
+    old = {lv.record.content for lv in live if lv.record.type == "A" and lv.record.owner != "foreign"
+           and (new := want.unproven.get(lv.record.name)) is not None and new.content != lv.record.content}  # fmt: skip
+    try:
+        return {a for a in sorted(old)[:OLD_ASKED] if F.answers(rt, a, D.all_ports(rt), prober) is False}
+    except Exception as exc:  # only the text of a review item depends on it
+        log.info("dns: the old address could not be tested (%s)", type(exc).__name__)
+        return set()
 
 
 def _survey(rt: Any, client: CloudflareClient, zone: str, fetch: Callable[[str], str] | None, prober: Any,
@@ -340,29 +354,41 @@ def _survey(rt: Any, client: CloudflareClient, zone: str, fetch: Callable[[str],
     _prepare_next_key(rt, dnssec)
     dkim = D.read_dkim(rt, fresh=fresh, max_age_s=EVERY_S)
     want = D.desired_records(rt, facts, dkim, dnssec)
-    plan = guard.apply(build_plan(want, live, facts=facts, zone=zone), settings=rt.settings.dns, facts=facts)
-    return Survey(zone, zid, facts, want, live, plan, dkim)
+    hold = machine.held(rt)
+    dead = _dead(rt, want, live, prober) if fresh else set()  # a preview does not wait for it
+    plan = guard.apply(build_plan(want, live, facts=facts, zone=zone, dead=dead), settings=rt.settings.dns, facts=facts,
+                       hold=machine.ITEM_WHY if hold else None)  # fmt: skip
+    return Survey(zone, zid, facts, want, live, plan, dkim, hold)
 
 
 def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int) -> dict[str, Any]:
     """Return what the doctor reads of this run: counts and masked labels, never an address.
 
-    ``unreachable``: a name with no AAAA this run and no proven A (neither family). ``held``: auto items a
-    rail moved to review (stale facts, family wipe, the write cap), by type; the mode's own hold is not drift.
+    ``old_a``: names without a proven IPv4 whose A record carries another address than the public one; ``kept_a``: the
+    others that have an A record. ``unreachable``: a name with no AAAA this run and no proven A (neither family). ``held``: auto items a
+    rail moved to review (stale facts, family wipe, the write cap), by type; the mode's own hold and the machine hold are not drift.
     ``foreign_mx``: live MX records at the apex that do not point at ``mail.<zone>`` (foreign or manual).
     """
     zone, mode = s.zone, rt.settings.dns.mode
     v6_at = {r.name for r in s.want.records if r.type == "AAAA"}
     held: dict[str, int] = {}
     for i in s.plan.items:
-        if i.cls == REVIEW and "; held: " in i.reason and not i.reason.endswith(f"held: {mode} mode"):
+        if i.cls == REVIEW and "; held: " in i.reason and not i.reason.endswith((f"held: {mode} mode",
+                                                                                            machine.ITEM_WHY)):  # fmt: skip
             held[i.record.type] = held.get(i.record.type, 0) + 1
+    has_a: dict[str, set[str]] = {}
+    for lv in s.live:
+        if lv.record.type == "A" and lv.record.owner != "foreign" and lv.record.name in s.want.unknown_a | s.want.v6_only:
+            has_a.setdefault(lv.record.name, set()).add(lv.record.content)
+    old_a = {n for n, got in has_a.items() if (new := s.want.unproven.get(n)) is not None and new.content not in got}
     mx = f"mail.{zone}"
     foreign_mx = sum(lv.record.type == "MX" and lv.record.name == zone
                      and normalize_content("MX", lv.record.content).rstrip(".").lower() != mx for lv in s.live)  # fmt: skip
     return {
         "unknown_a": sorted(mask(n, zone) for n in s.want.unknown_a),
         "v6_only": sorted(mask(n, zone) for n in s.want.v6_only),
+        "old_a": sorted(mask(n, zone) for n in old_a),
+        "kept_a": sorted(mask(n, zone) for n in has_a.keys() - old_a),
         "unreachable": sorted(mask(n, zone) for n in (s.want.unknown_a | s.want.v6_only) if n not in v6_at),
         "held": held, "failed": failed, "forbidden": forbidden, "foreign_mx": foreign_mx,
         "dkim": None if s.dkim is None else {"status": s.dkim.status, "reason": s.dkim.reason},
@@ -393,9 +419,9 @@ def _live_dict(lv: LiveRecord | None) -> dict[str, Any] | None:
     return {"id": lv.id, "comment": lv.comment, **record_dict(lv.record)}
 
 
-def _backup(rt: Any, live: list[LiveRecord], reason: str = "pre-apply") -> int:
+def _backup(rt: Any, live: list[LiveRecord], zone: str | None = None, reason: str = "pre-apply") -> int:
     payload = json.dumps([_live_dict(lv) for lv in live], sort_keys=True)
-    return store.add_backup(rt.db, reason=reason, record_count=len(live), payload=payload)
+    return store.add_backup(rt.db, reason=reason, record_count=len(live), payload=payload, zone=zone)
 
 
 def _pending_json(item: PlanItem) -> str:
@@ -432,7 +458,8 @@ def queue_item(rt: Any, item: PlanItem) -> bool:
 def sync_queue(rt: Any, plan: Plan) -> tuple[int, int]:
     """Queue the plan's review items and drop queued ones the plan no longer has; return ``(queued, dropped)``.
 
-    A queued item whose id is still planned with the same record and live snapshot keeps its queue row. A
+    A queued item whose id is still planned with the same record and live snapshot keeps its queue row (its reason
+    follows the plan). A
     rejected id is never queued again; a changed record has a new id, so it comes back.
     """
     no = set(rejected(rt))
@@ -445,6 +472,8 @@ def sync_queue(rt: Any, plan: Plan) -> tuple[int, int]:
             dropped += store.drop_pending(rt.db, p.id)
         else:
             have.add((p.action, p.record_json))
+            if p.reason != w[2].reason:
+                store.set_pending_reason(rt.db, p.id, w[2].reason)
     queued = 0
     for action, body, item in want.values():
         if (action, body) not in have:
@@ -549,7 +578,10 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
     except _Skip as skip:
         return RunResult("skipped", skip.reason)
     try:
+        machine.note(rt)
         s = _survey(rt, client, zone, fetch, prober, count, fresh=True)
+        if s.hold:
+            log_line(f"dns reconcile: on hold, {s.hold}. {machine.WAY_OUT}")
         plan, zid, live = s.plan, s.zid, s.live
         res = RunResult("ok", counts=plan.counts(), plan=plan, survey=s)
         store.set_state(rt.db, LAST_PLAN, json.dumps(res.counts, sort_keys=True))
@@ -557,7 +589,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
         _LAST.update(at=now_iso(), items=[i.as_dict() for i in plan.items], kept=[i.as_dict() for i in plan.in_sync])
         auto = sorted((i for i in plan.items if i.cls == AUTO), key=lambda i: i.action != "create")
         if auto:
-            res.backup_id = _backup(rt, live)  # before the first write
+            res.backup_id = _backup(rt, live, zone)  # before the first write
     except _Skip as skip:
         return _finish(rt, RunResult("failed", skip.reason), actor, RECONCILED, log_line)
     except Exception as exc:  # nothing was written; the next run tries again
@@ -600,7 +632,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
     if res.failed:
         res.status = "failed" if not res.applied else "partial"
     if plan.kept:
-        log_line(f"dns reconcile: {plan.kept} A record(s) kept (the IPv4 proof is unknown)")
+        log_line(f"dns reconcile: {plan.kept} A record(s) kept (the IPv4 forward is not proven)")
     return _finish(rt, res, actor, RECONCILED, log_line)
 
 
@@ -624,6 +656,22 @@ def apply_pending(
         _LOCK.release()
     _tell_certs(rt, res)
     return res
+
+
+def release_hold(rt: Any, *, actor: str = "operator") -> bool | None:
+    """Release the machine hold and queue the run that writes; ``False``: nothing held, ``None``: a run is busy."""
+    if not _LOCK.acquire(timeout=LOCK_WAIT_S):
+        return None
+    try:
+        done = machine.release(rt, actor=actor)
+    finally:
+        _LOCK.release()
+    if done and rt.settings.dns.mode != "off":
+        try:
+            rt.runner.submit(KIND, {}, actor=actor)
+        except JobConflict:
+            pass  # a queued run reads the released state; one that just ended is followed by the schedule
+    return done
 
 
 def restamp_pending(
@@ -733,7 +781,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
     ready.sort(key=lambda pr: pr[0].action != "delete")  # a delete frees the name a create needs (CNAME)
     if ready:
         try:
-            res.backup_id = _backup(rt, live)
+            res.backup_id = _backup(rt, live, zone)
         except Exception as exc:  # no backup, no write
             return _finish(rt, RunResult("failed", f"backup: {_why(exc)}"), actor, PENDING_APPLIED, log_line)
     for p, rec, restamp in ready:
@@ -1015,6 +1063,11 @@ def start_triggers(rt: Any) -> None:
     that switches the LAN rewrites off submits the clean-up run.
     """
     rt.runner.add_listener(_after(rt))
+    try:  # before the first run, so a copy or a set made until then already names this machine
+        if rt.settings.dns.mode != "off":
+            machine.note(rt)
+    except Exception:
+        log.debug("dns machine mark not recorded", exc_info=True)
     if (add := getattr(getattr(rt, "store", None), "add_listener", None)) is not None:
         add(_on_settings(rt))
     try:  # an install from an older version has no served mode: its last configure wrote the current setting,

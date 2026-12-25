@@ -10,7 +10,7 @@ from _auth_helpers import PASSWORD, Browser, freeze, setup_admin
 from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, setup, tag, wire
 from _forward_helpers import A6, widen
 
-from stackhull.dns import reconcile, store
+from stackhull.dns import machine, reconcile, store
 from stackhull.dns.cloudflare import TOKEN_SECRET
 
 P = "/api/dns"
@@ -19,7 +19,7 @@ ROUTES = [
     ("POST", "/pending/restamp"),
     ("POST", "/pending/reject"), ("GET", "/manual"), ("POST", "/manual"), ("PUT", "/manual/1"),
     ("DELETE", "/manual/1"), ("POST", "/import"), ("POST", "/import/accept"), ("GET", "/backups"),
-    ("POST", "/backups/1/restore"), ("POST", "/run"), ("GET", "/token/verify"),
+    ("GET", "/backups/1/plan"), ("POST", "/backups/1/restore"), ("POST", "/run"), ("POST", "/release"), ("GET", "/token/verify"),
 ]  # fmt: skip
 
 
@@ -48,6 +48,24 @@ def aged(api, monkeypatch):
     assert b.login().status_code == 200
     clock.advance(seconds=400)  # past the re-auth window
     return b
+
+
+def test_the_hold_is_in_the_status_and_one_call_releases_it(api, monkeypatch):
+    c = api.client()
+    assert c.get(f"{P}/status").json()["hold"] is None
+    assert c.post(f"{P}/release").json() == {"released": False}
+    store.set_state(api.rt.db, machine.HOLD, "restored")
+    assert "restored from a set" in c.get(f"{P}/status").json()["hold"]
+    assert c.post(f"{P}/release").json() == {"released": True}
+    assert c.get(f"{P}/status").json()["hold"] is None
+
+
+def test_the_release_needs_a_recent_password(api, monkeypatch):
+    b = aged(api, monkeypatch)
+    store.set_state(api.rt.db, machine.HOLD, "restored")
+    r = b.post(f"{P}/release")
+    assert r.status_code == 403 and r.json()["code"] == "reauth_required"
+    assert machine.held(api.rt)
 
 
 def test_every_route_needs_an_admin_session(api):
@@ -210,6 +228,27 @@ def test_backups_list_and_restore_needs_reauth_and_respects_the_cap(api, zone, m
     r = c.post(f"{P}/backups/{bid}/restore", json={"force": True})
     assert r.status_code == 200 and (r.json()["status"], r.json()["applied"]) == ("ok", 2)
     assert r.json()["backup_id"] is not None
+
+
+def test_the_restore_plan_counts_and_names_the_deletes_and_writes_nothing(api, zone):
+    zone.add("c1", "A", PANEL, V4, tag("panel"))
+    zone.add("c2", "AAAA", PANEL, A6, tag("panel"))
+    bid = reconcile._backup(api.rt, client(zone).list_records("z1"), Z)
+    zone.records.pop("c1")
+    zone.records["c2"]["content"] = "2001:db8::99"
+    zone.add("c3", "A", f"new.{Z}", V4, tag("app:new"))
+    c = api.client()
+    want = {"create": 1, "change": 1, "delete": 1, "deletes": [f"A new.{Z}"], "skipped": [], "over_cap": False}
+    assert c.get(f"{P}/backups/{bid}/plan").json() == want
+    api.rt.store.update("dns", {"write_cap": 1}, actor="operator")
+    assert c.get(f"{P}/backups/{bid}/plan").json() == {**want, "over_cap": True}
+    assert zone.writes() == [] and len(store.list_backups(api.rt.db)) == 1
+    assert c.get(f"{P}/backups/999/plan").status_code == 404
+    other = reconcile._backup(api.rt, [], "example.org")
+    for r in (c.get(f"{P}/backups/{other}/plan"), c.post(f"{P}/backups/{other}/restore", json={"force": True})):
+        assert r.status_code == 409 and "another zone" in r.json()["message"]
+        assert r.json()["detail"]["status"] == "skipped"  # not "refused", which offers force
+    assert zone.writes() == []
 
 
 def test_run_enqueues_a_reconcile_and_refuses_when_off(api):

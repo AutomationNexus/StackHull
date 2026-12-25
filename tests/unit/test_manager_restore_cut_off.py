@@ -12,12 +12,15 @@ from types import SimpleNamespace
 import pytest
 from test_backups import world  # noqa: F401
 from test_backups_manager_restore import Host, h  # noqa: F401
+from test_dns_machine import HERE, RAN, THERE, Box, _edit
 from test_restore_cut_off import Cut, Killed
 
 from stackhull import cli
 from stackhull.backups import cut_off, cut_off_manager, keys, restore
 from stackhull.core import naming
+from stackhull.core.db import Database
 from stackhull.core.runtime import BootstrapConfig, BootstrapError, open_runtime
+from stackhull.dns import machine, store
 
 LIVE_ONLY = ("secrets/live-only", "stacks/live/compose.yml", "traefik/live.yml", "certs/live.pem")
 
@@ -336,3 +339,80 @@ def test_a_write_error_of_the_disk_puts_the_previous_state_back(runs, monkeypatc
     monkeypatch.setattr(cut_off, "_syncfs", flush)
     assert runs.restore() == 1 and "the previous manager state was put back" in " ".join(runs.out)
     assert runs.is_old() and runs.calls == ["stop", "start"] and cut_off_manager.refusal(runs.state) is None
+
+
+# -- the hold on DNS changes -----------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def dns_runs(world, tmp_path, monkeypatch):  # noqa: F811
+    """Return runs over a machine that manages the zone, with a set that has the DNS state ``in_set``."""
+    monkeypatch.setattr(cut_off, "_syncfs", lambda folder: 0)
+    monkeypatch.setattr(machine, "SystemHostProbe", Box)
+
+    def make(in_set, *, same_install=False):
+        _edit(world.rt.db.path, {**RAN, **in_set}, "2026-01-01T00:00:00Z")
+        h = Host(tmp_path, world)  # noqa: F811
+        _edit(h.db, {machine.MARK: HERE}, "2026-01-01T00:00:00Z" if same_install else "2026-02-02T00:00:00Z")
+        return Runs(h, tmp_path)
+
+    return make
+
+
+def dns_state(runs):
+    """Return the mark and why DNS is held, as the next start sees them."""
+    db = Database(runs.state / naming.DB_FILE)
+    try:
+        return store.get_state(db, machine.MARK), machine.held(SimpleNamespace(db=db, host=Box()))
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(("in_set", "same", "mark", "why"), [
+    ({machine.MARK: THERE}, False, THERE, "other"), ({}, False, None, "restored"),
+    ({machine.MARK: THERE}, True, HERE, None)], ids=["another-machine", "no-mark", "same-install"])  # fmt: skip
+def test_a_cut_off_restore_judges_dns_when_it_goes_on_and_not_when_it_goes_back(
+        dns_runs, monkeypatch, in_set, same, mark, why):  # fmt: skip
+    runs = dns_runs(in_set, same_install=same)
+    after, n, stopped = (mark, why and machine.WHY[why]), 0, 0
+    while True:
+        n += 1
+        assert n < 200
+        runs.fresh()
+        if not runs.killed(monkeypatch, n, runs.restore):
+            break
+        said = cut_off_manager.refusal(runs.state)
+        if said is None:  # nothing was moved, or the restore was through
+            assert dns_state(runs) == ((HERE, None) if runs.is_old() else after), n
+            continue
+        stopped += 1
+        half = runs.tmp / f"half{n}"
+        shutil.copytree(runs.state, half)
+        assert runs.finish(go_on=False) == 0 and runs.is_old() and dns_state(runs) == (HERE, None), n
+        assert "DNS" not in " ".join(runs.out), n
+        if "--go-on" in said:
+            shutil.rmtree(runs.state)
+            shutil.copytree(half, runs.state)
+            runs.out.clear()
+            assert runs.finish(go_on=True) == 0 and dns_state(runs) == after, (n, runs.out)
+            assert ("DNS is on hold" in " ".join(runs.out)) == (why is not None), n
+    assert stopped > 5 and dns_state(runs) == after  # the run that was not cut off
+    assert ("DNS is on hold" in " ".join(runs.out)) == (why is not None)
+
+
+@pytest.mark.parametrize("finish", [False, True], ids=["restore", "go-on"])
+def test_dns_is_judged_while_the_record_still_stands(dns_runs, monkeypatch, finish):
+    """A cut right after the record went must not leave a copy that takes the zone over."""
+    runs = dns_runs({})
+    if finish:
+        half(runs, monkeypatch)
+    else:
+        runs.fresh()
+    real, there = machine.after_restore, []
+
+    def judge(*a):
+        there.append((runs.state / cut_off_manager.RECORD).is_file())
+        return real(*a)
+
+    monkeypatch.setattr(machine, "after_restore", judge)
+    assert (runs.finish(go_on=True) if finish else runs.restore()) == 0 and there == [True]

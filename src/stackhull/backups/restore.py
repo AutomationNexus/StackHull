@@ -37,6 +37,8 @@ from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.paths import StatePaths, state_dir
 from stackhull.core.secrets import SecretStore
 from stackhull.core.settings import SettingsStore
+from stackhull.dns import machine as dns_machine
+from stackhull.dns import store as dns_store
 from stackhull.lifecycle import drift, records, vpn_hold
 from stackhull.lifecycle.health import container_name
 from stackhull.lifecycle.redeploy import (
@@ -872,6 +874,29 @@ def _put_manager_back(rec: cut_off_manager.ManagerRecord) -> tuple[bool, str]:
     return True, "the previous manager state was put back"
 
 
+def _judge_dns(paths: StatePaths, replaced: Path) -> str | None:
+    """Settle whether this machine may manage the DNS zone of the restored state; return what to tell the operator.
+
+    A failure does not undo the restore. DNS is held then: the zone may belong to the machine the set comes from.
+    """
+    try:
+        return dns_machine.after_restore(paths.db, replaced)
+    except Exception as exc:
+        log.warning("judging the DNS zone after the restore failed", exc_info=True)
+        why = f"StackHull could not tell whether another install manages the DNS zone ({type(exc).__name__})"
+    try:
+        db = Database(paths.db)
+        try:
+            dns_store.set_state(db, dns_machine.HOLD, "restored")
+        finally:
+            db.close()
+    except Exception:
+        log.warning("holding DNS after the restore failed", exc_info=True)
+        return (f"{why}, and DNS could not be put on hold. If another install manages the zone, set the DNS mode to "
+                "`off` here now (Settings, DNS), or this install may move its records.")  # fmt: skip
+    return f"DNS is on hold: {why}. {dns_machine.WAY_OUT}"
+
+
 def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: Callable[[str], None]) -> int:
     """Move the set's parts in (all of them, or what a cut-off restore left) and start the service on them."""
     state, pre = rec.state, rec.old_path
@@ -888,6 +913,7 @@ def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: 
         rec.place()
         os.chmod(state / naming.DB_FILE, 0o600)
         _regenerate(StatePaths(state), rec.set_id)
+        dns_hold = _judge_dns(StatePaths(state), pre)  # before the record goes: `--go-on` must not skip it
         rec.drop()  # before the start: the service refuses to start beside an open record
     except BaseException as exc:  # the previous state goes back whatever failed, Ctrl-C included
         out(f"the restore failed part-way; {undo()}")
@@ -901,6 +927,8 @@ def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: 
         out(f"/api/health failed after the restore; {undo()}")
         return 1
     out(f"restored the manager from {rec.set_id}; the previous state is in {pre}")
+    if dns_hold:
+        out(dns_hold)
     out("drift report (doctor's apps.drift, recorded as its latest run; apps are not redeployed):")
     for line in _drift(host, StatePaths(state)) or ["no drift"]:
         out(f"  {line}")

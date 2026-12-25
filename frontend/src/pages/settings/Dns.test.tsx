@@ -37,6 +37,7 @@ const base = (extra: Record<string, unknown> = {}) => ({
   'GET /api/dns/pending': res([pending()]),
   'GET /api/dns/manual': res([manual()]),
   'GET /api/dns/backups': res([backup]),
+  'GET /api/dns/backups/9/plan': res({ create: 1, change: 2, delete: 0, deletes: [], skipped: [], over_cap: false }),
   'GET /api/settings/dns': res({ mode: 'review', lan_rewrites: false }),
   ...extra,
 }) as Parameters<typeof stubFetch>[0]
@@ -280,6 +281,7 @@ test('restore: the write-cap refusal offers Restore anyway, which sends force', 
   open()
   await userEvent.click(await screen.findByRole('tab', { name: 'Backups' }))
   await userEvent.click(await screen.findByRole('button', { name: /^Restore 2026-11-19/ }))
+  await screen.findByText(/creates 1, changes 2 and deletes 0/)
   await userEvent.click(screen.getByRole('button', { name: 'Confirm restore' }))
   expect(await screen.findByText(/over the cap of 20/)).toBeInTheDocument()
   expect(JSON.parse(f.mock.calls.find((c) => c[0] === '/api/dns/backups/9/restore')![1]!.body as string)).toEqual({})

@@ -582,6 +582,13 @@ set's directory name is its id: a copied set under another name is refused, with
 it to. After the restore, `hull doctor` shows the apps whose running state differs from the restored
 definitions (`apps.drift`); redeploy them.
 
+**On another machine, DNS is on hold after the restore.** Only one install may manage a DNS zone, so StackHull does
+not move the live records to the new machine by itself. The restore says so when DNS management was in use. Stop the
+old install first, or set its DNS mode to `off`: it does not learn of the release and would go on writing its own
+addresses. Then run `hull dns release`, or choose **Release the hold** under Settings, DNS. Until then every DNS change waits for your review, and the names keep pointing where they point now. A restore
+on the machine the install already runs on needs no release. See
+[One install per zone](operator/dns.md#one-install-per-zone).
+
 If the restore itself is cut off, its parts can be mixed. The service then does not start; its log
 (`journalctl -u stackhull`) names the folder with the previous parts. The apps are not affected. Run one of these as
 root; both work without the service:
@@ -593,7 +600,8 @@ hull backup finish-restore --go-on     # finish the restore with the parts of th
 
 `--go-on` first checks that all parts of the set are still there and that its database and secrets are whole. If they
 are not, it changes nothing and names `--go-back`. The check needs free space for a copy of the database; when there
-is not enough, it says so, and you can free some and run `--go-on` again.
+is not enough, it says so, and you can free some and run `--go-on` again. DNS is judged as after any other restore, so
+it can be on hold then too; `--go-back` leaves it as it was.
 
 A set holds no app packs. On a new host, the restore lists the installed apps that no bundled app,
 custom app or pack on this host defines. Add the pack that provides each with `hull pack add`, then
