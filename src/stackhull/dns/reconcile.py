@@ -43,6 +43,8 @@ _PLAN_FALLBACK_ACTIONS = (PENDING_APPLIED, "dns.restored")  # an apply or restor
 ZONE_ID, ZONE_KEY, LAST_PLAN, LAST_RUN = "zone_id", "zone_key", "last_plan", "last_run"
 ZONE_NAME, PREVIOUS_ZONE = "zone_name", "previous_zone"  # the cached zone's name; the zone left by a domain change
 HEALTH, HOST_V6 = "health", "host_v6"  # what the doctor reads (counts and masked labels; the v6 apart)
+ADDRESSED = "addressed"  # hashes of the names with nothing left to write (``awaits_record``), and their zone's key
+ADDRESS_TYPES = ("A", "AAAA", "CNAME")
 REJECTED, REJECTED_KEEP = "rejected", 200  # plan item ids the operator rejected; the id encodes the content
 LOCK_WAIT_S = 30  # an approval waits this long for a running reconcile, then reports busy
 _LOCK = threading.Lock()  # one run (or one approval) at a time: two never interleave their writes
@@ -66,6 +68,7 @@ class RunResult:
     plan: Plan | None = None
     survey: Survey | None = None  # the zone run's survey, for the LAN rewrites
     lan: Any = None  # the ``lan.LanResult`` of the run's LAN step
+    fresh: set[str] = field(default_factory=set)  # names whose address record this run settled (``_note_addressed``)
     rows: list[dict[str, str]] = field(default_factory=list)  # a queue apply: per item, its outcome and why
 
     def summary(self) -> dict[str, Any]:
@@ -179,6 +182,66 @@ def _list(rt: Any, client: CloudflareClient, zone: str) -> tuple[str, list[LiveR
     except CloudflareError:  # a stale cached id (the zone moved): look it up once more
         zid = _zone_id(rt, client, zone, fresh=True)
         return zid, client.list_records(zid)
+
+
+def _name_hash(name: str) -> str:
+    return hashlib.sha256(fqdn(name).encode()).hexdigest()[:16]
+
+
+def _addressed(rt: Any, zone: str) -> set[str] | None:
+    """Return the hashes stored by the last run of this zone, or None when there was none."""
+    try:
+        got = json.loads(store.get_state(rt.db, ADDRESSED) or "null")
+    except ValueError:
+        return None
+    if not isinstance(got, dict) or got.get("zone") != _zone_key(zone) or not isinstance(got.get("names"), list):
+        return None
+    return {str(n) for n in got["names"]}
+
+
+def _note_addressed(rt: Any, zone: str, live: Iterable[Record], created: Iterable[Record],
+                    never: Iterable[str] = ()) -> set[str]:  # fmt: skip
+    """Store which names have an address record now; return the ones that are new, for their certificates.
+
+    New is what this run created and what someone else added since the last run. ``never`` holds the names no
+    record is planned for (their address is not proven): waiting for one would be pointless, and a LAN resolver
+    may answer for them. A first run knows no earlier list, so only its own creations are new.
+    """
+    made = {r.name for r in created if r.type in ADDRESS_TYPES}
+    names = made | {r.name for r in live if r.type in ADDRESS_TYPES} | set(never)
+    old = _addressed(rt, zone)
+    store.set_state(rt.db, ADDRESSED, json.dumps(
+        {"zone": _zone_key(zone), "names": sorted({_name_hash(n) for n in names})}))  # fmt: skip
+    return made if old is None else made | {n for n in names if _name_hash(n) not in old}
+
+
+def awaits_record(rt: Any, names: Iterable[str]) -> bool:
+    """Whether a DNS run still has to settle the address record of one of ``names``.
+
+    Only in ``auto`` mode, for a name StackHull publishes itself, and only from its own list: asking a DNS server
+    now would make it remember "no such name". Without a list (no run yet) the answer is no.
+    """
+    zone = fqdn(rt.settings.edge.domain or "")
+    if rt.settings.dns.mode != "auto" or not zone or not rt.secrets.exists(TOKEN_SECRET):
+        return False
+    known = _addressed(rt, zone)
+    if known is None:
+        return False
+    ours = {fqdn(n) for n, _source, _kind in D._names(rt, zone, [])}
+    return any(n in ours and _name_hash(n) not in known and _name_hash(f"*.{n.partition('.')[2]}") not in known
+               for n in map(fqdn, names))  # fmt: skip
+
+
+def _tell_certs(rt: Any, res: RunResult) -> None:
+    """Queue the certificates that waited for this run's new address records (never fails the run)."""
+    if not res.fresh:
+        return
+    try:
+        from stackhull.certs import jobs as cert_jobs
+
+        cert_jobs.on_records_written(rt, res.fresh)
+    except Exception:
+        log.exception("dns: the certificates of the new records could not be queued")
 
 
 def _dnssec(rt: Any, client: CloudflareClient, zid: str) -> str:
@@ -474,7 +537,8 @@ def run(
         if res.lan.status not in ("skipped",):
             log_line(f"dns lan: {res.lan.status}, {res.lan.added} added, {res.lan.removed} removed, "
                      f"{res.lan.failed} failed, {len(res.lan.conflicts)} conflict(s)")  # fmt: skip
-        return res
+    _tell_certs(rt, res)
+    return res
 
 
 def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Callable[[str], str] | None,
@@ -500,16 +564,26 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
         return _finish(rt, RunResult("failed", _why(exc)), actor, RECONCILED, log_line)
     failed: dict[str, int] = {}
     forbidden = 0
+    created: list[Record] = []
     for item in auto:
         try:
             _write(client, zid, item.action, item.record, item.live_id, item.live)
             res.applied += 1
+            if item.action == "create":
+                created.append(item.record)
         except Exception as exc:  # one failed record never stops the rest
             res.failed += 1
             failed[item.record.type] = failed.get(item.record.type, 0) + 1
             forbidden += isinstance(exc, CloudflareError) and exc.status == 403  # the token lacks DNS:Edit
             log_line(f"dns reconcile: {item.action} {item.record.type} at {mask(item.record.name, zone)} "
                      f"failed: {_why(exc)}")  # fmt: skip
+    if rt.settings.dns.mode == "auto":
+        try:
+            planned = {r.name for r in s.want.records if r.type in ADDRESS_TYPES}
+            res.fresh = _note_addressed(rt, zone, [lv.record for lv in live], created,
+                                        (s.want.unknown_a | s.want.v6_only) - planned)  # fmt: skip
+        except Exception as exc:  # the certificates' view only; the run itself stands
+            log_line(f"dns reconcile: the record list could not be stored ({_why(exc)})")
     try:
         res.queued, res.dropped = sync_queue(rt, plan)
     except Exception as exc:  # the writes stand; the run still ends with an activity row
@@ -545,9 +619,11 @@ def apply_pending(
     if not _LOCK.acquire(timeout=LOCK_WAIT_S):
         return RunResult("skipped", "a DNS run is in progress, try again")
     try:
-        return _apply_locked(rt, wanted, client, actor, log_line)
+        res = _apply_locked(rt, wanted, client, actor, log_line)
     finally:
         _LOCK.release()
+    _tell_certs(rt, res)
+    return res
 
 
 def restamp_pending(
@@ -666,6 +742,8 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             store.drop_pending(rt.db, p.id)
             res.applied += 1
             row(p, "applied")
+            if p.action == "create" and rec.type in ADDRESS_TYPES:
+                res.fresh.add(rec.name)
         except WriteRefused as exc:  # nothing was sent; the row stays queued for the next run to refresh
             res.skipped += 1
             log_line(f"dns apply: {p.action} {rec.type} at {mask(rec.name, zone)} skipped: {exc.reason}")
@@ -676,6 +754,9 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             row(p, "failed", _why(exc))
     if any(rec.type == "TLSA" for _, rec, _r in ready):
         _relist_pins(rt, client, zone, zid)
+    if res.fresh and (known := _addressed(rt, zone)) is not None:  # the next run lists the zone again
+        store.set_state(rt.db, ADDRESSED, json.dumps(
+            {"zone": _zone_key(zone), "names": sorted(known | {_name_hash(n) for n in res.fresh})}))  # fmt: skip
     if res.failed:
         res.status = "failed" if not res.applied else "partial"
     return _finish(rt, res, actor, PENDING_APPLIED, log_line)
