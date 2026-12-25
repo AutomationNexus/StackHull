@@ -201,6 +201,15 @@ def _held_by(rt: Any, app_id: str, row: Any) -> str | None:
     return external_routes.restore_refusal(rt, _saved(row), leaving=app_id)
 
 
+def _job_params(text: str | None) -> dict[str, Any]:
+    """Return a job row's params; a row that cannot be read (written by an older release) names no app in them."""
+    try:
+        params = json.loads(text or "{}")
+    except ValueError:
+        return {}
+    return params if isinstance(params, dict) else {}
+
+
 def _busy(rt: Any, app_id: str, installed: Any) -> str | None:
     """Return the queued or running job an undo of ``app_id`` would wait for, as a refusal, or ``None``.
 
@@ -210,7 +219,7 @@ def _busy(rt: Any, app_id: str, installed: Any) -> str | None:
     for job in rt.db.connection().execute(
             "SELECT kind, app_id, params_json FROM jobs WHERE status IN ('queued', 'running') AND kind != 'links.sync'"
             " ORDER BY id").fetchall():  # fmt: skip
-        params = json.loads(job["params_json"] or "{}")
+        params = _job_params(job["params_json"])
         named = app_id in (job["app_id"], *(params.get(k) for k in ("app", "from", "to")))
         # an install of another app may bring this one in as a requirement
         if job["kind"] in ("app.install", "app.takeover_undo") and (

@@ -20,7 +20,7 @@ from stackhull.core import activity, logctx, retention
 from stackhull.core.db import Database, now_iso
 from stackhull.core.locks import LockBusy, _try_lock, _unlock, acquire
 from stackhull.core.paths import StatePaths
-from stackhull.core.redaction import MASK, redact
+from stackhull.core.redaction import MASK, redact, redact_leaves
 from stackhull.storage.ownership import CancelToken, OwnershipCancelled
 
 log = logging.getLogger(__name__)
@@ -386,7 +386,7 @@ class JobRunner:
             raise ValueError(f"unknown job kind {kind!r}")
         if actor not in ACTORS:
             raise ValueError(f"invalid actor {actor!r}")
-        params_json = redact(json.dumps(params, sort_keys=True))  # a Secret raises TypeError
+        params_json = json.dumps(redact_leaves(params), sort_keys=True)  # a Secret raises TypeError
         now = now_iso()
         with self.db.transaction() as conn:
             if spec.single_flight and conn.execute(
@@ -751,7 +751,8 @@ class JobRunner:
         The retry is a new row with the stored (already redacted) params, so the original stays in the history. A
         one-shot kind (``RETRIABLE`` excludes it), a job that did not fail or was interrupted, and a kind whose
         single-flight twin is queued or running all refuse: ``ValueError`` for the first two, ``JobConflict`` for
-        the last. ``KeyError`` for an unknown id, exactly like :meth:`get`.
+        the last. Params that were masked or cannot be read also refuse (``ValueError``): the copy would run with
+        the mask as a value. ``KeyError`` for an unknown id, exactly like :meth:`get`.
         """
         r = self.db.connection().execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         if r is None:
@@ -760,7 +761,10 @@ class JobRunner:
             raise ValueError(f"a {r['kind']} job cannot be retried")
         if r["status"] not in _RETRY_FROM:
             raise ValueError(f"job {job_id} is {r['status']}: only a failed, cancelled or interrupted job retries")
-        params = json.loads(r["params_json"] or "{}")
+        params = _stored_params(r["params_json"])
+        if params is None:
+            raise ValueError(f"job {job_id} cannot be retried: its stored parameters are not complete, because a "
+                             "secret in them is never stored; repeat the action that started it")  # fmt: skip
         return self.submit(r["kind"], params, app_id=r["app_id"], actor="operator")
 
     def list(self, *, app_id: str | None = None, status: str | None = None,
@@ -790,6 +794,17 @@ class JobRunner:
     def runs_here(self, job_id: int) -> bool:
         """Return whether this process runs the job, so ``cancel`` reaches it (a command-line run lives elsewhere)."""
         return job_id in self._running or job_id in self._starting
+
+
+def _stored_params(text: str | None) -> dict[str, Any] | None:
+    """Return a job row's params, or ``None`` when they are masked or cannot be read."""
+    if MASK in (text or ""):
+        return None
+    try:
+        params = json.loads(text or "{}")
+    except ValueError:
+        return None
+    return params if isinstance(params, dict) else None
 
 
 def _record(r) -> JobRecord:
