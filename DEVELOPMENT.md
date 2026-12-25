@@ -53,8 +53,8 @@ CI runs the same suite on every PR. `CS_E2E_BASE_URL` points it at a real instal
 mode); tests tagged `@fake-only` skip there. Never commit `frontend/e2e/.auth`, `test-results` or
 `playwright-report`.
 
-**Real-Docker tests** (`tests/realdocker/`) need a Linux daemon and are skipped in CI, where there is
-none; `docs/development/testing.md` covers how to run them.
+**Real-Docker tests** (`tests/realdocker/`) need a Linux daemon. CI runs them every week in the
+`Docker tests` workflow, not on a pull request; `docs/development/testing.md` covers how to run them.
 
 On Windows, use `python -I -X utf8` for helper scripts (`-I` ignores `PYTHONIOENCODING`).
 

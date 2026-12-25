@@ -1,7 +1,7 @@
 """What ``&ipv6=`` does the pinned qBittorrent image announce on a network using a 2001:db8 prefix?
 
 Real Linux + Docker only (``CS_TEST_DOCKER=1``, run as a user that may use the daemon); it also needs
-``CS_TEST_DOCKER_HEAVY=1`` because it pulls qBittorrent and takes about 90 s, so CI skips it. Needs the
+``CS_TEST_DOCKER_HEAVY=1`` because it pulls qBittorrent and takes about 90 s, so ci.yml skips it. Needs the
 pinned images in the local cache or a network to pull them. Run with ``-s`` to see the printed classes.
 
 StackHull sets no interface or address preference (``CS_PREFS`` is empty), so qBittorrent
