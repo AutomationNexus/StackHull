@@ -21,7 +21,8 @@ from stackhull.docker.controller import ComposeResult
 from stackhull.lifecycle.health import ProbeResult
 from stackhull.links import reconcile
 from stackhull.links.reconcile import sync
-from stackhull.notify import events, sweep
+from stackhull.notify import channels, dispatch, events, sweep
+from stackhull.notify.transport import SendResult
 from stackhull.updates import check
 
 TABLE = ("update_available", "update_digest", "update_applied", "update_failed", "update_rolled_back", "cert_renewed",
@@ -354,6 +355,8 @@ def restart():
     sweep._fails.clear()
     sweep._struck.clear()
     sweep._alerted.clear()
+    sweep._waiting.clear()
+    sweep._sends.clear()
     sweep._loaded = False
     sweep._saved = ({}, [])
 
@@ -385,6 +388,97 @@ def test_health_failed_after_two_failures_once_per_episode(sweep_rt, sunk, monke
     state["linkprov"] = False
     sweep.sweep(sweep_rt)
     assert sweep.sweep(sweep_rt) == ["linkprov"] and names(sunk) == ["health_failed", "health_failed"]
+
+
+class Channel:
+    """The real dispatcher with one ntfy channel for ``health_failed``, a fake clock and a stub sender."""
+
+    def __init__(self, rt, monkeypatch):
+        self.rt, self.monkeypatch, self.t = rt, monkeypatch, 1000.0
+        self.up, self.tries, self.arrived = False, 0, 0
+        monkeypatch.setattr(dispatch, "SENDERS", {"ntfy": self})
+        channels.save(rt.db, rt.secrets, "n1", "ntfy", {"server": "https://ntfy.example.com"},
+                      ["health_failed"], secret_values={"topic": "hull-alerts"})  # fmt: skip
+        probes(monkeypatch, {"linkprov": False})
+        self.start()
+
+    def start(self):
+        """A manager start: nothing in memory survives it."""
+        restart()
+        self.d = dispatch.Dispatcher(self.rt, clock=lambda: self.t, threaded=False)
+        self.monkeypatch.setattr(dispatch, "_current", self.d)
+        self.monkeypatch.setattr(notify, "SINKS", [self.d.sink])
+
+    def send(self, channel, secrets, message):
+        self.tries += 1
+        self.arrived += self.up
+        return SendResult(True) if self.up else SendResult(False, "http", 500)
+
+    def hours(self, n):
+        """``n`` hourly sweeps, with the dispatcher working every 10 seconds in between."""
+        for _ in range(n):
+            sweep.sweep(self.rt)
+            for _ in range(360):
+                self.d.step()
+                self.t += 10
+
+
+def test_an_alert_that_failed_for_good_is_sent_again_and_arrives_once(sweep_rt, monkeypatch):
+    ch = Channel(sweep_rt, monkeypatch)
+    ch.hours(3)  # the second sweep sends; the message is tried for the next two hours and a half
+    assert ch.tries == len(dispatch.RETRY_DELAYS) and "linkprov" not in sweep._alerted
+    ch.hours(1)  # the last try fails
+    assert runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY) in (None, [])
+    ch.up = True
+    ch.hours(5)
+    assert ch.arrived == 1 and runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY) == ["linkprov"]
+
+
+def test_a_restart_during_the_waits_does_not_lose_the_alert(sweep_rt, monkeypatch):
+    ch = Channel(sweep_rt, monkeypatch)
+    ch.hours(2)
+    assert ch.tries > 1 and ch.arrived == 0
+    ch.start()  # the waiting message is gone with the old process
+    ch.up = True
+    ch.hours(3)
+    assert ch.arrived == 1
+    ch.start()
+    ch.hours(3)
+    assert ch.arrived == 1  # delivered: not repeated after the next restart
+
+
+def test_a_dead_channel_gets_a_limited_number_of_alerts_per_episode(sweep_rt, monkeypatch):
+    ch = Channel(sweep_rt, monkeypatch)
+    ch.hours(48)
+    assert ch.tries == sweep.MAX_SENDS * (1 + len(dispatch.RETRY_DELAYS)) == 18
+    failed = sweep_rt.db.connection().execute("SELECT COUNT(*) FROM activity WHERE action = 'notify.failed'").fetchone()
+    assert failed[0] == sweep.MAX_SENDS
+    probes(monkeypatch, {"linkprov": True})
+    ch.hours(1)
+    probes(monkeypatch, {"linkprov": False})
+    ch.up = True
+    ch.hours(3)
+    assert ch.arrived == 1  # a new episode starts over
+
+
+def test_an_alert_no_channel_wants_counts_as_alerted(sweep_rt, monkeypatch):
+    ch = Channel(sweep_rt, monkeypatch)
+    channels.save(sweep_rt.db, sweep_rt.secrets, "n1", "ntfy", {"server": "https://ntfy.example.com"},
+                  ["cert_failed"], secret_values={"topic": "hull-alerts"})  # fmt: skip
+    ch.hours(3)
+    assert ch.tries == 0 and runtime_state.get(sweep_rt.db, sweep.ALERTED_KEY) == ["linkprov"]
+
+
+def test_an_alert_the_rate_limit_drops_is_sent_by_the_next_sweep(sweep_rt, monkeypatch):
+    ch = Channel(sweep_rt, monkeypatch)
+    ch.up = True
+    allow = ch.d._allow
+    monkeypatch.setattr(ch.d, "_allow", lambda channel_id: False)
+    ch.hours(2)
+    assert ch.tries == 0 and "linkprov" not in sweep._alerted
+    monkeypatch.setattr(ch.d, "_allow", allow)
+    ch.hours(1)
+    assert ch.arrived == 1
 
 
 def test_a_pass_between_failures_resets_the_count(sweep_rt, sunk, monkeypatch):

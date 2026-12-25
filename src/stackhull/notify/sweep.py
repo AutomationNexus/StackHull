@@ -3,13 +3,18 @@
 It reuses the health probe for every installed app, emits after 2 consecutive failures and once
 per failure episode, and only reports: it never restarts anything. An app whose main container
 is stopped is skipped and its episode ends: with ``restart: unless-stopped`` a crash restarts the
-container, so ``exited`` means the operator stopped it. The same hourly job reports stale backups
-(``stale_backup``).
+container, so ``exited`` means the operator stopped it.
+
+An app counts as alerted when a channel has delivered the message (or no channel wants it), not when
+the message was queued. So a restart during the waits, or a message that failed for good, leaves it
+to the next sweep to send it again; a dead channel gets at most ``MAX_SENDS`` messages per episode.
+The same hourly job reports stale backups (``stale_backup``).
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -19,7 +24,7 @@ from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.locks import LockBusy, acquire
 from stackhull.core.scheduler import Interval
 from stackhull.lifecycle import health, records
-from stackhull.notify import emit, stale_backup
+from stackhull.notify import dispatch, emit, stale_backup
 
 log = logging.getLogger(__name__)
 
@@ -29,10 +34,14 @@ JITTER_S = 300
 # A saved count older than two sweeps apart is from an earlier episode (the host was off): a restart drops it.
 STRIKE_MAX_AGE_S = 2 * (EVERY_S + JITTER_S)
 FAILS_TO_ALERT = 2
+MAX_SENDS = 3  # per episode and process; each one already has the dispatcher's own tries (about 2.6 hours)
 STOPPED = ("exited", "created")  # not "dead": that is a failure
 _fails: dict[str, int] = {}
 _struck: dict[str, int] = {}  # epoch seconds of each app's last counted failure
-_alerted: set[str] = set()
+_alerted: set[str] = set()  # apps whose message was delivered, or that no channel wants
+_waiting: set[str] = set()  # apps whose message is with the dispatcher; in memory, as its queue is
+_sends: dict[str, int] = {}  # messages handed to the dispatcher in the present episode
+_state = threading.RLock()  # the dispatcher's thread reports outcomes while a sweep runs
 _loaded = False  # the persisted state is read once per process, on the first sweep
 UPTIME_FILE = "/proc/uptime"
 # Docker health "starting" this soon after a host boot is not counted as a failure. It outlasts the first catch-up
@@ -90,19 +99,45 @@ def _load(rt: Any) -> None:
 def _save(rt: Any) -> None:
     """Write the state back when it differs from what was last read or written."""
     global _saved
-    if not _loaded:
-        return  # never overwrite state that could not be read
-    now = _snapshot()
-    if now == _saved:
-        return
-    try:
-        with rt.db.transaction():
-            runtime_state.put(rt.db, STRIKES_KEY, now[0])
-            runtime_state.put(rt.db, ALERTED_KEY, now[1])
-    except Exception:
-        log.exception("health sweep: saving the state failed")
-        return
-    _saved = now
+    with _state:
+        if not _loaded:
+            return  # never overwrite state that could not be read
+        now = _snapshot()
+        if now == _saved:
+            return
+        try:
+            with rt.db.transaction():
+                runtime_state.put(rt.db, STRIKES_KEY, now[0])
+                runtime_state.put(rt.db, ALERTED_KEY, now[1])
+        except Exception:
+            log.exception("health sweep: saving the state failed")
+            return
+        _saved = now
+
+
+def _forget(app_id: str) -> None:
+    """End the app's failure episode."""
+    with _state:
+        _fails.pop(app_id, None)
+        _struck.pop(app_id, None)
+        _sends.pop(app_id, None)
+        _alerted.discard(app_id)
+        _waiting.discard(app_id)
+
+
+def _outcome(rt: Any, data: dict[str, Any], outcome: str) -> None:
+    """Settle a ``health_failed`` message; runs on the dispatcher's thread."""
+    app_id = str(data.get("app"))
+    with _state:
+        _waiting.discard(app_id)
+        if outcome == "failed":
+            _alerted.discard(app_id)  # the next sweep sends it again
+        elif _fails.get(app_id, 0) >= FAILS_TO_ALERT:  # else the episode is over
+            _alerted.add(app_id)
+        _save(rt)
+
+
+dispatch.OUTCOMES["health_failed"] = _outcome
 
 
 def _host_uptime() -> float | None:
@@ -144,9 +179,7 @@ def sweep(rt: Any, ctx: JobContext | None = None) -> list[str]:
     _load(rt)
     installed = records.installed_apps(rt.db)
     for gone in (set(_fails) | _alerted) - set(installed):
-        _fails.pop(gone, None)
-        _struck.pop(gone, None)
-        _alerted.discard(gone)
+        _forget(gone)
     raised: list[str] = []
     try:
         for app_id in installed:
@@ -156,21 +189,28 @@ def sweep(rt: Any, ctx: JobContext | None = None) -> list[str]:
             if result is None:
                 continue
             if result.ok:
-                _fails.pop(app_id, None)
-                _struck.pop(app_id, None)
-                _alerted.discard(app_id)
+                _forget(app_id)
                 continue
-            if _fails.get(app_id, 0) < FAILS_TO_ALERT:  # capped: a long outage writes nothing
-                _fails[app_id] = _fails.get(app_id, 0) + 1
-                _struck[app_id] = _now()
-            if _fails[app_id] >= FAILS_TO_ALERT and app_id not in _alerted:
-                _alerted.add(app_id)
-                raised.append(app_id)
-                try:
-                    emit("health_failed", app=app_id, container=result.container)
-                except Exception:
-                    log.exception("health_failed sink failed")
-                _save(rt)  # keep the repeat-alert window to the emit itself
+            with _state:
+                if _fails.get(app_id, 0) < FAILS_TO_ALERT:  # capped: a long outage writes nothing
+                    _fails[app_id] = _fails.get(app_id, 0) + 1
+                    _struck[app_id] = _now()
+                if _fails[app_id] < FAILS_TO_ALERT or app_id in _alerted or app_id in _waiting \
+                        or _sends.get(app_id, 0) >= MAX_SENDS:  # fmt: skip
+                    continue
+                _sends[app_id] = _sends.get(app_id, 0) + 1
+                tracked = dispatch.running(rt)
+                if tracked:
+                    _waiting.add(app_id)  # before the emit: its outcome may come at once
+            raised.append(app_id)
+            try:
+                emit("health_failed", app=app_id, container=result.container)
+            except Exception:
+                log.exception("health_failed sink failed")
+            if not tracked:  # no dispatcher, so nobody will ever report an outcome
+                with _state:
+                    _alerted.add(app_id)
+            _save(rt)  # keep the repeat-alert window to the emit itself
     finally:
         _save(rt)
     return raised
