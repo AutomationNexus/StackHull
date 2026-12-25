@@ -54,11 +54,16 @@ def _finisher_gone(doc: dict[str, Any], systemd: Systemd) -> bool:
 
 
 def copy_is_whole(path: Path) -> bool:
-    """Return True when the database copy at ``path`` passes SQLite's own check (read-only)."""
+    """Return True when the copy at ``path`` passes SQLite's own check and holds a StackHull database (read-only).
+
+    SQLite reads a file of 0 bytes as a good, empty database, so the migration ids every release writes must be there.
+    """
     try:
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
         try:
-            return str(conn.execute("PRAGMA quick_check(1)").fetchone()[0]) == "ok"
+            if str(conn.execute("PRAGMA quick_check(1)").fetchone()[0]) != "ok":
+                return False
+            return conn.execute("SELECT 1 FROM schema_version LIMIT 1").fetchone() is not None
         finally:
             conn.close()
     except (sqlite3.Error, OSError, ValueError):

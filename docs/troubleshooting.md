@@ -391,12 +391,17 @@ Run the steps as root, one after the other, and stop when one fails. The paths a
 
 2. Find the old version and the database copy. The first list must show a `venv-<old version>` next to the new one. In
    the second, the newest `<time>.json` is the update (the time is in UTC, such as `20260102T030405Z`). The folder with
-   the same name must hold `hull.db`, the copy made right before the switch.
+   the same name must hold `hull.db`, the copy made right before the switch, and its size must not be 0.
 
     ```bash
     ls -l /opt/stackhull
     ls -l /var/lib/stackhull/selfupdate
+    ls -l /var/lib/stackhull/selfupdate/<time>
     ```
+
+   If the copy is missing or has 0 bytes, never put it back: leave out step 4 and do the others. The old version then
+   starts only if the new one did not change the database yet. If the log says `database has unknown migrations`,
+   [restore a backup](updates-and-backups.md#restore-the-manager) made before the update.
 
 3. Keep the present database. The folder must not exist yet; take another name if it does.
 

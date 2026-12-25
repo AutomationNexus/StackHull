@@ -271,6 +271,7 @@ def test_the_hand_steps_bring_the_old_version_back(host):
         systemctl stop stackhull
         ls -l /opt/stackhull
         ls -l /var/lib/stackhull/selfupdate
+        ls -l /var/lib/stackhull/selfupdate/{ts}
         mkdir -m 700 /root/stackhull-before
         cp -a /var/lib/stackhull/hull.db* /root/stackhull-before/
         rm -f /var/lib/stackhull/hull.db-wal /var/lib/stackhull/hull.db-shm /var/lib/stackhull/hull.db-journal

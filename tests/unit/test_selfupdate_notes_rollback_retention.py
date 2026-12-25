@@ -1211,6 +1211,22 @@ def test_an_interrupted_update_can_be_rolled_back(host, restore):
     assert p.available and p.db_restore is restore and p.to_version == "1.0.0"
 
 
+@pytest.mark.parametrize("tables", [False, True])
+def test_an_empty_database_copy_is_damaged(host, tables):
+    """SQLite opens a file of 0 bytes, and one with other tables only, without an error."""
+    copy = host.paths.selfupdate / TS / "hull.db"
+    copy.write_bytes(b"")
+    if tables:
+        conn = sqlite3.connect(copy)
+        conn.execute("CREATE TABLE other (id INTEGER)")
+        conn.close()
+    interrupted(host)
+    assert su.last_ok_update(host.paths)["copy_damaged"] is True
+    assert "copy is damaged" in preview(host).refused_reason
+    su._save(host.paths, TS, copy_damaged=False)  # an update its finisher ended itself, before the power went
+    assert "copy is damaged" in preview(host).refused_reason
+
+
 def test_an_interrupted_update_without_a_whole_database_copy_is_not_rolled_back(host):
     copy = host.paths.selfupdate / TS / "hull.db"
     data = copy.read_bytes()
