@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from types import SimpleNamespace
 
@@ -296,6 +297,39 @@ def test_an_error_while_routing_is_failed_not_silence(w, told, monkeypatch):
     monkeypatch.setattr(channels, "all_channels", broken)
     sick(w)
     assert told == ["failed"]
+
+
+def locked(*a, **kw):
+    raise sqlite3.OperationalError("database is locked")
+
+
+def test_a_result_that_cannot_be_recorded_neither_stops_the_others_nor_hides_the_delivery(w, told, monkeypatch):
+    w.channel("a", ["health_failed"])
+    w.channel("b", ["health_failed"])
+    monkeypatch.setattr(channels, "record_result", locked)
+    w.emit("health_failed", app="sonarr")
+    assert [cid for cid, _ in w.sent] == ["a", "b"] and told == ["delivered"]
+
+
+def test_a_failure_that_cannot_be_recorded_is_still_retried_and_told(w, told, monkeypatch):
+    w.channel("a", ["health_failed"])
+    w.results = [SendResult(False, "http", 500)]
+    monkeypatch.setattr(channels, "record_result", locked)
+    monkeypatch.setattr(dispatch.activity, "record", locked)
+    w.emit("health_failed", app="sonarr")
+    for delay in dispatch.RETRY_DELAYS:
+        assert told == []
+        w.advance(delay)
+    assert len(w.sent) == 1 + len(dispatch.RETRY_DELAYS) and told == ["failed"]
+
+
+def test_an_error_at_one_channel_leaves_the_others_and_the_outcome_alone(w, told, monkeypatch):
+    w.channel("a", ["health_failed"])
+    w.channel("b", ["health_failed"])
+    real = channels.get
+    monkeypatch.setattr(channels, "get", lambda db, cid: locked() if cid == "a" else real(db, cid))
+    w.emit("health_failed", app="sonarr")
+    assert [cid for cid, _ in w.sent] == ["b"] and told == ["delivered"]
 
 
 def test_retries_do_not_count_against_the_rate_limit(w):

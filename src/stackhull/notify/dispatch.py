@@ -193,7 +193,11 @@ class Dispatcher:
         for ch in channels.all_channels(self.rt.db):
             if ch.enabled and event in ch.events:
                 occ.open += 1
-                self._attempt(ch.id, event, msg, 0, occ)
+                try:
+                    self._attempt(ch.id, event, msg, 0, occ)
+                except Exception:  # one channel's trouble must not keep the message from the others
+                    log.exception("notification %s could not be handed to channel %s", event, ch.id)
+                    self._settle(occ, "failed")
         self._settle(occ)
 
     def _settle(self, occ: _Occurrence, result: str | None = None) -> None:
@@ -239,8 +243,18 @@ class Dispatcher:
             return SendResult(False, "sender_error")
 
     def _give_up(self, channel_id: str, event: str, error_class: str | None, status: int | None) -> None:
-        activity.record(self.rt.db, actor="system", action="notify.failed", target=channel_id,
-                        detail={"event": event, "error_class": error_class, "status": status})  # fmt: skip
+        try:
+            activity.record(self.rt.db, actor="system", action="notify.failed", target=channel_id,
+                            detail={"event": event, "error_class": error_class, "status": status})  # fmt: skip
+        except Exception:
+            log.exception("the failure of channel %s could not be recorded", channel_id)
+
+    def _note_result(self, channel_id: str, result: SendResult) -> None:
+        """Remember the result for the channel list; a database that cannot be written changes nothing else."""
+        try:
+            channels.record_result(self.rt.db, channel_id, now_iso(), result.ok, result.error_class, result.status)
+        except Exception:
+            log.exception("the last result of channel %s could not be recorded", channel_id)
 
     def _attempt(self, channel_id: str, event: str, msg: Message, attempt: int, occ: _Occurrence) -> None:
         ch = channels.get(self.rt.db, channel_id)
@@ -260,7 +274,7 @@ class Dispatcher:
             if n:
                 msg = replace(msg, body=f"{msg.body}\n{n} notifications suppressed")
         result = self._send(ch, msg)
-        channels.record_result(self.rt.db, ch.id, now_iso(), result.ok, result.error_class, result.status)
+        self._note_result(ch.id, result)
         if result.ok:
             self._settle(occ, "delivered")
             return
