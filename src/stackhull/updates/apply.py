@@ -42,7 +42,7 @@ from stackhull.lifecycle.redeploy import LifecycleError
 from stackhull.lifecycle.remove import _refuse_mounts
 from stackhull.links import reconcile
 from stackhull.notify import emit
-from stackhull.updates import check, notes_link, series, versions
+from stackhull.updates import check, notes_link, rollback_network, series, versions
 from stackhull.updates.policy import above_ceiling, effective_auto_update, follows_release, update_source
 
 log = logging.getLogger(__name__)
@@ -1293,7 +1293,9 @@ class _Rollback(_Update):
                                          (self.id, snap["source_rev"])).fetchone()  # fmt: skip
         if row is None:
             raise UpdateFailed(f"the deployment {snap['source_rev']} of {self.id} no longer exists")
-        if why := _config_effect(rt, self.id, self.snap, snap)[1]:  # before anything is stopped
+        # before anything is stopped, and again after the preview: settings can change while the job waits
+        if why := (rollback_network.check(rt, self.m, self.snap / "stack" / "compose.yml")[1]
+                   or _config_effect(rt, self.id, self.snap, snap)[1]):
             raise UpdateFailed(why)
         nc = restore.Committed(ctx)  # nothing cancels a rollback
         if snap["outcome"] in OPEN:
@@ -1360,9 +1362,13 @@ def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:
         raise NothingToRollBack(f"nothing to roll back to for {app_id}")
     snap = found[1]
     age = (_now() - datetime.fromisoformat(snap["created_at"])).total_seconds()
+    net, refused = rollback_network.check(rt, manifest_for(rt, app_id), found[0] / "stack" / "compose.yml")
+    if refused:
+        raise RollbackRefused(refused)
     warnings, refused = _config_effect(rt, app_id, *found)
     if refused:
         raise RollbackRefused(refused)
+    warnings += net
     if snap["outcome"] in OPEN:  # the recorded digests are the old ones; the containers may not be
         warnings.append(f"update job {snap['job_id']} was interrupted before it finished; the containers may run "
                         "the new images even where the current digest shows the old one")  # fmt: skip

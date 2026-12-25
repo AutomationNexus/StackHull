@@ -666,6 +666,9 @@ def test_a_pending_snapshot_of_an_ended_job_reads_as_interrupted(upd, status, wa
 
 import json  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
+
+import yaml  # noqa: E402
 
 from stackhull.backups import archive, restore, run  # noqa: E402
 
@@ -780,3 +783,78 @@ def test_the_interrupted_item_says_what_a_rollback_replaces(upd):
     since = apply._when(upd.read_snap(upd.snaps()[0])["created_at"])
     assert f"Everything Web stored since {since} is replaced, for example mail, passwords or accounts." in item["detail"]
     assert "is kept" in item["detail"]
+
+
+# -- a rollback never brings back an old network state ----------------------------------------------
+
+
+def set_app(upd, options=None, **columns):
+    app = records.get_app(upd.rt.db, "web")
+    values = {"options_json": json.dumps({**app.options, **(options or {})}), **columns}
+    with upd.rt.db.transaction() as conn:
+        conn.execute(f"UPDATE apps SET {', '.join(f'{k} = ?' for k in values)} WHERE id = 'web'", (*values.values(),))
+
+
+def assert_refused(upd, text):
+    state, calls = (tree_hash(upd.stack), tree_hash(upd.cfg)), len(upd.rt.docker.calls)
+    with pytest.raises(apply.RollbackRefused, match=text):
+        roll(upd, dry_run=True)
+    rec = run_rollback(upd)  # the job looks again: a setting can change after the preview
+    assert rec.status == "failed" and re.search(text, rec.error), rec.error
+    assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == state and len(upd.rt.docker.calls) == calls
+    assert upd.read_snap(upd.snaps()[0])["outcome"] == "applied"  # still the way back once the setting is
+
+
+def edit_compose(upd, change):
+    path = upd.snaps()[0] / "stack" / "compose.yml"
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    change(doc["services"]["web"])
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+
+
+def test_a_vpn_turned_on_after_the_update_refuses_the_rollback(upd):
+    applied_update(upd)
+    set_app(upd, {"vpn": {"enabled": True}})
+    assert_refused(upd, "outside the VPN")
+    set_app(upd, {"vpn": {"enabled": False}})
+    assert run_rollback(upd).status == "succeeded"
+
+
+def test_a_vpn_turned_off_after_the_update_refuses_the_rollback(upd):
+    applied_update(upd)
+    edit_compose(upd, lambda s: [s.pop("networks"), s.pop("ports"), s.update(network_mode="container:hull-vpn-gluetun")])
+    assert_refused(upd, "VPN of web is off")
+    set_app(upd, {"vpn": {"enabled": True}})
+    assert roll(upd, dry_run=True)["warnings"]  # the same state as the snapshot: nothing to refuse
+
+
+def test_a_port_closed_after_the_update_refuses_the_rollback(upd):
+    applied_update(upd)
+    set_app(upd, exposure="internal")
+    assert_refused(upd, r"bring back port .*:\d+/tcp")
+
+
+def test_a_port_opened_after_the_update_is_only_a_warning(upd):
+    applied_update(upd)
+    edit_compose(upd, lambda s: s.pop("ports"))
+    assert any("does not have port" in w and "redeploy web" in w for w in roll(upd, dry_run=True)["warnings"])
+
+
+def test_an_app_moved_to_another_network_after_the_update_refuses_the_rollback(upd, monkeypatch):
+    from stackhull.lifecycle import stack_net
+
+    applied_update(upd)
+    monkeypatch.setattr(stack_net, "app_network", lambda db, m: "hull-manage")
+    assert_refused(upd, "bring back network ")
+
+
+def test_an_old_fixed_address_refuses_the_rollback(upd):
+    applied_update(upd)
+    edit_compose(upd, lambda s: next(iter(s["networks"].values())).update(ipv4_address="192.0.2.9"))
+    assert_refused(upd, "bring back fixed address 192.0.2.9")
+
+
+def test_an_unreadable_snapshot_refuses_the_rollback(upd):
+    applied_update(upd)
+    (upd.snaps()[0] / "stack" / "compose.yml").write_text("services: [", encoding="utf-8")
+    assert_refused(upd, "cannot be read")

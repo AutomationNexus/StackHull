@@ -23,6 +23,8 @@ def snapshot(rt, app="a", outcome="applied", job="7"):
     (d / "snapshot.json").write_text(json.dumps({
         "job_id": int(job), "created_at": "2026-10-17T00:00:00+00:00", "outcome": outcome, "source_rev": 1,
         "image_refs": {"main": {"repo": "example.test/a", "digest": OLD}}, "render_hash": "x"}), encoding="utf-8")  # fmt: skip
+    (d / "stack").mkdir()
+    (d / "stack" / "compose.yml").write_text(f"services: {{{app}: {{}}}}\n", encoding="utf-8")
 
 
 @pytest.mark.parametrize(("method", "path"), ROUTES)

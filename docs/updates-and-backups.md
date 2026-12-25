@@ -141,6 +141,10 @@ mount point), so you can take single files out of it. The job log and the activi
 leave it out. The next successful update of the app deletes it, a scheduled one too, so copy what you need
 first; you can also delete it by hand. A rollback needs free space for both folders and does not start without it.
 
+A rollback is refused, with the reason, when the app's VPN was turned on or off since the snapshot, or when the
+snapshot would bring back a port, a network or a fixed address the present settings no longer have. Nothing is
+stopped then.
+
 When the snapshot is older than 24 hours the command asks you to type `roll back <app>`. `--yes` does not
 replace the phrase; a script passes it: `hull update <app> --rollback --confirm "roll back <app>"`.
 
