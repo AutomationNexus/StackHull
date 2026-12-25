@@ -19,6 +19,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
@@ -26,6 +27,7 @@ from pydantic import (
 
 from stackhull.apps.dockerapi import KEY as _DOCKER_API_KEY
 from stackhull.apps import linknet
+from stackhull.core import naming
 from stackhull.core.settings import RESERVED_ENTRYPOINTS
 from stackhull.links.capabilities import Capability
 from stackhull.updates import versions
@@ -1289,6 +1291,22 @@ class SwitchSpec(_Model):
 SettingType = Literal["enum", "int", "bool", "string"]
 _KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 GENERATED_ENV = ("PUID", "PGID", "UMASK")  # an lsio container's, written by the render
+_OWNED_ENV = frozenset({
+    "PATH", "HOME", "TZ", *GENERATED_ENV,  # StackHull sets these (TZ from the general settings)
+    "NODE_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "BASH_ENV", "ENV", "PERL5OPT", "RUBYOPT",  # code injection
+    "GCONV_PATH", "HOSTALIASES", "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"})  # fmt: skip
+_OWNED_ENV_PREFIX = ("LD_", "DOCKER_", "COMPOSE_", naming.ENV_PREFIX, "PYTHON", "SSL_CERT_")
+_OWNED_ENV_SUFFIX = ("_PROXY",)
+EXTRA_ENV_RE = re.compile(r"[A-Z_][A-Z0-9_]{0,127}")  # the name of an extra variable
+EXTRA_ENV_MAX = 50  # variables per app
+EXTRA_SECRET_PREFIX = "extra_env_"  # nosec B105 - the start of a store name, not a value
+SECRET_NAME_MAX = 128  # the SecretStore's cap on a name
+
+
+def owned_env(name: str) -> bool:
+    """Say whether StackHull keeps the variable ``name`` for itself (an extra variable may not use it)."""
+    return name in _OWNED_ENV or name.startswith(_OWNED_ENV_PREFIX) or name.endswith(_OWNED_ENV_SUFFIX)
 
 
 def _text(value: str, what: str) -> str:
@@ -1362,14 +1380,38 @@ class SettingSpec(_Model):
         return self
 
 
+class ExtraSecretSpec(_Model):
+    """One extra variable that is always a secret: StackHull stores it in the SecretStore and never shows it."""
+
+    env: str
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    help: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] | None = None
+
+    @field_validator("env")
+    @classmethod
+    def _env(cls, v: str) -> str:
+        return _env_key(v)
+
+    @field_validator("label", "help")
+    @classmethod
+    def _printable(cls, v: str | None) -> str | None:
+        return v if v is None else _text(v, "label and help")
+
+
 class ExtraEnvSpec(_Model):
     """Operator-added environment variables the manifest does not declare.
 
     On for every app; a manifest whose image cannot be customised safely opts out with ``enabled: false``.
+    ``secrets`` names the ones that are always secret; a value is optional and the app starts without it.
     """
 
     enabled: bool = True
     container: str = "main"
+    secrets: tuple[ExtraSecretSpec, ...] = ()
+
+    def declares(self, name: Any) -> bool:
+        """Say whether the extra variable ``name`` is declared as a secret."""
+        return any(x.env == name for x in self.secrets)
 
 
 class AppManifest(_Model):
@@ -1821,6 +1863,36 @@ class AppManifest(_Model):
                 yield f"settings.{x.key}.env: {x.env} is already set by the container's env or a secret"
             if c.runs_as == "lsio" and x.env in GENERATED_ENV:
                 yield f"settings.{x.key}.env: {x.env} is generated for an lsio container"
+        yield from self._declared_secret_problems()
+
+    def _declared_secret_problems(self) -> Iterator[str]:
+        spec = self.settings_extra_env
+        c = self.all_containers.get(spec.container)
+        if not spec.secrets or c is None:  # an unknown container is reported by the caller
+            return
+        at = "settings_extra_env.secrets"
+        if not spec.enabled:
+            yield f"{at}: needs settings_extra_env.enabled: true"
+        if len(spec.secrets) > EXTRA_ENV_MAX:
+            yield f"{at}: at most {EXTRA_ENV_MAX} entries"
+        taken = {*c.env, *(s.env_in(spec.container) for s in self.secrets),
+                 *(x.env for x in self.settings if x.container == spec.container),
+                 *(self.vpn_shared.env if self.vpn_shared else {})}  # fmt: skip
+        own = {s.name for s in self.secrets}
+        seen: set[str] = set()
+        for x in spec.secrets:
+            stored = f"{EXTRA_SECRET_PREFIX}{x.env.lower()}"
+            if x.env in seen:
+                yield f"{at}: {x.env} is listed twice"
+            seen.add(x.env)
+            if owned_env(x.env):
+                yield f"{at}: {x.env} is managed by StackHull"
+            elif x.env in taken:
+                yield f"{at}: {x.env} is already set by the container's env, a setting or a secret"
+            if stored in own:
+                yield f"{at}: {x.env} is stored as {stored}, the name of one of the app's secrets"
+            if len(f"{self.id}.{stored}") > SECRET_NAME_MAX:
+                yield f"{at}: {x.env} is too long"
 
     def _switch_problems(self, sw: SwitchSpec) -> Iterator[str]:
         roots = [m.subpath for c in self.all_containers.values() for m in c.mounts if m.kind == "config"]

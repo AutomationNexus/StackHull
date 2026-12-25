@@ -7314,6 +7314,46 @@
         "title": "ExtraPreview",
         "type": "object"
       },
+      "ExtraSecretOut": {
+        "description": "One extra variable the pack declares as a secret; its value is never returned.",
+        "properties": {
+          "env": {
+            "title": "Env",
+            "type": "string"
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "plain_text": {
+            "title": "Plain Text",
+            "type": "boolean"
+          },
+          "set": {
+            "title": "Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "env",
+          "label",
+          "set",
+          "plain_text"
+        ],
+        "title": "ExtraSecretOut",
+        "type": "object"
+      },
       "FederationSettings": {
         "additionalProperties": false,
         "description": "Independent-site federation: off by default; a spoke pushes its metrics and logs to one hub.\n\nA hub lists the agents that push to it in ``observe.agents``; a spoke names its hub here. The spoke's push\ntoken lives in the secret ``observe-push-token``, never in settings.",
@@ -11507,6 +11547,13 @@
             "title": "App",
             "type": "string"
           },
+          "extra_env_declared": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraSecretOut"
+            },
+            "title": "Extra Env Declared",
+            "type": "array"
+          },
           "extra_env_enabled": {
             "default": false,
             "title": "Extra Env Enabled",
@@ -11559,6 +11606,13 @@
               "type": "string"
             },
             "title": "Changed",
+            "type": "array"
+          },
+          "extra_env_declared": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraSecretOut"
+            },
+            "title": "Extra Env Declared",
             "type": "array"
           },
           "extra_env_enabled": {

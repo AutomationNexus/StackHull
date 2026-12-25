@@ -2,7 +2,8 @@
 
 Changes go through ``PUT /api/apps/<app>/options``; when the app then needs a redeploy the command queues it and
 follows the job like the other app verbs. A secret extra value is read from one stdin line with ``NAME=-``; a value
-given on the command line is visible to other local users, so prefer ``-`` for a secret.
+given on the command line is visible to other local users, so prefer ``-`` for a secret. A name the app declares as
+a secret is stored as one with or without ``--secret``.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ def add_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--reset", action="append", default=[], metavar="KEY", help="put a setting back to its default")
     p.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
                    help="add or change an extra environment variable (NAME=- reads the value from one stdin line)")
-    p.add_argument("--secret", action="store_true", help="store the --env values of this call as secrets (write-only)")
+    p.add_argument("--secret", action="store_true", help="store the --env values of this call as secrets (write-only); a name the app declares as a "
+                        "secret is always stored as one")
     p.add_argument("--unset-env", action="append", default=[], metavar="NAME", help="remove an extra variable")
     p.add_argument("--exposure", choices=EXPOSURES, default=None,
                    help="move the app to internal, a LAN port or its domain (DNS, certificates, ports and the login "
@@ -60,6 +62,11 @@ def coerce(spec: dict[str, Any], raw: str) -> Any:
     return raw
 
 
+def _declared(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return the extra variables the app declares as secrets, by name (a service before 2.6.0 sends none)."""
+    return {x["env"]: x for x in data.get("extra_env_declared") or []}
+
+
 def _show(data: dict[str, Any]) -> None:
     stored = data["options"].get("settings") or {}
     for s in data["settings_schema"]:
@@ -67,8 +74,14 @@ def _show(data: dict[str, Any]) -> None:
         value = stored[s["key"]] if mine else s["default"]
         text = "(unset)" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
         say(f"{s['key']:<24} {s['env']:<28} {s['type']:<7} {text}{'' if mine else ' (default)'}")
+    declared = _declared(data)
+    for x in declared.values():
+        state = "set, still stored as plain text" if x["plain_text"] else "set" if x["set"] else "not set"
+        say(f"extra {x['env']:<30} (secret, {state}) {x['label']}")
     if data["extra_env_enabled"]:
         for e in data["options"].get("extra_env") or []:
+            if e["name"] in declared:
+                continue
             say(f"extra {e['name']:<30} " + ("(secret, set)" if e["secret"] and e["value"]["set"] else
                                               "(secret, not set)" if e["secret"] else e["value"]))
     if not data["settings_schema"]:
@@ -97,9 +110,10 @@ def _body(data: dict[str, Any], a: Any) -> dict[str, Any]:
         entries = {e["name"]: {"name": e["name"], "secret": e["secret"],
                                **({} if e["secret"] else {"value": e["value"]})}  # fmt: skip
                    for e in data["options"].get("extra_env") or []}
+        declared = _declared(data)
         for item in a.env:
             name, raw = _pair(item, "--env")
-            entries[name] = {"name": name, "secret": a.secret, "value": stdin_line() if raw == "-" else raw}
+            entries[name] = {"name": name, "secret": a.secret or name in declared, "value": stdin_line() if raw == "-" else raw}
         for name in a.unset_env:
             entries.pop(name, None)
         body["extra_env"] = list(entries.values())
@@ -160,7 +174,8 @@ def app_settings(client: LocalClient, a: Any) -> int:
     if not (a.set_ or a.reset or a.env or a.unset_env):
         if a.json:
             say_json({"settings_schema": data["settings_schema"], "settings": data["options"].get("settings") or {},
-                      "extra_env": data["options"].get("extra_env") or []})  # fmt: skip
+                      "extra_env": data["options"].get("extra_env") or [],
+                      "extra_env_declared": data.get("extra_env_declared") or []})  # fmt: skip
         else:
             _show(data)
         return 0

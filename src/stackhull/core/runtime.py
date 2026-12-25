@@ -44,6 +44,7 @@ from stackhull.net.ipam import gateway_for
 from stackhull.links import reconcile as _links_reconcile  # noqa: F401  (registers links.sync)
 from stackhull.links import crossseed_dirs as _crossseed_dirs  # noqa: F401  (registers apps.crossseed_dirs)
 from stackhull.lifecycle import workspace_check as _workspace_check  # noqa: F401  (registers apps.workspace_configs)
+from stackhull.lifecycle import plain_secrets_check as _plain_secrets_check  # noqa: F401  (registers apps.plain_secrets)
 from stackhull.lifecycle import switch_checks as _switch_checks  # noqa: F401  (registers apps.switch_group_dual)
 from stackhull.lifecycle import credentials_check as _credentials_check  # noqa: F401  (registers apps.credentials_in_use)
 from stackhull.lifecycle import credentials_verify as _credentials_verify  # noqa: F401  (registers credentials.verify)

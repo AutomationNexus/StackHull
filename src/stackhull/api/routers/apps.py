@@ -426,6 +426,24 @@ def _require_acknowledged(placed: Any, acknowledge: Any, settings: Any) -> None:
         raise lan_risk_error(exc) from None
 
 
+def save_busy(app_id: str) -> ApiError:
+    """Return the 409 of a save that waited in vain for another one of the same app."""
+    return ApiError(ErrorCode.CONFLICT, f"another change of {app_id}'s settings or credentials is in progress; retry shortly",
+                    {"app": app_id})  # fmt: skip
+
+
+def save_options(rt: Any, m: Any, given: dict[str, Any]) -> dict[str, Any]:
+    """Store a validated options body and record it; a 409 while another change of the same app's options holds on."""
+    try:
+        saved = options.store(rt, m, given)
+    except LockBusy:
+        raise save_busy(m.id) from None
+    if saved["changed"]:
+        activity.record(rt.db, actor="operator", action="app.options", target=m.id,
+                        detail={"changed": saved["changed"]})  # fmt: skip
+    return saved
+
+
 def _choices(rt: Any, m: Any, body: InstallRequest, request: Request) -> dict[str, str] | None:
     """Validate the install-time settings, store the options and return the job's ``choices`` (no option values)."""
     chosen = _chosen(body)
@@ -440,9 +458,8 @@ def _choices(rt: Any, m: Any, body: InstallRequest, request: Request) -> dict[st
         raise field_errors(errors, "invalid install settings")
     if (chosen.get("auth_mode") == "app" and m.auth.default != "app") or options.needs_reauth(rt, m, given):
         require_recent_reauth(request)  # the same re-auth rule as the Login toggle; credentials as PUT /options
-    if given and (saved := options.store(rt, m, given))["changed"]:
-        activity.record(rt.db, actor="operator", action="app.options", target=m.id,
-                        detail={"changed": saved["changed"]})  # fmt: skip
+    if given:
+        save_options(rt, m, given)
     return chosen or None
 
 
