@@ -15,6 +15,7 @@ from stackhull.apps import vpn
 from stackhull.apps.manifest import DockerProbe
 from stackhull.apps.registry import Registry
 from stackhull.core.settings import Settings
+from stackhull.docker.controller import DockerError, DockerUnavailable
 from stackhull.lifecycle import health, records
 from stackhull.lifecycle.health import HealthGateFailed, health_gate, probe_once
 
@@ -140,6 +141,30 @@ def test_a_probe_without_a_host_header_uses_the_address_and_the_apps_check_refus
             gate.run()
     finally:
         server.shutdown()
+
+
+@pytest.mark.parametrize("exc", [DockerUnavailable("cannot connect to Docker"), DockerError(500, "starting")])
+def test_a_round_docker_does_not_answer_is_not_ready_yet(web, exc):
+    """The Docker service restarts while the gate waits: the gate goes on and passes once Docker is back."""
+    gate, _ = web
+    gate.add()
+    for _ in range(3):
+        gate.docker.fail_next("inspect_container", exc)
+    gate.run(timeout=60)
+    assert gate.lines[-1] == health.PASS_LINE and gate.now > 0
+
+
+def test_docker_gone_for_the_whole_time_limit_fails_the_gate(web, monkeypatch):
+    gate, _ = web
+    gate.add()
+
+    def gone(*_a, **_k):
+        raise DockerUnavailable("cannot connect to Docker")
+
+    monkeypatch.setattr(gate.docker, "inspect_container", gone)
+    with pytest.raises(HealthGateFailed, match="Docker did not answer"):
+        gate.run(timeout=12)
+    assert gate.now >= 12
 
 
 def test_expect_accepts_a_status_class(tmp_path):

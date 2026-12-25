@@ -571,3 +571,91 @@ def test_a_death_rolling_back_an_applied_update_is_still_reported(upd, monkeypat
     restart(upd, apply.ROLLBACK)
     assert interrupted_items(upd) == []
     assert jobs_interrupted_ids(upd) == ["jobs.interrupted:update.rollback:web"]
+
+
+# -- Docker stops answering after the new containers were started -------------------------------------------------
+
+from stackhull.docker.controller import DockerUnavailable  # noqa: E402
+
+
+def docker_goes_away(upd, monkeypatch, *, back_after_up=False):
+    """``compose up`` of the new version rewrites the config; from then on every other Docker call fails.
+
+    ``back_after_up`` fails only the next ``inspect_container`` (the first look at the new containers).
+    Returns a function that brings Docker back.
+    """
+    docker, orig = upd.rt.docker, upd.rt.docker.compose_up
+    names = ("compose_stop", "compose_up", "inspect_container", "list_containers", "inspect_image", "logs")
+    real = {n: getattr(docker, n) for n in names}
+
+    def gone(*_a, **_k):
+        raise DockerUnavailable("cannot connect to Docker")
+
+    def up(*a, **k):
+        res = orig(*a, **k)
+        if not k.get("pull_never"):
+            (upd.cfg / "settings.json").write_text('{"v": 2}', encoding="utf-8")
+            if back_after_up:
+                docker.fail_next("inspect_container", DockerUnavailable("cannot connect to Docker"))
+            else:
+                for n in names:
+                    monkeypatch.setattr(docker, n, gone)
+        return res
+
+    monkeypatch.setattr(docker, "compose_up", up)
+
+    def back():
+        for n, fn in real.items():
+            monkeypatch.setattr(docker, n, fn)
+
+    return back
+
+
+def test_a_docker_error_at_the_first_look_rolls_the_update_back(upd, monkeypatch):
+    before = (tree_hash(upd.stack), tree_hash(upd.cfg))
+    docker_goes_away(upd, monkeypatch, back_after_up=True)
+    rec = upd.run()
+    assert rec.status == "failed" and "was rolled back" in rec.error
+    assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == before
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(OLD)
+    assert upd.read_snap(upd.snaps()[0])["outcome"] == "rolled_back"
+    assert [e for e, _ in upd.events if e.startswith("update_")] == ["update_rolled_back"]
+    assert [d["status"] for d in upd.deployments()] == ["active", "rolled_back"]
+
+
+def test_docker_gone_during_the_rollback_too_leaves_a_restore_point(upd, monkeypatch):
+    before = (tree_hash(upd.stack), tree_hash(upd.cfg))
+    back = docker_goes_away(upd, monkeypatch)
+    rec = upd.run()
+    assert rec.status == "failed" and "hull update web --rollback" in rec.error
+    (snap,) = upd.snaps()
+    assert upd.read_snap(snap)["outcome"] == "rollback_failed"
+    assert [d["error"] for e, d in upd.events if e == "update_failed"] == ["rollback"]
+    assert (upd.cfg / "settings.json").read_text(encoding="utf-8") == '{"v": 2}'  # nothing swapped under a live app
+    back()
+    assert roll(upd, dry_run=True)["snapshot_job"] == int(snap.name)
+    assert run_rollback(upd).status == "succeeded"
+    assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == before
+    assert upd.rt.docker.inspect_container("hull-web")["Config"]["Image"].endswith(OLD)
+
+
+def test_nothing_is_put_back_while_the_app_cannot_be_stopped(upd):
+    applied_update(upd)
+    state = (tree_hash(upd.stack), tree_hash(upd.cfg))
+    upd.rt.docker.fail_next("compose_stop", ComposeResult(False, 1, ("timeout",), 0.0))
+    rec = run_rollback(upd)
+    assert rec.status == "failed"
+    assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == state
+    assert run_rollback(upd).status == "succeeded"
+
+
+@pytest.mark.parametrize(("status", "want"), [("failed", "interrupted"), ("cancelled", "interrupted"),
+                                              ("running", "pending"), ("queued", "pending")])
+def test_a_pending_snapshot_of_an_ended_job_reads_as_interrupted(upd, status, want):
+    interrupted_update(upd)
+    (snap,) = upd.snaps()
+    apply._set_outcome(snap, "pending")
+    with upd.rt.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, int(snap.name)))
+    assert apply._outcome(upd.rt.db.connection(), upd.read_snap(snap)) == want
+    assert apply.source_snapshot(upd.rt, "web") == (snap if want == "interrupted" else None)

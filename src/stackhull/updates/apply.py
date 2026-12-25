@@ -19,7 +19,7 @@ from typing import Any
 
 from stackhull.apps.generations import manifest_for
 from stackhull.backups import restore, run
-from stackhull.core import activity, safecopy
+from stackhull.core import activity, naming, safecopy
 from stackhull.core.atomic import atomic_write
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobCancelled, JobContext, register_kind
@@ -32,7 +32,7 @@ from stackhull.docker.images import HELPER_IMAGES
 from stackhull.docker.registry_client import RegistryError, write_docker_config
 from stackhull.lifecycle import alloc, link_net, records, redeploy, stack_net, stackfiles, vpn_listeners
 from stackhull.lifecycle import pcd_check
-from stackhull.lifecycle.health import HealthGateFailed, container_name, health_gate, namespace_gone
+from stackhull.lifecycle.health import PROJECT_LABEL, HealthGateFailed, container_name, health_gate, namespace_gone
 from stackhull.lifecycle.hookctx import run_phase
 from stackhull.lifecycle.order import start_order
 from stackhull.links import reconcile
@@ -705,6 +705,20 @@ class _Update:
 
     # -- step 8
 
+    def _stop(self, ctx: Any) -> None:
+        """Stop the app, and prove it: nothing is put back under a container that may still write to it.
+
+        A stop that reports a failure is fine when no container of the project runs (a compose file that never
+        started one). While Docker does not answer nobody can tell, so its error ends the rollback here, with the
+        stack and the config untouched and the snapshot still a rollback source.
+        """
+        res = self.rt.docker.compose_stop(ProjectName.for_app(self.id), self.stack, on_line=ctx.log)
+        if res is not None and not res.ok:
+            up = [c.name for c in self.rt.docker.list_containers({PROJECT_LABEL: naming.project(self.id)})
+                  if c.state not in ("created", "exited", "dead")]
+            if up:
+                raise _Step("rollback", f"{', '.join(sorted(up))} could not be stopped")
+
     def _put_config(self) -> None:
         """Restore ``config.tar.gz`` through the staging and swap; excluded live paths are carried."""
         cfg = _read(self.snap).get("config")
@@ -759,7 +773,7 @@ class _Update:
         old = {k: f"{r['repo']}@{r['digest']}" for k, r in snap["image_refs"].items() if k in self.sel}
         self._mark_rolling_back(ctx)
         try:
-            rt.docker.compose_stop(ProjectName.for_app(self.id), self.stack, on_line=ctx.log)
+            self._stop(ctx)
             self._put_stack()
             if snap["render_hash"] not in (self.stack / "compose.yml").read_text(encoding="utf-8"):
                 raise _Step("rollback", "the restored stack does not match its recorded render hash")
@@ -839,8 +853,8 @@ class _Update:
         try:
             new = {k: f"{self.m.all_containers[k].image}@{v[3]}" for k, v in self.sel.items()}  # as rendered
             self._recreate(nc, new, pull_never=False)
-        except _Step as step:
-            self._rollback(nc, step)
+        except Exception as exc:  # whatever broke after `up` (Docker went away), the old version comes back
+            self._rollback(nc, exc if isinstance(exc, _Step) else _Step("recreate", f"{type(exc).__name__}: {exc}"))
         self._success()
         self._post_update()
         stackfiles.harvest(self.rt, self.id, self.dep_id, ctx=self.ctx)
@@ -1023,15 +1037,15 @@ def _snapshot_dirs(rt: Any, app_id: str) -> list[Path]:
 
 
 def _outcome(conn: Any, data: dict[str, Any]) -> str | None:
-    """Return a snapshot's outcome; a ``pending`` one whose update job was interrupted reads as ``interrupted``.
+    """Return a snapshot's outcome; a ``pending`` one whose update job has ended reads as ``interrupted``.
 
-    That is the snapshot the startup hook could not mark (or a death before the deployment row existed): the job is
-    over, so nothing will ever finish it.
+    That is the snapshot the startup hook could not mark (or a death before the deployment row existed), or one
+    whose job ended without writing its verdict: the job is over, so nothing will ever finish it.
     """
     outcome = data.get("outcome")
     if outcome == "pending" and isinstance(data.get("job_id"), int):
         row = conn.execute("SELECT status FROM jobs WHERE id = ? AND kind = ?", (data["job_id"], KIND)).fetchone()
-        if row is not None and row["status"] == "interrupted":
+        if row is not None and row["status"] not in ("queued", "running"):
             return "interrupted"
     return outcome
 
@@ -1172,7 +1186,7 @@ class _Rollback(_Update):
             self._mark_rolling_back(nc)
         try:
             nc.step("stop")
-            rt.docker.compose_stop(ProjectName.for_app(self.id), self.stack, on_line=ctx.log)
+            self._stop(ctx)
             nc.step("restore the stack and config")
             self._put_stack()
             if snap["render_hash"] not in (self.stack / "compose.yml").read_text(encoding="utf-8"):
