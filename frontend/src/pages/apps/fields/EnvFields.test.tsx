@@ -123,6 +123,7 @@ test('a declared secret still stored as plain text says so, and an error sits on
     errors={{ 'extra_env.1.value': ['a secret value may not contain a single quote'] }} onChange={vi.fn()} />)
   const field = screen.getByLabelText('Trakt client secret')
   expect(field).toHaveAccessibleDescription(/still stored as plain text/)
+  expect(field).toHaveAccessibleDescription(/another change under Options, VPN or Advanced moves .* a backslash at the end stays/) // not every save
   expect(field).toHaveAttribute('aria-invalid', 'true')
   expect(screen.getByRole('alert')).toHaveTextContent('single quote')
 })

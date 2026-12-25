@@ -1,9 +1,9 @@
 """Doctor check ``apps.plain_secrets``: a setting its app declares as a secret is still stored as plain text.
 
-A value saved before the pack declared the name stays in the app's options, and in its rendered stack, until the next
-save of the app's settings moves it to the SecretStore. The app keeps working meanwhile, so this is a warning. The
-result names the app and the setting, never the value; the hint says ``NAME=-`` since the redaction of a check's text
-masks what follows a name that ends in SECRET or KEY.
+A value saved before the pack declared the name stays in the app's options, and in its rendered stack, until
+``options.store`` saves the app's settings again, which moves it to the SecretStore. The app keeps working meanwhile,
+so this is a warning. The result names the app and the setting, never the value; the hint says ``NAME=-`` since the
+redaction of a check's text masks what follows a name that ends in SECRET or KEY.
 """
 
 from __future__ import annotations
@@ -40,8 +40,9 @@ def check_plain_secrets(ctx: CheckContext) -> CheckResult | None:
     return CheckResult(
         CHECK, "warn", f"declared as secret by the app but still stored as plain text: {text}",
         f"enter a new value in the app's Settings tab under Advanced, or with `hull app settings {app_id} --env "
-        "NAME=-`, then redeploy the app. Any other save of the app's settings moves the value it has. Backups "
-        "and update snapshots made before that still hold the old value, so a new one is safer",
+        "NAME=-`, then redeploy the app. Saving another change under Options, VPN or Advanced there moves the "
+        "value it has, but one with a single quote or a backslash at the end stays until you enter a new one. Backups "
+        "and update snapshots made before still hold the old value, so a new one is safer",
         {"apps": found},
     )  # fmt: skip
 

@@ -175,8 +175,8 @@ settings_extra_env:
       label: TMDB API key
 ```
 
-`env` and `label` are required, `help` is optional. A name is written in capital letters, digits and underscores,
-stands in the list once, and may not be one StackHull owns (such as `TZ`) or one the manifest already sets. The list
+`env` and `label` are required (a label of only spaces is refused), `help` is optional. A name is written in capital
+letters, digits and underscores, stands in the list once, and may not be one StackHull owns (such as `TZ`) or one the manifest already sets. The list
 holds at most 50 names, and needs the extra variables to be on (no `enabled: false`).
 
 - The app's Settings tab shows one field per name under Advanced, with the label, the help and "set" or "not set". The
@@ -187,11 +187,13 @@ holds at most 50 names, and needs the extra variables to be on (no `enabled: fal
   does not ask for it.
 
 **A name that was a plain variable before.** A value saved before the pack declared the name keeps working. The doctor
-check `apps.plain_secrets` names the app and the variable until the next save of the app's settings, which moves the
-value to the secret store and removes it from the stored settings. Redeploy the app afterwards, since its rendered
-compose file holds the old text until then. A value that contains a single quote cannot be a secret and needs a new
-one. Backups and update snapshots made earlier are not rewritten, so a new key from the service is the safer way. A value already
-stored with `--secret` needs nothing.
+check `apps.plain_secrets` names the app and the variable until the value is in the secret store. Enter a new value in
+its field, or save another change under Options, VPN or Advanced in the app's Settings tab (or with `hull app settings
+<app> --set` or `--env`): that moves the value it has and removes it from the stored settings. A change of the app's
+network, address or login does not move it. A value with a single quote, or with a backslash at the end, cannot be a
+secret: it stays as it is until you enter a new one. Redeploy the app afterwards, since its rendered compose file holds
+the old text until then. Backups and update snapshots made earlier are not rewritten, so a new key from the service is
+the safer way. A value already stored with `--secret` needs nothing.
 
 **Version.** A StackHull older than 2.6.0 does not know `secrets` and refuses the app's manifest. A pack that uses the
 list sets `min_manager: 2.6.0` in `pack.yml`, which gives the clearer message.

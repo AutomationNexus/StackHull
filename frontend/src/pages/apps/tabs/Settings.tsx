@@ -122,7 +122,7 @@ function Form({ app, busy, onJob, onChanged, onDirty, preview, options, profile,
   const group = network ?? EMPTY
   const specs = useMemo(() => options.settings_schema ?? [], [options.settings_schema])
   const extraOn = options.extra_env_enabled ?? false
-  const secrets = useMemo(() => options.extra_env_secrets ?? [], [options.extra_env_secrets])
+  const secrets = useMemo(() => options.extra_env_declared ?? [], [options.extra_env_declared])
   const saved = useMemo(() => ({
     profile, gpu: typeof stored.gpu === 'string' ? stored.gpu : 'none', vpn: vpnFrom(stored.vpn as Row | undefined),
     extra: extraFrom(stored.extra_env, secrets), ...networkFrom(group),

@@ -9,6 +9,7 @@ from typing import Any
 
 from stackhull.apps import generations, vpn
 from stackhull.apps.profilarr import pcd
+from stackhull.core import locks
 from stackhull.core.gpu import GPU_MODES
 from stackhull.lifecycle import alloc, app_env, gpu, records, stack_net, switch_state
 from stackhull.net import extra
@@ -25,6 +26,7 @@ from stackhull.updates.policy import install_default
 
 log = logging.getLogger(__name__)
 
+LOCK_WAIT_S = 10.0  # a save waits this long for another one of the same app (its dry renders take most of that)
 # keys the API never accepts: only a migration or a job writes them (``pcd_state``, ``mount_sources``)
 FORBIDDEN = frozenset({*records.PRIVATE_OPTIONS, "mount_sources"})
 # write-only credential fields per option group: kept in the SecretStore as <app>.<group>_<field>
@@ -462,11 +464,21 @@ def effective(old: Mapping[str, Any] | None, incoming: Mapping[str, Any] | None)
 
 
 def store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
-    """Apply a validated body; return ``{"changed": [...], "pending_redeploy": bool}``. No redeploy."""
+    """Apply a validated body; return ``{"changed": [...], "pending_redeploy": bool}``. No redeploy.
+
+    One save per app at a time: each reads the row and the secrets the one before it wrote. ``secrets:<id>`` is the last
+    lock of the canonical order and nothing in here takes another, so a caller may hold the app's job lock or not.
+    Raises ``locks.LockBusy`` after ``LOCK_WAIT_S``, with nothing written.
+    """
+    with locks.acquire(f"secrets:{m.id}", timeout=LOCK_WAIT_S, owner="app.options", paths=rt.paths):
+        return _store(rt, m, incoming)
+
+
+def _store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
     app = records.get_app(rt.db, m.id)
     old = dict(app.options) if app else {}
     if "extra_env" not in incoming and app_env.plain_declared(m, old.get("extra_env")):
-        incoming = {**incoming, "extra_env": app_env.kept(m, old["extra_env"])}  # any save moves an old plain secret
+        incoming = {**incoming, "extra_env": app_env.kept(m, old["extra_env"])}  # every save here moves an old plain secret
     new, secrets_set, clear_legacy = dict(old), [], False
     for key, value in incoming.items():
         if key in ("auth_mode", "exposure"):

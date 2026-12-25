@@ -11477,17 +11477,17 @@
             "title": "App",
             "type": "string"
           },
+          "extra_env_declared": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraSecretOut"
+            },
+            "title": "Extra Env Declared",
+            "type": "array"
+          },
           "extra_env_enabled": {
             "default": false,
             "title": "Extra Env Enabled",
             "type": "boolean"
-          },
-          "extra_env_secrets": {
-            "items": {
-              "$ref": "#/components/schemas/ExtraSecretOut"
-            },
-            "title": "Extra Env Secrets",
-            "type": "array"
           },
           "gpu_modes": {
             "anyOf": [
@@ -11538,17 +11538,17 @@
             "title": "Changed",
             "type": "array"
           },
+          "extra_env_declared": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraSecretOut"
+            },
+            "title": "Extra Env Declared",
+            "type": "array"
+          },
           "extra_env_enabled": {
             "default": false,
             "title": "Extra Env Enabled",
             "type": "boolean"
-          },
-          "extra_env_secrets": {
-            "items": {
-              "$ref": "#/components/schemas/ExtraSecretOut"
-            },
-            "title": "Extra Env Secrets",
-            "type": "array"
           },
           "gpu_modes": {
             "anyOf": [

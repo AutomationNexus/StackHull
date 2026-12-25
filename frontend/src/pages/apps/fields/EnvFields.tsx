@@ -38,7 +38,7 @@ function secretState(s: DeclaredSecret, row: Extra | undefined): string {
   if (!row) return s.set ? 'The stored value is removed when you save.' : 'Not set.'
   if (row.value !== undefined) return s.set ? 'The stored value is replaced when you save.' : 'Not set. The value is stored when you save.'
   return s.plain_text
-    ? 'Set, but still stored as plain text. The next save on this page moves it to the secret store; a new value is safer.'
+    ? 'Set, but still stored as plain text. A new value is safer. Saving another change under Options, VPN or Advanced moves the value it has to the secret store, but one with a single quote or a backslash at the end stays until you enter a new one.'
     : 'Set. Type a new value to replace it.'
 }
 

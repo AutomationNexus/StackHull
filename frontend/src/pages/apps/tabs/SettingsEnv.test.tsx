@@ -85,7 +85,7 @@ test('a declared secret is saved without its value staying on the page, and remo
   const secret = { env: 'TMDB_KEY', label: 'TMDB key', help: 'From the TMDB site.', set: true, plain_text: false }
   const base = routes({}, [], true)
   const f = stubFetch({ ...base, 'GET /api/apps/tuned/options': res({
-    app: 'tuned', gpu_modes: {}, settings_schema: [], extra_env_enabled: true, extra_env_secrets: [secret],
+    app: 'tuned', gpu_modes: {}, settings_schema: [], extra_env_enabled: true, extra_env_declared: [secret],
     options: { extra_env: [{ name: 'A', secret: false, value: '1' }, { name: 'TMDB_KEY', secret: true, value: { set: true } }] },
   }) })
   show()

@@ -688,6 +688,7 @@ hull app settings <app> --unset-env LOG_LEVEL
 
 A secret variable is write-only: it is stored with the other credentials, shown as "set", needs a
 recent re-auth to change (so does any change to the extra variables) and is never written to a log or the database.
+Its value cannot contain a single quote or end with a backslash.
 
 An app from a pack can declare names that are always secret
 ([app-packs.md](app-packs.md#extra-settings-that-are-secret)). They have fields of their own in the Settings tab, and

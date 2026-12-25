@@ -19,6 +19,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
@@ -1383,8 +1384,8 @@ class ExtraSecretSpec(_Model):
     """One extra variable that is always a secret: StackHull stores it in the SecretStore and never shows it."""
 
     env: str
-    label: Annotated[str, Field(min_length=1, max_length=60)]
-    help: Annotated[str, Field(min_length=1, max_length=300)] | None = None
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    help: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] | None = None
 
     @field_validator("env")
     @classmethod

@@ -9269,13 +9269,13 @@ export interface components {
         OptionsOut: {
             /** App */
             app: string;
+            /** Extra Env Declared */
+            extra_env_declared?: components["schemas"]["ExtraSecretOut"][];
             /**
              * Extra Env Enabled
              * @default false
              */
             extra_env_enabled: boolean;
-            /** Extra Env Secrets */
-            extra_env_secrets?: components["schemas"]["ExtraSecretOut"][];
             /** Gpu Modes */
             gpu_modes?: {
                 [key: string]: components["schemas"]["GpuModeOut"];
@@ -9299,13 +9299,13 @@ export interface components {
             app: string;
             /** Changed */
             changed: string[];
+            /** Extra Env Declared */
+            extra_env_declared?: components["schemas"]["ExtraSecretOut"][];
             /**
              * Extra Env Enabled
              * @default false
              */
             extra_env_enabled: boolean;
-            /** Extra Env Secrets */
-            extra_env_secrets?: components["schemas"]["ExtraSecretOut"][];
             /** Gpu Modes */
             gpu_modes?: {
                 [key: string]: components["schemas"]["GpuModeOut"];

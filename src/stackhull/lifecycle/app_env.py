@@ -4,7 +4,7 @@
 ``options.extra_env`` is a list of ``{name, secret, value?}``; a secret entry keeps its value in the SecretStore as
 ``<app>.extra_env_<name lowercased>`` and the options row never holds it. A name the manifest declares under
 ``settings_extra_env.secrets`` is always a secret. A row saved before the pack declared it may still hold the value
-as plain text: it is rendered as before, never shown, and moved to the SecretStore by the next save.
+as plain text: it is rendered as before, never shown, and moved to the SecretStore by the next ``options.store``.
 """
 
 from __future__ import annotations
@@ -93,20 +93,19 @@ def check_extra(rt: Any, m: AppManifest, value: Any, bad: Bad, old: Any = None) 
         if not isinstance(name, str) or (why := name_problem(m, name)):
             bad(f"{at}.name", why if isinstance(name, str) else "must be text")
             continue
+        if name in seen:
+            bad(f"{at}.name", f"{name} is listed twice")
+        seen.add(name)
         if m.settings_extra_env.declares(name):
             if not secret and val is not None:
                 bad(f"{at}.value", f"{name} is a secret of this app: it cannot be saved as plain text (send secret: true)")
                 continue
             secret = True
             if val is None and name in plain:
-                seen.add(name)
                 continue  # kept: the save moves it to the SecretStore
         if len(secret_name(m.id, name)) > SECRET_NAME_MAX:
             bad(f"{at}.name", f"must be at most {SECRET_NAME_MAX - len(secret_name(m.id, ''))} characters for {m.id}")
             continue
-        if name in seen:
-            bad(f"{at}.name", f"{name} is listed twice")
-        seen.add(name)
         if val is None:
             if not secret or not rt.secrets.exists(secret_name(m.id, name)):
                 bad(f"{at}.value", "a value is required")  # only a stored secret may be left out (kept)
@@ -118,6 +117,8 @@ def check_extra(rt: Any, m: AppManifest, value: Any, bad: Bad, old: Any = None) 
             bad(f"{at}.value", "must be printable text without a newline or NUL")
         elif secret and "'" in val:
             bad(f"{at}.value", "a secret value may not contain a single quote")
+        elif secret and val.endswith("\\"):
+            bad(f"{at}.value", "a secret value may not end with a backslash")
 
 
 def without_plain(rt: Any, m: AppManifest, recorded: dict[str, Any], current: Any) -> dict[str, Any]:
@@ -141,8 +142,11 @@ def without_plain(rt: Any, m: AppManifest, recorded: dict[str, Any], current: An
 
 
 def movable(value: str) -> bool:
-    """Say whether an old plain value can be a secret as it is (the stack's env file cannot hold a single quote)."""
-    return bool(value) and "'" not in value
+    """Say whether an old plain value can be a secret as it is.
+
+    The stack's env file writes it in single quotes: it can hold no quote, and a backslash at the end escapes the last one.
+    """
+    return bool(value) and "'" not in value and not value.endswith("\\")
 
 
 def sets_secret(incoming: Any) -> bool:
@@ -216,6 +220,8 @@ def apply_extra(rt: Any, m: AppManifest, old: Any, incoming: list[dict[str, Any]
             if isinstance(value, str):
                 rt.secrets.set(secret_name(m.id, name), value, kind="token", owner_app=m.id)
                 touched.append(f"extra_env.{name}")
+            elif not rt.secrets.exists(secret_name(m.id, name)):
+                continue  # another save removed it after this one was checked: it stays removed
             new.append({"name": name, "secret": True})
         else:
             new.append({"name": name, "secret": False, "value": e["value"]})

@@ -114,6 +114,7 @@ def test_a_pack_declares_which_extra_variables_are_secret():
     ([{**KEY, "env": "N" * 125}], "is too long"),
     ([{"env": "TMDB_KEY"}], "label"),
     ([{**KEY, "label": ""}], "label"),
+    ([{**KEY, "label": "   "}], "label"),
     ([{**KEY, "help": "two\nlines"}], "printable"),
     ([{**KEY, "value": "x"}], "value"),  # a pack never ships the value
     ([{"env": f"K{i}", "label": "k"} for i in range(51)], "at most 50"),
@@ -298,12 +299,12 @@ def test_a_declared_secret_is_refused_as_plain_text_and_never_echoed(pack, caplo
 def test_a_declared_secret_reads_as_set_or_not_set(pack, caplog):
     caplog.set_level("DEBUG")
     c = pack.client()
-    assert c.get("/api/apps/declared/options").json()["extra_env_secrets"] == [
+    assert c.get("/api/apps/declared/options").json()["extra_env_declared"] == [
         {"env": "TRAKT_SECRET", "label": "Trakt client secret", "help": "From your Trakt API app.", "set": False,
          "plain_text": False},
         {"env": "TMDB_KEY", "label": "TMDB key", "help": None, "set": False, "plain_text": False}]
     r = put_pack(pack, {"name": "TRAKT_SECRET", "secret": True, "value": VALUE})
-    assert r.status_code == 200 and r.json()["extra_env_secrets"][0]["set"] is True
+    assert r.status_code == 200 and r.json()["extra_env_declared"][0]["set"] is True
     assert r.json()["changed"] == ["extra_env", "extra_env.TRAKT_SECRET"]
     got = c.get("/api/apps/declared/options")
     assert got.json()["options"]["extra_env"] == [{"name": "TRAKT_SECRET", "secret": True, "value": {"set": True}}]
@@ -311,7 +312,7 @@ def test_a_declared_secret_reads_as_set_or_not_set(pack, caplog):
     assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
     assert put_pack(pack, {"name": "TRAKT_SECRET"}).status_code == 200  # kept: the secret form is implied
     assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
-    assert put_pack(pack).json()["extra_env_secrets"][0]["set"] is False  # left out: removed
+    assert put_pack(pack).json()["extra_env_declared"][0]["set"] is False  # left out: removed
     assert not pack.rt.secrets.exists("declared.extra_env_trakt_secret")
 
 
@@ -320,7 +321,7 @@ def test_a_secret_stored_before_the_declaration_stays_in_use(pack):
     with pack.rt.db.transaction() as conn:
         conn.execute("UPDATE apps SET options_json = ? WHERE id = 'declared'",
                      (json.dumps({"extra_env": [{"name": "TRAKT_SECRET", "secret": True}]}),))
-    row = pack.client().get("/api/apps/declared/options").json()["extra_env_secrets"][0]
+    row = pack.client().get("/api/apps/declared/options").json()["extra_env_declared"][0]
     assert row["set"] is True and row["plain_text"] is False
     assert put_pack(pack, {"name": "TRAKT_SECRET", "secret": True}).json()["changed"] == []
     assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
@@ -332,7 +333,7 @@ def test_an_old_plain_value_is_never_shown_and_moves_when_it_is_kept(pack, caplo
     old_plain(pack.rt, VALUE, {"name": "LEVEL", "secret": False, "value": "visible"})
     got = pack.client().get("/api/apps/declared/options")
     assert VALUE not in got.text and VALUE not in redact(f"the app said {VALUE}")
-    assert got.json()["extra_env_secrets"][0] == {"env": "TRAKT_SECRET", "label": "Trakt client secret",
+    assert got.json()["extra_env_declared"][0] == {"env": "TRAKT_SECRET", "label": "Trakt client secret",
                                                   "help": "From your Trakt API app.", "set": True, "plain_text": True}
     assert got.json()["options"]["extra_env"][0] == {"name": "TRAKT_SECRET", "secret": True, "value": {"set": True}}
     m = pack.rt.registry.get("declared")
@@ -351,10 +352,10 @@ def test_an_old_plain_value_with_a_quote_blocks_no_other_change(pack):
     old_plain(pack.rt, odd)
     r = put_pack(pack, {"name": "TRAKT_SECRET", "secret": True}, {"name": "LEVEL", "value": "info"})
     assert r.status_code == 200 and odd not in r.text
-    assert r.json()["extra_env_secrets"][0]["plain_text"] is True
+    assert r.json()["extra_env_declared"][0]["plain_text"] is True
     assert stored(pack.rt, "declared")["extra_env"][0] == {"name": "TRAKT_SECRET", "secret": False, "value": odd}
     r = put_pack(pack, {"name": "TRAKT_SECRET", "secret": True, "value": VALUE})
-    assert r.json()["extra_env_secrets"][0]["plain_text"] is False and odd not in dump(pack.rt)
+    assert r.json()["extra_env_declared"][0]["plain_text"] is False and odd not in dump(pack.rt)
 
 
 def test_any_save_moves_an_old_plain_value_that_worked_until_then(pack, caplog):
@@ -369,6 +370,75 @@ def test_any_save_moves_an_old_plain_value_that_worked_until_then(pack, caplog):
     assert stored(pack.rt, "declared") == {"settings": {"retries": 3}, "extra_env": [{"name": "TRAKT_SECRET", "secret": True}]}
     assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
     assert VALUE not in r.text + dump(pack.rt) + caplog.text
+
+
+def test_a_value_that_ends_with_a_backslash_is_no_secret(pack):
+    from types import SimpleNamespace
+
+    from stackhull.lifecycle.plain_secrets_check import check_plain_secrets
+
+    odd = "synthetic-declared\\"  # in the env file it would escape the closing quote and swallow the next line
+    for name in ("TRAKT_SECRET", "FREE_FORM"):
+        r = put_pack(pack, {"name": name, "secret": True, "value": odd})
+        assert "end with a backslash" in errors(r)["extra_env.0.value"] and odd not in r.json()["message"]
+    assert put_pack(pack, {"name": "FREE_FORM", "secret": True, "value": "a\\b"}).status_code == 200  # only at the end
+    old_plain(pack.rt, odd)
+    assert pack.client().put("/api/apps/declared/options", json={"settings": {"retries": 3}}).status_code == 200
+    assert stored(pack.rt, "declared")["extra_env"] == [{"name": "TRAKT_SECRET", "secret": False, "value": odd}]
+    assert not pack.rt.secrets.exists("declared.extra_env_trakt_secret")
+    ctx = SimpleNamespace(db=pack.rt.db, registry=pack.rt.registry)
+    assert "declared: TRAKT_SECRET" in check_plain_secrets(ctx).summary
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_a_declared_name_sent_twice_is_refused(pack, flip):
+    old_plain(pack.rt)
+    twice = [{"name": "TRAKT_SECRET", "secret": True, "value": "a-new-value"}, {"name": "TRAKT_SECRET", "secret": True}]
+    r = put_pack(pack, *(reversed(twice) if flip else twice))
+    assert "listed twice" in errors(r)["extra_env.1.name"]
+    assert not pack.rt.secrets.exists("declared.extra_env_trakt_secret")
+
+
+def test_an_unrelated_save_never_puts_the_old_plain_value_over_a_new_one(pack, monkeypatch):
+    import threading
+
+    rt, m, other = pack.rt, pack.rt.registry.get("declared"), []
+    old_plain(rt)
+    real = options.pending_redeploy
+
+    def dry_render(*a):
+        if not other:  # the first save has stored the new value, not yet the row: the second one starts now
+            other.append(threading.Thread(target=options.store, args=(rt, m, {"settings": {"retries": 3}})))
+            other[0].start()
+            other[0].join(0.5)  # it ends in time only when nothing makes it wait
+        return real(*a)
+
+    monkeypatch.setattr(options, "pending_redeploy", dry_render)
+    options.store(rt, m, {"extra_env": [{"name": "TRAKT_SECRET", "secret": True, "value": "a-new-value"}]})
+    other[0].join(10)
+    assert not other[0].is_alive()
+    assert rt.secrets.get("declared.extra_env_trakt_secret").reveal() == "a-new-value"
+    assert stored(rt, "declared") == {"settings": {"retries": 3}, "extra_env": [{"name": "TRAKT_SECRET", "secret": True}]}
+
+
+def test_a_save_works_under_the_job_lock_and_answers_409_while_another_one_runs(pack, monkeypatch):
+    from stackhull.core import locks
+
+    rt, m = pack.rt, pack.rt.registry.get("declared")
+    with locks.acquire("app:declared", timeout=1, paths=rt.paths):
+        assert options.store(rt, m, {"settings": {"retries": 2}})["changed"] == ["settings"]
+        assert pack.client().put("/api/apps/declared/options", json={"settings": {"retries": 3}}).status_code == 200
+    monkeypatch.setattr(options, "LOCK_WAIT_S", 0)
+    with locks.acquire("secrets:declared", timeout=1, paths=rt.paths):
+        r = pack.client().put("/api/apps/declared/options", json={"settings": {"retries": 4}})
+    assert r.status_code == 409 and "retry shortly" in r.json()["message"]
+    assert stored(rt, "declared") == {"settings": {"retries": 3}}
+
+
+def test_a_secret_removed_after_a_save_was_checked_stays_removed(pack):
+    m = pack.rt.registry.get("declared")
+    options.store(pack.rt, m, {"extra_env": [{"name": "TRAKT_SECRET", "secret": True}]})  # nothing stored: no render could use it
+    assert stored(pack.rt, "declared")["extra_env"] == []
 
 
 def test_the_copy_a_switch_keeps_loses_the_plain_value_too(pack):
@@ -399,6 +469,7 @@ def test_the_doctor_names_the_setting_that_is_still_plain_text(pack):
     res = check_plain_secrets(ctx)
     assert (res.id, res.status) == (CHECK, "warn") and "declared: TRAKT_SECRET" in res.summary
     assert "`hull app settings declared --env NAME=-`" in res.hint and VALUE not in repr(res)
+    assert "Options, VPN or Advanced" in res.hint and "backslash" in res.hint  # not every save moves it
     pack.client().put("/api/apps/declared/options", json={})
     assert check_plain_secrets(ctx).status == "ok"
     assert check_plain_secrets(SimpleNamespace(db=None, registry=None)) is None
@@ -495,7 +566,7 @@ KEPT = {"name": "TRAKT_SECRET", "secret": True, "value": {"set": True}}
 
 def fake_declared(secrets=DECLARED, **options):
     t = fake(**options)
-    t.routes[("GET", OPTS)] = [jdoc({**opts(**options), "extra_env_secrets": secrets})]
+    t.routes[("GET", OPTS)] = [jdoc({**opts(**options), "extra_env_declared": secrets})]
     return t
 
 
@@ -521,4 +592,4 @@ def test_cli_lists_declared_secrets_by_state_only(cli, capsys):
     assert run_with(cli, fake_declared(old, extra_env=[KEPT]), "app", "settings", "tuned") == 0
     assert "(secret, set, still stored as plain text)" in capsys.readouterr().out
     assert run_with(cli, fake_declared(extra_env=[KEPT]), "app", "settings", "tuned", "--json") == 0
-    assert json.loads(capsys.readouterr().out)["extra_env_secrets"] == DECLARED
+    assert json.loads(capsys.readouterr().out)["extra_env_declared"] == DECLARED

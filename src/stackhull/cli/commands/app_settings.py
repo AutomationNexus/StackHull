@@ -64,7 +64,7 @@ def coerce(spec: dict[str, Any], raw: str) -> Any:
 
 def _declared(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Return the extra variables the app declares as secrets, by name (a service before 2.6.0 sends none)."""
-    return {x["env"]: x for x in data.get("extra_env_secrets") or []}
+    return {x["env"]: x for x in data.get("extra_env_declared") or []}
 
 
 def _show(data: dict[str, Any]) -> None:
@@ -175,7 +175,7 @@ def app_settings(client: LocalClient, a: Any) -> int:
         if a.json:
             say_json({"settings_schema": data["settings_schema"], "settings": data["options"].get("settings") or {},
                       "extra_env": data["options"].get("extra_env") or [],
-                      "extra_env_secrets": data.get("extra_env_secrets") or []})  # fmt: skip
+                      "extra_env_declared": data.get("extra_env_declared") or []})  # fmt: skip
         else:
             _show(data)
         return 0
