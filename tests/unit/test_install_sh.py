@@ -302,6 +302,7 @@ def test_no_published_wheel_sha256_installs_nothing(box, doc, env):
     res = box.run("--version", VERSION, **(_pypi(box, doc) if doc is not None else {}), **env)
     assert res.returncode == 1
     assert f"could not read the wheel sha256 PyPI publishes for stackhull {VERSION}" in res.stderr
+    assert "not on PyPI, run this again with --wheel" in res.stderr  # the way out for a version from a wheel file
     assert not any("--no-deps" in c for c in box.calls())  # fails closed before the package installs
     assert not (box.opt / "current").exists() and not (box.opt / f"venv-{VERSION}").exists()
 

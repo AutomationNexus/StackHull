@@ -91,6 +91,8 @@ release is out. To move to another release, use `hull self-update`
 
 A first install, and a repair that has to build the installed files again, need the network. When the script says it
 "could not read the newest release from pypi.org", check the network and DNS of the host and run it again.
+A version that was installed from a wheel file and is not on PyPI is repaired from that file: run the script with
+`--wheel FILE`.
 
 ## Uninstall
 

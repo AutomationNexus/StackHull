@@ -267,7 +267,7 @@ main() {
         if [ -z "$WHEEL" ]; then
             pins="$(curl -fsSL --retry 3 --max-time 30 "https://pypi.org/pypi/stackhull/${VERSION}/json" \
                 | "$NEW/bin/python" -I -c "$PINS_PY" "$VERSION" 2>/dev/null)" \
-                || die "could not read the wheel sha256 PyPI publishes for stackhull ${VERSION}; nothing was installed."
+                || die "could not read the wheel sha256 PyPI publishes for stackhull ${VERSION}; nothing was installed. Check the network. If this version is not on PyPI, run this again with --wheel and its wheel file."
             printf 'stackhull==%s %s\n' "$VERSION" "$pins" >"$TMP/package.req"
             pkg=(--require-hashes -r "$TMP/package.req")
             echo "stackhull ${VERSION}: pinned to the published wheel sha256"
