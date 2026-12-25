@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import threading
 import time
 from types import SimpleNamespace
@@ -329,6 +330,71 @@ def test_what_only_the_restored_app_made_does_not_stay_beside_the_old_data(world
     start(world)
     assert tree(live(world)) == BEFORE and records(world) == [] and items(world) == []
     assert hidden(world, mount=True) == [kept.name] and (kept / "config.txt").is_file()
+
+
+def test_a_database_written_to_since_the_cut_stays_whole_at_a_mount_point(world, monkeypatch):  # noqa: F811
+    """Someone starts the container after the moves: SQLite writes the side file only, the main file looks unused."""
+    reset(world)
+    as_mount(world, monkeypatch)
+    old, db = live(world) / OLD, live(world) / "app.sqlite"
+
+    def rows(path):
+        conn = sqlite3.connect(path)
+        try:
+            return [r[0] for r in conn.execute("SELECT x FROM t")]
+        finally:
+            conn.close()
+
+    def make(path, text):
+        conn = sqlite3.connect(path)
+        conn.execute("PRAGMA journal_mode = wal")
+        conn.execute("CREATE TABLE t (x)")
+        conn.execute("INSERT INTO t VALUES (?)", (text,))
+        conn.commit()
+        conn.close()
+
+    make(db, "before the restore")
+    old.mkdir()
+    had = sorted(p.name for p in live(world).iterdir() if p.name != OLD)
+    for name in had:
+        os.rename(live(world) / name, old / name)
+    make(db, "from the set")
+    os.utime(db, (1_000_000_000, 1_000_000_000))
+    signs = {db.name: [db.stat().st_size, db.stat().st_mtime_ns]}
+    side = db.with_name("app.sqlite-wal")
+    conn = sqlite3.connect(db)
+    conn.execute("INSERT INTO t VALUES ('since the cut')")
+    conn.commit()
+    left = side.read_bytes()  # what a killed container leaves; closing the connection here would tidy it away
+    main = db.read_bytes()
+    conn.close()
+    db.write_bytes(main)
+    os.utime(db, (1_000_000_000, 1_000_000_000))
+    side.write_bytes(left)
+    record(world, mount=True, had=had, new=[db.name], signs=signs, at=time.time() - 60)
+    start(world)
+    assert rows(db) == ["from the set", "since the cut"] and rows(old / db.name) == ["before the restore"]
+    assert hidden(world, mount=True) == [OLD]
+    (item,) = items(world)
+    assert str(old) in item.detail and records(world) != []
+
+
+def test_a_name_made_since_the_cut_that_still_waits_in_the_stage_is_not_mixed_in(world, monkeypatch):  # noqa: F811
+    reset(world)
+    as_mount(world, monkeypatch)
+    old = live(world) / OLD
+    old.mkdir()
+    os.rename(live(world) / "config.txt", old / "config.txt")
+    write(live(world) / STAGE, {"config.txt": "from the set\n", "made.txt": "from the set\n"})
+    write(live(world), {"made.txt": "written since\n"})
+    now = tree(live(world))
+    record(world, mount=True, had=["config.txt", "extra.txt", "sub"], new=["config.txt", "made.txt"],
+           at=time.time() - 60)  # fmt: skip
+    start(world)
+    assert tree(live(world)) == now and hidden(world, mount=True) == [OLD, STAGE]
+    assert (old / "config.txt").read_text(encoding="utf-8") == BEFORE["config.txt"]
+    (item,) = items(world)
+    assert str(old) in item.detail
 
 
 def test_a_folder_put_back_by_hand_with_its_old_times_is_not_deleted(world):  # noqa: F811

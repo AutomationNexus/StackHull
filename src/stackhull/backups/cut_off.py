@@ -278,6 +278,8 @@ def _back(rec: AppRecord) -> bool:
             if holds_files(live / name):
                 return False
             empty.append(name)
+        elif holds_files(live / name):  # made since the cut: a database's side file must not end up beside the old one
+            return False
     stage.mkdir(mode=0o700, exist_ok=True)
     for name in out:
         os.rename(live / name, free_name(stage / name))
