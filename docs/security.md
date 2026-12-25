@@ -84,8 +84,8 @@ confirmed it within `auth.reauth_window`:
 - **The panel's own address and network:** changing the domain once the setup is done, the trusted panel proxies and
   panel hosts, and remote access.
 - **DNS and certificates:** any change of the DNS settings; applying held changes; adding, changing or deleting a
-  manual record; marking existing records as StackHull's own again; restoring a DNS backup; adding or removing a
-  certificate.
+  manual record; reading the zone for records to import, and importing them; marking existing records as StackHull's
+  own again; restoring a DNS backup; adding or removing a certificate.
 - **Backups:** any restore, turning encryption on or off, checking a backup set, and downloading one.
 - **Updates:** rolling an app back; a major update, one above the tested version, or any while a migration is not
   finalized; skipping or holding a version, or ending a hold; starting or rolling back a self-update; turning the

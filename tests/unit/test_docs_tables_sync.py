@@ -5,6 +5,7 @@ always the doc (never the code).
 
 Which tables are checked how:
 - security.md login table: every cell is checked against the manifests.
+- security.md re-auth list: every DNS route that asks for the password again is named.
 - networking.md apps-by-stack and VPN tables: cells and lists are checked against apps/stacks.py and the
   manifests.
 - networking.md networks-at-a-glance: row presence is checked, plus the stack rows' IPv6 cell must state the
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from stackhull.api.app import api_routes
 from stackhull.apps.registry import Registry
 from stackhull.apps.stacks import STACK_IDS, STACKS
 
@@ -143,6 +145,27 @@ def bundled():
 @pytest.fixture(scope="module")
 def installable(bundled):
     return {i: m for i, m in bundled.items() if m.group != "builtin"}
+
+
+# -- docs/security.md: what asks for the password again --------------------------------------------
+
+DNS_REAUTH = {
+    "/api/dns/pending/apply": "applying held changes",
+    "/api/dns/pending/restamp": "marking existing records as StackHull's own again",
+    "/api/dns/manual": "adding, changing or deleting a manual record",
+    "/api/dns/manual/{row_id}": "adding, changing or deleting a manual record",
+    "/api/dns/import": "reading the zone for records to import",
+    "/api/dns/import/accept": "importing them",
+    "/api/dns/backups/{backup_id}/restore": "restoring a DNS backup",
+}
+
+
+def test_security_reauth_list_names_every_dns_route_that_asks():
+    asks = {r.path for r in api_routes() if r.path.startswith("/api/dns/") and (r.openapi_extra or {}).get("x-sensitive")}
+    assert asks == set(DNS_REAUTH), f"name the new or removed route in {SECURITY_MD}, 'Re-auth', then here"
+    item = " ".join(section(read("security.md"), "- **DNS and certificates:**", "\n- **").split())
+    missing = sorted(path for path, words in DNS_REAUTH.items() if words not in item)
+    assert not missing, f"{SECURITY_MD} 'Re-auth' does not name {missing}"
 
 
 # -- docs/security.md: which apps use which login -------------------------------------------------
