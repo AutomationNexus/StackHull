@@ -207,7 +207,7 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
     is review. At a name whose IPv4 is not proven (``desired.unknown_a``, ``desired.v6_only``) no A is written by
     itself: one with another address than the public IPv4 is an update in review (``dead``: the addresses this server
     no longer answers at), and one that carries the public IPv4 is kept, however often the proof failed. Only after a
-    failed proof is the delete of any other offered, and only while the name keeps another address record. A group whose source starts with a ``desired.keep_sources`` prefix is left alone the same way.
+    failed proof is the delete of any other offered, and only while another address record of the name is live. A group whose source starts with a ``desired.keep_sources`` prefix is left alone the same way.
     ``facts`` is not read here: the guard (``dns.guard.apply``) uses it for the safety rails afterwards.
     """
     plan = Plan()
@@ -215,7 +215,9 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
     foreign = sorted((lv for lv in live if lv.record.owner == "foreign"), key=lambda lv: lv.id)
     for t in ("A", "AAAA"):
         plan.cs_counts[t] = sum(lv.record.type == t for lv in mine)
-    addressed = {r.name for r in desired.records if r.type in ("A", "AAAA", "CNAME")}
+    # names that keep an address without their A: wanted and live (a create may still wait for review)
+    addressed = {r.name for r in desired.records if r.type in ("AAAA", "CNAME")} & {
+        lv.record.name for lv in live if lv.record.type in ("AAAA", "CNAME")}  # fmt: skip
     want_groups: dict[tuple[str, str, str], list[Record]] = {}
     for r in desired.records:
         group = want_groups.setdefault(_group(r), [])

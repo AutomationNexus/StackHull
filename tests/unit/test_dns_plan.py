@@ -170,9 +170,12 @@ def test_unknown_a_keeps_the_live_a():
     assert p.items == [] and p.kept == 1
 
 
-def test_a_false_deletes_the_cs_a_in_review():
-    p = plan([want("AAAA", PANEL, A6)], [live("r1", "A", PANEL, V4, "panel")], v6_only=[PANEL])
-    [i] = [i for i in p.items if i.record.type == "A"]
+def test_a_false_deletes_the_cs_a_in_review_only_while_another_address_is_live():
+    lives = [live("r1", "A", PANEL, V4, "panel")]
+    p = plan([want("AAAA", PANEL, A6)], lives, v6_only=[PANEL])  # the AAAA is wanted, but not in the zone yet
+    assert acts(p) == [("auto", "create", "AAAA", A6)] and p.kept == 1
+    p = plan([want("AAAA", PANEL, A6)], [*lives, live("r2", "AAAA", PANEL, A6, "panel")], v6_only=[PANEL])
+    [i] = p.items
     assert (i.cls, i.action, i.live_id) == ("review", "delete", "r1") and "v6 only" in i.reason
 
 

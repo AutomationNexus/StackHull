@@ -55,7 +55,8 @@ says when the old address does not answer for this server either.
 
 An A record that carries the present public IPv4 is never offered for deletion because a test failed, however often
 that happens, so an approved change stays. An A record with another address can be offered for deletion after
-several failed tests, but only while the name keeps another address.
+several failed tests, but only while another address of the name is live at Cloudflare (one that waits
+in the review queue does not count).
 
 ## Modes
 

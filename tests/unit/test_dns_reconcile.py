@@ -127,6 +127,24 @@ def test_a_new_address_that_never_answers_waits_for_review_and_can_be_approved(r
     assert [p.action for p in store.list_pending(rt.db)] == ["update"]
 
 
+def test_review_mode_never_offers_the_only_live_address_while_the_aaaa_waits(rt, monkeypatch):
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    zone = Zone()
+    zone.add("c1", "A", PANEL, V4, tag("app:old"))  # an old address under another source: a delete, not an update
+
+    def queued():
+        for _ in range(3):
+            res = moved_run(rt, zone, NEW)
+        assert PANEL in res.survey.want.v6_only and zone.writes() == []
+        rows = [(p.action, json.loads(p.record_json)["record"]) for p in store.list_pending(rt.db)]
+        return sorted((a, r["type"]) for a, r in rows if r["name"] == PANEL)
+
+    assert queued() == [("create", "AAAA")]
+    zone.add("c2", "AAAA", PANEL, A6, tag("panel"))
+    assert queued() == [("delete", "A")]
+
+
 def test_a_new_address_that_answers_later_moves_by_itself_and_one_that_changes_back_leaves_nothing(rt):
     zone = Zone()
     moved_run(rt, zone, V4, V4)
