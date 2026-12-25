@@ -48,4 +48,32 @@ Report findings ordered by severity with file:line references. No file edits. Re
 
 Step 2 applies specifically to `src/stackhull/apps/<app>/app.yml` manifests and packs —
 flag credentials referenced in plaintext where an env/secret reference belongs. Step 4
-applies to `pyproject.toml` dependency changes and to image pins in app manifests.
+applies to `pyproject.toml` dependency changes and to image pins in app manifests: a
+floating tag where the pin policy requires an exact version is a finding.
+
+Step 3's rule that workflow logic comes from the shared workflows does not apply to this
+repo's own `ci.yml` and `release.yml`, nor to its other self-contained workflows
+(`codeql.yml`, `dependency-review.yml`, `docs.yml`, `lock-audit.yml`,
+`release-testpypi.yml`). For those, check instead:
+
+- **Pinned actions**: every third-party action is pinned to a full commit SHA with its
+  version in a comment; a downloaded tool is checked against a checksum.
+- **Least rights**: `permissions:` is `contents: read` unless a job needs more, and only
+  that job gets it; text a contributor controls (branch name, title, issue body) reaches a
+  shell through `env:`, never through `${{ }}` in the script.
+- **Release trust**: `release.yml` refuses a tag that is not on `main` or differs from the
+  package version, asserts what is in the built archives, and publishes through OIDC with
+  no stored token.
+
+Step 5 also covers the `git push origin main` deny (and its `dev`, `master`, `HEAD:` and
+`--force` forms) in `.claude/settings.json`: it stays.
+
+Step 6 also covers this product's higher-risk surfaces. Flag anything that widens what
+each of them can reach, read or run:
+
+- **Docker API proxy**: which API paths and methods it lets through, and which app gets it.
+- **Web terminal**: who may open a session, on which containers, and how it ends.
+- **Pack upload and unpacking**: size and entry limits, path traversal and links in the
+  archive, and that hooks load only after the operator accepted the pack's content hash.
+- **Installer and self-update**: `install.sh`, `src/stackhull/updates/` and
+  `requirements.lock`: where code comes from, hash checks, and the way back.
