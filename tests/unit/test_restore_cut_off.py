@@ -487,7 +487,8 @@ def test_a_file_the_restore_itself_moved_in_does_not_count_as_written_since(worl
     write(live(world), {"config.txt": "from the set\n"})
     os.utime(f, (1_000_000_000, 1_000_000_000))
     signs = {"config.txt": [f.stat().st_size, f.stat().st_mtime_ns if known else 1]}
-    record(world, mount=True, had=["config.txt"], new=["config.txt"], signs=signs, at=time.time() - 60)
+    record(world, mount=True, had=["config.txt", "extra.txt", "sub"], new=["config.txt"], signs=signs,
+           at=time.time() - 60)  # fmt: skip
     start(world)
     if known:
         assert tree(live(world)) == BEFORE and hidden(world, mount=True) == []
