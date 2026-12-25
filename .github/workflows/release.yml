@@ -58,7 +58,9 @@ jobs:
           fi
           echo "tag v$tag matches pyproject.toml version $version"
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest tests/unit tests/contract tests/golden -q --no-cov -p no:randomly
+      - run: python -m pytest tests/unit tests/contract tests/golden -q --no-cov -p no:randomly -n auto
+      # One test in this file compares records that are kept per process, so it skips itself under -n.
+      - run: python -m pytest tests/unit/test_job_kinds_driven.py -q --no-cov -p no:randomly
 
   build:
     name: build
