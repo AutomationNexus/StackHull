@@ -1,11 +1,11 @@
-"""The cs-observe link network on a real daemon, automated.
+"""The observe link network on a real daemon, automated.
 
 ``link_net.ensure_link_networks`` creates the network under a throwaway prefix; busybox ``httpd`` containers
 stand in for Loki (observe only) and for a member on both networks, and a plain container on a throwaway
 "StackHull" network shows the isolation. Needs Linux and Docker (``-m "linux and docker"``), as
-``test_shared_vpn_real.py``. Marked ``docker_heavy`` and an expected failure: the fixture builds a runtime
-without a database, and the network allocator now records its pick there. Every object
-is named ``linknet-it-<random>-*`` and removed by exact name.
+``test_shared_vpn_real.py``. Marked ``docker_heavy``, so it needs ``CS_TEST_DOCKER_HEAVY=1`` too. The runtime has a
+temporary database, which the network allocator reads. Every object is named ``linknet-it-<random>-*`` and removed
+by exact name.
 """
 
 from __future__ import annotations
@@ -16,17 +16,15 @@ from types import SimpleNamespace
 
 import pytest
 
+from stackhull.apps import linknet
 from stackhull.apps.registry import Registry
 from stackhull.core.checks import SystemHostProbe
+from stackhull.core.db import Database
+from stackhull.core.settings import Settings
 from stackhull.docker.controller import Docker
 from stackhull.lifecycle import link_net, stack_net
 
-pytestmark = [
-    pytest.mark.linux,
-    pytest.mark.docker,
-    pytest.mark.docker_heavy,
-    pytest.mark.xfail(strict=True, raises=AttributeError, reason="the fixture's runtime has no database; the network allocator needs one"),
-]
+pytestmark = [pytest.mark.linux, pytest.mark.docker, pytest.mark.docker_heavy]
 
 HTTPD = 'mkdir -p /www && echo ok > /www/ready && exec httpd -f -p 3100 -h /www'
 
@@ -40,28 +38,32 @@ def fetch(busybox: str, network: str, url: str) -> subprocess.CompletedProcess[s
 
 
 @pytest.fixture
-def smoke(busybox, monkeypatch):
+def smoke(state_dir, busybox, monkeypatch):
     prefix = f"linknet-it-{secrets.token_hex(3)}-"
-    names = {"cs": f"{prefix}cs", "observe": f"{prefix}observe", "loki": f"{prefix}loki", "both": f"{prefix}both"}
-    monkeypatch.setattr(link_net, "_held", lambda: {"network"})  # no StackHull state dir: act as a lock holder does
+    names = {"core": f"{prefix}core", "observe": linknet.docker_name("observe", prefix), "loki": f"{prefix}loki", "both": f"{prefix}both"}
+    monkeypatch.setattr(link_net, "_held", lambda: {"network"})  # act as the job that holds the lock
     reg = Registry.load()
-    rt = SimpleNamespace(docker=Docker(), host=SystemHostProbe(), registry=reg, db=None, paths=None)
+    db = Database(state_dir.db)
+    db.migrate()
+    rt = SimpleNamespace(docker=Docker(), host=SystemHostProbe(), registry=reg, db=db, paths=state_dir,
+                         settings=Settings())  # fmt: skip
     ctx = SimpleNamespace(runtime=rt, log=lambda s: None)
     try:
-        sh("network", "create", names["cs"])
+        sh("network", "create", names["core"])
         assert stack_net.ensure_app(ctx, reg.get("loki"), name_prefix=prefix) == [names["observe"]]
         assert stack_net.ensure_app(ctx, reg.get("grafana"), name_prefix=prefix) == []
         sh("run", "-d", "--name", names["loki"], "--network", names["observe"], "--network-alias", "loki",
            busybox, "sh", "-c", HTTPD)  # fmt: skip
-        sh("run", "-d", "--name", names["both"], "--network", names["cs"], "--network-alias", "grafana",
+        sh("run", "-d", "--name", names["both"], "--network", names["core"], "--network-alias", "grafana",
            busybox, "sh", "-c", HTTPD.replace("3100", "3000"))  # fmt: skip
         sh("network", "connect", "--alias", "grafana", names["observe"], names["both"])
         yield names, rt
     finally:
         for c in (names["loki"], names["both"]):
             sh("rm", "-f", c, check=False)
-        for n in (names["observe"], names["cs"]):
+        for n in (names["observe"], names["core"]):
             sh("network", "rm", n, check=False)
+        db.close()
 
 
 def test_link_network_is_ours_v4_only_and_not_internal(smoke):
@@ -72,15 +74,15 @@ def test_link_network_is_ours_v4_only_and_not_internal(smoke):
     assert net["Driver"] == "bridge" and not net["EnableIPv6"] and not net["Internal"]
 
 
-def test_members_reach_loki_by_alias_and_cs_only_does_not(smoke, busybox):
+def test_members_reach_loki_by_alias_and_core_only_does_not(smoke, busybox):
     names, _ = smoke
     assert fetch(busybox, f"container:{names['both']}", "http://loki:3100/ready").stdout.strip() == "ok"
-    plain = fetch(busybox, names["cs"], "http://loki:3100/ready")
+    plain = fetch(busybox, names["core"], "http://loki:3100/ready")
     assert plain.returncode != 0 and plain.stdout.strip() == ""
     ip = sh("inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{names["observe"]}").IPAddress}}}}',
             names["loki"]).stdout.strip()  # fmt: skip
     assert ip
-    assert fetch(busybox, names["cs"], f"http://{ip}:3100/ready").returncode != 0
-    assert fetch(busybox, names["cs"], "http://grafana:3000/ready").stdout.strip() == "ok"  # the StackHull side works
+    assert fetch(busybox, names["core"], f"http://{ip}:3100/ready").returncode != 0
+    assert fetch(busybox, names["core"], "http://grafana:3000/ready").stdout.strip() == "ok"  # the StackHull side works
     nets = sh("inspect", "-f", "{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}", names["loki"])
     assert nets.stdout.split() == [names["observe"]]

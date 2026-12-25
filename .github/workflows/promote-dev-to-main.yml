@@ -5,12 +5,12 @@ on:
     inputs:
       bump-type:
         description: >-
-          Version bump applied on promote. patch/minor/major bump pyproject.toml
-          from the latest vX.Y.Z tag; choose none when the version and its release
-          notes were already prepared on dev (see CONTRIBUTING, Releases).
+          Version bump applied on promote. Keep none: the version and its release
+          notes are prepared on dev first (see CONTRIBUTING, Releases).
+          patch/minor/major bump pyproject.toml from the latest vX.Y.Z tag.
         type: choice
         options: [patch, minor, major, none]
-        default: patch
+        default: none
 
 permissions:
   actions: write
@@ -28,8 +28,8 @@ jobs:
       runner-labels: '["ubuntu-24.04"]'
       # Public repo: org self-hosted (ARC) runners do not accept public repos,
       # so this runs on GitHub-hosted ubuntu-24.04 (governance exception
-      # public-repo-ci-github-hosted). ubuntu-24.04 pins hosted; the rest of
-      # StackHull's workflows still ask for bare ubuntu-latest.
+      # public-repo-ci-github-hosted). The rest of StackHull's workflows pin
+      # ubuntu-26.04; none uses a floating label.
       strip-dev-only-paths: true
       bump-type: ${{ inputs.bump-type }}
     secrets:

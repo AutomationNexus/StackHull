@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError, api, post, type Schemas } from '../../api/client'
 import { useAction } from '../../api/useAction'
 import { JobView } from '../../components/JobView'
@@ -19,6 +19,8 @@ type Rollback = Schemas['RollbackOut']
 
 const POLL_MS = 3000
 const FINAL = ['ok', 'rolled_back', 'failed']
+/** A job that ended like this installs nothing any more. A lost connection is not among them: the panel may be restarting. */
+const GAVE_UP = ['failed', 'cancelled', 'interrupted']
 const WORDS: Record<string, string> = { ok: 'Updated', rolled_back: 'Rolled back', failed: 'Failed', pending: 'Starting', running: 'Running' }
 const TONES: Record<string, Tone> = { ok: 'ok', rolled_back: 'warn', failed: 'fail', pending: 'info', running: 'accent' }
 const RESTART_NOTE = 'The panel restarts and reconnects by itself; this page may be unavailable for a short while.'
@@ -70,17 +72,28 @@ export function SelfUpdate() {
   const [checking, setChecking] = useState(false)
   const [autoSaving, setAutoSaving] = useState(false)
   const [job, setJob] = useState<{ id: number; ts: string } | null>(null)
-  const load = (refresh = false) =>
-    api<Info>(`/api/system/self-update${refresh ? '?refresh=true' : ''}`).then(setInfo, (e: unknown) => {
+  const [gaveUp, setGaveUp] = useState<number | null>(null)
+  // The job that ended without a result. The page is given back only with an answer asked for after that end: until
+  // then nobody knows whether the server still finishes the update, so the polling goes on.
+  const ended = useRef<number | null>(null)
+  const load = (refresh = false) => {
+    const over = ended.current
+    return api<Info>(`/api/system/self-update${refresh ? '?refresh=true' : ''}`).then((i) => {
+      setInfo(i)
+      if (over !== null) setGaveUp(over)
+    }, (e: unknown) => {
       // Only the first load reports: the daemon restarts mid-update, so a failed poll is expected.
       if (refresh) setLoadError(e instanceof ApiError ? e.message : 'Request failed')
     })
+  }
 
   useEffect(() => {
     void load(true)
   }, [])
   const settled = !!job && info?.last?.ts === job.ts && FINAL.includes(info.last.state)
-  const busy = (job !== null && !settled) || !!info?.in_progress
+  // A job that fails before the swap leaves no result behind, so its own end counts too.
+  const following = job !== null && gaveUp !== job.id
+  const busy = (following && !settled) || !!info?.in_progress
   useEffect(() => {
     if (!busy) return
     const t = setInterval(() => void load(), POLL_MS)
@@ -135,7 +148,7 @@ export function SelfUpdate() {
         actions={canUpdate ? <Button variant="primary" onClick={() => setAsk(true)}>{`Update to ${target}`}</Button> : undefined} />
       {error && <Alert tone="fail">{error}</Alert>}
       {loadError && !info && <Alert tone="fail">{loadError}</Alert>}
-      {(busy || job) && <p className="muted">{RESTART_NOTE}</p>}
+      {(busy || following) && <p className="muted">{RESTART_NOTE}</p>}
       <Panel title="Version" loading={!info && !loadError}>
         {info && (
           <KeyValue label="Versions" items={[
@@ -209,7 +222,8 @@ export function SelfUpdate() {
           <p>{RESTART_NOTE}</p>
         </ConfirmDialog>
       )}
-      {job && <JobView key={job.id} jobId={job.id} />}
+      {job && <JobView key={job.id} jobId={job.id}
+        onEnd={(status) => { if (GAVE_UP.includes(status)) { ended.current = job.id; void load() } }} />}
       {last && (
         <Panel title="Last result" actions={<Badge tone={TONES[last.state] ?? 'info'} dot>{WORDS[last.state] ?? last.state}</Badge>}>
           <p className="su-result" role={FINAL.includes(last.state) && last.state !== 'ok' ? 'alert' : undefined}>

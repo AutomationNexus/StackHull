@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import tarfile
 
 import pytest
@@ -182,6 +183,32 @@ def test_export_streams_the_set_as_one_tar_and_records_it(api):
         assert tf.extractfile("manager.tar.gz").read() == b"synthetic archive bytes"
     row = api.rt.db.connection().execute("SELECT target FROM activity WHERE action = 'backup.export'").fetchone()
     assert row["target"] == SET
+
+
+def test_a_large_set_is_sent_in_blocks_and_reads_back_whole(tmp_path):
+    long = "apps/" + "n" * 120 + ".tar.gz"  # a name that needs an extended header
+    blobs = {"index.json": b"{}", "apps/big.tar.gz": os.urandom(1 << 20) * 30 + b"tail", long: b"",
+             "manager.tar.gz": os.urandom(512)}  # fmt: skip
+    for name, blob in blobs.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes(blob)
+    pieces = list(router._export_stream(tmp_path, list(blobs)))
+    assert max(map(len, pieces)) <= 1 << 20
+    whole = b"".join(pieces)
+    assert len(whole) % tarfile.RECORDSIZE == 0
+    with tarfile.open(fileobj=io.BytesIO(whole)) as tf:
+        assert tf.getnames() == list(blobs)
+        assert all(tf.extractfile(name).read() == blob for name, blob in blobs.items())
+        assert {(m.uid, m.gid, m.uname, m.gname) for m in tf.getmembers()} == {(0, 0, "", "")}
+
+
+def test_an_archive_that_ends_early_breaks_the_export_off(tmp_path):
+    (tmp_path / "a.tar.gz").write_bytes(b"x" * (3 << 20))
+    stream = router._export_stream(tmp_path, ["a.tar.gz"])
+    next(stream), next(stream)
+    os.truncate(tmp_path / "a.tar.gz", 1 << 20)
+    with pytest.raises(OSError, match="ended early"):
+        list(stream)
 
 
 def test_the_export_link_is_one_time_and_bound_to_its_set(api, browser):

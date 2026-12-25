@@ -112,13 +112,16 @@ function csrfCookie(): string | null {
   return hit ? decodeURIComponent(hit.slice(CSRF_COOKIE.length + 1)) : null
 }
 
+/** The session's answer sets the CSRF cookie again when the browser lost it or holds an old one. */
+const renewCsrfCookie = () => fetch('/api/auth/session', { credentials: 'same-origin' }).catch(() => undefined)
+
 async function send(path: string, o: Options): Promise<Response> {
   const headers: Record<string, string> = {}
   if (o.body !== undefined) headers['Content-Type'] = 'application/json'
   if ((o.method ?? 'GET') !== 'GET' && o.mode !== 'public') {
     let token = csrfCookie()
     if (!token) {
-      await fetch('/api/auth/session', { credentials: 'same-origin' }).catch(() => undefined)
+      await renewCsrfCookie()
       token = csrfCookie()
     }
     if (token) headers['X-CSRF-Token'] = token
@@ -164,23 +167,28 @@ async function reauthWindowOpen(): Promise<boolean> {
   }
 }
 
-export async function api<T>(path: string, o: Options = {}, retried = false): Promise<T> {
+export async function api<T>(path: string, o: Options = {}, retried = false, renewed = false): Promise<T> {
   // An aborted signal rejects here (DOMException `AbortError`) and is passed on untouched: it is not an
   // API failure, so it never becomes an `ApiError` and never triggers the login redirect.
   const res = await send(path, o)
   if (res.ok) return (res.status === 204 ? undefined : await res.json()) as T
   const err = await toError(res)
+  // The server did nothing: the cookie in the browser belongs to another login. Fetch the right one and send it once more.
+  if (err.code === 'csrf_failed' && o.mode !== 'public' && !renewed) {
+    await renewCsrfCookie()
+    return api<T>(path, o, retried, true)
+  }
   if ((o.mode ?? 'normal') === 'normal') {
     if (err.status === 401) {
       handlers.onUnauthorized()
     } else if (err.code === 'reauth_required' && !retried) {
       // The window is already open: this call was sent before the operator confirmed, so it owes a retry, not a
       // second password prompt right after the one just answered.
-      if (await reauthWindowOpen()) return api<T>(path, o, true)
+      if (await reauthWindowOpen()) return api<T>(path, o, true, renewed)
       if (!(await handlers.requestReauth())) {
         throw new ApiError(403, 'reauth_cancelled', 'Re-authentication was cancelled')
       }
-      return api<T>(path, o, true)
+      return api<T>(path, o, true, renewed)
     }
   }
   throw err

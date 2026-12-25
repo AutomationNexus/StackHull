@@ -36,6 +36,7 @@ ExecStart={exec_path} serve
 Restart=on-failure
 RestartSec=5
 LimitNOFILE=65536
+MemoryHigh=50%
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
@@ -50,7 +51,11 @@ WantedBy=multi-user.target
 
 
 def render_unit(exec_path: str = EXEC_PATH) -> str:
-    """Return the unit text. No ``ProtectHome``/``ProtectSystem``, no ``User=``, no ``Environment=``."""
+    """Return the unit text. No ``ProtectHome``/``ProtectSystem``, no ``User=``, no ``Environment=``.
+
+    ``MemoryHigh`` slows the service down before it can take the host's memory. There is no ``MemoryMax``: it would
+    kill a running job.
+    """
     if not re.fullmatch(r"/[A-Za-z0-9_./+-]+", exec_path):
         raise ValueError("exec_path must be a plain absolute path")
     return _UNIT.format(exec_path=exec_path)

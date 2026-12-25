@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
+import pytest
 from _links_helpers import LinkCtx
 
 from stackhull.apps import checklist
 from stackhull.apps.manifest import load_manifest
 from stackhull.core import activity
-from stackhull.lifecycle import login_guard
+from stackhull.lifecycle import hookctx, login_guard
 from stackhull.links.reconcile import sync
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
@@ -26,28 +26,38 @@ def test_manifest_shape():
     assert "Jellyfin" in m.checklist[0].title  # the operator's manual path to Jellyfin is in the wording
 
 
-def test_the_setup_probe_reads_the_pinned_images_real_answers(pilot, monkeypatch):
-    """``/setup`` 308s to ``/setup/``; that page is 200 while the wizard is open and 302 -> ``/settings/`` once it is done."""
+@pytest.mark.parametrize(
+    ("status", "location", "state"),
+    [
+        (200, None, "off"),  # the page that makes the first admin
+        (302, "/settings/", "on"),  # up to 2026.12.1: an admin exists, no media server yet
+        (302, "/admin", "on"),  # up to 2026.12.1: an admin and a media server exist
+        (302, "/login?next=%2Fsetup%2F", "on"),  # from 2026.12.2: an admin exists
+        (302, "/login?next=http://example.com/setup/", "on"),
+        (302, "http://example.com/login?next=%2Fsetup%2F", "on"),
+        (302, "http://example.com/setup/", "unknown"),
+        (302, "http://example.com", "unknown"),
+        (308, "/setup/", "unknown"),  # the bare /setup redirect proves nothing
+        (302, "/setup/", "unknown"),
+        (302, "/elsewhere", "unknown"),
+        (302, None, "unknown"),
+        (403, None, "unknown"),  # from 2026.12.2: the admin accounts were removed later
+        (500, None, "unknown"),
+    ],
+)
+def test_the_setup_check_knows_the_answers_of_every_release_below_the_ceiling(
+    pilot, monkeypatch, status, location, state
+):
     env = pilot("wizarr")
-    m = env.rt.registry.get("wizarr")
-    assert (m.setup_check.path, list(m.setup_check.expect), m.setup_check.location) == ("/setup/", ["3xx"], "/settings/")
-    answer = {"status": 200, "headers": {}}  # /setup/ with the setup wizard open
     seen: list[str] = []
 
-    def got(_rt, _name, _port, path, host=None):
+    def get(_http, path, **_kw):
         seen.append(path)
-        return answer["status"], answer["headers"]
+        return hookctx.Response(status, {"location": location} if location else {}, b"")
 
-    monkeypatch.setattr(login_guard, "http_get", got)
-    ctx = SimpleNamespace(runtime=env.rt)
-    assert login_guard.setup_state(ctx, "wizarr") == "off"
-    answer.update(status=302, headers={"location": "/settings/"})  # the wizard is closed: the first account exists
-    assert login_guard.setup_state(ctx, "wizarr") == "on"
-    answer.update(status=308, headers={"location": "/setup/"})  # the bare /setup redirect proves nothing
-    assert login_guard.setup_state(ctx, "wizarr") == "unknown"
-    answer.update(status=302, headers={"location": "/login"})  # the image never redirects there
-    assert login_guard.setup_state(ctx, "wizarr") == "unknown"
-    assert seen and set(seen) == {"/setup/"}
+    monkeypatch.setattr(hookctx.Http, "get", get)
+    assert login_guard.setup_state(LinkCtx(env.rt), "wizarr") == state
+    assert seen == ["/setup/"]
 
 
 def test_the_media_server_link_is_always_a_checklist_and_never_an_error(pilot):

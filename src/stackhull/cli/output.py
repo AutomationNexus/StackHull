@@ -7,7 +7,7 @@ import sys
 from typing import Any
 
 from stackhull.core.jobs import JobEvent
-from stackhull.core.redaction import redact
+from stackhull.core.redaction import redact, redact_leaves
 
 
 def clean(text: object) -> str:
@@ -26,16 +26,22 @@ def warn(text: object) -> None:
 
 
 def say_json(obj: Any) -> None:
-    """Print ``obj`` as indented JSON (redacted)."""
-    say(json.dumps(obj, indent=2, default=str))
+    """Print ``obj`` as indented JSON: the values are redacted, then encoded, so the output always parses."""
+    plain = json.loads(json.dumps(obj, default=str))  # a value printed through ``str`` is redacted like any text
+    print(json.dumps(redact_leaves(plain), indent=2), file=sys.stdout, flush=True)
+
+
+def ask_text(prompt: str) -> str:
+    """Ask for a line of text and return it stripped; no input is empty."""
+    try:
+        return input(clean(prompt)).strip()
+    except EOFError:
+        return ""
 
 
 def ask(prompt: str) -> bool:
     """Ask a yes/no question; anything but y/yes (or no input) is no."""
-    try:
-        return input(clean(prompt)).strip().lower() in ("y", "yes")
-    except EOFError:
-        return False
+    return ask_text(prompt).lower() in ("y", "yes")
 
 
 class JobPrinter:

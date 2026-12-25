@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ApiError, post, type Schemas } from '../../api/client'
+import { when } from '../../lib/time'
 import { bytes } from '../../pages/system/format'
 import { Button } from '../ui/Button'
 import { Field, Input, Select } from '../ui/Field'
@@ -80,6 +81,12 @@ export function RestoreDialog({ set, onClose, onStarted }: {
       {busy && <p role="status" data-tone="neutral">Working...</p>}
       {preview && (
         <section aria-label="Restore preview">
+          <p role="note">
+            {`Applying replaces the config folder of ${app}, with the app's own settings and data in it, by the copy from ${when(set.started_at)}. `}
+            {'The folder as it is now is deleted: everything that changed since that copy is lost'}
+            {preview.excluded.length > 0 ? ', except in the excluded paths below. ' : '. '}
+            To keep it, run a backup first.
+          </p>
           <p>{`Archive ${preview.archive}: checksum ${preview.sha256_ok ? 'ok' : 'FAILED'}, ${bytes(preview.size)}, ${bytes(preview.free)} free.`}</p>
           {/* The set's own flag and key id; a differing live key is the API's warning below. */}
           <p>{preview.encrypted

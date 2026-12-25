@@ -415,6 +415,21 @@ def test_backup_conflict_waits_then_runs_its_own_pinned_backup(monkeypatch):
     assert len(state["submits"]) == 2 and all(k["pinned"] and k["label"] == "pre-migration" for k in state["submits"])
 
 
+def test_a_refused_pinned_backup_waits_for_the_running_one(monkeypatch):
+    env, state = backup_env(monkeypatch, [{"id": "s1", "pinned": True, "status": "ok"}], [])
+    submit, refusals = S0.run_backup, [1, 2]
+
+    def busy_twice(rt, **kw):
+        if refusals:
+            refusals.pop()
+            raise S0.JobConflict("Another backup is running (job 7).")
+        return submit(rt, **kw)
+
+    monkeypatch.setattr(S0, "run_backup", busy_twice)
+    assert S0.backup_pinned(env) == "s1" and not refusals
+    assert sum("Another backup is running" in line for line in env.ctx.logs) == 1
+
+
 def test_backup_taken_first_time_is_used_and_a_partial_set_is_not(monkeypatch):
     env, state = backup_env(monkeypatch, [{"id": "s1", "pinned": True, "status": "ok"}], [])
     assert S0.backup_pinned(env) == "s1" and len(state["submits"]) == 1

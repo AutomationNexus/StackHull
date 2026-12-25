@@ -206,3 +206,14 @@ class StubCtx:
     def text(self):
         """The whole log."""
         return chr(10).join(self.lines)
+
+
+def cut_off_rollback(rt, app_id):
+    """Leave the record of a rollback the manager died in: program and data of ``app_id`` may not fit."""
+    row = rt.db.connection().execute(
+        "SELECT rev FROM deployments WHERE app_id = ? AND status = 'active'", (app_id,)).fetchone()
+    snap = rt.paths.root / "snapshots" / app_id / "9"
+    snap.mkdir(parents=True)
+    (snap / "snapshot.json").write_text(json.dumps(
+        {"job_id": 9, "outcome": "rolling_back", "source_rev": row["rev"], "rolling_back_job": 9}), encoding="utf-8")
+    return snap

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from _lifecycle_helpers import StubCtx, serve
+from _lifecycle_helpers import StubCtx, cut_off_rollback, serve
 
 from stackhull.core.jobs import JobRunner
 from stackhull.lifecycle import records
 from stackhull.lifecycle.install import install_app
 from stackhull.lifecycle.redeploy import LifecycleError
 from stackhull.lifecycle.remove import remove_app, remove_preview
+from stackhull.updates.rollback_network import BY_HAND
 
 
 @pytest.fixture
@@ -133,6 +134,14 @@ def test_preview_lists_what_goes_and_what_stays(life, server):
     assert not any(line.startswith("blocked") for line in lines)
 
 
+def test_preview_warns_when_the_last_update_did_not_finish(life, server):
+    rt = installed(life, server)
+    normal = remove_preview(rt, "web")
+    cut_off_rollback(rt, "web")
+    (line,) = [x for x in remove_preview(rt, "web") if x not in normal]
+    assert "can start the older version" in line and "Roll it back first." in line and BY_HAND in line
+
+
 def test_preview_names_the_blockers(life, server):
     rt = life.build(
         web={"port": server.port, "requires": ["dep"]}, dep={"port": server.port}
@@ -199,3 +208,13 @@ def test_remove_leaves_other_apps_exposure_change_records(life, server):
     runtime_state.put(rt.db, edge.MOVE_PREFIX + "other", {"kind": "move"})
     remove_app(StubCtx(rt), "web")
     assert edge.MOVE_PREFIX + "other" in runtime_state.keys(rt.db, edge.MOVE_PREFIX + "other")
+
+
+def test_remove_keeps_the_mark_of_a_cut_off_rotation_with_the_secrets(life, server):
+    from stackhull.core import runtime_state
+    from stackhull.lifecycle import rotate
+
+    rt = installed(life, server)
+    rotate._mark(StubCtx(rt), "web", "pw")
+    remove_app(StubCtx(rt), "web")
+    assert runtime_state.keys(rt.db, rotate.MARK) == [f"{rotate.MARK}web:pw"]  # a reinstall uses the kept secrets

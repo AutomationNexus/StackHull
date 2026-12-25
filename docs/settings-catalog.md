@@ -138,6 +138,7 @@ Set by StackHull, not tunable:
 - `RUSTDESK_PATH` — where the app's files live under the config mount
 - `SERVER_BACKEND` — the protocol mode StackHull provisions around
 - `TCP_UDP_SERVICE_PORT` — the TCP/UDP service port clients and the forwarders use
+- `TRUST_PROXY` — the edge is the only proxy allowed to set the client address
 - `WEB_CONSOLE_PORT` — the WebConsole port the edge route and probes expect
 - `WS_HBBR_HOST` — the WebSocket bind the nginx bridge expects
 - `WS_HBBR_PORT` — the WebSocket host port the nginx bridge expects
@@ -170,7 +171,7 @@ No tunable settings.
 
 ## Code-Server (`code-server`)
 
-Reviewed image: `4.149.0-ls381`.
+Reviewed image: `4.149.1-ls382`.
 
 No tunable settings.
 
@@ -385,7 +386,7 @@ Set by StackHull, not tunable:
 
 ## Portainer (`portainer`)
 
-Reviewed image: `2.45.4-alpine`.
+Reviewed image: `2.45.6-alpine`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|
@@ -579,7 +580,7 @@ No tunable settings.
 
 ## Traefik (`traefik`)
 
-Reviewed image: `v3.7.19`.
+Reviewed image: `v3.7.23`.
 
 No tunable settings.
 
@@ -656,7 +657,7 @@ No tunable settings.
 
 ## Wizarr (`wizarr`)
 
-Reviewed image: `v2026.12.0`.
+Reviewed image: `v2026.12.2`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|

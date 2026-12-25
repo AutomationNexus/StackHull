@@ -130,8 +130,9 @@ def tag_refusals(rt: Any) -> list[Refusal]:
 
 
 def recheck(rt: Any) -> list[Refusal]:
-    """Return the generation (the framework's) and tag refusals; the job runs this under its locks."""
-    return [*gpf.generation_refusals(rt, APP, su.FROM_GENERATION), *tag_refusals(rt)]
+    """Return the generation, unfinished update (the framework's) and tag refusals; the job's, under its locks."""
+    return [*gpf.generation_refusals(rt, APP, su.FROM_GENERATION), *gpf.update_refusals(rt, APP),
+            *tag_refusals(rt)]  # fmt: skip
 
 
 # keys the 0.15 hook writes with a macro on purpose; the convert skips ``authentication.fallback-admin.*``

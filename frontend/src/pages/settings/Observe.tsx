@@ -200,8 +200,9 @@ type Values = {
 const DEFAULTS: Partial<Values> = {
   push_logs: true, retention_metrics_days: '', retention_logs_days: '', agent_silent_s: String(DEFAULT_SILENT_S),
 }
-/** Only a hub shows these. */
+/** Only a hub shows the first two, only a spoke the others. */
 const HUB_KEYS = ['ingest_hosts', 'agent_silent_s'] as const
+const SPOKE_KEYS = ['hub_url', 'push_logs'] as const
 const HOST = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*$/
 const hostList = (text: string) => text.toLowerCase().split(/[\s,]+/).filter(Boolean)
 const wholeIn = (text: string, min: number, max: number) => /^\d+$/.test(text.trim()) && Number(text) >= min && Number(text) <= max
@@ -238,6 +239,7 @@ function ObserveForm({ settings, federation, push, receiverReady, onSaved }: {
     saved,
     defaults: DEFAULTS,
     onSaved,
+    hidden: (v) => [...(v.role === 'hub' ? [] : HUB_KEYS), ...(v.role === 'spoke' ? [] : SPOKE_KEYS)],
     validate: (v) => {
       const out: Partial<Record<keyof Values, string>> = {}
       const url = v.role === 'spoke' ? baseUrlError(v.hub_url, 'A spoke') : undefined
@@ -275,14 +277,14 @@ function ObserveForm({ settings, federation, push, receiverReady, onSaved }: {
           await api('/api/settings/observe', {
             method: 'PUT', body: Object.fromEntries(Object.entries(all).filter(([k]) => (changed as string[]).includes(k))),
           })
-          return { ingest_hosts: all.ingest_hosts.join(', '), agent_silent_s: String(all.agent_silent_s) }
+          // Only what was sent is saved: an edit that another role hides stays an edit.
+          const kept = { ingest_hosts: all.ingest_hosts.join(', '), agent_silent_s: String(all.agent_silent_s) }
+          return Object.fromEntries(Object.entries(kept).filter(([k]) => (changed as string[]).includes(k)))
         },
       },
     ],
   })
   const v = form.values
-  // an edit of a field that is not on the page would hold the save back, or go out, unseen
-  if (v.role !== 'hub') for (const k of HUB_KEYS) if (form.changed(k)) form.undo(k)
   const kept = RETENTION_DEFAULT[v.role === 'hub' ? 'hub' : 'other']
   const text = (key: 'hub_url' | 'agent_silent_s' | 'ingest_hosts' | 'retention_metrics_days' | 'retention_logs_days') =>
     ({ ...form.row(key), value: v[key], onChange: (x: string) => form.set(key, x) })

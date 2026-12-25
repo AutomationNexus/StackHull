@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from _lifecycle_helpers import StubCtx
+from _lifecycle_helpers import StubCtx, cut_off_rollback
 from _render_helpers import FIXTURES
 
 from stackhull.apps.registry import Registry
@@ -721,3 +721,18 @@ def test_the_recovered_apply_settles_the_original_request(env, monkeypatch, capl
     assert any(r.levelname == "WARNING" and "never finished" in r.getMessage() for r in caplog.records)
     edge._apply_job(StubCtx(env), env.runner.submitted[0][1])
     assert pending(env) is None
+
+
+def test_an_edge_apply_leaves_a_traefik_whose_rollback_was_cut_off_as_it_is(env, monkeypatch):
+    """The routes still change (Traefik watches the files); only its container is not made anew."""
+    add(env, "traefik")
+    env.docker.add_container("hull-traefik", project="hull-traefik")
+    records.activate(env.db, records.insert_deployment(env.db, "traefik", image_refs={}, render_hash="r"))
+    monkeypatch.setattr(edge, "redeploy_app", lambda ctx, app_id: env.acts.append(("redeploy_app", app_id)))
+    edge._bring_up(StubCtx(env), True, False)
+    assert env.acts == [("redeploy_app", "traefik")]
+    cut_off_rollback(env, "traefik")
+    env.acts.clear()
+    ctx = StubCtx(env)
+    assert edge._bring_up(ctx, True, True)  # a changed static file still restarts it
+    assert env.acts == [("restart_app", "traefik")] and "Roll it back first" in ctx.text

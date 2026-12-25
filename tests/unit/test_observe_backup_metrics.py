@@ -35,6 +35,21 @@ def test_an_unreadable_schedule_sets_no_interval(script, schedule):
     assert script.interval(schedule) is None
 
 
+def test_a_template_is_not_reported_as_a_guest_without_a_backup_job(script, tmp_path, monkeypatch):
+    node = script.socket.gethostname().split(".", 1)[0]
+    guests = [{"vmid": 1, "node": node, "template": 0}, {"vmid": 2, "node": node}, {"vmid": 3, "node": node, "template": 1},
+              {"vmid": 4, "node": "other-node"}]  # fmt: skip
+    answers = {"/cluster/resources": guests, "/cluster/backup": [{"all": 1, "exclude": "2,3", "schedule": "daily"}],
+               "/cluster/backup-info/not-backed-up": [{"vmid": 2}, {"vmid": 3}]}  # fmt: skip
+    monkeypatch.setattr(script, "pvesh", lambda path, **params: answers.get(path, []))
+    monkeypatch.setattr(script, "TEXTFILE_DIR", str(tmp_path))
+    assert script.main() == 0
+    text = (tmp_path / script.OUT).read_text(encoding="ascii")
+    covered = [line for line in text.splitlines() if line.startswith("hull_backup_job_covered{")]
+    assert covered == ['hull_backup_job_covered{vmid="1"} 1', 'hull_backup_job_covered{vmid="2"} 0']
+    assert 'vmid="3"' not in text
+
+
 def test_the_loki_login_user_is_the_one_its_bundle_names():
     # the health probe's auth user and the gateway's basic-auth user are written out in the bundle files
     app = (LOKI / "app.yml").read_text(encoding="utf-8")

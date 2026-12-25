@@ -17,6 +17,7 @@ from datetime import timedelta
 from urllib.parse import urlsplit, urlunsplit
 from typing import Any
 
+import anyio.to_thread
 from fastapi import Request, Response
 from starlette.requests import HTTPConnection
 
@@ -64,32 +65,34 @@ def trusted_proxy_peers() -> frozenset[str]:
 
 
 def _refresh_peers() -> None:
-    """Re-read the peers, at most once per 10 s; any failure leaves the set empty (fail closed)."""
+    """Re-read the peers, at most once per 10 s; any failure leaves the set empty (fail closed).
+
+    The time is taken after the lookup: a caller that waited for a slow one uses its result, never its own lookup.
+    """
     global _peers, _peer_stamp
     with _peer_lock:
         if _peer_source is None or time.monotonic() - _peer_stamp < _PEER_REFRESH_SECONDS:
             return
-        _peer_stamp = time.monotonic()
         try:
             _peers = frozenset(_peer_source())
         except Exception:
             log.warning("could not read the edge proxy addresses")
             _peers = frozenset()
+        _peer_stamp = time.monotonic()
 
 
 def refresh_peers_forced() -> None:
     """Re-read the peers now, at most once per 2 s (never per request); fail closed like ``_refresh_peers``."""
     global _peers, _peer_stamp, _force_stamp
     with _peer_lock:
-        now = time.monotonic()
-        if _peer_source is None or now - _force_stamp < _FORCE_REFRESH_SECONDS:
+        if _peer_source is None or time.monotonic() - _force_stamp < _FORCE_REFRESH_SECONDS:
             return
-        _force_stamp = _peer_stamp = now
         try:
             _peers = frozenset(_peer_source())
         except Exception:
             log.warning("could not read the edge proxy addresses")
             _peers = frozenset()
+        _force_stamp = _peer_stamp = time.monotonic()
 
 
 REMOTE_ACCESS_SCOPE = "stackhull.remote_access"  # set by the remote access guard only, after it checked the peer
@@ -119,6 +122,23 @@ def trusted_peer(request: HTTPConnection) -> bool:
     return peer in trusted_proxy_peers()
 
 
+def known_peer(request: HTTPConnection) -> bool:
+    """``trusted_peer`` from the cached list alone: it never looks anything up, so it may run on the event loop."""
+    if via_remote_access(request):
+        return True
+    peer = request.client.host if request.client else None
+    return peer is not None and peer != LOOPBACK_ADDR and peer in trusted_proxy_peers()
+
+
+async def refresh_stale_peers(request: HTTPConnection) -> None:
+    """Re-read a stale list that lacks this peer, in a worker thread: a slow lookup holds up this request only."""
+    peer = request.client.host if request.client else None
+    if peer is None or peer == LOOPBACK_ADDR or known_peer(request):
+        return
+    if _peer_source is not None and time.monotonic() - _peer_stamp >= _PEER_REFRESH_SECONDS:
+        await anyio.to_thread.run_sync(_refresh_peers)
+
+
 def client_ip(request: HTTPConnection) -> str:
     """Return the TCP peer, or the last ``X-Forwarded-For`` entry when the peer is trusted."""
     peer = request.client.host if request.client else ""
@@ -131,11 +151,17 @@ def request_is_https(request: HTTPConnection) -> bool:
     return trusted_peer(request) and request.headers.get("x-forwarded-proto", "").lower() == "https"
 
 
-def hsts_headers(request: HTTPConnection) -> dict[str, str]:
+async def hsts_headers(request: HTTPConnection) -> dict[str, str]:
     """Return the HSTS header when the request arrived over https (directly or via the edge), else nothing."""
     from stackhull.api.errors import HSTS
 
-    return dict(HSTS) if request.url.scheme == "https" or request_is_https(request) else {}
+    if request.url.scheme != "https":
+        if request.headers.get("x-forwarded-proto", "").lower() != "https":
+            return {}
+        await refresh_stale_peers(request)
+        if not known_peer(request):
+            return {}
+    return dict(HSTS)
 
 
 def check_origin(request: HTTPConnection) -> None:
@@ -169,6 +195,23 @@ def csrf_ok(request: Request, rt: Any) -> bool:
     return all(hmac.compare_digest(v.encode(), expected.encode()) for v in (header, cookie))
 
 
+def set_csrf_cookie(response: Response, rt: Any, admin_id: str) -> None:
+    """Set the ``hull_csrf`` cookie that belongs to the admin session ``admin_id``: readable by the panel, host-only."""
+    response.set_cookie(CSRF_COOKIE, auth.csrf_token_for(auth.csrf_key(rt.secrets), admin_id), httponly=False,
+                        samesite="strict", domain=None, max_age=rt.settings.auth.session_ttl, path="/", secure=True)  # fmt: skip
+
+
+def renew_csrf_cookie(request: Request, response: Response, rt: Any) -> None:
+    """Set the CSRF cookie again when the browser lost it or holds another session's.
+
+    Only for a request whose admin session was validated: the value is bound to that session's own cookie.
+    """
+    admin_id = request.cookies[ADMIN_COOKIE]
+    expected = auth.csrf_token_for(auth.csrf_key(rt.secrets), admin_id)
+    if not hmac.compare_digest(request.cookies.get(CSRF_COOKIE, "").encode(), expected.encode()):
+        set_csrf_cookie(response, rt, admin_id)
+
+
 def start_session(request: Request, response: Response, rt: Any) -> bool:
     """Create a login's sessions and set its cookies; return whether ``hull_sso`` was issued (HTTPS panel host only)."""
     settings = rt.settings
@@ -182,8 +225,7 @@ def start_session(request: Request, response: Response, rt: Any) -> bool:
     )
     common = {"max_age": ttl, "path": "/", "secure": True}
     response.set_cookie(ADMIN_COOKIE, admin_id, httponly=True, samesite="strict", domain=None, **common)
-    csrf = auth.csrf_token_for(auth.csrf_key(rt.secrets), admin_id)
-    response.set_cookie(CSRF_COOKIE, csrf, httponly=False, samesite="strict", domain=None, **common)
+    set_csrf_cookie(response, rt, admin_id)
     if sso_id:
         response.set_cookie(SSO_COOKIE, sso_id, httponly=True, samesite="lax", domain=domain, **common)
     return bool(sso_id)

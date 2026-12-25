@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 from _auth_helpers import Browser, freeze, setup_admin
@@ -11,7 +12,9 @@ from _custom_helpers import add_row, definition
 from _panel_helpers import install
 
 from stackhull.apps import custom
+from stackhull.core import runtime_state
 from stackhull.core.secrets import SecretStore
+from stackhull.lifecycle import rotate
 
 BASE = "/api/custom-apps"
 VALUE = "test-value-1"
@@ -160,7 +163,9 @@ def test_delete_while_installed_is_409_and_delete_removes_the_secrets(papi):
     assert len(rows(papi.rt)) == 1 and owned(papi.rt) == ["custom-demo.key"]
     assert c.get(f"{BASE}/custom-demo").json()["installed"] is True
     papi.rt.db.connection().execute("UPDATE apps SET installed = 0 WHERE id = 'custom-demo'")
+    rotate._mark(SimpleNamespace(runtime=papi.rt), "custom-demo", "key")
     assert c.delete(f"{BASE}/custom-demo").status_code == 204
+    assert runtime_state.keys(papi.rt.db, rotate.MARK) == []
     assert rows(papi.rt) == [] and owned(papi.rt) == [] and not papi.rt.secrets.exists("custom-demo.key")
     assert len(activity(papi.rt, "custom_app.delete")) == 1 and c.delete(f"{BASE}/custom-demo").status_code == 404
 

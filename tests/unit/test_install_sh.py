@@ -34,6 +34,8 @@ STUBS = {
             'case "$*" in *api/health*) exit "${STUB_HEALTH:-0}";; esac\n'
             'case "$*" in *pypi.org/pypi/stackhull/*/json*)\n'
             '  [ -z "${STUB_PYPI_JSON:-}" ] || cat "$STUB_PYPI_JSON"; exit "${STUB_PYPI:-0}";; esac\n'
+            'case "$*" in *pypi.org/pypi/stackhull/json*)\n'
+            '  printf "%s" "${STUB_LATEST:-}"; exit "${STUB_NET:-0}";; esac\n'
             '[ -n "$out" ] && echo "not a real archive" > "$out"\n'
             'exit 0',  # fmt: skip
     "journalctl": "exit 0",
@@ -300,6 +302,7 @@ def test_no_published_wheel_sha256_installs_nothing(box, doc, env):
     res = box.run("--version", VERSION, **(_pypi(box, doc) if doc is not None else {}), **env)
     assert res.returncode == 1
     assert f"could not read the wheel sha256 PyPI publishes for stackhull {VERSION}" in res.stderr
+    assert "not on PyPI, run this again with --wheel" in res.stderr  # the way out for a version from a wheel file
     assert not any("--no-deps" in c for c in box.calls())  # fails closed before the package installs
     assert not (box.opt / "current").exists() and not (box.opt / f"venv-{VERSION}").exists()
 
@@ -432,6 +435,59 @@ def test_other_version_is_handed_to_self_update(box):
     assert res.returncode == 0, res.stderr
     assert f"hull self-update --yes --wheel {newer}" in box.calls()
     assert os.readlink(box.opt / "current") == f"venv-{VERSION}"
+
+
+LATEST = '{"info": {"name": "stackhull", "version": "%s"}}'
+
+
+def test_a_rerun_without_a_version_repairs_the_installed_one_and_never_upgrades(box):
+    box.stub_uv()
+    assert box.run().returncode == 0
+    box.log.write_text("")
+    (box.root / "usr/local/bin/hull").unlink()
+    res = box.run("--yes", STUB_LATEST=LATEST % "9.9.9")
+    assert res.returncode == 0, res.stderr
+    assert f"StackHull {VERSION} is installed" in res.stdout and "hull self-update" in res.stdout
+    assert not any("self-update" in c or "pypi.org" in c or " venv " in c for c in box.calls())
+    assert os.readlink(box.opt / "current") == f"venv-{VERSION}"
+    assert (box.root / "usr/local/bin/hull").is_symlink()
+
+
+def test_a_rerun_rebuilds_a_broken_venv_at_the_installed_version(box, tmp_path):
+    box.stub_uv()
+    assert box.run().returncode == 0
+    box.log.write_text("")
+    (box.opt / f"venv-{VERSION}/bin/stackhull").unlink()
+    doc = tmp_path / "pypi.json"
+    wheel = {"packagetype": "bdist_wheel", "filename": WHEEL, "digests": {"sha256": "a" * 64}}
+    doc.write_text(json.dumps({"info": {"version": VERSION}, "urls": [wheel]}))
+    res = box.run("--yes", STUB_LATEST=LATEST % "9.9.9", STUB_PYPI_JSON=str(doc))
+    assert res.returncode == 0, res.stderr
+    assert any(f"pypi.org/pypi/stackhull/{VERSION}/json" in c for c in box.calls())
+    assert os.readlink(box.opt / "current") == f"venv-{VERSION}"
+    assert (box.opt / f"venv-{VERSION}/bin/stackhull").is_file()
+
+
+def test_a_version_asked_for_on_a_rerun_is_handed_to_self_update(box):
+    box.stub_uv()
+    assert box.run().returncode == 0
+    box.log.write_text("")
+    res = box.run("--version", "9.9.9")
+    assert res.returncode == 0, res.stderr
+    assert "hull self-update --yes --version 9.9.9" in box.calls()
+
+
+@pytest.mark.parametrize(
+    ("env", "needle", "not_said"),
+    [({"STUB_NET": "6"}, "could not read the newest release from pypi.org", "no redesign release"),
+     ({"STUB_LATEST": LATEST % "0.9.0"}, "PyPI has 0.9.0; the minimum is 1.0.0", "could not read the newest")],
+    ids=["no network", "only old releases"],
+)  # fmt: skip
+def test_a_first_install_tells_no_network_from_no_release(box, env, needle, not_said):
+    before = tree(box.root)
+    res = box.run("--yes", **env)
+    assert res.returncode == 1 and needle in res.stderr and not_said not in res.stderr
+    assert tree(box.root) == before
 
 
 def test_bad_uv_hash_aborts_before_uv_runs(box):

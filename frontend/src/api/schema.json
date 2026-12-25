@@ -9416,11 +9416,21 @@
           "consumer": {
             "title": "Consumer",
             "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "auto",
+              "manual",
+              "off"
+            ],
+            "title": "Mode",
+            "type": "string"
           }
         },
         "required": [
           "consumer",
-          "capability"
+          "capability",
+          "mode"
         ],
         "title": "LinkUse",
         "type": "object"
@@ -16794,6 +16804,25 @@
         "title": "UpdateOut",
         "type": "object"
       },
+      "UpdateRollbackBody": {
+        "additionalProperties": false,
+        "description": "The restore point the operator confirmed: ``snapshot_job`` of the preview (optional for older clients).",
+        "properties": {
+          "snapshot_job": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Job"
+          }
+        },
+        "title": "UpdateRollbackBody",
+        "type": "object"
+      },
       "UpdatesSettings": {
         "additionalProperties": false,
         "description": "Update policy; ``schedule`` (default every 6 hours), ``window`` (unset: 03:00-05:00 host-local).",
@@ -19821,7 +19850,7 @@
     },
     "/api/auth/session": {
       "get": {
-        "description": "Describe the caller's session, including whether a code is owed at the next re-auth.",
+        "description": "Describe the caller's session, including whether a code is owed at the next re-auth.\n\nA browser that lost its CSRF cookie gets it again here; without it every change, the log-out too, is refused.",
         "operationId": "session_info_api_auth_session_get",
         "responses": {
           "200": {
@@ -20146,7 +20175,7 @@
     },
     "/api/backups/run": {
       "post": {
-        "description": "Queue a backup, or return the running one's id.",
+        "description": "Queue a backup, or return the running one's id when it makes the same backup (else 409).",
         "operationId": "run_now_api_backups_run_post",
         "requestBody": {
           "content": {
@@ -26725,7 +26754,7 @@
     },
     "/api/updates/rollback/{app_id}": {
       "post": {
-        "description": "Queue the rollback to the previous version (needs a recent re-auth; 409 without a snapshot).",
+        "description": "Queue the rollback to the previous version (needs a recent re-auth).\n\n409 without a snapshot, while a rollback of the app is queued or running, and when ``snapshot_job`` is no longer\nthe restore point.",
         "operationId": "rollback_api_updates_rollback__app_id__post",
         "parameters": [
           {
@@ -26738,6 +26767,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UpdateRollbackBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {

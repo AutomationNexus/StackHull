@@ -276,7 +276,17 @@ def refusal(rt: Any, job_id: int) -> str | None:
         return busy
     if selfupdate.migration_running() or selfupdate.in_progress(rt.paths):
         return "a self-update or a v1 migration is in progress"
-    return None
+    return _unfinished_update(rt)
+
+
+def _unfinished_update(rt: Any) -> str | None:
+    """Name every installed app whose update or rollback did not finish: neither direction may recreate it.
+
+    Checked for all apps before the first one moves, so the host never ends half moved because of one of them.
+    """
+    from stackhull.updates import apply  # updates imports the lifecycle
+
+    return " ".join(why for a in records.installed_apps(rt.db) if (why := apply.interrupted_refusal(rt, a))) or None
 
 
 def active(rt: Any) -> bool:
@@ -763,6 +773,8 @@ def revert(rt: Any, ctx: Any) -> None:
     """
     ctx = _MaskedCtx(ctx)
     installed = records.installed_apps(rt.db)
+    if stack_net.phase(rt.db) != "reverting" and (why := _unfinished_update(rt)) is not None:
+        raise SegmentRevertError(why)  # nothing was changed yet; one that has begun goes on to its end
     stack_net.set_phase(rt.db, "reverting")
     ctx.log("reverting the stack networks for the rollback to 1.6.1")
     _cleanup_leftovers(rt)  # a crashed attempt's half-swapped stack dirs and per-attempt copies

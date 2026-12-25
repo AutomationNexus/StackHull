@@ -61,14 +61,13 @@ export function JobView({ jobId, onEnd, head = true }: { jobId: number; onEnd?: 
         empty=""
         downloadName={`job-${jobId}-${utcStamp()}.log`}
       />
-      {ev.polling && <p role="status">Live log lost - checking the job status...</p>}
       {(ev.failed || ev.problem) && <p role="alert">{ev.problem ?? 'The live log connection was lost.'}</p>}
-      {ev.done && (
-        <p role="status" data-status={ev.status}>
-          {ev.status === 'succeeded' ? 'Finished successfully.' : `Job ${ev.status}.`}
-          {ev.error ? ` ${ev.error}` : ''}
-        </p>
-      )}
+      {/* In the page from the start: a screen reader announces what changes in a live region, not a new one. */}
+      <p role="status" data-status={ev.done ? ev.status : undefined}>
+        {ev.done
+          ? `${ev.status === 'succeeded' ? 'Finished successfully.' : `Job ${ev.status}.`}${ev.error ? ` ${ev.error}` : ''}`
+          : ev.polling && 'Live log lost - checking the job status...'}
+      </p>
     </section>
   )
 }

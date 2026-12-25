@@ -108,7 +108,7 @@ test('enabling sends one partial body with the whole remote_access object, then 
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
   expect(body(f)).toEqual({ remote_access: { enabled: true, bind: '192.168.1.20', port: 9444, allow: ['192.168.1.1'], allow_public: false } })
   expect(sent(f, PUT)?.method).toBe('PUT')
-  expect(sentCount(f, GET)).toBe(2)
+  await waitFor(() => expect(sentCount(f, GET)).toBe(2))
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 })
 

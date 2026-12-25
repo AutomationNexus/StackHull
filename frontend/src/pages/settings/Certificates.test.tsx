@@ -105,7 +105,7 @@ test('each certificate lists its own names, status and expiry', async () => {
   expect(screen.getByRole('button', { name: 'Remove default' })).toBeInTheDocument()
 })
 
-test('Remove asks for the password first, then deletes and reloads the list', async () => {
+test('Remove says what is deleted, asks for the password, then deletes and reloads the list', async () => {
   let certs = [cert(), media()]
   const f = stubFetch({
     ...multi(),
@@ -115,6 +115,10 @@ test('Remove asks for the password first, then deletes and reloads the list', as
   })
   renderAt(<Certificates />, '/settings/certificates')
   await userEvent.click(await screen.findByRole('button', { name: 'Remove media' }))
+  const ask = screen.getByRole('dialog', { name: 'Remove the certificate media?' })
+  expect(ask).toHaveTextContent('The certificate and its private key are deleted from this host')
+  expect(screen.queryByLabelText('Password', { selector: 'input' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove certificate' }))
   expect(sent(f, 'DELETE /api/certs/media')).toBeUndefined()
   await userEvent.type(screen.getByLabelText('Password', { selector: 'input' }), 'fake-pass-1')
   await userEvent.click(screen.getByRole('button', { name: 'Confirm', hidden: true }))
@@ -122,10 +126,20 @@ test('Remove asks for the password first, then deletes and reloads the list', as
   expect(sent(f, 'DELETE /api/certs/media')?.headers['X-CSRF-Token']).toBe('tok')
 })
 
+test('Cancel in the question about a certificate removes nothing and asks for no password', async () => {
+  const f = stubFetch(multi())
+  renderAt(<Certificates />, '/settings/certificates')
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove media' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(sent(f, 'DELETE /api/certs/media')).toBeUndefined()
+})
+
 test('a cancelled password prompt removes nothing', async () => {
   const f = stubFetch(multi())
   renderAt(<Certificates />, '/settings/certificates')
   await userEvent.click(await screen.findByRole('button', { name: 'Remove media' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove certificate' }))
   await userEvent.click(screen.getByRole('button', { name: 'Cancel', hidden: true }))
   expect(screen.queryByLabelText('Password', { selector: 'input' })).toBeNull()
   expect(sent(f, 'DELETE /api/certs/media')).toBeUndefined()
@@ -139,6 +153,7 @@ test('the refusal to remove default is shown verbatim on that certificate', asyn
   })
   renderAt(<Certificates />, '/settings/certificates')
   await userEvent.click(await screen.findByRole('button', { name: 'Remove default' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove certificate' }))
   await userEvent.type(screen.getByLabelText('Password', { selector: 'input' }), 'fake-pass-1')
   await userEvent.click(screen.getByRole('button', { name: 'Confirm', hidden: true }))
   const alert = await screen.findByText('default is reserved and cannot be removed')
@@ -154,6 +169,7 @@ test('the App certificates table offers every certificate and assigns through th
   const select = screen.getByRole('combobox', { name: 'Certificate for jellyfin' })
   await waitFor(() => expect(select).toHaveValue('media'))
   await userEvent.selectOptions(select, 'default')
+  await userEvent.click(screen.getByRole('button', { name: 'Apply: Certificate for jellyfin' }))
   await waitFor(() => expect(sent(f, 'PUT /api/certs/assignments/jellyfin')).toBeDefined())
   expect(JSON.parse(sent(f, 'PUT /api/certs/assignments/jellyfin')!.body as string)).toEqual({ name: 'default' })
 })

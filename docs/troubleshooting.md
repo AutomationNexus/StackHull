@@ -16,7 +16,7 @@ Severities:
 | `warn` | It works, but something needs attention. The doctor keeps reporting it. |
 | `info` | Reported only. |
 
-`hull doctor --fix ipv6.accept_ra` and `hull doctor --fix install.cli_link` are the automatic fixes; every other fix is yours to apply. Run
+`hull doctor --fix` applies three fixes by itself: `ipv6.accept_ra`, `install.cli_link` and `install.unit_exec`; every other fix is yours to apply. Run
 the doctor again after a fix.
 
 ## Reading the daemon log
@@ -84,7 +84,7 @@ full matrix is in [install.md](install.md).
 | `docker.daemon` | Docker is unreachable, rootless, Docker Desktop or Podman (fail); Docker from snap (warn) | Install rootful Docker Engine from Docker's packages. |
 | `docker.version` | Docker Engine below 28.0, or the Compose plugin below 2.33 or missing (fail) | Upgrade Docker Engine or the compose plugin, then run setup again. |
 | `docker.ip6tables` | Docker has `ip6tables` off, so IPv6 NAT cannot work (fail for `nat66` and `ula`) | Enable `ip6tables` in the Docker daemon config, or choose v6 mode `off` or `routed`. |
-| `python.version` | The running Python is below CPython 3.12.11 (warn) | Run `install.sh` again; it installs a current Python. |
+| `python.version` | The running Python is below CPython 3.12.11 (warn) | Run `install.sh` again. It keeps a Python 3.12 that it installed earlier, so it can stop with "below CPython 3.12.11" and name the folder under `/opt/stackhull/python/` to remove. Remove that folder and run the script again right away: until it is done, the service cannot start again. |
 
 ## State directory
 
@@ -313,7 +313,9 @@ does not stop it, the item clears by itself once the job stops running, and a ca
 job's next step; a job run from the command line is cancelled there, not from the Jobs page), `update.interrupted` (an app update
 stopped part way and was not restored since; `hull update <app> --rollback` or the app's Roll back action
 clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
-stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `jobs.interrupted`
+stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `rotation.interrupted`
+(the manager stopped while it changed a password, so StackHull and the app may hold different ones; rotating it
+again clears it, as does a check that the app accepts the stored one), `jobs.interrupted`
 (a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
 had started and how to repeat it, and clears once the same kind succeeds for that app, or for an interrupted
 update once a rollback of that app succeeds; a started update or

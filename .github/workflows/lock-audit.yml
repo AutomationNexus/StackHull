@@ -1,0 +1,42 @@
+name: Lock audit
+
+# Hosts install exactly the versions in requirements.lock, and GitHub's dependency graph
+# does not read that file, so nothing else reports a new advisory for them. This is a
+# workflow of its own, not a job in ci.yml: a new advisory must not turn every pull
+# request red, only the daily run and pull requests that change the lock.
+#
+# When it fails, rebuild the lock with the command in its header. For a finding that has
+# no fixed version yet, add `--ignore-vuln <id>` below with the reason in a comment.
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - "src/stackhull/updates/requirements.lock"
+      - ".github/workflows/lock-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lock-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  audit:
+    name: lock audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pip-audit==2.10.1"
+      - run: pip-audit --require-hashes --disable-pip -r src/stackhull/updates/requirements.lock

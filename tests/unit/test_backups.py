@@ -10,7 +10,7 @@ import os
 import re
 import sqlite3
 import tarfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -696,6 +696,56 @@ def test_the_stop_path_stops_then_starts_then_runs_the_health_gate(world, monkey
     assert [c[0] for c in calls] == ["stop", "start", "gate"] and calls[2][1] == "alpha"
 
 
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_file_missing_from_a_stopped_app_makes_the_set_partial(world, events, monkeypatch, stopped):
+    """A running app may remove a file during its copy; when the app is stopped nothing may be missing."""
+    world.rt.docker = Docker([])
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: None)
+    if stopped:
+        force_stop_alpha(monkeypatch)
+    gone, real, walks = world.cfg / "Alpha" / "gone.txt", archive._walk, []
+    gone.write_text("x", encoding="utf-8")
+
+    def walk(src, *a, **kw):
+        out = real(src, *a, **kw)
+        if Path(src) == gone.parent:
+            walks.append(1)
+            if len(walks) == (2 if stopped else 1):
+                gone.unlink()
+        return out
+
+    monkeypatch.setattr(archive, "_walk", walk)
+    monkeypatch.setattr(archive, "estimate", lambda *a, **k: 0)
+    rec = go(world.rt, ["alpha"])
+    (d,) = world.set_dirs()
+    entry = next(f for f in index(d)["files"] if f["file"] == "apps/alpha.tar.gz")
+    assert entry["vanished"] == ["gone.txt"]
+    if stopped:
+        assert rec.status == "failed" and index(d)["status"] == "partial"
+        assert "alpha: failed (missing_files)" in log_text(world.rt, rec)
+        assert [(e, x["error"], x["app"]) for e, x in events] == [("backup_failed", "missing_files", "alpha")]
+    else:
+        assert rec.status == "succeeded" and index(d)["status"] == "ok" and events == []
+
+
+def test_a_file_the_app_removes_while_it_stops_keeps_the_set_ok(world, events, monkeypatch):
+    lock = world.cfg / "Alpha" / "session.lock"
+    lock.write_text("x", encoding="utf-8")
+
+    class Closing(Docker):
+        def compose_stop(self, project, stack_dir, **kw):
+            lock.unlink()
+            return super().compose_stop(project, stack_dir, **kw)
+
+    world.rt.docker = Closing([])
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: None)
+    force_stop_alpha(monkeypatch)
+    rec = go(world.rt, ["alpha"])
+    (d,) = world.set_dirs()
+    assert rec.status == "succeeded" and index(d)["status"] == "ok" and events == []
+    assert not [f for f in index(d)["files"] if "vanished" in f]
+
+
 def test_a_failed_health_gate_after_the_restart_keeps_the_archive_and_makes_the_set_partial(
     world, events, monkeypatch
 ):
@@ -961,12 +1011,45 @@ def test_list_reindexes_and_has_exactly_the_cli_fields(world):
 # -- run_backup, schedule ----------------------------------------------------------------------
 
 
-def test_a_second_run_while_one_is_queued_returns_its_id_and_ignores_pinned(world):
+def test_a_second_run_while_one_is_queued_returns_its_id_only_for_the_same_backup(world):
     rt = world.rt
-    first = run.run_backup(rt, pinned=False)
-    again = run.run_backup(rt, ["alpha"], pinned=True, label="late")
-    assert again == first and rt.runner.get(first).kind == "backup.run"
-    assert rt.runner.get(first).status == "queued"
+    first = run.run_backup(rt, ["alpha", "beta"], label="x")
+    assert run.run_backup(rt, ["beta", "alpha"], label="x", actor="scheduler") == first  # who asks does not matter
+    assert rt.runner.get(first).kind == "backup.run" and rt.runner.get(first).status == "queued"
+    for apps, kw in ((None, {"label": "x"}), (["alpha"], {"label": "x"}), (["alpha", "beta"], {}),
+                     (["alpha", "beta"], {"label": "x", "pinned": True})):  # fmt: skip
+        with pytest.raises(run.BackupBusy, match=rf"Another backup is running \(job {first}\)"):
+            run.run_backup(rt, apps, **kw)
+    assert len(rt.runner.list(status="queued")) == 1
+
+
+def test_the_nightly_backup_waits_for_another_one_instead_of_being_lost(world):
+    from stackhull.core.scheduler import Interval, Scheduler
+
+    rt, now = world.rt, datetime(2026, 6, 1, 3, 0).astimezone()
+    other = run.run_backup(rt, ["alpha"])
+    s = Scheduler(rt, clock=SimpleNamespace(now=lambda: now))
+    s.register("backups.run", Interval(86400), lambda r: run.run_backup(r, actor="scheduler"))
+    s.start()
+    try:
+        s.run_pending(now + timedelta(days=1))
+        assert [j.id for j in rt.runner.list(status="queued")] == [other]
+        rt.runner.cancel(other)
+        s.run_pending(now + timedelta(days=1, seconds=run.BackupBusy.retry_in))
+        (mine,) = rt.runner.list(status="queued")
+        assert mine.id != other and mine.kind == run.KIND
+    finally:
+        s.stop()
+
+
+def test_a_backup_that_loses_the_place_twice_is_busy_and_tried_again(world, monkeypatch):
+    def taken(*a, **k):
+        raise run.JobConflict("backup.run is queued or running")  # and gone again when it is looked up
+
+    monkeypatch.setattr(world.rt.runner, "submit", taken)
+    with pytest.raises(run.BackupBusy, match="Another backup has just started") as err:
+        run.run_backup(world.rt, actor="scheduler")
+    assert err.value.retry_in == 300.0
 
 
 def test_a_pinned_run_is_marked_and_classed_pinned(world):

@@ -1,0 +1,21 @@
+name: Add to project
+
+# Puts a newly opened or transferred issue on the organisation's delivery board, through
+# the shared workflow. Issues only: a pull request reaches the board through its issue.
+on:
+  issues:
+    types: [opened, transferred]
+
+# The shared workflow asks for contents: read; a caller that grants less cannot start it.
+permissions:
+  contents: read
+
+jobs:
+  add:
+    uses: automationnexus/.github/.github/workflows/add-to-project.yml@v1
+    with:
+      # Public repo: GitHub-hosted runners (the shared default is the self-hosted pool).
+      runner-labels: '["ubuntu-24.04"]'
+    secrets:
+      ci-bot-app-id: ${{ secrets.CI_BOT_APP_ID }}
+      ci-bot-app-private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}

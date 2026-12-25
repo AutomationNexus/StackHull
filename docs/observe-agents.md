@@ -74,8 +74,8 @@ agent on the panel's Observe page, or in the `observe.agents` settings.
    (rather than `enable --now`) makes an Alloy that already runs read the new config.
 5. **Proxmox nodes:** install the backup script, service and timer, create the textfile directory the README
    names, and `systemctl enable --now hull-backup-metrics.timer`. The script reads the backup jobs with `pvesh`
-   and writes `hull_backup_*` series, including each guest's expected backup interval. StackHull never installs
-   it over SSH.
+   and writes `hull_backup_*` series, including each guest's expected backup interval. Guests marked as a
+   template are left out. StackHull never installs it over SSH.
 
 `hull observe agent show pve1` reports `ok` after the first push. To rotate a token, mint a second one,
 replace the value in the environment file, restart Alloy, then `hull observe agent token revoke pve1 <token-id>`.
@@ -213,11 +213,11 @@ login; reveal it with `hull credentials reveal prometheus web_password` if you m
 | Observe agent silent | An expected agent has not pushed for `observe.agent_silent_s` (default 180 s, plus a short allowance for flush lag), or has never pushed | critical |
 | Scrape target down | An agent cannot scrape one of its targets for 5 minutes | critical |
 | Probe failed | A blackbox probe has failed for 3 minutes | critical |
-| Observe targets not scraped | Fewer targets are scraped than configured, or Prometheus is down | critical |
 
 The silent-agent rule runs on the hub's own clock, so a host that stops pushing is noticed even when the host is
 down entirely and cannot report anything itself. An agent registered with `--not-expected` is listed but never
-alerts. See [observe.md](observe.md#alerts) for the full rule list and where alerts go.
+alerts. It is the only rule that notices missing data, and nothing watches the hub itself: while the hub, its
+Prometheus or its Grafana is down, no alert is sent. See [observe.md](observe.md#alerts) for the full rule list and where alerts go.
 
 ## Probes
 

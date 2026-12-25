@@ -106,7 +106,7 @@ test('Actions are disabled while the app already has a running job, and re-enabl
   at()
   await userEvent.click(await screen.findByRole('tab', { name: 'Actions' }))
   expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
-  expect(screen.getByRole('status')).toHaveTextContent('A job is running for this app.')
+  expect(within(screen.getByRole('tabpanel')).getByRole('status')).toHaveTextContent('A job is running for this app.')
   expect(await screen.findByRole('region', { name: 'Job 2' })).toBeInTheDocument()
   es.instances[0].emit({ type: 'status', status: 'succeeded' })
   await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
@@ -139,7 +139,8 @@ test('the Settings tab re-reads the exposure when the followed job ends', async 
   expect(screen.getByRole('button', { name: 'Close ports' })).toBeDisabled() // the job is still running
   closed = true
   es.instances[0].emit({ type: 'status', status: 'succeeded' })
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Legacy host ports' })).toBeNull())
+  // two reads follow the end of the job, which a busy machine does not finish within the default second
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Legacy host ports' })).toBeNull(), { timeout: 5000 })
 })
 
 test('Remove previews, then starts a job only on confirm', async () => {

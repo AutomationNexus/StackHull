@@ -557,6 +557,12 @@ adguard, betterdesk); the panel shows why.
   network; starting the app recreates it on the VPN. A start never reuses a VPN app's old plain
   container. The doctor fails while a VPN app runs outside a tunnel and warns while a failed join holds
   one stopped (`vpn.applied`); the panel marks the app "VPN not applied".
+- StackHull looks every two minutes for an app that runs outside the tunnel although its VPN is on. It stops
+  such an app, sends one message and shows it under Needs attention. The app stays stopped, and a start or a
+  restart is refused, until you redeploy it: only a redeploy builds the container from the present settings. An
+  app whose VPN you just turned on or off and did not redeploy yet is left alone.
+- When the tunnel is not healthy after a boot, its apps stay stopped and one message names them. They start
+  again by themselves once the tunnel is healthy.
 - One namespace has one set of ports, 127.0.0.1 included. After an app joins, installs or updates on
   the tunnel, StackHull reads the namespace's live listeners; a port that two members hold, or that a
   member lost to another, fails the job (an update is rolled back), and the doctor reports it
@@ -566,6 +572,9 @@ adguard, betterdesk); the panel shows why.
 - A WireGuard tunnel needs an IPv4 address. A list of WireGuard addresses with only IPv6 ones is refused
   on save (`vpn.wireguard_addresses`), because gluetun's health check dials over IPv4 and such a tunnel
   never turns healthy. IPv4-only and dual-stack lists are fine.
+- On a host with IPv6 off (`network.v6_mode: off`) a WireGuard list with an IPv6 address is refused on save:
+  remove the IPv6 address, and the tunnel blocks IPv6. Settings saved before IPv6 was turned off stay readable;
+  a redeploy with new settings refuses them, and the doctor names them (`vpn.ipv6`).
 - When you change the tunnel's settings and redeploy it (Settings, Shared VPN) but the new tunnel does not turn
   healthy, the redeploy fails and the previous settings run again. Its log says so, and the new settings
   stay saved but not running (pending). The doctor warns (`vpn.pending`) until a redeploy with corrected
@@ -693,8 +702,9 @@ address); without one that check is skipped.
 
 Accepted caveats:
 
-- Every VPN member shares one namespace, so any container on a network the tunnel joined can reach every
-  member, whatever stack it is in (`hull doctor` warns with `vpn.trust_zone` while your members span stacks).
+- Every VPN member shares one namespace, so the members reach each other on localhost, whatever stack they are in
+  (`hull doctor` warns with `vpn.trust_zone` while your members span stacks). A container outside the tunnel reaches
+  only the members' listed ports, and on a stack network only those of the members on that stack (see the table above).
 - An operator `lan_subnets` entry skips the tunnel by design. IPv4 entries must be RFC 1918 (`/16` or longer);
   IPv6 entries must be RFC 4193 unique-local (`fd00::/8`, `/48` or longer), and a global IPv6 prefix is refused.
   A **newly added** entry that contains the StackHull network needs confirmation (the 409
@@ -725,7 +735,7 @@ sudo hull routes remove nas
   to the internet with only its own login; it needs a recent re-auth in the panel, and `hull doctor` warns
   (`edge.external_routes`) while such a route is enabled.
 - The default certificate covers every enabled route's host that is served (no conflict, still valid).
-- An install can take over a route's host (`hull app install <app> --take-over-route <host>`). For 7 days
+- An install can take over a route's host (`hull install <app> --take-over-route <host>`). For 7 days
   `hull app takeover-undo <app>` removes the app, keeps its data and puts the route back;
   `GET /api/apps/<app>/takeover` says whether that is possible, until when, and why not. It is refused while another
   job of the app or a migration runs.

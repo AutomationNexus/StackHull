@@ -21,10 +21,10 @@ services:
       io.stackhull.app: wizarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:039a56f7f7608649438c6d6c7efc945d5f42634f35f33043e2d81769c507fc09
+      io.stackhull.render-hash: sha256:cfcca7af1497a967f8a207802960c10efaf46ed8f1b42612b513dedc15f3cb26
       io.stackhull.rev: '1'
       io.stackhull.service: wizarr
-      io.stackhull.tag: v2026.12.0
+      io.stackhull.tag: v2026.12.2
     logging:
       driver: json-file
       options:

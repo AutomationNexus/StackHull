@@ -116,11 +116,33 @@ hull cert issue --name media --wait
 ## Renewal
 
 - A daily check renews any certificate with fewer than **30 days** left. Each certificate backs off
-  on its own after a failure, so one broken certificate does not stall the others.
+  on its own for 24 hours after a failure, so one broken certificate does not stall the others.
+- One failure is tried again sooner: a name with no A or AAAA record yet (see
+  [A new name and its DNS record](#a-new-name-and-its-dns-record)).
 - `hull cert renew [<name>]` queues an issue only when one is due, and waits. `--all` queues every due
   certificate.
 - `hull cert renew <name> --force` issues even when nothing is due, for example after you changed the
   names or want to prove the swap. Mind the production rate limits.
+
+## A new name and its DNS record
+
+A certificate can only be issued once its name has a DNS record. The DNS preflight checks that before anything
+is requested, so a missing record never costs an order at Let's Encrypt.
+
+- With `dns.mode = auto`, StackHull writes the record of a new app or route itself. The certificate waits for
+  that: the DNS run that creates the record queues it. StackHull reads its own list of the zone for this and does
+  not ask a DNS server early, because that server would remember "no such name" for some minutes. When no record
+  will come (the address of the name is not proven), the certificate is still tried once after the DNS run.
+  A wildcard record that someone else adds does not release a waiting certificate at once; the daily check does.
+- With `dns.mode = review`, the certificate is tried at once, as before, and again when you approve the new
+  record.
+- When the preflight still finds no address, StackHull tries again after about 10 minutes, at most 5 times, and
+  then goes back to the 24 hours. You get one `cert_failed` notification, after the last of these tries. This
+  applies to `auto`, and in `review` mode after an approval.
+- With `dns.mode = off`, nothing changes: create the record first, then run `hull cert issue --name <host> --wait`.
+
+The very first certificate of a new install is still yours to start (setup wizard, Settings or
+`hull cert issue`), or the daily check starts it.
 
 ## The swap and the restarts
 
@@ -192,7 +214,8 @@ AdGuard keeps the old `<clientid>.<domain>` server name, so existing clients kee
 the renewal hook switches to the nested name once the certificate carries it. The nested DNS record is created
 by the normal DNS reconcile as soon as the challenge is `dns01_cloudflare` and the desired AdGuard host
 certificate asks for that name — before 853 is bound, since the certificate issue needs it. A certificate
-issue that runs before the record exists fails the DNS preflight, and the daily check retries it.
+issue that runs before the record exists fails the DNS preflight and is tried again (see
+[A new name and its DNS record](#a-new-name-and-its-dns-record)).
 
 **Automatic on a fresh install**. When AdGuard was set up through its first-run
 wizard by StackHull (not adopted or migrated from v1) and the certificate challenge is DNS-01

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from _lifecycle_helpers import StubCtx, hold
+from _lifecycle_helpers import StubCtx, cut_off_rollback, hold
 
 from stackhull.core.db import Database
 from stackhull.docker.controller import ComposeResult
@@ -62,7 +62,7 @@ def write_apps(tmp_path, only: tuple[str, ...]) -> None:
             continue
         d = tmp_path / "apps" / app_id
         d.mkdir(parents=True, exist_ok=True)
-        image, tag = (("docker.io/library/traefik", "v3.7.19") if app_id == "traefik"
+        image, tag = (("docker.io/library/traefik", "v3.7.23") if app_id == "traefik"
                       else (f"example.com/{app_id}", "1"))  # fmt: skip
         (d / "app.yml").write_text(APP.format(id=app_id, group=group, port=port, extra=net_extra,
                                               image=image, tag=tag), encoding="utf-8")  # fmt: skip
@@ -734,3 +734,13 @@ def test_a_rollback_that_cannot_settle_fails_closed_and_changes_nothing(host, mo
     with pytest.raises(su.SelfUpdateError, match="kept changing"):
         su._job(ctx, {"action": "rollback", "ts": TS})
     assert ctx.waits == 3 and not ran
+
+
+def test_an_app_whose_rollback_was_cut_off_stops_the_revert_before_it_starts(migrated):
+    snap = cut_off_rollback(migrated, "plex")
+    with pytest.raises(segment.SegmentRevertError, match="update of plex was interrupted"):
+        revert(migrated)
+    assert stack_net.phase(migrated.db) == "done" and migrated.docker.calls == []
+    stack_net.set_phase(migrated.db, "reverting")  # a revert that has begun goes on: half reverted is worse
+    revert(migrated)
+    assert stack_net.phase(migrated.db) == "reverted" and snap.is_dir()

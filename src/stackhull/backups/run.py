@@ -24,11 +24,12 @@ from stackhull.core import activity, naming
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobConflict, JobContext, register_kind
 from stackhull.core.locks import LockBusy, acquire
+from stackhull.core.redaction import redact_leaves
 from stackhull.core.scheduler import Daily
 from stackhull.core.settings import Settings
 from stackhull.apps.registry import RegistryError
 from stackhull.docker.controller import DockerError, DockerUnavailable, ProjectName
-from stackhull.lifecycle import records, stack_net
+from stackhull.lifecycle import records, stack_net, vpn_hold
 from stackhull.lifecycle.health import HealthGateFailed, container_name, health_gate
 from stackhull.notify import emit
 
@@ -189,14 +190,24 @@ def _entry(res: archive.ArchiveResult, name: str, excludes: list[str]) -> dict[s
         entry["refused"] = list(res.refused)  # swapped after the walk
     if res.skipped_links:
         entry["skipped_links"] = list(res.skipped_links)  # left out: a restore's filter would refuse them
+    if res.vanished:
+        entry["vanished"] = list(res.vanished)  # removed after the walk
     return entry
 
 
-def _refused_db(ctx: JobContext, run: _Run, res: archive.ArchiveResult, app_id: str | None) -> None:
-    """Count a database left out of the archive (refused even on the stop path) as a run error."""
+def _left_out(ctx: JobContext, run: _Run, res: archive.ArchiveResult, app_id: str | None) -> None:
+    """Count what the archive lacks as a run error: a refused database, or any file of a stopped app.
+
+    A file a running app removes or swaps is its normal life and only recorded in the index.
+    """
     if set(res.refused) & res.methods.keys():
-        run.errors.append(("refused", app_id))
-        ctx.log(f"{app_id or 'manager'}: failed (refused)")
+        error = "refused"
+    elif res.missing:
+        error = "missing_files"
+    else:
+        return
+    run.errors.append((error, app_id))
+    ctx.log(f"{app_id or 'manager'}: failed ({error})")
 
 
 def _running(rt: Any, app_id: str) -> bool:
@@ -223,7 +234,8 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
     recorded as stopped whose main container was already down (only a sidecar kept running) is not
     started again: a start would bring up the whole app the operator stopped. An app whose main
     container was running is always started again, whatever its recorded intent, so a backup never
-    takes down an app it found up.
+    takes down an app it found up. The main container of an app held because it ran outside its VPN is
+    never started: only the containers the hold left running are.
     """
 
     @contextlib.contextmanager
@@ -234,13 +246,17 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
             return
         proj, sd = ProjectName.for_app(app_id), rt.paths.stacks / app_id
         restart = records.wants_running(rt.db, app_id) or _main_running(ctx, rt, app_id)  # decided before the stop
+        held = vpn_hold.is_held(rt, app_id)
+        rest = vpn_hold.running_rest(rt, app_id) if held else []
         try:  # a stop that fails part-way still gets its start
             res = rt.docker.compose_stop(proj, sd, on_line=ctx.log)
             if not res.ok or res.timed_out:  # the app is still up: its databases are not copied from it
                 raise _StopFailed(f"compose stop did not stop {app_id}")
             yield
         finally:
-            if restart:
+            if held:
+                vpn_hold.start_rest(rt, app_id, rest, ctx.log)
+            elif restart:
                 rt.docker.compose_start(proj, sd, on_line=ctx.log)
                 stack_net.reapply_app(rt, app_id)  # best effort: a start keeps the joins, a restore's recreate did not
                 try:
@@ -253,13 +269,19 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
     return stop
 
 
+# The folder a rollback by hand replaced: ``<Name>.hull-before-rollback-<job>`` beside the app's folder, or
+# ``.hull-before-rollback-<job>`` inside it when the app's folder is a mount point (it cannot be renamed).
+KEPT_DIR = f".{naming.TAG}-before-rollback-"
+
+
 def app_excludes(rt: Any, app_id: str, base: Path, manifest: Any) -> list[str]:
     """Return ``snapshot.exclude`` relative to the app base the archive walks.
 
-    Recorded in the set's index and an update snapshot, so a restore carries the same paths over.
-    The unused arguments keep this shared backup/update call site uniform.
+    Recorded in the set's index and an update snapshot, so a restore carries the same paths over. A folder a
+    rollback kept inside the base (``KEPT_DIR``) is old data, never part of the app: it is left out too.
     """
-    return list(manifest.snapshot.exclude)
+    kept = [f"{KEPT_DIR}*"] if base.is_dir() and any(base.glob(f"{KEPT_DIR}*")) else []
+    return [*manifest.snapshot.exclude, *kept]
 
 
 def _archive_app(ctx: JobContext, rt: Any, app_id: str, setdir: Path, base: Path, manifest: Any,
@@ -331,7 +353,7 @@ def _manager_part(ctx: JobContext, rt: Any, setdir: Path, run: _Run) -> None:
             )  # fmt: skip
         run.files.append(_entry(res, "manager.tar.gz", ex))
         run.methods.update({f"manager/{k}": v for k, v in res.methods.items()})
-        _refused_db(ctx, run, res, None)
+        _left_out(ctx, run, res, None)
         if res.methods.get(naming.DB_FILE, "online") != "online":
             # The checked online copy failed (a damaged or unreadable database): the raw file is in the
             # archive, but nothing proved it is usable, so the set must not read as a good one.
@@ -360,7 +382,7 @@ def _app_part(ctx: JobContext, rt: Any, app_id: str, setdir: Path, run: _Run, *,
         run.files.append(_entry(res, f"apps/{app_id}.tar.gz", app_excludes(rt, app_id, base, manifest)))
         run.details[app_id] = {"rev": dep.rev if dep else None, "images": dep.image_refs if dep else {}}
         run.methods.update({f"{app_id}/{k}": v for k, v in res.methods.items()})
-        _refused_db(ctx, run, res, app_id)
+        _left_out(ctx, run, res, app_id)
     except LockBusy:
         run.errors.append(("lock_busy", app_id))
         ctx.log(f"{app_id}: skipped (busy)")
@@ -604,17 +626,37 @@ def list_sets(rt: Any) -> list[dict[str, Any]]:
 
 def run_backup(rt: Any, apps: list[str] | None = None, *, pinned: bool = False,
                label: str | None = None, actor: str = "operator") -> int:  # fmt: skip
-    """Queue ``backup.run`` and return its id; a queued or running one's id is returned instead."""
+    """Queue ``backup.run`` and return its id.
+
+    While another one is queued or running, its id is returned when it makes the same backup (apps, pin and label);
+    otherwise ``BackupBusy``: its set would not hold what this caller asked for.
+    """
     params = {"apps": apps or [], "pinned": pinned, "label": label, "actor": actor}
     try:
         return rt.runner.submit(KIND, params, actor=actor)
     except JobConflict:
         row = rt.db.connection().execute(
-            "SELECT id FROM jobs WHERE kind = ? AND status IN ('queued','running') ORDER BY id LIMIT 1",
+            "SELECT id, params_json FROM jobs WHERE kind = ? AND status IN ('queued','running') ORDER BY id LIMIT 1",
             (KIND,)).fetchone()  # fmt: skip
-        if row is None:
+    if row is None:  # it ended in between
+        try:
             return rt.runner.submit(KIND, params, actor=actor)
-        return int(row["id"])
+        except JobConflict:  # and the next one is there already
+            raise BackupBusy("Another backup has just started. Wait until it is done, then start this one again.") from None
+    if _wanted(json.loads(row["params_json"])) != _wanted(redact_leaves(params)):  # the stored copy is redacted
+        raise BackupBusy(f"Another backup is running (job {row['id']}). Wait until it is done, then start this one again.")
+    return int(row["id"])
+
+
+class BackupBusy(JobConflict):
+    """A backup of other apps, or with another pin or label, is queued or running."""
+
+    retry_in = 300.0  # the nightly backup waits for it instead of being lost until the next night
+
+
+def _wanted(params: Any) -> tuple[list[str], bool, str | None]:
+    """Return what a ``backup.run`` job's params ask for, comparable: apps, pin, label."""
+    return sorted(set(params.get("apps") or [])), bool(params.get("pinned")), params.get("label") or None
 
 
 def schedule_trigger(settings: Settings) -> Daily | None:

@@ -12,6 +12,7 @@ from _api_helpers import BRIDGE, make_api
 from stackhull.api import auth as api_auth
 from stackhull.core import bridge_refusals, runtime_state
 from stackhull.core.checks import run_checks
+from stackhull.core.db import Database
 
 LAN_PROXY = "192.168.1.100"  # the host's own LAN address after Docker's MASQUERADE
 PANEL = {"Host": "panel.example.net"}
@@ -187,6 +188,33 @@ def test_a_schedule_that_cannot_start_a_thread_is_retried(monkeypatch):
     BridgeAllowlist._note_refusal(scope, HTTPConnection(scope), LAN_PROXY)
     assert bridge_refusals._pending == {LAN_PROXY: 1} and bridge_refusals._flushing is False
     assert bridge_refusals.note(LAN_PROXY) is True  # the next request asks for the write again
+
+
+@pytest.fixture
+def steps(monkeypatch):
+    """Slow the write down and note the order; checked after ``cli``, which is set up later, has closed its database."""
+    order: list[str] = []
+    real_put, real_close = runtime_state.put, Database.close
+
+    def slow_put(db, key, value):
+        time.sleep(0.3)
+        real_put(db, key, value)
+        order.append("written")
+
+    def close(db):
+        order.append("closed")
+        real_close(db)
+
+    monkeypatch.setattr(runtime_state, "put", slow_put)
+    monkeypatch.setattr(Database, "close", close)
+    yield order
+    assert order == ["written", "closed"]
+
+
+def test_the_shared_setup_closes_the_database_after_a_pending_write(steps, cli):
+    proxy = panel_api(cli).client(base=BRIDGE, peer=(LAN_PROXY, 40000), token=False)
+    assert proxy.get("/", headers=PANEL).status_code == 403
+    assert steps == []  # still being written when the test ends
 
 
 def test_the_403_does_not_wait_for_a_blocked_write(cli, monkeypatch):

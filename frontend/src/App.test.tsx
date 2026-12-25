@@ -1,13 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { Link, MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App'
 import { AuthProvider } from './auth/AuthContext'
 import { SystemInfoProvider } from './hooks/useSystemInfo'
 import { attentionDoc, manyItems } from './test/attention'
 import { mapDoc } from './test/networkMap'
-import { res, sent, stubFetch } from './test/helpers'
+import { res, sent, sentCount, stubEventSource, stubFetch } from './test/helpers'
 
 // The Storage page's chunk is held back until a test opens the gate, so the test that looks for the fallback sees it
 // whatever the order the tests run in, however fast the machine is, and whether or not another test loaded the page.
@@ -57,6 +57,65 @@ test('a signed-in visitor gets the shell with the nav, and can log out', async (
   expect(sent(f, 'POST /api/auth/logout')?.headers['X-CSRF-Token']).toBe('tok')
 })
 
+// The server ends the session, so only its answer can say that it is gone.
+test.each([
+  ['the server fails', () => res({ code: 'internal', message: 'boom' }, 500)],
+  ['the server can not be reached', () => { throw new TypeError('Failed to fetch') }],
+])('a log-out that fails keeps the visitor signed in and says so when %s', async (_name, reply) => {
+  document.cookie = 'hull_csrf=tok'
+  let answer: () => ReturnType<typeof res> = reply
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    'POST /api/auth/logout': () => answer(),
+    ...dashboard,
+  })
+  mount('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Account: admin' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByText(/^Logging out failed: you may still be signed in\. Try again\./)).toHaveAttribute('role', 'alert')
+  expect(screen.getByRole('navigation', { name: 'StackHull main' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull()
+
+  answer = () => res(undefined, 204)
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+})
+
+test.each([['lost', ''], ['of an older login', 'old']])('a log-out with a CSRF cookie that is %s renews it and logs out', async (_name, held) => {
+  document.cookie = 'hull_csrf=right'
+  const f = stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': () => {
+      if (sentCount(f, 'POST /api/auth/logout') > 0 || !held) document.cookie = 'hull_csrf=right'
+      return res({ username: 'admin', reauth_valid_until: null })
+    },
+    'POST /api/auth/logout': (init) => (init.headers as Record<string, string>)['X-CSRF-Token'] === 'right'
+      ? res(undefined, 204) : res({ code: 'csrf_failed', message: 'CSRF check failed' }, 403),
+    ...dashboard,
+  })
+  mount('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Account: admin' }))
+  document.cookie = held ? `hull_csrf=${held}` : 'hull_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(sentCount(f, 'POST /api/auth/logout')).toBe(held ? 2 : 1)
+})
+
+test('a log-out without a session left (401) leads to login like any other', async () => {
+  document.cookie = 'hull_csrf=tok'
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    'POST /api/auth/logout': res({ code: 'unauthorized', message: 'no' }, 401),
+    ...dashboard,
+  })
+  mount('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Account: admin' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+})
+
 test('without a session the visitor lands on login with next', async () => {
   stubFetch({
     'GET /api/auth/setup': res({ setup_required: false }),
@@ -90,6 +149,35 @@ test('/attention is a routed page inside the shell and shares the count in the m
   expect(screen.getByText('critical item 2')).toBeInTheDocument()
   // the page, the badge and the (absent) panel are one reader: one request
   expect(f.mock.calls.filter((c) => c[0] === '/api/system/attention')).toHaveLength(1)
+})
+
+// Both pages have the same route, so what one app's page holds must not be carried over to the next one's.
+test('the job of one app does not stay on the page of the next app', async () => {
+  document.cookie = 'hull_csrf=tok'
+  stubEventSource()
+  const app = (id: string, name: string) => res({
+    id, name, group: 'manage', requires: [], installed: true, has_icon: false, manifest_version: 1, last_job: null,
+    deployment: { rev: 1, status: 'active', images: {}, created_at: null }, containers: [],
+  })
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    'GET /api/apps/first': app('first', 'First'), 'GET /api/apps/second': app('second', 'Second'),
+    'POST /api/apps/first/start': res({ job_id: 4 }, 202),
+  })
+  render(
+    <MemoryRouter initialEntries={['/apps/first']}>
+      <AuthProvider><SystemInfoProvider><App /><Link to="/apps/second">To the second app</Link></SystemInfoProvider></AuthProvider>
+    </MemoryRouter>,
+  )
+  await userEvent.click(await screen.findByRole('tab', { name: 'Actions' }, { timeout: 10_000 }))
+  await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+  expect(await screen.findByRole('region', { name: 'Job 4' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('link', { name: 'To the second app' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Second' })).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Job 4' })).toBeNull()
+  await userEvent.click(screen.getByRole('tab', { name: 'Actions' }))
+  expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
 })
 
 // the network map is a routed page under Networking, inside the shell.

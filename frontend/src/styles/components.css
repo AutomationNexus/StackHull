@@ -196,6 +196,7 @@ dialog.wide { width: min(92vw, 640px); max-height: 88vh; overflow: auto; }
 .tile[data-level="warn"] { border-color: color-mix(in srgb, var(--status-warn) 50%, transparent); }
 .tile[data-level="bad"] { border-color: color-mix(in srgb, var(--status-fail) 50%, transparent); }
 .actions.row { justify-content: flex-start; }
+.apply-select { display: flex; align-items: center; gap: var(--sp-2); }
 .actions.row > :first-child:not(:only-child) { margin-right: 0; } /* a row keeps its buttons together */
 .filters { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: flex-start; margin: var(--sp-2) 0; }
 .filters label { display: flex; flex-direction: column; gap: 2px; margin: 0; }

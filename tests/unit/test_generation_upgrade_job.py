@@ -8,6 +8,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from _lifecycle_helpers import cut_off_rollback
 
 from stackhull.apps import generation_upgrade as gu
 from stackhull.apps import generations
@@ -173,6 +174,19 @@ def test_an_upgrade_over_a_run_left_restore_needed_is_refused(env):
     assert env.calls == []
     assert [r.code for r in gpf.run(env.rt, env.prov).refusals] == ["restore_needed", "own"]
     state.update(env.db, row, state="rolled_back")
+    _ctx, exc = go(env)
+    assert exc is None and env.calls == ["upgrade"]
+
+
+def test_an_upgrade_over_an_unfinished_rollback_is_refused(env):
+    records.activate(env.db, records.insert_deployment(env.db, APP, image_refs={}, render_hash="r"))
+    snap = cut_off_rollback(env.rt, APP)
+    _ctx, exc = go(env)
+    assert isinstance(exc, UpgradeRefused) and exc.code == "update_unfinished"
+    assert "was interrupted. Roll it back first" in str(exc) and f"hull update {APP} --rollback" in str(exc)
+    assert env.calls == [] and state.latest(env.db, APP) is None
+    assert [r.code for r in gpf.run(env.rt, env.prov).refusals] == ["update_unfinished", "own"]
+    (snap / "snapshot.json").unlink()  # rolled back since
     _ctx, exc = go(env)
     assert exc is None and env.calls == ["upgrade"]
 

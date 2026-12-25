@@ -37,7 +37,7 @@ from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.paths import StatePaths, state_dir
 from stackhull.core.secrets import SecretStore
 from stackhull.core.settings import SettingsStore
-from stackhull.lifecycle import drift, records
+from stackhull.lifecycle import drift, records, vpn_hold
 from stackhull.lifecycle.health import container_name
 from stackhull.lifecycle.redeploy import (
     LifecycleError, reapply_hooks, refuse_pending_join, restart_app, start_app, stop_app,
@@ -49,8 +49,9 @@ log = logging.getLogger(__name__)
 KIND = "backup.restore"
 LOG_TAIL = 200
 # A stage left by a release before the rename is still recognised and never carried over.
-RESTORE_DIRS = tuple(f".{tag}-restore-" for tag in {naming.TAG, naming.OLD_TAG}) + tuple(
-    f".{tag}-pre-restore-" for tag in {naming.TAG, naming.OLD_TAG})
+# Old data a swap never moves or deletes: what a cut-off swap set aside (maybe the only copy) and a kept folder.
+OLD_DATA_DIRS = (*(f".{tag}-pre-restore-" for tag in {naming.TAG, naming.OLD_TAG}), run.KEPT_DIR)
+RESTORE_DIRS = (*(f".{tag}-restore-" for tag in {naming.TAG, naming.OLD_TAG}), *OLD_DATA_DIRS)
 ENCRYPTED = ("this backup set is encrypted with a key this host does not have; restore the manager first "
              f"({naming.cmd('backup restore SET --manager --key-file PATH')}), which imports the recovery key")
 WRONG_KEY = "that recovery key does not match this backup set"
@@ -386,6 +387,8 @@ def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
 
     A swap that fails half way undoes its own moves before it re-raises, so the live config is the old
     one again and ``pre`` is gone. Only when that undo fails too does ``pre`` remain (the caller checks).
+    Inside a mount point the ``OLD_DATA_DIRS`` of earlier runs stay where they are; an archived copy of one that is
+    still there is dropped with the stage.
     """
     if not mount:
         moved = False
@@ -406,10 +409,12 @@ def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
     try:
         # sorted, so a failed swap undoes its entries in the same order on every filesystem
         for name in sorted(os.listdir(live)):  # a mount point cannot be renamed: swap its top-level entries
-            if name not in (stage.name, pre.name):
+            if name not in (stage.name, pre.name) and not name.startswith(OLD_DATA_DIRS):
                 os.rename(live / name, pre / name)
                 out.append(name)
         for name in sorted(os.listdir(stage)):
+            if name.startswith(OLD_DATA_DIRS) and os.path.lexists(live / name):
+                continue
             os.rename(stage / name, live / name)
             into.append(name)
     except BaseException:
@@ -420,7 +425,7 @@ def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
         if not undo_failed:
             pre.rmdir()
         raise
-    stage.rmdir()
+    shutil.rmtree(stage, ignore_errors=True)
 
 
 def _swap_back(live: Path, stage: Path, pre: Path, mount: bool) -> None:
@@ -432,7 +437,7 @@ def _swap_back(live: Path, stage: Path, pre: Path, mount: bool) -> None:
         shutil.rmtree(stage, ignore_errors=True)
         return
     for name in os.listdir(live):
-        if name != pre.name:
+        if name != pre.name and not name.startswith(OLD_DATA_DIRS):
             p = live / name
             shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink()
     for name in os.listdir(pre):
@@ -488,7 +493,9 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                 refuse_pending_join(rt, app_id, "a restore")
             # start it again only when that is the recorded intent; a lingering sidecar of an
             # operator-stopped app is stopped for the swap and the app stays stopped
-            was_running = running and records.wants_running(rt.db, app_id)
+            held = running and vpn_hold.is_held(rt, app_id)  # its main container ran outside the VPN: never started
+            rest = vpn_hold.running_rest(rt, app_id) if held else []
+            was_running = running and not held and records.wants_running(rt.db, app_id)
             ctx.step("stop")  # the last point where cancel is honoured
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
@@ -503,6 +510,8 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             swapped = True
             if was_running:
                 start_app(nc, app_id)
+            elif held:
+                vpn_hold.start_rest(rt, app_id, rest, nc.log)
             elif installed:
                 ctx.log(f"{app_id} was stopped before the restore; it is left stopped")
         except Exception as exc:
@@ -526,11 +535,16 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                     start_app(nc, app_id)
                 except Exception as again:  # reported below, the original error leads
                     ctx.log(f"the previous config did not come back healthy ({type(again).__name__})")
+            elif held:
+                vpn_hold.start_rest(rt, app_id, rest, nc.log)
             raise LifecycleError(f"restore of {app_id} failed; the previous config was put back") from exc
         shutil.rmtree(pre, ignore_errors=True)
         nc.log("removed the pre-restore copy")
         restarted: list[str] = []
         for dep in deps:
+            if vpn_hold.is_held(rt, dep):
+                nc.log(f"{dep} is held because it ran outside its VPN; it is not restarted")
+                continue
             if run._running(rt, dep) and records.wants_running(rt.db, dep):
                 restart_app(nc, dep)  # their mounts still point at the old inode
                 restarted.append(dep)

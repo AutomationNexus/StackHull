@@ -44,6 +44,8 @@ def _blockers(rt: Any, app_id: str) -> list[str]:
 
 def remove_preview(rt: Any, app_id: str) -> list[str]:
     """Return what ``remove`` would do and what it keeps, one line each (shown before confirming)."""
+    from stackhull.updates import apply  # updates imports the lifecycle
+
     m = definition(rt, app_id)
     names = sorted(c.name for c in rt.docker.list_containers({PROJECT_LABEL: naming.project(app_id)}))
     lines = [f"containers removed: {', '.join(names) or 'none'}"]
@@ -53,6 +55,9 @@ def remove_preview(rt: Any, app_id: str) -> list[str]:
     if m is None:
         lines.append(f"{app_id} has no definition in this release: its secrets are deleted, its config dir is kept")
     else:
+        if why := apply.interrupted_refusal(rt, app_id):
+            lines.append(f"installing {app_id} again on the kept data can start the older version on data the newer one "
+                         f"changed. {why}")  # fmt: skip
         lines.append(f"config kept: {rt.settings.paths.config_root}/{m.name}")
     return lines
 
@@ -133,9 +138,12 @@ def _forget_retired(ctx: JobContext, app_id: str) -> None:
     token). A retired network still in use (a Prometheus not redeployed since 1.x) is kept and logged; the doctor's
     network check names it until it goes.
     """
+    from stackhull.lifecycle import rotate  # inside: it loads the hook modules
+
     rt = ctx.runtime
     owned = [m.name for m in rt.secrets.list() if m.owner_app == app_id]
     gone = sum(bool(rt.secrets.delete(name)) for name in owned)
+    rotate.forget_marks(rt, app_id)
     ctx.log(f"deleted {gone} secret(s) of {app_id}")
     for short in linknet.RETIRED:
         name = naming.link_network(short)
