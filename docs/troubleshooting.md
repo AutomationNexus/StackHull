@@ -16,7 +16,7 @@ Severities:
 | `warn` | It works, but something needs attention. The doctor keeps reporting it. |
 | `info` | Reported only. |
 
-`hull doctor --fix ipv6.accept_ra` and `hull doctor --fix install.cli_link` are the automatic fixes; every other fix is yours to apply. Run
+`hull doctor --fix` applies three fixes by itself: `ipv6.accept_ra`, `install.cli_link` and `install.unit_exec`; every other fix is yours to apply. Run
 the doctor again after a fix.
 
 ## Reading the daemon log

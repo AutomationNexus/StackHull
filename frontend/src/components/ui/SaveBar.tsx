@@ -14,15 +14,17 @@ export function SaveBar({ form, submit = false, saveLabel = 'Save' }: {
   submit?: boolean
   saveLabel?: string
 }) {
-  const { count, dirty, status, message } = form
-  const changes = `${count} unsaved change${count === 1 ? '' : 's'}`
+  const { count, dirty, unsaved, status, message } = form
+  const changes = (n: number) => `${n} unsaved change${n === 1 ? '' : 's'}`
+  // The bar speaks of the fields on the page; the way out also guards the edits in fields that are hidden now.
+  const lost = `You have ${changes(unsaved)} on this page${unsaved > count ? `, ${unsaved - count} of them in fields that are hidden now` : ''}.`
   const stopped = status === 'failed' || status === 'invalid'
   return (
     <>
       {(dirty || status === 'saving') && (
         <div className="savebar on-deck" role="group" aria-label="Unsaved changes">
           <div className="savebar-text">
-            <b>{status === 'saving' ? 'Saving…' : changes}</b>
+            <b>{status === 'saving' ? 'Saving…' : changes(count)}</b>
             {stopped && <small role="alert">{message}</small>}
             {form.consequence && <small>{form.consequence}</small>}
           </div>
@@ -32,7 +34,7 @@ export function SaveBar({ form, submit = false, saveLabel = 'Save' }: {
         </div>
       )}
       <SavedNote show={status === 'saved' && !dirty} text={message} />
-      <LeaveGuard when={dirty || status === 'saving'} message={`You have ${changes} on this page.`} />
+      <LeaveGuard when={unsaved > 0 || status === 'saving'} message={lost} />
     </>
   )
 }

@@ -3,6 +3,7 @@ import { api, post, type Schemas } from '../../../api/client'
 import { useAction } from '../../../api/useAction'
 import { useApi } from '../../../api/useApi'
 import { Button } from '../../../components/ui/Button'
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
 import { Panel } from '../../../components/ui/Panel'
 import { ForgetCredentials } from '../ForgetCredentials'
 
@@ -62,7 +63,7 @@ export function Credentials({ app, busy, onJob }: Props) {
             <thead><tr><th>Secret</th><th>Value</th><th>Actions</th></tr></thead>
             <tbody>
               {creds.map((c) => (
-                <Secret key={c.name} appId={app.id} cred={c} busy={busy} reload={list.reload} onJob={onJob} />
+                <Secret key={c.name} appId={app.id} appName={app.name} cred={c} busy={busy} reload={list.reload} onJob={onJob} />
               ))}
             </tbody>
           </table>
@@ -73,8 +74,9 @@ export function Credentials({ app, busy, onJob }: Props) {
 }
 
 
-function Secret({ appId, cred: c, busy, reload, onJob }: {
+function Secret({ appId, appName, cred: c, busy, reload, onJob }: {
   appId: string
+  appName: string
   cred: Cred
   busy: boolean
   reload: () => void
@@ -84,6 +86,7 @@ function Secret({ appId, cred: c, busy, reload, onJob }: {
   const { error, run } = useAction()
   const [value, setValue] = useState<string | null>(null)
   const [input, setInput] = useState('')
+  const [asking, setAsking] = useState<'rotate' | 'reset' | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const hide = () => {
     clearTimeout(timer.current)
@@ -120,6 +123,17 @@ function Secret({ appId, cred: c, busy, reload, onJob }: {
     e.preventDefault()
     void enter('current')
   }
+  // Both stop the app and end the value in use, so both ask first.
+  const replace = () => {
+    const what = asking
+    setAsking(null)
+    void (what === 'reset' ? enter('reset') : job(`${base}/rotate`))
+  }
+  // Only an automatic link is written again after a rotation: an app with a manual or switched-off one keeps the old value.
+  const byHand = [...new Set(c.links.filter((l) => l.mode !== 'auto').map((l) => l.consumer))]
+  const served = [...new Set(c.links.map((l) => l.consumer))].filter((app) => !byHand.includes(app))
+  // Such a value reaches the app only through its own hook: without a stored one the job refuses to start.
+  const refused = !c.set && c.harvest === 'none'
   const noteId = `cred-note-${appId}-${c.name}`
   const stale = c.set && c.in_use === false
   const unconfirmed = c.set && c.in_use == null && c.kind === 'password'
@@ -176,7 +190,7 @@ function Secret({ appId, cred: c, busy, reload, onJob }: {
         {c.derived_from === null && (
           <>
             <span className="actions row">
-              {c.rotatable && <Button size="sm" disabled={busy} onClick={() => void job(`${base}/rotate`)}>Rotate</Button>}
+              {c.rotatable && <Button size="sm" disabled={busy} onClick={() => setAsking('rotate')}>Rotate</Button>}
               {c.harvest === 'readback' && (
                 <Button size="sm" disabled={busy} onClick={() => void job(`${base}/reharvest`)}>Re-harvest</Button>
               )}
@@ -189,10 +203,33 @@ function Secret({ appId, cred: c, busy, reload, onJob }: {
               <span className="actions row">
                 <Button size="sm" type="submit" disabled={busy || input === ''}>Use as current value</Button>
                 {c.rotatable && (c.harvest === 'preseed' || c.harvest === 'none') && (
-                  <Button size="sm" disabled={busy || input === ''} onClick={() => void enter('reset')}>Reset to this value</Button>
+                  <Button size="sm" disabled={busy || input === ''} onClick={() => setAsking('reset')}>Reset to this value</Button>
                 )}
               </span>
             </form>
+            {asking && (
+              <ConfirmDialog title={asking === 'reset' ? `Reset ${c.label} of ${appName}?` : `Rotate ${c.label} of ${appName}?`}
+                confirmLabel={asking === 'reset' ? 'Reset secret' : 'Rotate secret'} onConfirm={replace} onCancel={() => setAsking(null)}>
+                {refused ? (
+                  <p>
+                    {`StackHull has no value stored for ${c.label}, so it could not put one back, and the job stops before it changes anything. `}
+                    Enter the value the app uses now with <strong>Use as current value</strong> first.
+                  </p>
+                ) : <>
+                <p>
+                  {`${appName} restarts with ${asking === 'reset' ? 'the value you entered' : 'a new value that StackHull makes'}, and the value in use now stops working. `}
+                  {c.set
+                    ? 'If the app does not come up healthy with it, StackHull puts the value it has stored back. If that fails too, the app can stay down, and the job says which value it most likely holds.'
+                    : 'StackHull has no earlier value stored, so there is nothing to put back: if the app does not come up healthy, it can stay down, and the job says what became of the new value.'}
+                </p>
+                <p>
+                  {served.length > 0 && `These linked apps get the new value by themselves: ${served.join(', ')}. `}
+                  {byHand.length > 0 && `These linked apps have to be changed by hand, their link is not automatic: ${byHand.join(', ')}. `}
+                  Everything else that signs in with it needs the new value from you.
+                </p>
+                </>}
+              </ConfirmDialog>
+            )}
           </>
         )}
       </td>

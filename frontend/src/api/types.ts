@@ -1024,6 +1024,8 @@ export interface paths {
         /**
          * Session Info
          * @description Describe the caller's session, including whether a code is owed at the next re-auth.
+         *
+         *     A browser that lost its CSRF cookie gets it again here; without it every change, the log-out too, is refused.
          */
         get: operations["session_info_api_auth_session_get"];
         put?: never;
@@ -8500,6 +8502,11 @@ export interface components {
             capability: string;
             /** Consumer */
             consumer: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "auto" | "manual" | "off";
         };
         /**
          * Listeners

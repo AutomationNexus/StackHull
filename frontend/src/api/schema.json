@@ -9416,11 +9416,21 @@
           "consumer": {
             "title": "Consumer",
             "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "auto",
+              "manual",
+              "off"
+            ],
+            "title": "Mode",
+            "type": "string"
           }
         },
         "required": [
           "consumer",
-          "capability"
+          "capability",
+          "mode"
         ],
         "title": "LinkUse",
         "type": "object"
@@ -19821,7 +19831,7 @@
     },
     "/api/auth/session": {
       "get": {
-        "description": "Describe the caller's session, including whether a code is owed at the next re-auth.",
+        "description": "Describe the caller's session, including whether a code is owed at the next re-auth.\n\nA browser that lost its CSRF cookie gets it again here; without it every change, the log-out too, is refused.",
         "operationId": "session_info_api_auth_session_get",
         "responses": {
           "200": {
