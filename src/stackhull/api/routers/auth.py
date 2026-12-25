@@ -331,9 +331,13 @@ def logout(request: Request, response: Response, rt: Runtime) -> None:
 
 
 @router.get("/auth/session", response_model=SessionInfo)
-def session_info(request: Request, rt: Runtime) -> dict[str, Any]:
-    """Describe the caller's session, including whether a code is owed at the next re-auth."""
+def session_info(request: Request, response: Response, rt: Runtime) -> dict[str, Any]:
+    """Describe the caller's session, including whether a code is owed at the next re-auth.
+
+    A browser that lost its CSRF cookie gets it again here; without it every change, the log-out too, is refused.
+    """
     until = web.reauth_valid_until(_session(request), rt)
+    web.renew_csrf_cookie(request, response, rt)
     return {"username": core.admin_row(rt.db)["username"], "reauth_valid_until": until and core.iso(until),
             "totp_enabled": core.totp_enabled(rt.db)}  # fmt: skip
 

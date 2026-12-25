@@ -169,6 +169,23 @@ def csrf_ok(request: Request, rt: Any) -> bool:
     return all(hmac.compare_digest(v.encode(), expected.encode()) for v in (header, cookie))
 
 
+def set_csrf_cookie(response: Response, rt: Any, admin_id: str) -> None:
+    """Set the ``hull_csrf`` cookie that belongs to the admin session ``admin_id``: readable by the panel, host-only."""
+    response.set_cookie(CSRF_COOKIE, auth.csrf_token_for(auth.csrf_key(rt.secrets), admin_id), httponly=False,
+                        samesite="strict", domain=None, max_age=rt.settings.auth.session_ttl, path="/", secure=True)  # fmt: skip
+
+
+def renew_csrf_cookie(request: Request, response: Response, rt: Any) -> None:
+    """Set the CSRF cookie again when the browser lost it or holds another session's.
+
+    Only for a request whose admin session was validated: the value is bound to that session's own cookie.
+    """
+    admin_id = request.cookies[ADMIN_COOKIE]
+    expected = auth.csrf_token_for(auth.csrf_key(rt.secrets), admin_id)
+    if not hmac.compare_digest(request.cookies.get(CSRF_COOKIE, "").encode(), expected.encode()):
+        set_csrf_cookie(response, rt, admin_id)
+
+
 def start_session(request: Request, response: Response, rt: Any) -> bool:
     """Create a login's sessions and set its cookies; return whether ``hull_sso`` was issued (HTTPS panel host only)."""
     settings = rt.settings
@@ -182,8 +199,7 @@ def start_session(request: Request, response: Response, rt: Any) -> bool:
     )
     common = {"max_age": ttl, "path": "/", "secure": True}
     response.set_cookie(ADMIN_COOKIE, admin_id, httponly=True, samesite="strict", domain=None, **common)
-    csrf = auth.csrf_token_for(auth.csrf_key(rt.secrets), admin_id)
-    response.set_cookie(CSRF_COOKIE, csrf, httponly=False, samesite="strict", domain=None, **common)
+    set_csrf_cookie(response, rt, admin_id)
     if sso_id:
         response.set_cookie(SSO_COOKIE, sso_id, httponly=True, samesite="lax", domain=domain, **common)
     return bool(sso_id)

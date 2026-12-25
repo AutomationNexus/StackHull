@@ -7,7 +7,7 @@ import { AuthProvider } from './auth/AuthContext'
 import { SystemInfoProvider } from './hooks/useSystemInfo'
 import { attentionDoc, manyItems } from './test/attention'
 import { mapDoc } from './test/networkMap'
-import { res, sent, stubEventSource, stubFetch } from './test/helpers'
+import { res, sent, sentCount, stubEventSource, stubFetch } from './test/helpers'
 
 // The Storage page's chunk is held back until a test opens the gate, so the test that looks for the fallback sees it
 // whatever the order the tests run in, however fast the machine is, and whether or not another test loaded the page.
@@ -80,6 +80,26 @@ test.each([
   answer = () => res(undefined, 204)
   await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+})
+
+test.each([['lost', ''], ['of an older login', 'old']])('a log-out with a CSRF cookie that is %s renews it and logs out', async (_name, held) => {
+  document.cookie = 'hull_csrf=right'
+  const f = stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': () => {
+      if (sentCount(f, 'POST /api/auth/logout') > 0 || !held) document.cookie = 'hull_csrf=right'
+      return res({ username: 'admin', reauth_valid_until: null })
+    },
+    'POST /api/auth/logout': (init) => (init.headers as Record<string, string>)['X-CSRF-Token'] === 'right'
+      ? res(undefined, 204) : res({ code: 'csrf_failed', message: 'CSRF check failed' }, 403),
+    ...dashboard,
+  })
+  mount('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Account: admin' }))
+  document.cookie = held ? `hull_csrf=${held}` : 'hull_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(sentCount(f, 'POST /api/auth/logout')).toBe(held ? 2 : 1)
 })
 
 test('a log-out without a session left (401) leads to login like any other', async () => {
