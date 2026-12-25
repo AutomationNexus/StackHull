@@ -18,7 +18,7 @@ cd frontend && npm ci && cd ..
 Run the checks before opening a pull request:
 
 ```sh
-ruff check src tests
+ruff check .
 python -m pytest tests/unit tests/contract tests/golden -q --no-cov
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 ```

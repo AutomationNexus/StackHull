@@ -9,7 +9,7 @@ Pre-submission checklist. Tick what applies.
 ## Checklist
 
 - [ ] This PR targets `main` from a feature branch (never a direct push to `main`)
-- [ ] `ruff check src tests` passes
+- [ ] `ruff check .` passes
 - [ ] `python -m pytest tests/unit tests/contract tests/golden -q` passes
 - [ ] `git diff --check` is clean
 - [ ] Frontend changes: `npm run lint`, `npm run typecheck`, `npm test` pass in `frontend/`

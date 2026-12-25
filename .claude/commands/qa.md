@@ -11,7 +11,7 @@ only. No file edits. Scope/arguments: $ARGUMENTS
 
 QA gate commands:
 
-- `python -m ruff check src tests`
+- `python -m ruff check .`
 - `PYTHONPATH=./src python -m pytest tests/unit tests/contract tests/golden -q --no-cov`
 - `git diff --check`
 

@@ -48,7 +48,7 @@ def _pinned_ruff() -> str:
 
 @pytest.mark.skipif(not _installed("ruff"), reason="ruff is not installed (dev extra missing)")
 def test_ruff_check_is_clean() -> None:
-    result = _run("-m", "ruff", "check", "src", "tests", timeout=300)
+    result = _run("-m", "ruff", "check", ".", timeout=300)
     assert result.returncode == 0, f"ruff reported findings:\n{result.stdout}{result.stderr}"
 
 

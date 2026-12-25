@@ -4,7 +4,7 @@
 
 ```
 PYTHONPATH=./src python -m pytest tests/unit tests/contract tests/golden -q --no-cov -n auto -p no:cacheprovider
-python -m ruff check src tests
+python -m ruff check .
 git diff --check
 ```
 

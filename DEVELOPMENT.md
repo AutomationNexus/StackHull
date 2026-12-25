@@ -25,7 +25,7 @@ Run these before every PR:
 ```bash
 python -m pip install -e ".[dev]"      # Python 3.12+
 
-ruff check src tests
+ruff check .
 python -m pytest tests/unit tests/contract tests/golden -q --no-cov
 git diff --check
 
