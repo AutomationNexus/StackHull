@@ -524,6 +524,11 @@ def _backup_stale(ctx: Ctx) -> list[Item]:
                  good["ts"] if good else None, ("Open backups", "/settings/backups"))]  # fmt: skip
 
 
+def backup_stale(rt: Any, now: datetime) -> list[Item]:
+    """Return the ``backup.stale`` item as of ``now``, for the notifier that reports it once."""
+    return _backup_stale(Ctx(rt, now))
+
+
 def _disk_low(ctx: Ctx) -> list[Item]:
     path = ctx.rt.settings.paths.data_root
     got = SystemReader().disk(str(path))

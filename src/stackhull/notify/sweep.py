@@ -3,7 +3,8 @@
 It reuses the health probe for every installed app, emits after 2 consecutive failures and once
 per failure episode, and only reports: it never restarts anything. An app whose main container
 is stopped is skipped and its episode ends: with ``restart: unless-stopped`` a crash restarts the
-container, so ``exited`` means the operator stopped it.
+container, so ``exited`` means the operator stopped it. The same hourly job reports stale backups
+(``stale_backup``).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.locks import LockBusy, acquire
 from stackhull.core.scheduler import Interval
 from stackhull.lifecycle import health, records
-from stackhull.notify import emit
+from stackhull.notify import emit, stale_backup
 
 log = logging.getLogger(__name__)
 
@@ -178,6 +179,11 @@ def sweep(rt: Any, ctx: JobContext | None = None) -> list[str]:
 def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     raised = sweep(ctx.runtime, ctx)
     ctx.log(f"health sweep done, {len(raised)} new failure(s)")
+    try:
+        if stale_backup.check(ctx.runtime):
+            ctx.log("backups need attention: message sent")
+    except Exception:
+        log.exception("the check for stale backups failed")
 
 
 def register_schedule(scheduler: Any) -> None:

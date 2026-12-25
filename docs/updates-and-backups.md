@@ -411,6 +411,11 @@ A set is marked `partial`, and a notification is sent, when:
 - a database had to be left out;
 - any other file is missing from the copy although the app was stopped.
 
+When the newest set failed, or no set has completed for 48 hours (also when none was started), the panel
+shows "Backups need attention" and one `backup_stale` notification is sent. The next one comes only after
+a good set and a new problem. A notification channel that existed before this event was added has to be
+given the event under Settings, Notifications.
+
 A symlinked app config root is never followed: that app's archive fails with an `ArchiveError`.
 
 ### Encryption and the recovery key
