@@ -20146,7 +20146,7 @@
     },
     "/api/backups/run": {
       "post": {
-        "description": "Queue a backup, or return the running one's id.",
+        "description": "Queue a backup, or return the running one's id when it makes the same backup (else 409).",
         "operationId": "run_now_api_backups_run_post",
         "requestBody": {
           "content": {

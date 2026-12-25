@@ -49,12 +49,14 @@ def test_list_has_exactly_the_fields_newest_first(api):
     assert rows[0]["apps"] is None and rows[0]["finished_at"] is None
 
 
-def test_run_returns_202_and_coalesces(api):
+def test_run_returns_202_and_the_same_backup_coalesces(api):
     c = api.client()
     first = c.post("/api/backups/run", json={})
-    again = c.post("/api/backups/run", json={"apps": ["a"], "pinned": True})
+    again = c.post("/api/backups/run", json={})
     assert first.status_code == 202 and first.json()["job_id"] == again.json()["job_id"]
     assert first.headers["location"] == f"/api/jobs/{first.json()['job_id']}"
+    other = c.post("/api/backups/run", json={"apps": ["a"], "pinned": True})
+    assert other.status_code == 409 and "Wait until it is done, then start this one again." in other.text
     assert [j.kind for j in api.rt.runner.list(status="queued")] == [run.KIND]
 
 

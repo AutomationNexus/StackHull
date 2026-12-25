@@ -24,6 +24,7 @@ from stackhull.core import activity, naming
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobConflict, JobContext, register_kind
 from stackhull.core.locks import LockBusy, acquire
+from stackhull.core.redaction import redact_leaves
 from stackhull.core.scheduler import Daily
 from stackhull.core.settings import Settings
 from stackhull.apps.registry import RegistryError
@@ -614,17 +615,34 @@ def list_sets(rt: Any) -> list[dict[str, Any]]:
 
 def run_backup(rt: Any, apps: list[str] | None = None, *, pinned: bool = False,
                label: str | None = None, actor: str = "operator") -> int:  # fmt: skip
-    """Queue ``backup.run`` and return its id; a queued or running one's id is returned instead."""
+    """Queue ``backup.run`` and return its id.
+
+    While another one is queued or running, its id is returned when it makes the same backup (apps, pin and label);
+    otherwise ``BackupBusy``: its set would not hold what this caller asked for.
+    """
     params = {"apps": apps or [], "pinned": pinned, "label": label, "actor": actor}
     try:
         return rt.runner.submit(KIND, params, actor=actor)
     except JobConflict:
         row = rt.db.connection().execute(
-            "SELECT id FROM jobs WHERE kind = ? AND status IN ('queued','running') ORDER BY id LIMIT 1",
+            "SELECT id, params_json FROM jobs WHERE kind = ? AND status IN ('queued','running') ORDER BY id LIMIT 1",
             (KIND,)).fetchone()  # fmt: skip
-        if row is None:
-            return rt.runner.submit(KIND, params, actor=actor)
-        return int(row["id"])
+    if row is None:  # it ended in between
+        return rt.runner.submit(KIND, params, actor=actor)
+    if _wanted(json.loads(row["params_json"])) != _wanted(redact_leaves(params)):  # the stored copy is redacted
+        raise BackupBusy(f"Another backup is running (job {row['id']}). Wait until it is done, then start this one again.")
+    return int(row["id"])
+
+
+class BackupBusy(JobConflict):
+    """A backup of other apps, or with another pin or label, is queued or running."""
+
+    retry_in = 300.0  # the nightly backup waits for it instead of being lost until the next night
+
+
+def _wanted(params: Any) -> tuple[list[str], bool, str | None]:
+    """Return what a ``backup.run`` job's params ask for, comparable: apps, pin, label."""
+    return sorted(set(params.get("apps") or [])), bool(params.get("pinned")), params.get("label") or None
 
 
 def schedule_trigger(settings: Settings) -> Daily | None:

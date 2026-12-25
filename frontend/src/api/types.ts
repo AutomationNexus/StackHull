@@ -1239,7 +1239,7 @@ export interface paths {
         put?: never;
         /**
          * Run Now
-         * @description Queue a backup, or return the running one's id.
+         * @description Queue a backup, or return the running one's id when it makes the same backup (else 409).
          */
         post: operations["run_now_api_backups_run_post"];
         delete?: never;

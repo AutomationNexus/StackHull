@@ -324,6 +324,7 @@ class Scheduler:
                         continue
                 elif entry.next is None or entry.next > now.timestamp():
                     continue
+                retry = None
                 if self._job_live(entry.last_job):
                     log.info("schedule %s skipped: job %s still running", entry.name, entry.last_job)
                 else:
@@ -331,10 +332,18 @@ class Scheduler:
                     try:
                         entry.last_job = entry.action(self.runtime)
                     except JobConflict as exc:  # a twin is queued or running (one replayed after a restart, say)
-                        log.info("schedule %s skipped: %s", entry.name, exc)
+                        retry = exc.retry_in
+                        if retry is None:
+                            log.info("schedule %s skipped: %s", entry.name, exc)
+                        else:
+                            log.info("schedule %s tries again in %d s: %s", entry.name, retry, exc)
                     except Exception:
                         log.exception("schedule %s failed", entry.name)
                 self._reschedule(entry, now, force=True, mono=mono)
+                if retry is not None and entry.next is not None:
+                    entry.next = min(entry.next, now.timestamp() + retry)
+                elif retry is not None and entry.next_mono is not None:
+                    entry.next_mono = min(entry.next_mono, mono + retry)
         return ran
 
     # -- thread ----------------------------------------------------------------------------

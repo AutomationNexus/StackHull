@@ -79,7 +79,12 @@ class JobCancelled(Exception):
 
 
 class JobConflict(RuntimeError):
-    """A single-flight kind already has a queued or running job."""
+    """A single-flight kind already has a queued or running job.
+
+    ``retry_in``: seconds after which a schedule refused with this tries again, instead of at its next natural run.
+    """
+
+    retry_in: float | None = None
 
 
 @dataclass(frozen=True)
