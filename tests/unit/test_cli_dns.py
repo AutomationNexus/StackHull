@@ -327,6 +327,13 @@ def test_restore_says_what_it_does_and_asks_first(cli, capsys, monkeypatch):
     assert sent() == 1
 
 
+def test_a_dry_run_over_the_cap_only_shows_the_plan(cli, capsys):
+    fake = Fake({("GET", f"{P}/backups/7/plan"): [jdoc({**RPLAN, "over_cap": True})]})
+    assert run_with(cli, fake, "dns", "restore", "7", "--dry-run") == 0
+    got = capsys.readouterr()
+    assert "creates 1, changes 2 and deletes 1" in got.out and "needs --force" in got.out and got.err == ""
+
+
 def test_restore_over_the_cap_or_with_nothing_to_do_sends_nothing(cli, capsys):
     for plan, code, text in (({**RPLAN, "over_cap": True}, 1, "--force"),
                              ({**RPLAN, "create": 0, "change": 0, "delete": 0, "deletes": []}, 0, "nothing to restore")):

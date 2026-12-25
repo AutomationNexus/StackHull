@@ -224,11 +224,13 @@ def _restore_ok(client: LocalClient, a: Any) -> int | None:
     if not p["create"] + p["change"] + p["delete"]:
         say("nothing to restore")
         return 0
+    if a.dry_run:
+        if p["over_cap"]:
+            say("that is more than the write cap (dns.write_cap): the restore needs --force")
+        return 0
     if p["over_cap"] and not a.force:
         warn("that is more than the write cap (dns.write_cap); repeat it with --force")
         return 1
-    if a.dry_run:
-        return 0
     if not a.yes:
         if not _common.interactive():
             warn("not confirmed; pass --yes to restore without a terminal")
