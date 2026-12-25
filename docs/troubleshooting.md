@@ -355,7 +355,7 @@ result file, `/var/lib/stackhull/selfupdate/<time>.json` (`selfupdate/rollback/<
 | The new version does not start | See [the way back by hand](#stackhull-does-not-start-after-an-update). | The steps there |
 
 A record is closed only while StackHull runs, at its start or within 15 minutes. A `failed` one is reported like any
-other failed update.
+other failed update. When you updated again before an earlier try was closed, the earlier one is closed as `failed`.
 
 **The first update from 2.5.0 or older** is still done by the old version's finisher, and nothing starts that one
 again. When the panel does not answer some minutes after such an update was cut off, run:

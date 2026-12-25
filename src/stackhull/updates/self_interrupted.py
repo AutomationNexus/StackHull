@@ -77,9 +77,15 @@ def _same(version: Any, running: str) -> bool:
         return False
 
 
-def _verdict(paths: StatePaths, doc: dict[str, Any], running: str) -> dict[str, Any]:
-    """Return the fields that close ``doc``: the version that runs now tells how it ended."""
+def _verdict(paths: StatePaths, doc: dict[str, Any], running: str, newest: bool) -> dict[str, Any]:
+    """Return the fields that close ``doc``: the version that runs now tells how the ``newest`` one ended.
+
+    It tells nothing of an older one: a later try may have installed that version. So an older one is ``failed``, and
+    counts against its release only when the new version was given up (``undoing``).
+    """
     ended = {"reason": REASON, "finished": time.time()}
+    if not newest:
+        return {**ended, "state": "failed", **({} if doc.get("undoing") else {"swapped": False})}
     if _same(doc.get("to"), running):
         if doc["kind"] == "update" and doc.get("had_db"):
             copy = selfupdate.db_backup(paths, str(doc["ts"]))
@@ -95,11 +101,13 @@ def close_interrupted(rt: Any, systemd: Systemd | None = None, running: str | No
     """Close every record whose finisher is gone and return how many; the caller collects them.
 
     The caller is the running service, so ``running`` is a version that came up. An update that reached its version
-    is ``ok``, which keeps the manual rollback possible; every other end is ``failed``.
+    is ``ok``, which keeps the manual rollback possible; every other end is ``failed``. Only the newest record, open
+    or not, is judged by that version.
     """
     paths: StatePaths = rt.paths
     running = running or __version__
     n = 0
+    newest = [(d["ts"], d["kind"]) for d in selfupdate.all_results(paths)][-1:]
     for found in _open_records(paths):
         if not _finisher_gone(found, systemd or Systemd()):
             continue
@@ -110,7 +118,8 @@ def close_interrupted(rt: Any, systemd: Systemd | None = None, running: str | No
                 doc = json.loads(path.read_text(encoding="utf-8"))  # again, now that nothing else writes it
                 if doc.get("state") != found["state"]:
                     continue
-                ended = _verdict(paths, {**doc, "ts": found["ts"], "kind": found["kind"]}, running)
+                ended = _verdict(paths, {**doc, "ts": found["ts"], "kind": found["kind"]}, running,
+                                 (found["ts"], found["kind"]) in newest)  # fmt: skip
                 if rollback and ended["state"] == "ok" and doc.get("update_ts"):
                     selfupdate._save(paths, str(doc["update_ts"]), reverted=found["ts"])
                 (selfupdate.save_rollback if rollback else selfupdate._save)(paths, found["ts"], **ended)

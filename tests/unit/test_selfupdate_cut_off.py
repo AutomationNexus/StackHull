@@ -322,6 +322,22 @@ def test_an_update_cut_off_before_the_switch_does_not_count_against_the_release(
     assert "after its swap" in self_auto.failed_before(m.paths, NEW)
 
 
+@pytest.mark.parametrize("second", ["running", "ok"])
+def test_only_the_newest_record_is_judged_by_the_version_that_runs(tmp_path, template, monkeypatch, seen, second):
+    """The first try was cut off before its switch and its old version could not close it; the second one worked."""
+    m = Machine(tmp_path, template, monkeypatch)
+    first = running_record(m)
+    REAL["_save"](m.paths, RTS, **{"from": OLD, "to": NEW, "state": second, "had_db": False, "finisher": 1.0})
+    rt = SimpleNamespace(paths=m.paths, db=Database(m.paths.db))
+    assert self_interrupted.close_interrupted(rt, Units(), running=NEW) == (2 if second == "running" else 1)
+    su.collect_results(rt)
+    rt.db.close()
+    assert (m.record(first)["state"], m.record(first)["reason"]) == ("failed", "interrupted")
+    assert m.record(RTS)["state"] == "ok" and su.last_ok_update(m.paths)["ts"] == RTS
+    assert sorted(seen) == ["job_failed", "self_update"]  # one update is reported as done, not two
+    assert self_auto.failed_before(m.paths, NEW) is None
+
+
 def test_the_start_hook_waits_before_it_closes_a_record(tmp_path, template, monkeypatch, seen):
     """A version that crashes at every start never gets as far as calling the update good."""
     m = Machine(tmp_path, template, monkeypatch)
