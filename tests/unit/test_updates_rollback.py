@@ -858,3 +858,14 @@ def test_an_unreadable_snapshot_refuses_the_rollback(upd):
     applied_update(upd)
     (upd.snaps()[0] / "stack" / "compose.yml").write_text("services: [", encoding="utf-8")
     assert_refused(upd, "cannot be read")
+
+
+def test_a_queued_rollback_checks_its_restore_point_again_under_the_lock(upd):
+    applied_update(upd)
+    seen = apply.rollback_preview(upd.rt, "web")["snapshot_job"]
+    before = (upd.stack / "compose.yml").read_text()
+    params = {"app": "web", "actor": "operator", "snapshot_job": seen + 1}  # another job changed it while this one waited
+    job = upd.rt.runner.run_inline(apply.ROLLBACK, params, app_id="web", actor="operator")
+    assert job.status == "failed" and "restore point changed" in job.error
+    assert (upd.stack / "compose.yml").read_text() == before
+    assert apply.rollback_preview(upd.rt, "web")["snapshot_job"] == seen

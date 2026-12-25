@@ -79,7 +79,8 @@ def test_rollback_needs_yes_then_runs(cli, capsys):
     assert [c[1] for c in f.calls] == ["/api/updates/rollback/a/preview"]
     f = Fake({PREVIEW: [jdoc(PREVIEW_DOC)], ROLLBACK: [jdoc({"job_id": 7}, 202)], **jobs(7)})
     assert run_with(cli, f, "update", "a", "--rollback", "--yes") == 0
-    assert "/api/updates/rollback/a" in [c[1] for c in f.calls]
+    (body,) = [c[3] for c in f.calls if c[:2] == ROLLBACK]
+    assert json.loads(body) == {"snapshot_job": 3}  # the restore point the preview showed
 
 
 OLD_PREVIEW = {**PREVIEW_DOC, "age_seconds": 24 * 3600 + 1}

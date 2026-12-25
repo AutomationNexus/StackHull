@@ -166,7 +166,7 @@ def _rollback(client: LocalClient, a: Any) -> int:
         return 0
     if not _rollback_confirmed(a, p["age_seconds"]):
         return _common.DECLINED
-    job = client.post(f"/api/updates/rollback/{a.app}")
+    job = client.post(f"/api/updates/rollback/{a.app}", {"snapshot_job": p["snapshot_job"]})
     return _show_job(client, job, "update.rollback", a)
 
 

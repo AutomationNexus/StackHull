@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Schemas } from '../../../api/client'
 import { AuthProvider } from '../../../auth/AuthContext'
-import { res, sent, stubFetch } from '../../../test/helpers'
+import { held, res, sent, sentCount, stubFetch } from '../../../test/helpers'
 import { Actions } from './Actions'
 
 beforeEach(() => {
@@ -289,4 +289,39 @@ test('a later Start clears the previous verb failure', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(onJob).toHaveBeenCalledWith(12))
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('two clicks on Confirm roll back send one request, with the restore point the preview showed', async () => {
+  const onJob = vi.fn()
+  const waiting = held(res({ job_id: 12 }, 202))
+  const f = stubFetch({
+    'GET /api/updates': res([row()]),
+    'POST /api/updates/rollback/plex/preview': res(preview),
+    'POST /api/updates/rollback/plex': waiting.route,
+  })
+  render(<Actions app={app} busy={false} onJob={onJob} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Roll back' }))
+  await userEvent.dblClick(await screen.findByRole('button', { name: 'Confirm roll back' }))
+  expect(screen.getByRole('button', { name: 'Confirm roll back' })).toBeDisabled()
+  await waiting.answer()
+  await waitFor(() => expect(onJob).toHaveBeenCalledWith(12))
+  expect(sentCount(f, 'POST /api/updates/rollback/plex')).toBe(1)
+  expect(sent(f, 'POST /api/updates/rollback/plex')?.body).toBe(JSON.stringify({ snapshot_job: preview.snapshot_job }))
+})
+
+test.each([
+  ['Start', 'POST /api/apps/plex/start', { job_id: 1 }],
+  ['Redeploy', 'POST /api/apps/plex/redeploy', { job_id: 1 }],
+  ['Update', 'POST /api/updates/apply', { job_ids: [1] }],
+])('two clicks on %s send one request', async (name, route, reply) => {
+  const waiting = held(res(reply, 202))
+  const f = stubFetch({ 'GET /api/updates': res([row({ available_digest: 'sha256:cc' })]), [route]: waiting.route })
+  render(<Actions app={app} busy={false} onJob={vi.fn()} />)
+  const button = await screen.findByRole('button', { name })
+  await waitFor(() => expect(button).toBeEnabled())
+  await userEvent.dblClick(button)
+  expect(button).toBeDisabled()
+  await waiting.answer()
+  await waitFor(() => expect(button).toBeEnabled())
+  expect(sentCount(f, route)).toBe(1)
 })

@@ -1068,6 +1068,13 @@ class NothingToRollBack(Exception):  # the 409 answer's message
     """No snapshot of this app is a rollback source (``_restore_source``)."""
 
 
+class RestorePointChanged(NothingToRollBack):
+    """The newest restore point is not the one the operator saw in the preview."""
+
+    def __init__(self) -> None:
+        super().__init__("The restore point changed. Look at the preview again.")
+
+
 class RollbackRefused(NothingToRollBack):
     """There is a source, but restoring it now would do harm; the message says why and what to do."""
 
@@ -1270,12 +1277,14 @@ def _config_effect(rt: Any, app_id: str, snap: Path, data: dict[str, Any]) -> tu
 class _Rollback(_Update):
     """``update.rollback``: step 8's stop, stack, config, images and recreate against the newest source."""
 
-    def __init__(self, ctx: JobContext, app_id: str, actor: str) -> None:
+    def __init__(self, ctx: JobContext, app_id: str, actor: str, snapshot_job: int | None = None) -> None:
         super().__init__(ctx, app_id, True, actor)
         self.kept: Path | None = None  # where the replaced folder went
         found = _restore_source(self.rt, app_id)
         if found is None:
             raise UpdateFailed(f"nothing to roll back to for {app_id}")
+        if snapshot_job is not None and found[1]["job_id"] != snapshot_job:
+            raise UpdateFailed(str(RestorePointChanged()))  # another job ran first: never one more version back
         self.snap, self.data = found
 
     def run(self) -> bool:
@@ -1348,7 +1357,7 @@ class _Rollback(_Update):
 def _rollback_job(ctx: JobContext, p: dict[str, Any]) -> None:
     rt, app_id = ctx.runtime, p["app"]
     with ctx.locked(f"app:{app_id}"):  # no render, so no `network`
-        _Rollback(ctx, app_id, p.get("actor", "operator")).run()
+        _Rollback(ctx, app_id, p.get("actor", "operator"), p.get("snapshot_job")).run()
     try:  # after the lock is released, as its own job: the config changed back
         reconcile.request_sync(rt, {"app": app_id}, actor="system")
     except Exception:
@@ -1379,13 +1388,27 @@ def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:
             "warnings": warnings}  # fmt: skip
 
 
-def rollback_to_previous(rt: Any, app_id: str, *, dry_run: bool = False,
-                         actor: str = "operator") -> int | dict[str, Any]:
-    """Preview (``dry_run``) or queue ``update.rollback``; raises ``NothingToRollBack`` without a source."""
+def rollback_pending(rt: Any, app_id: str) -> bool:
+    """Return True while a rollback of ``app_id`` is queued or running."""
+    return rt.db.connection().execute(
+        "SELECT 1 FROM jobs WHERE kind = ? AND app_id = ? AND status IN ('queued','running') LIMIT 1",
+        (ROLLBACK, app_id)).fetchone() is not None  # fmt: skip
+
+
+def rollback_to_previous(rt: Any, app_id: str, *, dry_run: bool = False, actor: str = "operator",
+                         snapshot_job: int | None = None) -> int | dict[str, Any]:
+    """Preview (``dry_run``) or queue ``update.rollback``; raises ``NothingToRollBack`` without a source.
+
+    ``snapshot_job`` is the restore point the operator saw; another one now raises ``RestorePointChanged``. The job
+    carries the number and checks it again under the app lock, so two rollbacks never go back two versions.
+    """
     preview = rollback_preview(rt, app_id)
     if dry_run:
         return preview
-    return rt.runner.submit(ROLLBACK, {"app": app_id, "actor": actor}, app_id=app_id, actor=actor)
+    if snapshot_job is not None and snapshot_job != preview["snapshot_job"]:
+        raise RestorePointChanged()
+    return rt.runner.submit(ROLLBACK, {"app": app_id, "actor": actor, "snapshot_job": preview["snapshot_job"]},
+                            app_id=app_id, actor=actor)  # fmt: skip
 
 
 # -- the window, apply-all and the scheduler entry

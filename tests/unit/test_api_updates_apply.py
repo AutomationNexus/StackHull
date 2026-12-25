@@ -82,3 +82,31 @@ def test_rollback_preview_and_the_sensitive_apply(api, monkeypatch):
     r = browser.post("/api/updates/rollback/a", {})
     assert (r.status_code, r.json()["code"]) == (403, "reauth_required")
     assert browser.post("/api/updates/rollback/a/preview", {}).status_code == 200
+
+
+def test_a_second_rollback_is_refused_while_the_first_waits(api):
+    snapshot(api.rt)
+    c = api.client()
+    assert c.post("/api/updates/rollback/a", json={"snapshot_job": 7}).status_code == 202
+    for body in ({"snapshot_job": 7}, {}):
+        r = c.post("/api/updates/rollback/a", json=body)
+        assert (r.status_code, r.json()["code"]) == (409, "conflict") and "already" in r.json()["message"]
+    assert len(api.rt.runner.list(status="queued")) == 1
+
+
+def test_the_same_request_after_a_finished_rollback_never_goes_one_more_version_back(api):
+    snapshot(api.rt, job="5")
+    snapshot(api.rt, job="7", outcome="restored")  # the version of the preview was put back since
+    c = api.client()
+    r = c.post("/api/updates/rollback/a", json={"snapshot_job": 7})
+    assert (r.status_code, r.json()["code"]) == (409, "conflict") and "restore point changed" in r.json()["message"]
+    assert api.rt.runner.list(status="queued") == []
+    assert c.post("/api/updates/rollback/a/preview").json()["snapshot_job"] == 5  # after a new look it may
+    assert c.post("/api/updates/rollback/a", json={"snapshot_job": 5}).status_code == 202
+
+
+def test_a_rollback_without_the_number_still_queues_and_pins_the_restore_point(api):
+    snapshot(api.rt)
+    assert api.client().post("/api/updates/rollback/a").status_code == 202  # an older command line sends no body
+    row = api.rt.db.connection().execute("SELECT params_json FROM jobs WHERE kind = ?", (apply.ROLLBACK,)).fetchone()
+    assert json.loads(row["params_json"])["snapshot_job"] == 7
