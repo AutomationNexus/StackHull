@@ -154,10 +154,20 @@ version back). An interrupted update is never restored on its own: the stack on 
 containers may be any mix of the old and new version while the app's record still names the old one. Needs
 attention shows "Update of `<app>` was interrupted", and the rollback preview warns about it.
 
+**Do not redeploy an app whose update was interrupted: roll it back first.** The new version may already have
+changed the app's data, and a redeploy would start the old version on it. StackHull therefore refuses a redeploy,
+an update, and a change that needs a redeploy (exposure, closing legacy ports, detaching a network) with "The last
+update of `<app>` was interrupted. Roll it back first." A scheduled update skips the app. When a redeploy was
+refused, for example one for a new certificate, StackHull queues one by itself after the rollback.
+
+If the rollback is refused because a VPN, port or network setting changed, set it back first; the setting is saved
+even though its redeploy is refused. If the rollback cannot run at all and you accept the data as it is now, move
+the folder `snapshots/<app>/<job>` out of StackHull's state folder (the item names the job). This gives up the way
+back to the data from before the update; a redeploy then works again.
+
 An interrupted update stays the restore point, and the item stays, only while all of these hold:
 
-- the app's active deployment is still the one the update started from. A later update that applies, a
-  redeploy that puts the app on a newer deployment, or a rollback that swaps deployments ends it;
+- the app's active deployment is still the one the update started from;
 - no redeploy or rollback of the app has succeeded since the update stopped (or since a rollback of it
   started). A rollback that does not finish leaves it in place, so you can run it again. A backup restore
   does not end it: a restore puts back the config only, never the stack or the images. A redeploy never

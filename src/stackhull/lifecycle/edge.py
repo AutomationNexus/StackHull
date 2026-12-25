@@ -36,6 +36,7 @@ from stackhull.lifecycle.install import install_app
 from stackhull.lifecycle.switch_names import group_hosts
 from stackhull.lifecycle.redeploy import (
     LifecycleError,
+    refuse_interrupted,
     redeploy_app,
     restart_app,
     start_app,
@@ -859,6 +860,8 @@ def set_app_edge(
     moved = new_exposure != rec.exposure
     target = _row_fields(rec, exposure=new_exposure, auth_mode=new_auth,
                          **({"publish_legacy": False} if moved else {}))  # fmt: skip
+    if moved or stuck is not None:  # it would redeploy: refused before anything is written
+        refuse_interrupted(rt, app_id)
     _replace_stuck(ctx, m, rec, stuck, target)
     narrows = _narrows(m, _row_fields(rec), target)
     journal = _journal_open(ctx, "move", rec, target)
@@ -944,6 +947,7 @@ def close_ports(ctx: JobContext, app_id: str) -> None:
             raise _refused(app_id, stuck)
         ctx.log(f"{app_id}: it publishes no legacy host ports")
         return
+    refuse_interrupted(rt, app_id)
     _replace_stuck(ctx, m, rec, stuck, target)  # a close always redeploys and checks the ports
     narrows = _narrows(m, _row_fields(rec), target)
     journal = _journal_open(ctx, "close", rec, target)

@@ -404,9 +404,9 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
     The manager died during the update, or while the update's rollback put the old version back, so the stack on
     disk, the config and the containers may be any mix of the two while the database still names the old one.
     Nothing restores it on its own. The item is exactly ``--rollback``'s source being an open interrupted snapshot
-    (``apply.interrupted_restore_point``): a rollback, a later update that applies or a redeploy that succeeds
-    clears it (a backup restore does not: it puts back the config only), as does the stack being back on its
-    recorded render before any rollback started.
+    (``apply.interrupted_restore_point``): a rollback clears it; until then a redeploy and an update are refused
+    (``apply.interrupted_refusal``). A deployment that still replaced it clears it too (a backup restore does not:
+    it puts back the config only), as does the stack being back on its recorded render before any rollback started.
     """
     from stackhull.updates import apply  # inside: updates imports lifecycle
 
@@ -420,7 +420,9 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
         except (KeyError, TypeError, ValueError):  # a record without a readable date
             lost = ""
         detail = (f"The update of {app_id}{f' (job {job})' if job else ''} {how}, so the app may "
-                  f"run a mix of the old and new version. Restore the previous version with "
+                  f"run a mix of the old and new version. Do not redeploy it: the old version would run on data "
+                  "the new one may have changed, so a redeploy and an update are refused until then. "
+                  f"Restore the previous version with "
                   f"`hull update {app_id} --rollback`, or Roll back on the app's Actions tab.{lost} "
                   "The replaced folder is kept beside the app's folder.")  # fmt: skip
         out.append(Item(f"update.interrupted:{app_id}", "update.interrupted", "warning",

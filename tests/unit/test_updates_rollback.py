@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tarfile
 
+from _lifecycle_helpers import StubCtx
 from _update_helpers import NEW, OLD
 
 from stackhull.docker.images import HELPER_IMAGES
@@ -329,11 +330,102 @@ def test_the_interrupted_update_shows_in_attention_until_rolled_back(upd):
     assert interrupted_items(upd) == []
 
 
-def test_a_later_applied_update_clears_the_interrupted_item(upd):
+REFUSED = "The last update of web was interrupted. Roll it back first."
+
+
+def refused(upd, call):
+    """``call`` changes nothing: not the files, not a container, not the snapshots; return what it returned."""
+    def state():
+        return tree_hash(upd.stack), tree_hash(upd.cfg), upd.snaps(), upd.deployments(), len(upd.rt.docker.calls)
+
+    before = state()
+    out = call()
+    assert state() == before and interrupted_items(upd)
+    return out
+
+
+def queued_redeploys(upd):
+    return [json.loads(j["params_json"]) for j in upd.jobs("app.redeploy") if j["status"] == "queued"]
+
+
+def test_an_update_after_an_interrupted_one_is_refused_until_the_rollback(upd):
+    before = tree_hash(upd.cfg)
     interrupted_update(upd)
-    assert interrupted_items(upd)
-    assert upd.run().status == "succeeded"
-    assert interrupted_items(upd) == []
+    rec = refused(upd, upd.run)
+    assert rec.status == "failed" and REFUSED in rec.error
+    assert run_rollback(upd).status == "succeeded" and tree_hash(upd.cfg) == before
+    assert upd.run().status == "succeeded" and interrupted_items(upd) == []
+
+
+def test_a_scheduled_update_skips_an_app_whose_update_was_interrupted(upd):
+    interrupted_update(upd)
+    job = refused(upd, lambda: upd.rt.runner.run_inline(
+        apply.KIND, {"app": "web", "manual": False, "actor": "scheduler"}, app_id="web", actor="scheduler"))
+    assert job.status == "succeeded"
+
+
+@pytest.mark.parametrize("params", [{}, {"attach_cert": True}, {"create_only": True}])
+def test_a_redeploy_after_an_interrupted_update_is_refused_and_runs_after_the_rollback(upd, params):
+    """The old program never starts on data the new version changed, and the way back stays open."""
+    before = tree_hash(upd.cfg)
+    interrupted_update(upd)
+    (snap,) = upd.snaps()
+    for _ in range(2):  # it is refused every time, and still leads to one redeploy only
+        rec = refused(upd, lambda: upd.rt.runner.run_inline("app.redeploy", {"app": "web", **params}, app_id="web",
+                                                            actor="system"))
+        assert rec.status == "failed" and REFUSED in rec.error
+    assert apply.source_snapshot(upd.rt, "web") == snap
+    if "create_only" in params:
+        records.set_desired_state(upd.rt.db, "web", "stopped")
+    assert queued_redeploys(upd) == []
+    assert run_rollback(upd).status == "succeeded" and tree_hash(upd.cfg) == before
+    assert queued_redeploys(upd) == [{"app": "web", **params}]
+
+
+def test_a_rollback_queues_no_redeploy_when_none_was_refused(upd):
+    interrupted_update(upd)
+    assert run_rollback(upd).status == "succeeded" and queued_redeploys(upd) == []
+
+
+def test_the_item_says_not_to_redeploy(upd):
+    interrupted_update(upd)
+    assert "Do not redeploy it" in interrupted_items(upd)[0]["detail"]
+
+
+def test_a_changed_network_setting_does_not_close_the_way_back(upd):
+    """Rollback and redeploy are both refused then; the setting put back opens the rollback again."""
+    interrupted_update(upd)
+    path = upd.snaps()[0] / "stack" / "compose.yml"
+    good = path.read_text(encoding="utf-8")
+    edit_compose(upd, lambda s: s.update(ports=[*s.get("ports", []), "0.0.0.0:9999:9999/tcp"]))
+    assert refused(upd, lambda: run_rollback(upd)).status == "failed"
+    assert REFUSED in refused(upd, lambda: redeploy(upd)).error
+    path.write_text(good, encoding="utf-8")
+    assert run_rollback(upd).status == "succeeded"
+
+
+def test_what_would_redeploy_in_another_job_is_refused_before_it_changes_anything(upd, monkeypatch):
+    from stackhull.lifecycle import edge, shared_vpn
+    from stackhull.lifecycle import redeploy as lifecycle
+    from stackhull.net import extra_jobs
+
+    interrupted_update(upd)
+    ctx = StubCtx(upd.rt)
+    monkeypatch.setattr(lifecycle, "pending_join", lambda rt, app: True)
+    monkeypatch.setattr(lifecycle.vpn, "shared_problems", lambda *a: [])
+    monkeypatch.setattr(shared_vpn, "_held", lambda: {shared_vpn.LOCK})
+    monkeypatch.setattr(edge, "_settle_earlier", lambda ctx, rec: (rec, object()))  # an unsettled change redeploys
+    monkeypatch.setattr(extra_jobs, "_refuse_unknown", lambda rt, name: None)
+    monkeypatch.setattr(extra_jobs, "attached_apps", lambda db, name: ["web"])
+    with upd.rt.db.transaction() as conn:
+        conn.execute("UPDATE apps SET publish_legacy = 1 WHERE id = 'web'")
+    calls = [lambda: lifecycle.join_pending(ctx, "web"), lambda: extra_jobs.delete_extra(ctx, "lan", True),
+             lambda: edge.close_ports(ctx, "web"), lambda: edge.set_app_edge(ctx, "web")]
+    row = records.get_app(upd.rt.db, "web")
+    for call in calls:
+        with pytest.raises(lifecycle.LifecycleError, match="Roll it back first"):
+            refused(upd, call)
+        assert records.get_app(upd.rt.db, "web") == row
 
 
 def test_a_redeploy_after_the_interruption_clears_the_item(upd):
@@ -424,10 +516,10 @@ def test_an_interrupted_snapshot_superseded_by_a_newer_deployment_is_never_the_s
 
 
 def test_a_redeploy_that_reuses_the_active_deployment_settles_the_interruption(upd):
+    """A redeploy an earlier version still ran: it ended the restore point then, and it stays ended."""
     a, b = updates_then_interrupted(upd)
     assert interrupted_items(upd)
-    rec = redeploy(upd)
-    assert rec.status == "succeeded", rec.error
+    settled(upd, "app.redeploy", 10_000)
     assert [d["status"] for d in upd.deployments()][:2] == ["superseded", "active"]  # no new row: rev 2 reused
     assert apply.source_snapshot(upd.rt, "web") == a and interrupted_items(upd) == []
     assert roll(upd, dry_run=True)["snapshot_job"] == upd.read_snap(a)["job_id"]
@@ -498,15 +590,12 @@ def test_a_death_during_the_updates_own_rollback_keeps_the_item(upd, monkeypatch
         roll(upd)
 
 
-def test_a_redeploy_after_a_half_restore_settles_it(upd, monkeypatch):
+def test_a_redeploy_after_a_half_restore_is_refused_too(upd, monkeypatch):
+    """The old stack is back on disk but the config is not: a redeploy would run the old version on the new data."""
     half_restored(upd, monkeypatch)
-    assert interrupted_items(upd)
     upd.script_gate(True)
-    rec = redeploy(upd)
-    assert rec.status == "succeeded", rec.error
-    assert interrupted_items(upd) == []
-    with pytest.raises(apply.NothingToRollBack):  # no older source: nothing silently reverts the config
-        roll(upd)
+    assert REFUSED in refused(upd, lambda: redeploy(upd)).error
+    assert run_rollback(upd).status == "succeeded" and interrupted_items(upd) == []
 
 
 def test_a_death_during_a_manual_rollback_keeps_the_item(upd, monkeypatch):

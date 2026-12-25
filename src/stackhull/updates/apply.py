@@ -59,6 +59,7 @@ OPEN = ("interrupted", "rolling_back")
 # job kinds whose success since an interruption settles it: the app was redeployed or rolled back. A backup
 # restore is not here: it puts back the config only, never the stack on disk or the images.
 SETTLES = ("app.redeploy", ROLLBACK)
+NOT_ROLLED_BACK = "was interrupted. Roll it back first."  # how a refused redeploy or update ends its sentence
 
 
 def _free_bytes(path: Path) -> int:  # a seam for the tests
@@ -852,6 +853,11 @@ class _Update:
         ctx = self.ctx
         if self.app is None or not self.app.installed or self.active is None:
             raise UpdateFailed(f"{self.id} is not installed")
+        if why := interrupted_refusal(self.rt, self.id):  # its snapshot would keep data the dead update changed
+            if self.manual:
+                raise UpdateFailed(why)
+            self.ctx.log(why)  # Needs attention shows it until it is rolled back
+            return False
         if not self.manual and self.until is not None and _now() >= self.until:
             ctx.log(f"the update window closed; {self.id} was not started")
             return False
@@ -1202,6 +1208,37 @@ def interrupted_restore_point(rt: Any, app_id: str) -> dict[str, Any] | None:
     return found[1] if found is not None and found[1]["outcome"] in OPEN else None
 
 
+def interrupted_refusal(rt: Any, app_id: str) -> str | None:
+    """Return why ``app_id`` may not be redeployed or updated now: an interrupted update is not rolled back yet.
+
+    Asked by the jobs themselves under the app's lock, so unlike ``interrupted_restore_point`` it looks past
+    queued and running jobs: the one that asks would hide the answer.
+    """
+    found = _restore_source(rt, app_id)
+    if found is None or found[1]["outcome"] not in OPEN:
+        return None
+    return f"The last update of {app_id} {NOT_ROLLED_BACK}"
+
+
+def _redeploy_refused(rt: Any, app_id: str, since: int) -> None:
+    """Queue one redeploy when any was refused since update job ``since`` died, so its change is not lost.
+
+    A certificate, a port or a mail policy change queues its redeploy only once. An app that is meant to be
+    stopped is only created again, never started.
+    """
+    rows = rt.db.connection().execute(
+        "SELECT params_json FROM jobs WHERE kind = 'app.redeploy' AND app_id = ? AND id > ? AND status = 'failed'"
+        " AND error LIKE ?", (app_id, since, f"%{NOT_ROLLED_BACK}%")).fetchall()  # fmt: skip
+    if not rows:
+        return
+    params: dict[str, Any] = {"app": app_id}
+    if not records.wants_running(rt.db, app_id):
+        params["create_only"] = True
+    elif any(json.loads(r["params_json"]).get("attach_cert") for r in rows):
+        params["attach_cert"] = True
+    rt.runner.submit("app.redeploy", params, app_id=app_id, actor="system")
+
+
 def _refs(images: dict[str, Any]) -> dict[str, str]:
     return {k: f"{r['repo']}@{r['digest']}" for k, r in images.items()}
 
@@ -1357,11 +1394,18 @@ class _Rollback(_Update):
 def _rollback_job(ctx: JobContext, p: dict[str, Any]) -> None:
     rt, app_id = ctx.runtime, p["app"]
     with ctx.locked(f"app:{app_id}"):  # no render, so no `network`
-        _Rollback(ctx, app_id, p.get("actor", "operator"), p.get("snapshot_job")).run()
+        rollback = _Rollback(ctx, app_id, p.get("actor", "operator"), p.get("snapshot_job"))
+        since = rollback.data["job_id"] if rollback.data["outcome"] in OPEN else None
+        rollback.run()
     try:  # after the lock is released, as its own job: the config changed back
         reconcile.request_sync(rt, {"app": app_id}, actor="system")
     except Exception:
         log.exception("link sync after the rollback of %s was not queued", app_id)
+    if since is not None:
+        try:
+            _redeploy_refused(rt, app_id, since)
+        except Exception:
+            log.exception("the refused redeploy of %s was not queued again after its rollback", app_id)
 
 
 def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:

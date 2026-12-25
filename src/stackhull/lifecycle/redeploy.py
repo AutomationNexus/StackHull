@@ -544,9 +544,22 @@ def join_pending(ctx: JobContext, app_id: str, *, timeout: float | None = None) 
             f"{app_id} is set to use the shared VPN but has not joined it yet; "
             f"start it with `hull start {app_id}` or `hull redeploy {app_id}`, which join it first"
         )
+    refuse_interrupted(rt, app_id)
     ctx.log(f"{app_id} is set to use the shared VPN but is not on it yet: joining it (a redeploy), not starting it plain")
     redeploy_app(ctx, app_id, timeout=timeout)
     return True
+
+
+def refuse_interrupted(rt: Any, app_id: str) -> None:
+    """Refuse to put the recorded version of an app back on data an interrupted update may have changed.
+
+    The database still names the old version then, so a redeploy would start the old program on the new version's
+    data, and its success would end the restore point. Only the rollback puts program and data back together.
+    """
+    from stackhull.updates import apply  # updates imports the lifecycle
+
+    if why := apply.interrupted_refusal(rt, app_id):
+        raise LifecycleError(why)
 
 
 def refuse_vpn_held(rt: Any, app_id: str) -> None:
@@ -1245,13 +1258,14 @@ def _alloc_lock(params: dict[str, Any], runtime: Any) -> list[str]:
     return ["network", f"app:{params['app']}", *shared_vpn.lock_names(runtime, [params["app"]])]
 
 
-register_kind(
-    "app.redeploy",
-    lambda ctx, p: redeploy_app(
-        ctx, p["app"], attach_cert=bool(p.get("attach_cert")), create_only=bool(p.get("create_only"))
-    ),
-    locks=_alloc_lock,
-)
+def _redeploy_job(ctx: JobContext, p: dict[str, Any]) -> None:
+    refuse_interrupted(ctx.runtime, p["app"])  # under the app's lock: an update or a rollback may just have ended
+    redeploy_app(ctx, p["app"], attach_cert=bool(p.get("attach_cert")), create_only=bool(p.get("create_only")))
+
+
+register_kind("app.redeploy", _redeploy_job, locks=_alloc_lock)
+
+
 def _start_lock(params: dict[str, Any], runtime: Any) -> list[str]:
     # a pending joiner's start is its join: it needs what a redeploy holds
     db = getattr(runtime, "db", None)
