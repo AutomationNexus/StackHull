@@ -1,9 +1,9 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Schemas } from '../../api/client'
 import { NAV } from '../../nav'
-import { res, sent, stubEventSource, stubFetch } from '../../test/helpers'
+import { FakeEventSource, res, sent, sentCount, stubEventSource, stubFetch } from '../../test/helpers'
 import { SelfUpdate } from './SelfUpdate'
 
 beforeEach(() => {
@@ -16,6 +16,7 @@ const info = (o: Partial<Schemas['SelfUpdateOut']> = {}): Schemas['SelfUpdateOut
   current: '1.0.0', latest: '1.0.0', update_available: false, in_progress: false, last: null, ...o,
 })
 const GET = 'GET /api/system/self-update?refresh=true'
+const POLL = 'GET /api/system/self-update'
 
 test('up to date: both versions and no Update button', async () => {
   stubFetch({ [GET]: res(info()) })
@@ -38,6 +39,44 @@ test('update available: the button opens a confirm dialog and Update posts, then
   expect(await screen.findByRole('region', { name: 'Job 5' })).toBeInTheDocument()
   expect(JSON.parse(sent(f, 'POST /api/system/self-update')!.body as string)).toEqual({ version: '1.1.0' })
   expect(screen.getByRole('status')).toHaveTextContent('in progress')
+})
+
+const startUpdate = async (after: () => Schemas['SelfUpdateOut']) => {
+  const f = stubFetch({
+    [GET]: res(info({ latest: '1.1.0', update_available: true })),
+    [POLL]: () => res(after()),
+    'POST /api/system/self-update': res({ job_id: 5, ts: '20261023T100000Z' }, 202),
+  })
+  render(<SelfUpdate />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Update to 1.1.0' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Update' }))
+  await screen.findByRole('region', { name: 'Job 5' })
+  expect(screen.getByText(/An update is in progress/)).toBeInTheDocument()
+  return f
+}
+
+test.each(['failed', 'cancelled', 'interrupted'])('a job that ended as %s before the swap gives the page back and keeps its log', async (status) => {
+  await startUpdate(() => info({ latest: '1.1.0', update_available: true }))
+  act(() => FakeEventSource.instances[0].emit({ type: 'status', status }))
+  expect(await screen.findByRole('button', { name: 'Update to 1.1.0' })).toBeEnabled()
+  expect(screen.queryByText(/An update is in progress/)).toBeNull()
+  expect(screen.queryByText(/reconnects by itself/)).toBeNull()
+  expect(within(screen.getByRole('region', { name: 'Job 5' })).getByText(`Job ${status}.`)).toBeInTheDocument()
+})
+
+test('a job that failed while the server still finishes the update keeps saying so', async () => {
+  const f = await startUpdate(() => info({ latest: '1.1.0', update_available: true, in_progress: true }))
+  act(() => FakeEventSource.instances[0].emit({ type: 'status', status: 'interrupted' }))
+  await vi.waitFor(() => expect(sentCount(f, POLL)).toBeGreaterThan(0))
+  expect(screen.getByText(/An update is in progress/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Update to 1.1.0' })).toBeNull()
+})
+
+test('a job that succeeded waits for the restarted panel to report the result', async () => {
+  await startUpdate(() => info({ latest: '1.1.0', update_available: true }))
+  act(() => FakeEventSource.instances[0].emit({ type: 'status', status: 'succeeded' }))
+  expect(await screen.findByText('Finished successfully.')).toBeInTheDocument()
+  expect(screen.getByText(/An update is in progress/)).toBeInTheDocument()
 })
 
 test('cancel in the dialog posts nothing', async () => {
