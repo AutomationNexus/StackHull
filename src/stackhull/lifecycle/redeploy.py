@@ -1115,7 +1115,8 @@ def redeploy_app(
                 raise LifecycleError(
                     f"{exc}; the kept config of {app_id} was last used by "
                     f"{', '.join(f'{key} {ref['tag']}' for key, ref in kept.items())}, and an older version could damage "
-                    "it, so nothing was installed. Try again when the image can be downloaded.") from exc
+                    "it, so nothing was installed. "
+                    + reinstall.after_failed_pull(rt, m, {key: (images or {})[key] for key in kept})) from exc
         ctx.step("up")
         # an old own tunnel publishes the app's ports: a join stopped it already (shared_vpn._free_ports)
         stop_stale_gluetun(ctx, app_id, "the new render runs without it")

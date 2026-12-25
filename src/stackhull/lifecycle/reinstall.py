@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from stackhull.docker.registry_client import RegistryError
 from stackhull.lifecycle import records
 from stackhull.lifecycle.switch_paths import config_mounts
 from stackhull.updates import versions
@@ -23,6 +24,13 @@ def _has_files(path: Path) -> bool:
         return True
 
 
+def _kept_configs(rt: Any, m: Any) -> list[Path]:
+    """Return the app's config folders that have something in them."""
+    app = records.get_app(rt.db, m.id)
+    mounts = config_mounts(m, rt.settings.paths.config_root, app.options if app else {})
+    return [source for _, _, source in mounts if _has_files(source)]
+
+
 def newer_refs(rt: Any, m: Any) -> dict[str, dict[str, Any]]:
     """Return the recorded image refs, by container, that are newer than the catalog's pins.
 
@@ -32,10 +40,7 @@ def newer_refs(rt: Any, m: Any) -> dict[str, dict[str, Any]]:
     if records.active_deployment(rt.db, m.id) is not None:
         return {}
     last = records.last_superseded(rt.db, m.id)
-    app = records.get_app(rt.db, m.id)
-    if last is None or not any(
-        _has_files(source) for _, _, source in config_mounts(m, rt.settings.paths.config_root, app.options if app else {})
-    ):
+    if last is None or not _kept_configs(rt, m):
         return {}
     newer = {}
     for key, spec in m.all_containers.items():
@@ -54,3 +59,22 @@ def note(m: Any, refs: dict[str, dict[str, Any]]) -> str | None:
         return None
     ran = refs["main"]["tag"] if "main" in refs else ", ".join(f"{key} {ref['tag']}" for key, ref in sorted(refs.items()))
     return f"{m.name} ran {ran} before; that version is installed again."
+
+
+def after_failed_pull(rt: Any, m: Any, refs: dict[str, dict[str, Any]]) -> str:
+    """Return what to do when the pull of an install with kept versions (``refs``, by container) failed.
+
+    Another container's image may be the one that failed, so the registry is asked for each kept image itself.
+    """
+    gone = []
+    for key, ref in refs.items():
+        try:
+            rt.images.resolve(m.all_containers[key].image, ref["digest"])
+        except RegistryError as exc:
+            if exc.error_class == "not_found":
+                gone.append(f"{key} {ref['tag']}")
+    if not gone:
+        return "Try again when the image can be downloaded."
+    folders = ", ".join(sorted({path.as_posix() for path in _kept_configs(rt, m)}))
+    return (f"The registry no longer has {', '.join(gone)}. To start again on the catalog's version with an empty "
+            f"config, move {folders} to another place and install again.")  # fmt: skip

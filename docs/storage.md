@@ -145,6 +145,16 @@ its own default. Then:
 3. Change the root under Settings, Storage.
 4. Install the apps again. Each one finds its config under the new root.
 
+### The version a removed app comes back with
+
+An app that kept its config comes back with the version that ran last when that one is newer than StackHull's
+own default: an older version could damage the config. The install dialog and the job log name it.
+
+When that image cannot be downloaded, nothing is installed. Try again later, unless the message says that the
+registry no longer has the image. Then you can start again on StackHull's default version with an empty config:
+move the app's config folder (the message names it) to another place and install the app again. The moved folder
+still holds your old config.
+
 ## What StackHull keeps and for how long
 
 StackHull's own state is one SQLite database (`hull.db`) plus the files under the state directory. Every table
