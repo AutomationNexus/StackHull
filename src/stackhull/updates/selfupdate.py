@@ -16,6 +16,7 @@ notified/seen record and the retention of the database backups (the newest three
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import logging
 import os
@@ -531,6 +532,23 @@ def _fsync(path: Path) -> None:
         os.close(fd)
 
 
+def _flush(path: Path) -> None:
+    """Write everything pending on the file system of ``path`` to disk (Linux ``syncfs``); best effort.
+
+    Not ``os.sync``: that waits for every mounted file system, so one dead network share would block the update.
+    """
+    if os.name != "posix":
+        return
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            ctypes.CDLL(None).syncfs(fd)
+        finally:
+            os.close(fd)
+    except (OSError, AttributeError):  # no syncfs on this system
+        log.debug("syncfs is not available")
+
+
 def _drop_side_files(db: Path) -> None:
     for suffix in naming.DB_SIDE:
         with contextlib.suppress(FileNotFoundError):
@@ -625,6 +643,10 @@ def finish(
     """Run the swap for the plan ``ts`` and return its final state: ``ok``, ``rolled_back`` or ``failed``.
 
     A plan in ``selfupdate/rollback/`` is a manual rollback: ``selfrollback.finish_rollback`` runs it.
+
+    Running it again is safe: systemd does that when the finisher died. A final record is left alone, and a
+    ``running`` one is continued where the first run stopped. ``running`` is returned, and nothing touched, when
+    the lock of such a record is taken: the next start tries again.
     """
     systemd = systemd or Systemd()
     rollback = result_file(paths, ts, rollback=True).is_file()
@@ -653,32 +675,46 @@ def finish(
                 return selfrollback.finish_rollback(ts, paths, opt, health, systemd, sleep, clock, wait, settle)
             return _finish(ts, paths, opt, health, systemd, sleep, clock, wait, settle)
     except LockBusy:
+        if save(paths, ts).get("state") == "running":
+            return "running"  # an earlier run stopped the service already: "busy, nothing done" would be wrong
         return str(save(paths, ts, state="failed", reason="busy")["state"])
 
 
 def _finish(ts: str, paths: StatePaths, opt: Path, health: Health, systemd: Systemd,
             sleep: Callable[[float], None], clock: Callable[[], float], wait: float, settle: float) -> str:  # fmt: skip
+    """Switch to the new version, or go on where a run that died stopped.
+
+    What ``current`` points at tells whether the switch happened. Before it the new version never ran, so stopping
+    and copying the database again is right. After it the live database may be migrated, so it is never copied
+    again. ``undoing`` in the record means the new version was given up: only the way back is left.
+    """
     doc = _save(paths, ts)
     old, new, had_db = doc["from"], doc["to"], bool(doc.get("had_db"))
     sleep(settle)
     _save(paths, ts, state="running")
-    reason: str | None = None
-    try:
-        systemd.stop(UNIT_NAME)
-        if had_db:
-            copy_live_db(paths, ts)
-        _save(paths, ts, swapped=True)  # from here a failure counts against this release (self_auto)
-        _swap(opt, f"venv-{new}")
-        systemd.start(UNIT_NAME)
-        reason = _wait_healthy(new, health, systemd, sleep, clock, wait)
-    except (SystemdError, OSError, SelfUpdateError, sqlite3.Error) as exc:
-        log.warning("self-update %s: %s", ts, type(exc).__name__)
-        reason = "unit_failed" if isinstance(exc, SystemdError) else "error"
+    reason: str | None = doc.get("undoing")
+    if reason is None:
+        try:
+            if doc.get("state") != "running" or installed_version(opt) != new:
+                _flush(opt)  # the new venv is minutes old: have it on disk before anything depends on it
+                systemd.stop(UNIT_NAME)
+                if had_db:
+                    copy_live_db(paths, ts)
+                _save(paths, ts, swapped=True)  # from here a failure counts against this release (self_auto)
+                _swap(opt, f"venv-{new}")
+            systemd.start(UNIT_NAME)  # does nothing when it runs already
+            reason = _wait_healthy(new, health, systemd, sleep, clock, wait)
+        except (SystemdError, OSError, SelfUpdateError, sqlite3.Error) as exc:
+            log.warning("self-update %s: %s", ts, type(exc).__name__)
+            reason = "unit_failed" if isinstance(exc, SystemdError) else "error"
     if reason is None:
         _prune(opt, {f"venv-{old}", f"venv-{new}"})  # one step back stays: the manual rollback's target
         _save(paths, ts, state="ok", finished=time.time())
         prune_backups(paths, protect={ts})
         return "ok"
+
+    with contextlib.suppress(OSError):  # a full disk must not keep the old version away
+        _save(paths, ts, undoing=reason)
 
     def put_back() -> None:
         """Put the database back first, then the program: the new version opens either database, the old only its own."""
