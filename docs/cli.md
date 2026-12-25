@@ -208,7 +208,8 @@ See [updates-and-backups.md](updates-and-backups.md).
 | `hull dns status [--json]`, `hull dns plan [--json] [--fresh]`, `hull dns pending [--json]`, `hull dns run` | Show the state, compute a plan, list the review queue, or start a reconcile |
 | `hull dns apply [--all] [id ...]`, `hull dns accept <id>...`, `hull dns reject <id>...` | Apply, accept or reject queued changes |
 | `hull dns verify [--json]`, `hull dns import [--json]` | Verify the records against the resolver, or import existing ones |
-| `hull dns backups [--json]`, `hull dns restore <id> [--force]` | List the backups taken before changes and restore one |
+| `hull dns backups [--json]`, `hull dns restore <id> [--dry-run] [--force] [--yes]` | List the backups taken before changes, and restore one: it shows what it creates, changes and deletes, then asks (`--yes` skips that and is needed without a terminal) |
+| `hull dns release [--yes]` | End a DNS hold: this machine manages the zone from now on (see [One install per zone](operator/dns.md#one-install-per-zone)) |
 | `hull dns old-zone [--export FILE] [--forget]` | Show the previous zone StackHull remembers and the records still in it, export them as JSON, or forget it |
 | `hull dns restamp [--apply] [--yes]` | Rewrite the ownership note on records StackHull already owns to the current spelling (a dry run unless `--apply`; nothing else in the zone changes) |
 | `hull dns manual add <name> [--kind host\|cname\|txt\|mx\|srv\|caa] [--value V] [--priority N] [--v4 nat\|none\|IPV4] [--v6-suffix IID] [--lan ADDR] [--enable\|--disable]` | Add a manual record |

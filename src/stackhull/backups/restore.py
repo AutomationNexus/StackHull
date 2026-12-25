@@ -37,6 +37,7 @@ from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.paths import StatePaths, state_dir
 from stackhull.core.secrets import SecretStore
 from stackhull.core.settings import SettingsStore
+from stackhull.dns import machine as dns_machine
 from stackhull.lifecycle import drift, records, vpn_hold
 from stackhull.lifecycle.health import container_name
 from stackhull.lifecycle.redeploy import (
@@ -850,6 +851,7 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
                 placed.append(name)
         os.chmod(state / naming.DB_FILE, 0o600)
         _regenerate(StatePaths(state), setdir.name)
+        dns_hold = dns_machine.after_restore(StatePaths(state).db, pre)
     except Exception:  # the previous state goes back whatever failed
         undone = put_back()
         host.systemctl("start")
@@ -865,6 +867,8 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
         out(f"/api/health failed after the restore; {undone}")
         return 1
     out(f"restored the manager from {setdir.name}; the previous state is in {pre}")
+    if dns_hold:
+        out(dns_hold)
     out("drift report (doctor's apps.drift, recorded as its latest run; apps are not redeployed):")
     for line in _drift(host, StatePaths(state)) or ["no drift"]:
         out(f"  {line}")

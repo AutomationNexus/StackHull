@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from _dns_helpers import PANEL, V4, Z, Zone, client, setup, tag
+from _dns_helpers import PANEL, V4, Z, Zone, client, go, setup, tag
 from _forward_helpers import A6, widen
 
 from stackhull.dns import reconcile, restore, store
@@ -219,3 +219,43 @@ def test_a_live_record_marked_with_the_new_owner_value_is_deleted_when_the_backu
     live = [LiveRecord(Record("A", PANEL, V4, source="panel", owner="hull"), "c1", None)]
     writes, _ = restore.plan_restore([], live, Z)
     assert [(w[0], w[2]) for w in writes] == [("delete", "c1")]
+
+
+# -- the zone of a backup ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_backup_of_another_zone_is_refused_whatever_force_says(rt, force):
+    zone = base()
+    bid = reconcile._backup(rt, client(zone).list_records("z1"), "example.org", reason="pre-apply")
+    zone.records.pop("c1")
+    res = restore.restore(rt, bid, force=force, client=client(zone))
+    assert res.status == "skipped" and "another zone" in res.reason and zone.writes() == []
+    assert restore.preview(rt, bid, client=client(zone)).status == "skipped"
+
+
+def test_an_old_backup_without_a_zone_is_judged_by_its_names(rt):
+    zone = base()
+    good = snapshot(rt, zone)
+    assert store.backup_zone(rt.db, good) is None
+    row = json.loads(store.get_backup(rt.db, good).payload)[0]
+    mixed = store.add_backup(rt.db, reason="x", record_count=1, payload=json.dumps([{**row, "name": "a.example.org"}]))
+    near = store.add_backup(rt.db, reason="x", record_count=1, payload=json.dumps([{**row, "name": f"not{Z}"}]))
+    empty = store.add_backup(rt.db, reason="x", record_count=0, payload="[]")
+    for bid in (mixed, near, empty):
+        assert restore.restore(rt, bid, force=True, client=client(zone)).status == "skipped"
+    zone.records.pop("c1")
+    assert zone.writes() == [] and restore.restore(rt, good, client=client(zone)).applied == 1
+
+
+def test_every_new_backup_knows_its_zone(rt):
+    zone = base()
+    zone.records["c2"]["content"] = "2001:db8::99"
+    bid = reconcile._backup(rt, client(zone).list_records("z1"), Z)
+    zone.records.pop("c1")
+    res = restore.restore(rt, bid, client=client(zone))
+    assert store.backup_zone(rt.db, bid) == Z and store.backup_zone(rt.db, res.backup_id) == Z
+    zone.records.clear()
+    go(rt, zone)  # a run that writes
+    assert store.list_backups(rt.db)[0].reason == "pre-apply"
+    assert all(store.backup_zone(rt.db, b.id) == Z for b in store.list_backups(rt.db))

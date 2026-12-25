@@ -85,7 +85,7 @@ confirmed it within `auth.reauth_window`:
   panel hosts, and remote access.
 - **DNS and certificates:** any change of the DNS settings; applying held changes; adding, changing or deleting a
   manual record; reading the zone for records to import, and importing them; marking existing records as StackHull's
-  own again; restoring a DNS backup; adding or removing a certificate.
+  own again; restoring a DNS backup; releasing a DNS hold; adding or removing a certificate.
 - **Backups:** any restore, turning encryption on or off, checking a backup set, and downloading one.
 - **Updates:** rolling an app back; a major update, one above the tested version, or any while a migration is not
   finalized; skipping or holding a version, or ending a hold; starting or rolling back a self-update; turning the

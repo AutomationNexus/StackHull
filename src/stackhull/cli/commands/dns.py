@@ -16,6 +16,7 @@ from stackhull.cli.client import LocalClient
 from stackhull.cli.commands import _common
 from stackhull.cli.output import ask, say, say_json, warn
 from stackhull.core import naming
+from stackhull.dns import machine
 from stackhull.dns import old_zone as _old_zone
 from stackhull.dns.model import fqdn
 from stackhull.dns.plan import RESTAMP_NOTE, mask
@@ -55,6 +56,8 @@ def _status(r: dict[str, Any]) -> None:
     v4 = f["public_v4"]
     say(f"mode: {r['mode']}  domain: {'set' if r['domain_set'] else 'not set'}  zone: "
         f"{'known' if r['zone_known'] else 'unknown'}  {'token stored' if r['cloudflare_configured'] else 'no token stored'}")  # fmt: skip
+    if r.get("hold"):
+        say(f"ON HOLD: {r['hold']}. {machine.WAY_OUT}")
     say(f"public IPv4: {v4['value'] or '-'} ({'fresh' if v4['fresh'] else 'stale' if v4['stale'] else 'unknown'}"
         f"{', at ' + v4['at'] if v4['at'] else ''})")  # fmt: skip
     say(f"host IPv6: {f['host_v6'] or '-'}")
@@ -210,6 +213,53 @@ def _restamp(client: LocalClient, a: Any) -> int:
     return 0 if r["status"] == "ok" and not r["failed"] and not r["skipped"] and r["applied"] else 1
 
 
+def _restore_ok(client: LocalClient, a: Any) -> int | None:
+    """Print what the restore would do and ask; return the exit code when it must not go on, else ``None``."""
+    p = client.get(f"{_P}/backups/{int(a.id)}/plan")
+    say(f"restoring backup {a.id} creates {p['create']}, changes {p['change']} and deletes {p['delete']} record(s)")
+    for name in p["deletes"]:
+        say(f"  delete {name}")
+    for why in p["skipped"]:
+        say(f"  left as it is: {why}")
+    if not p["create"] + p["change"] + p["delete"]:
+        say("nothing to restore")
+        return 0
+    if a.dry_run:
+        if p["over_cap"]:
+            say("that is more than the write cap (dns.write_cap): the restore needs --force")
+        return 0
+    if p["over_cap"] and not a.force:
+        warn("that is more than the write cap (dns.write_cap); repeat it with --force")
+        return 1
+    if not a.yes:
+        if not _common.interactive():
+            warn("not confirmed; pass --yes to restore without a terminal")
+            return _common.DECLINED
+        if not ask("Write these records to the live zone? [y/N] "):
+            warn("not confirmed; nothing was written")
+            return _common.DECLINED
+    return None
+
+
+def _release(client: LocalClient, a: Any) -> int:
+    """``hull dns release [--yes]``: this machine manages the zone from now on."""
+    hold = client.get(f"{_P}/status").get("hold")
+    if not hold:
+        say("nothing is on hold: this machine already manages the zone")
+        return 0
+    say(f"DNS is on hold: {hold}.")
+    if not a.yes:
+        if not _common.interactive():
+            warn("not confirmed; pass --yes to release without a terminal")
+            return _common.DECLINED
+        if not ask("Does no other install manage this zone any more, and should this machine write its records? [y/N] "):
+            warn("not confirmed; DNS stays on hold")
+            return _common.DECLINED
+    client.post(f"{_P}/release")
+    say("released: this machine manages the zone. In auto mode the next run writes its records.")
+    return 0
+
+
 def dns(client: LocalClient, a: Any) -> int:
     """``hull dns <action>``; every read takes ``--json``."""
     act = a.action
@@ -217,6 +267,8 @@ def dns(client: LocalClient, a: Any) -> int:
         return _manual(client, a)
     if act == "restamp":
         return _restamp(client, a)
+    if act == "release":
+        return _release(client, a)
     if act in _READS:
         path = {"status": "/status", "plan": "/plan?fresh=true" if getattr(a, "fresh", False) else "/plan",
                 "pending": "/pending", "backups": "/backups", "verify": "/token/verify"}.get(act)  # fmt: skip
@@ -270,6 +322,8 @@ def dns(client: LocalClient, a: Any) -> int:
             warn(f"no suggestion matched (run `{naming.cmd('dns', 'import')}` again)")
         return 0
     if act == "restore":
+        if (code := _restore_ok(client, a)) is not None:
+            return code
         r = _long_call(client, f"{_P}/backups/{int(a.id)}/restore", {"force": a.force}, _RESTORE_TIMEOUT)
         if r is None:
             return EXIT_TIMEOUT
@@ -376,7 +430,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     rs = act.add_parser("restore", help="restore the StackHull records of a backup", epilog=_EXIT3)
     rs.add_argument("id", type=int)
     rs.add_argument("--force", action="store_true", help="go past the write cap")
+    rs.add_argument("--dry-run", action="store_true", help="only show what it would create, change and delete")
+    rs.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     act.add_parser("run", help="queue a reconcile now")
+    rl = act.add_parser("release", help="end a hold: this machine manages the zone from now on")
+    rl.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     read("verify", "check the Cloudflare token and the zone")
     oz = act.add_parser("old-zone",
                         help="list the records the previous zone still holds (writes nothing to Cloudflare)")  # fmt: skip
