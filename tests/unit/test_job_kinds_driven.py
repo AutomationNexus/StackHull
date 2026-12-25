@@ -530,7 +530,8 @@ def test_every_kind_declared_here_is_registered():
 def test_every_kind_declared_here_ran_at_least_once(request):
     """Close the hole a narrowed driver leaves: a declaration whose own test never ran is still a claim.
 
-    The record is per process, so under ``-n`` each worker sees only its own slice; CI runs serially.
+    The record is per process, so under ``-n`` each worker sees only its own slice; CI runs this file a second time
+    in one process.
     """
     if hasattr(request.config, "workerinput"):
         pytest.skip("the ran-kind record is per process, so this ratchet needs a single-process run")

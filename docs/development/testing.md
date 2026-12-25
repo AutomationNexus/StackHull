@@ -9,7 +9,8 @@ git diff --check
 ```
 
 CI runs `tests/unit tests/contract tests/golden` on Python 3.12 and 3.13, with coverage and the floor from
-`[tool.coverage.report] fail_under` in `pyproject.toml`; a separate `integration (docker)` job runs the light
+`[tool.coverage.report] fail_under` in `pyproject.toml`. A test that needs the whole file in one process skips itself
+in that parallel run, so its file has a second step without `-n`. A separate `integration (docker)` job runs the light
 `tests/integration` set against the runner's Docker daemon (20-minute timeout), and a `bandit -ll -r src` job is
 the security-lint gate (`ruff check` is the other). `tests/realdocker` (see below) and the heavy integration
 tests run in the `Docker tests` workflow (`.github/workflows/docker-tests.yml`), every week and by hand, never on a

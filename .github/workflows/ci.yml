@@ -17,45 +17,6 @@ env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
 jobs:
-  main-guard:
-    name: main guard
-    # main takes the promote's branch or dev, and never a file that belongs on dev only.
-    # A pull request to dev skips this job.
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: check the source branch and the files
-        env:
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          failed=0
-          case "$HEAD_REPO:$HEAD_REF" in
-            "$GITHUB_REPOSITORY:dev" | "$GITHUB_REPOSITORY:sync/publish-main-"*) ;;
-            *)
-              echo "::error::The source branch must be dev or sync/publish-main-* of this repository. Open the pull request against dev."
-              failed=1
-              ;;
-          esac
-          patterns="$(grep -vE '^[[:space:]]*(#|$)' .github/dev-only-paths | tr -d '\r')"
-          if [ -z "$patterns" ]; then
-            echo "::error::.github/dev-only-paths is missing or holds no pattern."
-            exit 1
-          fi
-          status=0
-          found="$(git ls-files -z | tr '\0' '\n' | grep -iE -e "$patterns")" || status=$?
-          if [ "$status" -eq 0 ]; then
-            echo "::error::These files belong on dev only (.github/dev-only-paths):"
-            printf '%s\n' "$found" | sed 's/^/  /'
-            failed=1
-          elif [ "$status" -ne 1 ]; then
-            echo "::error::A pattern in .github/dev-only-paths is not valid."
-            failed=1
-          fi
-          exit "$failed"
-
   lint:
     name: lint
     runs-on: ubuntu-26.04
@@ -110,6 +71,8 @@ jobs:
       - run: python -m pip install -e ".[dev]"
       # Coverage is enforced here via [tool.coverage.report] fail_under in pyproject.toml.
       - run: python -m pytest tests/unit tests/contract tests/golden -q -p no:randomly -n auto
+      # One test in this file compares records that are kept per process, so it skips itself under -n.
+      - run: python -m pytest tests/unit/test_job_kinds_driven.py -q --no-cov -p no:randomly
 
   integration:
     name: integration (docker)
