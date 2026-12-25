@@ -815,6 +815,7 @@ def archive_dir(
     methods: dict[str, str] = {}
     checks: dict[str, str] = {}
     copies: dict[str, str] = {}  # rel -> online copy
+    dropped: set[str] = set()  # databases whose online copy was given up for the stop
     stage = Path(tempfile.mkdtemp(prefix=f".{naming.TAG}-stage-", dir=staging or dest.parent))
     os.chmod(stage, 0o700)
     stopped = False
@@ -844,13 +845,17 @@ def archive_dir(
                     need_stop = True
                     Path(tmp).unlink(missing_ok=True)
                     break
-            if need_stop:
+            if need_stop:  # nothing of the online copies is stored: the stop path starts over
+                dropped = set(copies)
                 copies.clear()
+                methods.clear()
+                checks.clear()
         ctx: AbstractContextManager[None] = contextlib.nullcontext()
         if need_stop and stop is not None:
             ctx, stopped = stop(), True
         with ctx:
             turned: list[str] = []
+            lost: list[str] = []
             if stopped:
                 before, seen = seen, listing()
                 gone = before.databases - {e.rel for e in seen.entries}
@@ -858,6 +863,9 @@ def archive_dir(
                 for rel in turned:
                     say(f"warning: {rel} became a link or another file while archiving; skipped")
                     methods[rel], checks[rel] = "stop", "skipped"
+                lost = sorted((gone & dropped) - set(turned))  # there while the app ran, removed as it closed
+                for rel in lost:
+                    say(f"warning: {rel} was removed while the app stopped; skipped")
             for rel in seen.declared - copies.keys():
                 methods[rel] = "stop" if stopped else "plain"
                 checks[rel] = "skipped"
@@ -874,7 +882,7 @@ def archive_dir(
     regular = {e.rel for e in seen.entries if stat.S_ISREG(e.st.st_mode)}
     missing = [rel for rel in (*refused, *vanished) if rel in regular] if stopped else []
     return ArchiveResult(dest, sha, size, raw, count, methods, checks, tuple(seen.skipped), stopped,
-                         (*turned, *refused), tuple(seen.skipped_links), tuple(vanished), tuple(missing))  # fmt: skip
+                         (*turned, *refused), tuple(seen.skipped_links), (*lost, *vanished), tuple(missing))  # fmt: skip
 
 
 class _Dirs:

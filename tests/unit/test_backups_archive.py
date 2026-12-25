@@ -480,6 +480,30 @@ def test_a_database_the_app_removes_while_it_stops_is_not_reported_as_left_out(t
     assert res.methods == {} and (res.refused, res.missing) == ((), ())
 
 
+def test_a_database_copied_online_and_gone_after_the_stop_is_named_as_vanished(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    make_db(src / "a.db")
+    make_db(src / "b.db")
+    real, real_child = archive.online_copy, archive._spawn_copy
+    done: list[str] = []  # the first copy succeeds, the second one fails and forces the stop
+
+    def once(copy, failure):
+        def run(*a):
+            done.append("x")
+            return copy(*a) if len(done) == 1 else failure
+        return run
+
+    monkeypatch.setattr(archive, "online_copy", once(real, ""))
+    monkeypatch.setattr(archive, "_spawn_copy", once(real_child, {"result": "failed"}))  # the Linux child
+    lines: list[str] = []
+    res = archive_dir(src, tmp_path / "a.tar.gz", sqlite_globs=["*.db"], stop=ChangingStopper((src / "a.db").unlink),
+                      log=lines.append)  # fmt: skip
+    assert len(done) == 2 and res.stopped and "a.db" not in names(res.path)
+    assert res.methods == {"b.db": "stop"} and res.quick_checks == {"b.db": "skipped"}
+    assert res.vanished == ("a.db",) and (res.refused, res.missing) == ((), ())
+    assert "warning: a.db was removed while the app stopped; skipped" in lines
+
+
 def test_the_second_listing_does_not_repeat_the_warnings(tmp_path):
     make_db(tmp_path / "src" / "app.db")
     lines: list[str] = []
