@@ -572,6 +572,13 @@ set's directory name is its id: a copied set under another name is refused, with
 it to. After the restore, `hull doctor` shows the apps whose running state differs from the restored
 definitions (`apps.drift`); redeploy them.
 
+**On another machine, DNS is on hold after the restore.** Only one install may manage a DNS zone, so StackHull does
+not move the live records to the new machine by itself. The restore says so when DNS management was in use. Stop the
+old install or set its DNS mode to `off`, then run `hull dns release`, or choose **Release the hold** under Settings,
+DNS. Until then every DNS change waits for your review, and the names keep pointing where they point now. A restore
+on the machine the install already runs on needs no release. See
+[One install per zone](operator/dns.md#one-install-per-zone).
+
 A set holds no app packs. On a new host, the restore lists the installed apps that no bundled app,
 custom app or pack on this host defines. Add the pack that provides each with `hull pack add`, then
 redeploy the app or restore its config.
