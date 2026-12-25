@@ -120,6 +120,26 @@ def check_extra(rt: Any, m: AppManifest, value: Any, bad: Bad, old: Any = None) 
             bad(f"{at}.value", "a secret value may not contain a single quote")
 
 
+def without_plain(rt: Any, m: AppManifest, recorded: dict[str, Any], current: Any) -> dict[str, Any]:
+    """Return an older copy of the app's options without the plain text of its declared secrets.
+
+    An entry becomes the secret form while the SecretStore has the value and is dropped when it has none (removed
+    since: a restore could not render it). What the ``current`` list itself still holds as plain text stays.
+    """
+    entries = recorded.get("extra_env")
+    if not isinstance(entries, list):
+        return recorded
+    waiting = plain_declared(m, current)
+    out = []
+    for e in entries:
+        name = e.get("name") if isinstance(e, dict) else None
+        if not m.settings_extra_env.declares(name) or name in waiting:
+            out.append(e)
+        elif rt.secrets.exists(secret_name(m.id, name)):
+            out.append({"name": name, "secret": True})
+    return {**recorded, "extra_env": out}
+
+
 def movable(value: str) -> bool:
     """Say whether an old plain value can be a secret as it is (the stack's env file cannot hold a single quote)."""
     return bool(value) and "'" not in value

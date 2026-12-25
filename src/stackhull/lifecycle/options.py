@@ -10,7 +10,7 @@ from typing import Any
 from stackhull.apps import generations, vpn
 from stackhull.apps.profilarr import pcd
 from stackhull.core.gpu import GPU_MODES
-from stackhull.lifecycle import alloc, app_env, gpu, records, stack_net
+from stackhull.lifecycle import alloc, app_env, gpu, records, stack_net, switch_state
 from stackhull.net import extra
 from stackhull.net.preflight import supports_gw_priority
 from stackhull.render.compose import (
@@ -465,6 +465,8 @@ def store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
     """Apply a validated body; return ``{"changed": [...], "pending_redeploy": bool}``. No redeploy."""
     app = records.get_app(rt.db, m.id)
     old = dict(app.options) if app else {}
+    if "extra_env" not in incoming and app_env.plain_declared(m, old.get("extra_env")):
+        incoming = {**incoming, "extra_env": app_env.kept(m, old["extra_env"])}  # any save moves an old plain secret
     new, secrets_set, clear_legacy = dict(old), [], False
     for key, value in incoming.items():
         if key in ("auth_mode", "exposure"):
@@ -498,6 +500,9 @@ def store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
                            auth_mode=fresh.auth_mode if fresh else m.auth.default)  # fmt: skip
         if app is None:  # the row's creator sets the install default; a later install keeps the operator's toggle
             records.set_auto_update(rt.db, m.id, install_default(m, rt.settings))
+    if m.settings_extra_env.secrets:  # the copy a switch keeps for its rollback
+        switch_state.rewrite_options(
+            rt.db, m.id, lambda recorded: app_env.without_plain(rt, m, recorded, new.get("extra_env")))
     if clear_legacy:  # only once the row no longer carries legacy_own: a failed write keeps both
         secrets_set += clear_legacy_credentials(rt, m.id)
     changed = sorted({k for k in new if new[k] != old.get(k)} | set(secrets_set))

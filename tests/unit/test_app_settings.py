@@ -357,6 +357,61 @@ def test_an_old_plain_value_with_a_quote_blocks_no_other_change(pack):
     assert r.json()["extra_env_secrets"][0]["plain_text"] is False and odd not in dump(pack.rt)
 
 
+def test_any_save_moves_an_old_plain_value_that_worked_until_then(pack, caplog):
+    from stackhull.render.compose import extra_plain_env
+
+    caplog.set_level("DEBUG")
+    old_plain(pack.rt)
+    m = pack.rt.registry.get("declared")
+    assert extra_plain_env(m, "main", stored(pack.rt, "declared")) == {"TRAKT_SECRET": VALUE}  # rendered as before
+    r = pack.client().put("/api/apps/declared/options", json={"settings": {"retries": 3}})
+    assert r.status_code == 200 and r.json()["changed"] == ["extra_env", "extra_env.TRAKT_SECRET", "settings"]
+    assert stored(pack.rt, "declared") == {"settings": {"retries": 3}, "extra_env": [{"name": "TRAKT_SECRET", "secret": True}]}
+    assert pack.rt.secrets.get("declared.extra_env_trakt_secret").reveal() == VALUE
+    assert VALUE not in r.text + dump(pack.rt) + caplog.text
+
+
+def test_the_copy_a_switch_keeps_loses_the_plain_value_too(pack):
+    from stackhull.lifecycle import switch_state
+
+    rt = pack.rt
+    old_plain(rt)
+    level = {"name": "LEVEL", "secret": False, "value": "info"}
+    copy = {"options": {"extra_env": [*stored(rt, "declared")["extra_env"], level]}, "keep_days": 7}
+    done, live = (switch_state.create(rt.db, group="g", from_app="declared", to_app="tuned", report=copy) for _ in "ab")
+    switch_state.set_state(rt.db, done, "parked")
+    pack.client().put("/api/apps/declared/options", json={"settings": {"retries": 3}})
+    assert switch_state.get(rt.db, done).report == {
+        "options": {"extra_env": [{"name": "TRAKT_SECRET", "secret": True}, level]}, "keep_days": 7}
+    assert switch_state.get(rt.db, live).report == copy  # its job still owns the row
+    put_pack(pack)  # removed: a rollback must not ask for a value that is gone
+    assert switch_state.get(rt.db, done).report["options"] == {"extra_env": [level]}
+
+
+def test_the_doctor_names_the_setting_that_is_still_plain_text(pack):
+    from types import SimpleNamespace
+
+    from stackhull.lifecycle.plain_secrets_check import CHECK, check_plain_secrets
+
+    ctx = SimpleNamespace(db=pack.rt.db, registry=pack.rt.registry)
+    assert check_plain_secrets(ctx).status == "ok"
+    old_plain(pack.rt)
+    res = check_plain_secrets(ctx)
+    assert (res.id, res.status) == (CHECK, "warn") and "declared: TRAKT_SECRET" in res.summary
+    assert "`hull app settings declared --env NAME=-`" in res.hint and VALUE not in repr(res)
+    pack.client().put("/api/apps/declared/options", json={})
+    assert check_plain_secrets(ctx).status == "ok"
+    assert check_plain_secrets(SimpleNamespace(db=None, registry=None)) is None
+
+
+def test_the_doctor_says_nothing_when_no_app_declares_a_secret(tuned):
+    from types import SimpleNamespace
+
+    from stackhull.lifecycle.plain_secrets_check import check_plain_secrets
+
+    assert check_plain_secrets(SimpleNamespace(db=tuned.rt.db, registry=tuned.rt.registry)) is None
+
+
 def test_a_saved_setting_marks_the_app_pending(tuned):
     from test_api_app_options import activate
 
