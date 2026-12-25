@@ -168,6 +168,20 @@ def test_a_manual_nat_row_takes_the_name_over_from_an_unproven_a(rt):
     assert ("delete", V4) in rows  # the old record is offered for removal, not kept beside the new one
 
 
+def test_a_removed_nat_row_never_costs_an_ipv4_only_name_its_last_address(rt, monkeypatch):
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    row = store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+    moved_run(rt, zone, NEW)
+    store.remove_manual(rt.db, row.id)
+    for _ in range(4):
+        moved_run(rt, zone, NEW)
+    reconcile.apply_pending(rt, [p.id for p in store.list_pending(rt.db)], client=client(zone))  # approve all
+    assert contents(zone) == [("A", NEW)]
+
+
 def test_an_srv_row_does_not_replan_forever_against_cloudflares_readonly_content(rt):
     store.add_manual(rt.db, name="_sip._tcp", kind="srv", value="5 5060 sip.example.com", priority=10)
     zone = Zone()

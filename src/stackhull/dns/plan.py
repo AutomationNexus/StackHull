@@ -288,6 +288,12 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
             plan.kept += sum(lv.id in right for lv in lives)  # the present address, maybe just approved: never offered
             lives = [lv for lv in lives if lv.id not in right]
             beside = bool(right)
+        elif type_ == "A" and not wants and name in desired.unknown_a | desired.v6_only:
+            # left over from a removed manual row at a name an app or the panel still wants: the present address stays
+            new = desired.unproven.get(name)
+            stay = [lv for lv in lives if new is None or same(new, lv.record)]  # None: the address is not known now
+            plan.kept += len(stay)
+            lives = [lv for lv in lives if lv not in stay]
         pool = _source == TLSA_PREFIX
         if not pool and len(wants) == 1 and len(lives) == 1 and not same(wants[0], lives[0].record):
             add(AUTO, "update", wants[0], f"update {label}: content", lives[0])

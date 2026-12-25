@@ -54,7 +54,8 @@ says when the old address does not answer for this server either.
    then both A records stay in the zone, and doctor `dns.v4_unproven` warns.
 
 An A record that carries the present public IPv4 is never offered for deletion because a test failed, however often
-that happens, so an approved change stays. An A record with another address can be offered for deletion after
+that happens, so an approved change stays. The same holds for the record of a manual row you removed, while an app
+or StackHull itself still uses the name. An A record with another address can be offered for deletion after
 several failed tests, but only while another address of the name is live at Cloudflare (one that waits
 in the review queue does not count).
 

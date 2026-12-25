@@ -462,6 +462,22 @@ def test_an_a_with_the_present_address_is_never_offered_for_deletion_and_an_old_
         assert (i.cls, i.action, i.live_id) == (REVIEW, "delete", "r0") and "old address" in i.reason
 
 
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_leftover_manual_a_with_the_present_address_stays_while_the_name_is_wanted(failed):
+    old, left = live("r1", "A", PANEL, V4, "panel"), live("r2", "A", PANEL, V4B, "manual:1")
+    p = moved([old, left], failed=failed)  # IPv4 only: the old record may go, the right one may not
+    assert acts(p) == ([(REVIEW, "delete", "A", V4)] if failed else [])
+    other = live("r3", "A", PANEL, "192.0.2.77", "manual:1")
+    assert [i.live_id for i in moved([other], failed=failed).items] == ["r3"]  # another address: offered as before
+    gone = live("r4", "A", f"gone.{Z}", V4B, "manual:2"), live("r5", "A", f"app.{Z}", V4B, "app:gone")
+    assert {i.live_id for i in moved(gone, failed=failed).items} == {"r4", "r5"}  # names nobody wants any more
+
+
+def test_a_leftover_manual_a_waits_while_the_public_address_is_unknown():
+    left = live("r2", "A", PANEL, V4B, "manual:1")
+    assert plan([], [left], unknown=[PANEL]).items == []
+
+
 def test_the_machine_hold_is_named_on_an_update_that_waits_anyway():
     p = guard.apply(moved([live("r1", "A", PANEL, V4, "panel")]), settings=dns(), facts=facts(V4B), hold="another machine")
     assert [i.reason.endswith("held: another machine") for i in p.items] == [True]
