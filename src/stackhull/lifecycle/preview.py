@@ -8,7 +8,7 @@ from typing import Any
 from stackhull.apps.registry import RegistryError
 from stackhull.apps.switch import group_conflict
 from stackhull.core.checks import run_checks
-from stackhull.lifecycle import alloc, exposure_default, records, status
+from stackhull.lifecycle import alloc, exposure_default, records, reinstall, status
 from stackhull.lifecycle.hooks import HookLoadError, hook_name_for
 from stackhull.lifecycle.hookctx import loader_for
 from stackhull.links.capabilities import providers_of
@@ -165,7 +165,7 @@ def install_sections(rt: Any, m: Any, *, edge_exposure: str | None = None) -> di
     picked; ``domain_risk_messages`` are the sentences it has on a domain once it runs on its own login..
     The install needs the app in ``acknowledge`` for a risky placement. ``install_note`` is the
     manifest's one advisory line: what an install costs (Immich's RAM), shown in the dialog and the stack checklist
-    and never a gate.
+    and never a gate; before it, the version a removed app comes back with when that is newer than the catalog's.
     """
     installed = set(records.installed_apps(rt.db))
     app = records.get_app(rt.db, m.id)
@@ -196,7 +196,7 @@ def install_sections(rt: Any, m: Any, *, edge_exposure: str | None = None) -> di
         "auth": {"mode": auth_mode, "allowed": list(m.auth_allowed),
                  "bypass_paths": list(m.auth.bypass_paths),
                  "login_policy": m.staged_signin, "creates_admin": m.creates_admin},  # fmt: skip
-        "install_note": m.install_note,  # the manifest's advisory line, never a gate
+        "install_note": " ".join(filter(None, [reinstall.note(m, reinstall.newer_refs(rt, m)), m.install_note])) or None,
         # the host ports this install would clash over, and what the install does about each
         "port_conflicts": port_conflicts(rt, m, app.options if app else {}, exposure),
         "edge": _app_edge(rt, m, edge_exposure),

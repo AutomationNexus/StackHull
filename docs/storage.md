@@ -100,7 +100,9 @@ a volume or share of its own (a dedicated disk, a second NAS share) without leav
 
 ### Move one app's data
 
-Back up first: `data_root` is not part of StackHull's backups.
+Back up first: `data_root` is not part of StackHull's backups. For the app's config, run
+`hull backup run --app <app> --pin`. Note the version the app runs, and check it after the install:
+StackHull installs the version that ran last when it is newer than its own default.
 
 1. Remove the app. Its config, data and secrets are kept. An app that another app requires cannot be
    removed before that one.
@@ -134,7 +136,9 @@ old path, and start the apps. No setting changes. If the root has a mount declar
 identity to match the new disk; the declaration is locked while apps are installed, so in that case use
 the steps below.
 
-To use a new path, back up first, then:
+To use a new path, back up first: run `hull backup run --app <app> --pin` for each app, note the version
+it runs, and check it after the install. StackHull installs the version that ran last when it is newer than
+its own default. Then:
 
 1. Remove every app. Config, data and secrets are kept.
 2. Copy the root to its new place, with owners and modes.
