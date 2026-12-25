@@ -56,7 +56,7 @@ class ErrorCode(StrEnum):
     PREVIEW_STALE = "preview_stale"  # a switch confirm against a changed preview
     DNS_OFF = "dns_off"  # a Cloudflare read was asked for while dns.mode is off
     MALFORMED = "malformed"  # an observe ingest body that does not parse
-    TOO_LARGE = "too_large"  # an observe ingest body over a cap
+    TOO_LARGE = "too_large"  # a request body over a cap
     UNSUPPORTED_MEDIA = "unsupported_media"  # an observe ingest body of another type or encoding
     BAD_GATEWAY = "bad_gateway"  # an observe store failed to take a push
     REQUEST_TIMEOUT = "request_timeout"  # an observe ingest body that did not arrive in time
@@ -81,7 +81,7 @@ STATUS: dict[ErrorCode, int] = {
     ErrorCode.UNSUPPORTED_MEDIA: 415, ErrorCode.BAD_GATEWAY: 502, ErrorCode.REQUEST_TIMEOUT: 408,
 }  # fmt: skip
 _BY_HTTP = {401: ErrorCode.UNAUTHORIZED, 403: ErrorCode.FORBIDDEN, 404: ErrorCode.NOT_FOUND,
-            405: ErrorCode.NOT_FOUND}  # fmt: skip
+            405: ErrorCode.NOT_FOUND, 413: ErrorCode.TOO_LARGE}  # fmt: skip
 
 
 class ErrorBody(BaseModel):
@@ -164,7 +164,8 @@ async def _validation(request: Request, exc: RequestValidationError) -> JSONResp
 async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     code = _BY_HTTP.get(exc.status_code,
                         ErrorCode.INTERNAL if exc.status_code >= 500 else ErrorCode.NOT_FOUND)
-    message = {404: "not found", 405: "method not allowed"}.get(exc.status_code, "request failed")
+    message = {404: "not found", 405: "method not allowed",
+               413: "the request body is too large"}.get(exc.status_code, "request failed")
     return error_response(code, message, status=exc.status_code, headers=dict(exc.headers or {}))
 
 
