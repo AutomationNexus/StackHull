@@ -47,10 +47,11 @@ def apply(plan: Plan, *, settings: Any, facts: Facts, hold: str | None = None) -
     """Return the plan after the rails: the machine hold, stale facts, family wipe, the write cap, then the mode.
 
     ``settings`` is the ``dns`` group (``mode``, ``write_cap``). ``off`` and ``review`` hold every auto item.
-    ``hold`` (why the zone may belong to another machine) holds every auto item, whatever explains it.
+    ``hold`` (why the zone may belong to another machine) holds every auto item, whatever explains it; an update that
+    waits for review anyway names it too, so nobody approves it without knowing.
     A fact-explained address move (see ``explained``) is exempt from the family wipe and the write cap.
     """
-    items = list(plan.items)
+    items = [_hold(i, hold) if hold and i.cls == REVIEW and i.action == "update" else i for i in plan.items]
 
     def each(test: Any, why: str) -> None:
         for n, i in enumerate(items):

@@ -333,6 +333,12 @@ def list_pending(db: Database) -> list[Pending]:
     return [Pending(**dict(r)) for r in rows]
 
 
+def set_pending_reason(db: Database, pending_id: int, reason: str) -> None:
+    """Give a queued item the reason the last run found; the row and its id stay."""
+    with db.transaction() as conn:
+        conn.execute("UPDATE dns_pending SET reason = ? WHERE id = ?", (reason, pending_id))
+
+
 def drop_pending(db: Database, pending_id: int) -> bool:
     """Remove a queue item; ``False`` when absent."""
     with db.transaction() as conn:

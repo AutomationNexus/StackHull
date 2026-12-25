@@ -193,3 +193,13 @@ def test_a_probe_error_never_counts_toward_no(bundled, monkeypatch):
         out = F.nat4_proof(bundled, [key], F.Fact(V4), Boom(bundled))
     assert out == {key: "unknown"}
     assert store.get_state(bundled.db, "nat4_fails:443/tcp") in (None, "0")
+
+
+def test_an_old_address_is_asked_by_our_own_certificate_only(bundled, monkeypatch):
+    key = serve(bundled)
+    ask = lambda inside, addr=OTHER, ports=(key,): F.answers(bundled, addr, ports, Scripted(bundled, inside=inside))  # noqa: E731
+    assert ask([True]) is None  # no certificate to know this server by
+    monkeypatch.setattr(F.forward, "expected_leaves", lambda rt: {"leaf"})
+    assert ask([True]) is True and ask([None]) is False
+    assert ask([None], ports=[(25, "tcp")]) is None
+    assert ask([None], addr="192.168.1.10") is None

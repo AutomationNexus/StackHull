@@ -217,6 +217,20 @@ def nat4_proof(
     return out
 
 
+def answers(rt: Any, addr: str, ports: Iterable[PortKey], prober: Any = None) -> bool | None:
+    """Whether this server still answers at ``addr``, an address a record names but the NAT no longer reports.
+
+    Only TLS ports are asked, by our own certificate: an open port at an address we no longer have may be
+    anybody's. ``None``: there is nothing to ask with, or the address is on the host itself or not public.
+    """
+    prober = prober or forward.Prober(rt, rt.host)
+    mine, leaves, wanted = forward.host_ips(prober.host), forward.expected_leaves(rt), set(ports)
+    asked = [t for t in forward.targets(rt) if t.probe == "tls" and (t.port, t.proto) in wanted]
+    if not asked or not leaves or addr in mine or not forward.routable(ipaddress.ip_address(addr)):
+        return None
+    return any(prober.inside(t, [addr], mine, leaves) for t in asked)
+
+
 def gather(
     rt: Any, ports: Iterable[PortKey], fetch: Callable[[str], str] | None = None, prober: Any = None, *,
     count: bool = True,

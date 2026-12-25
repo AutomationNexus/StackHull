@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 
 KIND = "dns.reconcile"
 EVERY_S = 6 * 3600
+OLD_ASKED = 3  # at most so many old addresses are tested in one run
 OFFSET_S = 1800  # the first run starts half an hour after the forward check's (same interval)
 TRIGGERS = ("app.install", "app.remove", "app.redeploy", "edge.apply", "edge.set_app", "edge.recover_move",
             "net.forward_check", "cert.issue")  # fmt: skip
@@ -332,6 +333,17 @@ class Survey:
     hold: str | None = None  # why the zone may belong to another machine (``machine.held``)
 
 
+def _dead(rt: Any, want: D.DesiredSet, live: list[LiveRecord], prober: Any) -> set[str]:
+    """Return the addresses of our A records that are not the public IPv4 and where this server does not answer."""
+    old = {lv.record.content for lv in live if lv.record.type == "A" and lv.record.owner != "foreign"
+           and (new := want.unproven.get(lv.record.name)) is not None and new.content != lv.record.content}  # fmt: skip
+    try:
+        return {a for a in sorted(old)[:OLD_ASKED] if F.answers(rt, a, D.all_ports(rt), prober) is False}
+    except Exception as exc:  # only the text of a review item depends on it
+        log.info("dns: the old address could not be tested (%s)", type(exc).__name__)
+        return set()
+
+
 def _survey(rt: Any, client: CloudflareClient, zone: str, fetch: Callable[[str], str] | None, prober: Any,
             count: bool, fresh: bool = False) -> Survey:  # fmt: skip
     """``fresh`` (a reconcile run) reads DKIM again; a preview reuses a refusal younger than ``EVERY_S``."""
@@ -343,7 +355,8 @@ def _survey(rt: Any, client: CloudflareClient, zone: str, fetch: Callable[[str],
     dkim = D.read_dkim(rt, fresh=fresh, max_age_s=EVERY_S)
     want = D.desired_records(rt, facts, dkim, dnssec)
     hold = machine.held(rt)
-    plan = guard.apply(build_plan(want, live, facts=facts, zone=zone), settings=rt.settings.dns, facts=facts,
+    dead = _dead(rt, want, live, prober) if fresh else set()  # a preview does not wait for it
+    plan = guard.apply(build_plan(want, live, facts=facts, zone=zone, dead=dead), settings=rt.settings.dns, facts=facts,
                        hold=machine.ITEM_WHY if hold else None)  # fmt: skip
     return Survey(zone, zid, facts, want, live, plan, dkim, hold)
 
@@ -437,7 +450,8 @@ def queue_item(rt: Any, item: PlanItem) -> bool:
 def sync_queue(rt: Any, plan: Plan) -> tuple[int, int]:
     """Queue the plan's review items and drop queued ones the plan no longer has; return ``(queued, dropped)``.
 
-    A queued item whose id is still planned with the same record and live snapshot keeps its queue row. A
+    A queued item whose id is still planned with the same record and live snapshot keeps its queue row (its reason
+    follows the plan). A
     rejected id is never queued again; a changed record has a new id, so it comes back.
     """
     no = set(rejected(rt))
@@ -450,6 +464,8 @@ def sync_queue(rt: Any, plan: Plan) -> tuple[int, int]:
             dropped += store.drop_pending(rt.db, p.id)
         else:
             have.add((p.action, p.record_json))
+            if p.reason != w[2].reason:
+                store.set_pending_reason(rt.db, p.id, w[2].reason)
     queued = 0
     for action, body, item in want.values():
         if (action, body) not in have:
@@ -608,7 +624,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
     if res.failed:
         res.status = "failed" if not res.applied else "partial"
     if plan.kept:
-        log_line(f"dns reconcile: {plan.kept} A record(s) kept (the IPv4 proof is unknown)")
+        log_line(f"dns reconcile: {plan.kept} A record(s) kept (the IPv4 forward is not proven)")
     return _finish(rt, res, actor, RECONCILED, log_line)
 
 

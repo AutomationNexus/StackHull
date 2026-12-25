@@ -13,8 +13,10 @@ from _forward_helpers import A6, Host, widen
 from stackhull.core import naming
 from stackhull.core.jobs import JobEvent
 from stackhull.core.scheduler import Interval
+from stackhull.dns import facts as F
 from stackhull.dns import reconcile, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient
+from stackhull.net import forward
 
 
 @pytest.fixture(autouse=True)
@@ -83,6 +85,67 @@ def test_the_same_machine_moves_its_records_only_after_a_good_test_at_the_new_ad
     assert ("A", V4) in contents(zone) and ("A", new) not in contents(zone)
     go(rt, zone, v4=new)
     assert contents(zone) == [("A", new), ("AAAA", A6)]
+
+
+def at(rt, *good):
+    """A prober whose ports answer only at the ``good`` addresses."""
+    return type("P", (forward.Prober,), {"inside": lambda self, t, addrs, *a: any(x in good for x in addrs) or None})(
+        rt, rt.host)  # fmt: skip
+
+
+def moved_run(rt, zone, v4, *good):
+    return reconcile.run(rt, client=client(zone), prober=at(rt, *good), fetch=lambda url: f"ip={v4}\n")
+
+
+NEW = "198.51.100.60"
+
+
+@pytest.mark.parametrize("v6", [True, False])
+def test_a_new_address_that_never_answers_waits_for_review_and_can_be_approved(rt, monkeypatch, v6):
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    monkeypatch.setattr(forward, "expected_leaves", lambda rt: {"leaf"})
+    if not v6:
+        rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    rest = [("AAAA", A6)] if v6 else []
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    first = None
+    for n in range(5):  # unknown at first, a failed proof from the third miss on
+        res = moved_run(rt, zone, NEW, *([V4] if n == 0 else []))  # the old line goes away after the first run
+        assert res.applied == 0 and contents(zone) == [("A", V4), *rest]
+        [row] = store.list_pending(rt.db)
+        assert row.action == "update" and json.loads(row.record_json)["record"]["content"] == NEW
+        assert "Not done by itself" in row.reason and ("of no use" in row.reason) == (n > 0)
+        first = first or row.id
+        assert row.id == first  # one row for the whole time, with the text of the last run
+    assert PANEL in res.survey.want.v6_only
+    assert reconcile.apply_pending(rt, [first], client=client(zone)).applied == 1
+    assert contents(zone) == [("A", NEW), *rest]
+    moved_run(rt, zone, NEW)
+    assert [p.action for p in store.list_pending(rt.db)] == (["delete"] if v6 else [])
+
+
+def test_a_new_address_that_answers_later_moves_by_itself_and_one_that_changes_back_leaves_nothing(rt):
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    moved_run(rt, zone, NEW)
+    assert len(store.list_pending(rt.db)) == 1
+    moved_run(rt, zone, V4)  # back, with no answer either: the record is right as it is
+    assert store.list_pending(rt.db) == [] and contents(zone) == [("A", V4), ("AAAA", A6)]
+    moved_run(rt, zone, NEW)
+    assert len(store.list_pending(rt.db)) == 1
+    moved_run(rt, zone, NEW, NEW)
+    assert store.list_pending(rt.db) == [] and contents(zone) == [("A", NEW), ("AAAA", A6)]
+
+
+def test_a_manual_nat_row_takes_the_name_over_from_an_unproven_a(rt):
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+    moved_run(rt, zone, NEW)
+    assert ("A", NEW) in contents(zone)
+    rows = [(p.action, json.loads(p.record_json)["record"]["content"]) for p in store.list_pending(rt.db)]
+    assert ("delete", V4) in rows  # the old record is offered for removal, not kept beside the new one
 
 
 def test_an_srv_row_does_not_replan_forever_against_cloudflares_readonly_content(rt):

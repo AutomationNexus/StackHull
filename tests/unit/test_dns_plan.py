@@ -427,3 +427,37 @@ def test_an_srv_under_a_previous_owners_note_matches_on_its_data():
     lv = noted("s1", "SRV", name, "10 5 5060 sip.example.com", "managed by Formerapp [manual:4]", data=data)
     [i] = plan([w], [lv]).items
     assert (i.action, i.restamp) == ("adopt", True)
+
+
+# -- an address change whose new address is not proven ----------------------------------------------------------
+
+
+def moved(lives, *, failed=False, records=(), dead=()):
+    """The public IPv4 is ``V4B`` and no port answered there: once (unknown) or often enough to count as failed."""
+    want_ = DesiredSet(list(records), set() if failed else {PANEL}, {PANEL} if failed else set())
+    want_.unproven[PANEL] = want("A", PANEL, V4B)
+    return build_plan(want_, lives, zone=Z, dead=dead)
+
+
+@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize("records", [(), (want("AAAA", PANEL, A6),)])
+def test_an_unproven_new_address_is_an_update_in_review_never_a_lone_delete(failed, records):
+    lives = [live("r1", "A", PANEL, V4, "panel"), live("r2", "AAAA", PANEL, A6, "panel")][: 1 + len(records)]
+    [i] = moved(lives, failed=failed, records=records).items
+    assert (i.cls, i.action, i.live_id, i.record.content) == (REVIEW, "update", "r1", V4B)
+    assert "Not done by itself" in i.reason and "of no use" not in i.reason
+    [i] = moved(lives, failed=failed, records=records, dead={V4}).items
+    assert "of no use" in i.reason and V4 not in i.reason
+
+
+def test_a_failed_proof_offers_the_delete_only_while_the_name_keeps_an_address():
+    lives = [live("r1", "A", PANEL, V4B, "panel")]
+    p = moved(lives, failed=True)
+    assert p.items == [] and p.kept == 1
+    p = moved([*lives, live("r2", "AAAA", PANEL, A6, "panel")], failed=True, records=[want("AAAA", PANEL, A6)])
+    assert acts(p) == [("review", "delete", "A", V4B)]
+
+
+def test_the_machine_hold_is_named_on_an_update_that_waits_anyway():
+    p = guard.apply(moved([live("r1", "A", PANEL, V4, "panel")]), settings=dns(), facts=facts(V4B), hold="another machine")
+    assert [i.reason.endswith("held: another machine") for i in p.items] == [True]
