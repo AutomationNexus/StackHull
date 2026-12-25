@@ -169,6 +169,7 @@ test('the App certificates table offers every certificate and assigns through th
   const select = screen.getByRole('combobox', { name: 'Certificate for jellyfin' })
   await waitFor(() => expect(select).toHaveValue('media'))
   await userEvent.selectOptions(select, 'default')
+  await userEvent.click(screen.getByRole('button', { name: 'Apply: Certificate for jellyfin' }))
   await waitFor(() => expect(sent(f, 'PUT /api/certs/assignments/jellyfin')).toBeDefined())
   expect(JSON.parse(sent(f, 'PUT /api/certs/assignments/jellyfin')!.body as string)).toEqual({ name: 'default' })
 })
