@@ -514,6 +514,10 @@ def preview(rt: Any, opt: Path, *, running: str | None = None, exclude_job: int 
     p.refused_reason = _state_refusal(rt, paths, opt, prev, new, exclude_job)
     if p.refused_reason:
         return p
+    if point.get("copy_damaged"):  # the update was cut off before its copy was on disk
+        p.refused_reason = ("the pre-update database copy is damaged (the update was interrupted while it was written); "
+                            "restore a backup made before the update instead")
+        return p
     conn = rt.db.connection()
     backup = selfupdate.db_backup(paths, uts)
     old_ids = backup_ids(backup)

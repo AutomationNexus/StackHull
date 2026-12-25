@@ -1185,3 +1185,39 @@ def test_a_staged_install_switch_that_finished_setup_is_risky_like_a_verified_lo
     ran(host, "auth.login_policy", app__auth_mode=[detail])
     p = preview(host)
     assert not p.available and p.refused_reason.startswith("risky_jobs: auth.login_policy (")
+
+
+# --- an update that was interrupted ------------------------------------------------------------------------------
+
+
+def interrupted(host, **fields):
+    """Close the update as the start check does when the finisher of 2.5.0 was cut off after the switch."""
+    from stackhull.updates import self_interrupted
+
+    path = su.result_file(host.paths, TS)
+    path.write_text(json.dumps({"from": "1.0.0", "to": "1.1.0", "state": "running", "collected": False, "auto": False,
+                                "had_db": True, "finisher": 1.0, "swapped": True, **fields}))  # fmt: skip
+    gone = SimpleNamespace(show=lambda unit, *props: {"ActiveState": "inactive"})
+    assert not preview(host).available  # before: there is no successful update to go back from
+    assert self_interrupted.close_interrupted(host.rt, gone, running="1.1.0") == 1
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_an_interrupted_update_can_be_rolled_back(host, restore):
+    if restore:
+        migrate_live(host)
+    interrupted(host)
+    p = preview(host)
+    assert p.available and p.db_restore is restore and p.to_version == "1.0.0"
+
+
+def test_an_interrupted_update_without_a_whole_database_copy_is_not_rolled_back(host):
+    copy = host.paths.selfupdate / TS / "hull.db"
+    data = copy.read_bytes()
+    copy.write_bytes(data[: len(data) // 2])  # the power went before it was on disk
+    interrupted(host)
+    p = preview(host)
+    assert not p.available and "damaged" in p.refused_reason and "restore a backup" in p.refused_reason
+    copy.unlink()
+    su._save(host.paths, TS, copy_damaged=False)
+    assert "backup is gone" in preview(host).refused_reason
