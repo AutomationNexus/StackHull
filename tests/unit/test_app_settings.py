@@ -431,3 +431,39 @@ def test_cli_settings_json_parses_with_secret_and_plain_extras(cli, capsys):
     assert run_with(cli, fake(extra_env=extras), "app", "settings", "tuned", "--json") == 0
     printed = json.loads(capsys.readouterr().out)
     assert extras in printed.values()
+
+
+DECLARED = [{"env": "TRAKT_SECRET", "label": "Trakt client secret", "help": None, "set": True, "plain_text": False},
+            {"env": "TMDB_KEY", "label": "TMDB key", "help": None, "set": False, "plain_text": False}]
+KEPT = {"name": "TRAKT_SECRET", "secret": True, "value": {"set": True}}
+
+
+def fake_declared(secrets=DECLARED, **options):
+    t = fake(**options)
+    t.routes[("GET", OPTS)] = [jdoc({**opts(**options), "extra_env_secrets": secrets})]
+    return t
+
+
+def test_cli_stores_a_declared_name_as_a_secret_with_or_without_the_flag(cli, capsys, monkeypatch):
+    monkeypatch.setattr(app_settings, "stdin_line", lambda: "typed")
+    for flag in ((), ("--secret",)):
+        t = fake_declared(extra_env=[KEPT])
+        assert run_with(cli, t, "app", "settings", "tuned", "--env", "TMDB_KEY=-", *flag) == 0
+        assert put_body(t)["extra_env"] == [{"name": "TRAKT_SECRET", "secret": True},
+                                            {"name": "TMDB_KEY", "secret": True, "value": "typed"}]
+    t = fake_declared()
+    assert run_with(cli, t, "app", "settings", "tuned", "--env", "LEVEL=x") == 0
+    assert put_body(t)["extra_env"] == [{"name": "LEVEL", "secret": False, "value": "x"}]  # not declared: as before
+    assert "typed" not in capsys.readouterr().out
+
+
+def test_cli_lists_declared_secrets_by_state_only(cli, capsys):
+    assert run_with(cli, fake_declared(extra_env=[KEPT]), "app", "settings", "tuned") == 0
+    out = capsys.readouterr().out
+    assert out.count("TRAKT_SECRET") == 1 and "(secret, set) Trakt client secret" in out
+    assert "(secret, not set) TMDB key" in out
+    old = [{**DECLARED[0], "plain_text": True}]
+    assert run_with(cli, fake_declared(old, extra_env=[KEPT]), "app", "settings", "tuned") == 0
+    assert "(secret, set, still stored as plain text)" in capsys.readouterr().out
+    assert run_with(cli, fake_declared(extra_env=[KEPT]), "app", "settings", "tuned", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["extra_env_secrets"] == DECLARED
