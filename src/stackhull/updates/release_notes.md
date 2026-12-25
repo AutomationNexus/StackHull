@@ -9,14 +9,14 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 - New: a message when your backups are out of date or never complete (`backup_stale`). Tick it in Settings, Notifications for channels you already have.
 - New: an app that runs outside its VPN is stopped and reported (`vpn_outside`), and a message after a boot names the apps that wait for their tunnel (`vpn_boot_down`). Tick both in Settings, Notifications for channels you already have.
 - New: installing a removed app again brings back the version that ran last if it is newer than the catalog's version, and the dialog says which version comes.
-- New: the panel asks before it removes a certificate or an old name, replaces a secret, or turns off two-factor authentication or a link.
+- New: the panel asks before it removes a certificate, replaces a secret or turns off two-factor authentication.
 - New: "Needs attention" names an app whose password rotation was interrupted.
 - Changed: a rollback keeps the folder it replaces, beside the app's folder, until the next successful update. A snapshot older than 24 hours needs the typed phrase `roll back <app>`.
 - Changed: after an update that was cut off, the app must be rolled back first. Until then a redeploy, an update, an app switch and the mail server upgrade are refused.
 - Changed: with automatic DNS a certificate waits for its DNS record instead of failing.
 - Changed: messages that cannot be delivered are tried again for about two and a half hours.
-- Changed: running `install.sh` again repairs the installed version instead of upgrading it, and sets a memory limit for the manager.
-- Changed: Portainer stops for a moment when its snapshot is taken.
+- Changed: running `install.sh` again repairs the installed version instead of upgrading it, and slows the manager down when it uses half of the host's memory.
+- Changed: Portainer stops briefly for every backup and before an update.
 - Fixed: a backup holds what an app writes while it closes, and it is marked partial when files are missing.
 - Fixed: `--json` output is always valid JSON, also when secrets are hidden.
 - Fixed: a short outage of Docker during an update no longer leaves the update half done.

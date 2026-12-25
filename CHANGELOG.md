@@ -11,22 +11,22 @@ All notable changes to StackHull are documented here. The format follows
 ### Added
 
 - Notification event `backup_stale`: a message when the panel shows "Backups need attention". It is sent once a day until one channel has delivered it, at most 14 times, and again only after the backups were fresh in between. A host whose first backups never complete is reported 48 hours after its oldest attempt. Existing channels get the event once it is ticked in Settings, Notifications.
-- An app that kept its config is installed again with the version that ran last when that is newer than the catalog's version, because an older version could damage the kept data. The install dialog and the job log name that version.
+- An app that kept its config is installed again with the version that ran last when that is newer than the catalog's version, because an older version could damage the kept data. The install dialog and the job log name that version. When it cannot be downloaded, nothing is installed. After a rollback it is the version you went back to; after a rollback done before this release it can be the newer one.
 - The service unit sets `MemoryHigh=50%`, so the manager is slowed down before it can use up the memory of the host. No job is killed. An existing install gets the limit when `install.sh` runs again.
-- Notification events `vpn_outside` and `vpn_boot_down`: an app that runs outside its VPN although its VPN is on is stopped, held and reported once, and one message after a boot names the apps that stay stopped because their tunnel is not healthy. A start of such an app is refused until it is redeployed. Existing channels get the events once they are ticked in Settings, Notifications.
+- Notification events `vpn_outside` and `vpn_boot_down`: an app that runs outside its VPN although its VPN is on is stopped, held and reported once, and one message after a boot names the apps that stay stopped because their tunnel is not healthy. A start of such an app is refused until it is redeployed, and a backup or a restore does not start it either. Existing channels get the events once they are ticked in Settings, Notifications.
 - The rollback preview names the date the data goes back to and the paths the snapshot leaves out.
-- A question comes before a certificate is removed, a secret is rotated or reset, two-factor authentication or a link is turned off, a switch is rolled back, and an old name is removed.
+- A question comes before a certificate is removed, a secret is rotated or reset, and two-factor authentication is turned off.
 - **Needs attention** names an app whose password rotation was interrupted, because the app and StackHull may then hold different passwords. The entry goes away when the password was rotated again, when the stored one was checked, or when the secret was deleted.
 
 ### Changed
 
-- A message that could not be delivered is tried again after 10 seconds, 1 minute, 5 minutes, 30 minutes and 2 hours. A failure at one channel no longer keeps the message from the others.
-- With `dns.mode = auto`, a certificate waits until its DNS record is written, and the DNS run then requests it. While there is no record it is tried about every 10 minutes, at most five times, then once a day, with one `cert_failed` message after the last short try. In `review`, approving a record requests its certificate; `off` behaves as before.
+- A message that could not be delivered is tried again after 10 seconds, 1 minute, 5 minutes, 30 minutes and 2 hours.
+- With `dns.mode = auto`, a certificate waits until its DNS record is written, and the DNS run then requests it. While there is no record it is tried about every 10 minutes, at most five times, then once a day, with a `cert_failed` message for each failure after the short tries. In `review`, approving a record requests its certificate; `off` behaves as before.
 - A request body over 4 MiB is refused with 413 before it is read into memory. The routes that receive Observe data keep their own limit.
 - Running `install.sh` again without a version repairs the installed version instead of upgrading it. `--version` still hands over to `hull self-update`. When the version to repair is not on PyPI, the script names `--wheel`; when pypi.org cannot be reached, it says so.
 - App catalog: Portainer 2.45.6, Traefik 3.7.23, code-server 4.149.1 and Wizarr 2026.12.2.
 - The folder a rollback replaces is no longer deleted. It stays beside the app's folder as `<folder>.hull-before-rollback-<job>`, or inside it when the app's folder is a mount point, until the next successful update of the app. The job log and the activity list show the path, and backups leave it out. The folder of a rollback that failed or was cut off is never deleted by StackHull.
-- A rollback to a snapshot older than 24 hours needs the typed phrase `roll back <app>`, on the command line `--confirm "roll back <app>"`; `--yes` does not replace it. A rollback checks the free space first. It is refused, with the reason, when the VPN of the app was turned on or off since the snapshot, or when the snapshot would bring back a port, a network or a fixed address the present settings no longer have.
+- A rollback to a snapshot older than 24 hours needs the typed phrase `roll back <app>`, on the command line `--confirm "roll back <app>"`; `--yes` does not replace it. A rollback is refused, with the reason, when there is too little free space to keep the present folder, when the VPN of the app was turned on or off since the snapshot, or when the snapshot would bring back a port, a network or a fixed address the present settings no longer have.
 - After an update that was cut off, and after a rollback that did not finish, a redeploy, an update and every change that needs a redeploy are refused until the app is rolled back. Before, a redeploy could start the old version on data the new one had already changed. The same goes for an app switch, the upgrade of the mail server, secret rotation, a change of the host name, a move to another stack network and a start that would have to create containers. A redeploy that was refused is queued again after the rollback. An app whose rollback failed under an earlier version is free again as soon as it runs the old version.
 - The preview of a removal warns when an update of the app was cut off, because installing the app again on the kept data can start the older version on data the newer one changed.
 - When the folder of an app is a mount point, a restore no longer deletes the `.hull-pre-restore-*` folders an earlier restore left there. Delete them by hand once you do not need them.
@@ -34,22 +34,21 @@ All notable changes to StackHull are documented here. The format follows
 - The restore preview says which folder is replaced and what is lost with it, and names a backup as the way to keep it.
 - A backup that is asked for while a different one runs is refused with 409 instead of ending as if it were done. The nightly backup tries again every five minutes.
 - An IPv6 address for the shared WireGuard tunnel is refused on a host with IPv6 switched off, with the reason. Before, the tunnel was saved and did not come up. `hull doctor` warns about a saved one.
-- Pack hooks read only regular files below a size limit and follow no links, so an app cannot make StackHull read a file outside its own folders.
-- Portainer is stopped for the moment its snapshot is taken, because its database cannot be copied safely while it runs.
-- App packs: BetterDesk trusts the client address only from the proxy's own networks, and SFTPGo can be adopted when its data folder is a link to the same folder.
+- Pack hooks read at most 16 MiB per file (`max_bytes=` raises it) and 4 GiB per database file, and list at most 100,000 names in a folder.
+- Portainer is stopped briefly for every backup and before an update, because its database cannot be copied safely while it runs.
+- App packs: the sign-in limits of BetterDesk count the real client instead of the proxy, and SFTPGo can be adopted when its data folder is a link to the same folder.
 
 ### Fixed
 
 - Backups: what an app writes while it closes is now in the set. A file that was replaced during the online copy is stored in its new form, a file or database that is gone is named in `index.json` under `vanished`, and a file that is missing although the app was stopped makes the set `partial` instead of complete. A download breaks off when a file ends early.
 - `--json` output and the parameters stored with a job are always valid JSON. Hiding a secret could leave a bare `****` where a value belonged, so other tools could not read the output. A job whose stored parameters were masked is not retried with the mask as a value.
 - An unhealthy app counts as reported only once a channel has delivered the message, with at most three messages per failure. The first message dropped by the rate limit leaves a `notify.failed` row in the activity log.
-- After a rollback, reinstalling the app no longer picks the version the rollback left. Rollbacks done before this release keep their old records.
 - The log line of a refused Observe push names the sender instead of the proxy in front of it.
 - At shutdown the database is not closed while a refused connection is still being recorded.
-- The backup metrics of a Proxmox node leave templates out.
+- The backup metrics of a Proxmox node leave templates out. Copy the new script to the node; StackHull does not install it.
 - Updates: when Docker stops answering for a moment while an update waits for the new version, the wait goes on, and an update that fails this way after the new containers were started is rolled back like any other failed update. Before, it was left half done.
-- A second click or a second request for a rollback never rolls back one more version.
-- A backup or a restore no longer starts an app that is held because it ran outside its VPN.
+- A second click, or a second request while a rollback is queued or running, does not roll back one more version.
+- The stored report of a v1 dry run shows the result of the check of Vaultwarden's admin token, which was masked. Its name in the JSON is now `vaultwarden_admin_check`.
 - A log-out that fails keeps you signed in and says so. Before, the sign-in page appeared while the session could still be good. A lost or outdated CSRF cookie is renewed for a valid session, so the log-out works again.
 - The update page can be used again after its job failed, was cancelled or was interrupted.
 - Edits in Settings, Observe that belong to another role are kept while you look at the roles.
