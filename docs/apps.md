@@ -413,10 +413,11 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
   app and a widget for each linked provider that has a stored key (Plex, Jellyfin, the Arrs, Prowlarr, SABnzbd,
   qBittorrent, Prometheus). The widget keys (including the qBittorrent WebUI login) live in `services.yaml`, mode
   0640 `root:<media.pgid>`; they never reach the browser, but they are readable inside the Homepage container (see
-  [security](security.md) §8). Its Docker status and stats come through a read-only Docker API proxy:
-  the container list plus one container's stats, no inspect, no logs, no write (read-only Docker access). Any
-  container on the StackHull network can ask Homepage for those read-only widget reads; narrowing who can reach its port is
-  a known follow-up (see [security](security.md) §8).
+  [security](security.md#documented-exceptions)). Its Docker status and stats come through a read-only Docker API proxy:
+  the container list plus one container's stats, no inspect, no logs, no write (read-only Docker access). A
+  container on one of Homepage's networks (Manage, Observe, and the stack network of each linked app) can ask it for those
+  read-only widget numbers without a login, but never for a key
+  (see [security](security.md#documented-exceptions)).
 - **Plex and Jellyfin can run together.** Plex stays the first media server; Jellyfin provides the same `media-server`
   capability. When both are installed, the consumers that take only one media server (Tautulli, Maintainerr, Seerr,
   Wizarr) **prefer Plex** (`prefer: [plex]`), so their link keeps pointing at Plex. With Jellyfin alone those hooks

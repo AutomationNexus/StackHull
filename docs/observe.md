@@ -54,7 +54,6 @@ provisioning directory). The rules are read-only in Grafana and evaluated every 
 |---|---|---|---|
 | Observe agent silent | an expected agent has not pushed for `observe.agent_silent_s` (180 s), or never pushed | 1m | critical |
 | Scrape target down | an agent cannot scrape a target (`up` is 0) | 5m at least | critical |
-| Observe targets not scraped | fewer targets are scraped than configured, or none (a dead-man check) | as above | critical |
 | Probe failed | a blackbox probe fails | 3m | critical |
 | Proxmox node down | a Proxmox node is not online in its cluster | 3m | critical |
 | ZFS pool degraded | a ZFS pool is not online | 5m | critical |
@@ -72,8 +71,11 @@ provisioning directory). The rules are read-only in Grafana and evaluated every 
 
 A target with `alerts` turned off still gets scraped and shown on the dashboards; its series carry
 `hull_alert="off"`, which every rule skips. When Grafana cannot evaluate a rule (Prometheus is restarting or
-unreachable), every rule but the dead-man check keeps its last state, so a restart neither fires nor resolves
+unreachable), every rule keeps its last state, so a restart neither fires nor resolves
 them. When the last agent is removed, the file is replaced by one that deletes the rules by uid.
+
+"Observe agent silent" is the only rule that notices missing data. Nothing here watches the hub itself: when the hub,
+its Prometheus or its Grafana is down, no alert is sent. Check the hub from another machine if you need to know.
 
 ### Where alerts go
 

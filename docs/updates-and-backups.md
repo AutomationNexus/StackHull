@@ -423,7 +423,7 @@ a plain set is never re-encrypted.
 
 ### Restore an app
 
-From app detail, Backups, or:
+From Settings, Backups, or:
 
 ```
 hull backup restore <set> --app <app> --dry-run
