@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from stackhull.core import jobs
+from stackhull.core import bridge_refusals, jobs
 from stackhull.core.db import Database
 from stackhull.core.jobs import JobRunner
 
@@ -145,6 +145,7 @@ def cli(state_dir, tmp_path, monkeypatch):
 
     box.build, box.run, box.client, box.api = build, run, client, None
     yield box
+    bridge_refusals.join()  # its own thread writes to the database: closing it under that write can crash Python
     if box.api is not None:
         box.rt.runner.stop(timeout=5)
     if box.rt is not None:
