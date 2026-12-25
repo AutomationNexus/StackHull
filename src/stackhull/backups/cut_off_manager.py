@@ -68,7 +68,7 @@ class ManagerRecord:
 
     def mark(self, phase: str) -> None:
         """Write the record with ``phase``; the parts and the moves before it are made durable first."""
-        sync_all(self.state, self.stage_path, self.old_path)
+        sync_all(self.state, self.stage_path, self.old_path, strict=phase != "back")  # going back is always tried
         self.phase = phase
         doc = {"schema": SCHEMA, "set": self.set_id, "stage": self.stage, "old": self.old, "parts": self.parts,
                "had": self.had, "new": self.new, "phase": phase}  # fmt: skip

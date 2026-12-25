@@ -490,7 +490,11 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             carried = carried_paths(live, entry.get("excludes") or []) if live.is_dir() else []
             carry_over(live, stage, carried, lchown)
             ctx.log(f"carried over {len(carried)} excluded path(s) from the live dir")
-            cut_off.sync_all()  # the most of it while the app still runs; the record's own syncs are short then
+            try:  # the most of it while the app still runs; the record's own syncs are short then
+                cut_off.sync_all(stage)
+            except cut_off.DiskWriteError as exc:
+                raise LifecycleError(f"the disk could not keep the restored files of {app_id} ({exc.strerror}); "
+                                     "nothing was changed") from exc  # fmt: skip
             running = installed and run._running(rt, app_id)  # any container: the live dir is in use
             if running:  # its start would be a join: nothing is stopped or swapped
                 refuse_pending_join(rt, app_id, "a restore")
@@ -532,7 +536,7 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             if swapped:
                 if note:
                     with contextlib.suppress(OSError):  # without it a cut from here on is only reported
-                        note.mark("back")
+                        note.mark("back", strict=False)
                 _swap_back(live, stage, pre, mount)
             elif pre.exists():  # the swap failed half way and could not undo itself: nothing is started
                 ctx.log(f"the previous config could not be put back; it is kept in {pre.name}")
@@ -552,13 +556,22 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             elif held:
                 vpn_hold.start_rest(rt, app_id, rest, nc.log)
             raise LifecycleError(f"restore of {app_id} failed; the previous config was put back") from exc
-        if note:
-            with contextlib.suppress(OSError):
+        bad = None
+        try:
+            if note:
                 note.mark("done")
-        shutil.rmtree(pre, ignore_errors=True)
-        if note and not pre.exists():
-            note.drop()
-        nc.log("removed the pre-restore copy")
+        except cut_off.DiskWriteError as exc:  # the record stays as it is, so Needs attention names the folder
+            bad = exc
+        except OSError:
+            pass
+        if bad is None:
+            shutil.rmtree(pre, ignore_errors=True)
+            if note and not pre.exists():
+                note.drop()
+            nc.log("removed the pre-restore copy")
+        else:
+            nc.log(f"the disk reports a write error ({bad.strerror}), so the restored files may not be whole; the "
+                   f"config from before the restore is kept in {pre}: check the disk and the app, then delete it")
         restarted: list[str] = []
         for dep in deps:
             if vpn_hold.is_held(rt, dep):
@@ -852,7 +865,8 @@ def _put_manager_back(rec: cut_off_manager.ManagerRecord) -> tuple[bool, str]:
         return False, (f"could not put back {', '.join(stuck)}; the previous copies are in {rec.old_path}. The service "
                        "stays stopped. Remove the cause, then run "
                        f"`{naming.cmd('backup', cut_off_manager.FINISH, '--go-back')}`")  # fmt: skip
-    rec.drop()
+    with contextlib.suppress(OSError):  # every part is back, so a record that stays holds nothing up
+        rec.drop()
     with contextlib.suppress(OSError):
         rec.old_path.rmdir()
     return True, "the previous manager state was put back"
@@ -904,7 +918,8 @@ def finish_manager(*, go_on: bool, host: ManagerHost, out: Callable[[str], None]
         if rec is None:
             raise RestoreError(f"no cut-off restore of StackHull is recorded in {host.state}; nothing was changed")
         if not rec.is_cut():
-            rec.drop()
+            with contextlib.suppress(OSError):
+                rec.drop()
             out("the restore was cut off before it moved anything; start the service with `systemctl start stackhull`")
             return 0
         if go_on and (why := rec.fault()):

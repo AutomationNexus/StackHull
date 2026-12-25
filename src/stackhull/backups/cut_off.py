@@ -5,7 +5,8 @@ gone or back in place. A record that is still there at the start belongs to a re
 
 * ``swap`` or ``back``: the moves had not ended. The old folder goes back, unless something wrote to the app's
   folder since then (or may have); that is never replaced, only reported.
-* ``swapped``: the restored data is in place and was not checked yet. Both folders stay, the old one is reported.
+* ``swapped``: the restored data is in place and was not checked yet, or the disk reported a write error. Both
+  folders stay, the old one is reported.
 * ``done``: the restored app was healthy, only the old copy was still being deleted. The deletion is finished.
 
 The data is forced to disk before each of these phases is written, so a record never claims more than a power cut
@@ -17,6 +18,8 @@ beside it is not started on an empty one.
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import errno
 import json
 import logging
 import os
@@ -63,16 +66,52 @@ def sync_dir(path: Path) -> None:
             os.close(fd)
 
 
-def sync_all(*folders: Path) -> None:
-    """Force all written data to disk, and the renames in ``folders`` that exist.
+class DiskWriteError(OSError):
+    """The disk could not keep what was written: a folder it was copied from must stay."""
 
-    A record only orders the steps after a power cut when the files it speaks of are on the disk before it.
+
+def _syncfs(folder: Path) -> int | None:
+    """Flush the file system ``folder`` is on; return 0 or the error number, or ``None`` without such a call."""
+    if os.name != "posix":
+        return None
+    try:
+        call = ctypes.CDLL(None, use_errno=True).syncfs  # the standard library has none
+    except (OSError, AttributeError):
+        return None
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        err = 0 if call(fd) == 0 else ctypes.get_errno()
+    finally:
+        os.close(fd)
+    return None if err == errno.ENOSYS else err
+
+
+def sync_all(*folders: Path, strict: bool = True) -> None:
+    """Force the written data of the file systems ``folders`` are on to disk, and the renames in those that exist.
+
+    A record only orders the steps after a power cut when the files it speaks of are on the disk before it. Other
+    file systems are left out: a network disk that went away would hold the restore up for good. A write error is
+    told only once, so it raises ``DiskWriteError``; without ``strict`` it is only logged.
     """
-    if (sync := getattr(os, "sync", None)) is not None:  # not on Windows
-        sync()
-    for f in folders:
-        if f.is_dir():
-            sync_dir(f)
+    here = [f for f in folders if f.is_dir()]
+    failed: DiskWriteError | None = None
+    for f in {f.stat().st_dev: f for f in reversed(here)}.values():
+        try:
+            err = _syncfs(f)
+        except OSError as exc:
+            err = exc.errno or errno.EIO
+        if err is None:
+            if (sync := getattr(os, "sync", None)) is not None:  # not on Windows
+                sync()
+            break
+        if err:
+            failed = DiskWriteError(err, os.strerror(err), str(f))
+    for f in here:
+        sync_dir(f)
+    if failed is not None:
+        if strict:
+            raise failed
+        log.warning("the disk reports a write error: %s", failed)
 
 
 def free_name(path: Path) -> Path:
@@ -161,9 +200,9 @@ class AppRecord:
         """Return the folder with the data from before the restore."""
         return self.where / self.old
 
-    def mark(self, phase: str) -> None:
-        """Write the record with ``phase``; the data and the moves before it are made durable first."""
-        sync_all(self.where, self.live, self.stage_path, self.old_path)
+    def mark(self, phase: str, *, strict: bool = True) -> None:
+        """Write the record with ``phase``; the data and the moves before it are made durable first (``sync_all``)."""
+        sync_all(self.where, self.live, self.stage_path, self.old_path, strict=strict)
         self.phase, self.at = phase, time.time()
         doc = {"schema": SCHEMA, "app": self.app, "job": self.job, "live": str(self.live), "stage": self.stage,
                "old": self.old, "mount": self.mount, "had": self.had, "new": self.new, "phase": phase,
@@ -225,7 +264,7 @@ def begin(root: Path, app_id: str, job: int | None, live: Path, stage: Path, pre
     """
     for earlier in app_records(root, app_id):
         if earlier.phase in MOVING:
-            earlier.mark("swapped")
+            earlier.mark("swapped", strict=False)
     folder = Path(root) / DIR
     if not folder.is_dir():
         folder.mkdir(mode=0o700)
@@ -323,11 +362,17 @@ def _settle(rt: Any, rec: AppRecord) -> None:
             _tidy(rec, [])
         return
     if rec.phase == "done" and holds_files(rec.live):
-        sync_all(rec.where, rec.live)
+        try:
+            sync_all(rec.where, rec.live)
+        except DiskWriteError as exc:
+            log.warning("the restored data of %s may not be whole (%s); the data from before the restore stays in %s",
+                        rec.app, exc, rec.old_path)  # fmt: skip
+            rec.mark("swapped", strict=False)
+            return
         _tidy(rec, [rec.old_path])
     elif rec.phase in MOVING:
         if _back(rec):
-            sync_all(rec.where, rec.live)
+            sync_all(rec.where, rec.live, strict=False)  # only copies from the set are deleted
             log.warning("a restore of %s was cut off; its previous config folder is back in %s", rec.app, rec.live)
             activity.record(rt.db, actor="system", action="backup.restore_undone", target=rec.app,
                             detail={"job": rec.job, "folder": str(rec.live)})  # fmt: skip
@@ -335,7 +380,7 @@ def _settle(rt: Any, rec: AppRecord) -> None:
         else:
             log.warning("a restore of %s was cut off and %s was written to since; the data from before the restore "
                         "stays in %s", rec.app, rec.live, rec.old_path)  # fmt: skip
-            rec.mark("swapped")
+            rec.mark("swapped", strict=False)
 
 
 def recover(rt: Any) -> None:

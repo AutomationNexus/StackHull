@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import json
 import os
 import shutil
 import sqlite3
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -24,6 +27,7 @@ OLD = ".hull-pre-restore-Alpha-20260101T000000Z"
 STAGE = ".hull-restore-Alpha-set"
 
 
+SYNCFS = cut_off._syncfs
 HELD: dict[str, int] = {}  # the job locks this process took, by file name
 
 
@@ -39,7 +43,7 @@ def _a_process_that_can_die(monkeypatch):
 
     HELD.clear()
     monkeypatch.setattr(jobs, "_take_file_lock", take)
-    monkeypatch.setattr(os, "sync", lambda: None, raising=False)
+    monkeypatch.setattr(cut_off, "_syncfs", lambda folder: 0)
 
 
 class Killed(BaseException):
@@ -296,7 +300,8 @@ def test_the_data_is_on_the_disk_before_the_record_says_so_and_before_the_old_co
             seen.append("delete")
         return rmtree(path, *a, **k)
 
-    monkeypatch.setattr(os, "sync", lambda: seen.append("sync"), raising=False)
+    monkeypatch.setattr(cut_off, "_syncfs", lambda folder: seen.append("sync") or 0)
+    monkeypatch.setattr(os, "sync", lambda: seen.append("every file system"), raising=False)
     monkeypatch.setattr(cut_off, "atomic_write", noted)
     monkeypatch.setattr(shutil, "rmtree", deleted)
     assert restore_job(world, d.name).status == "succeeded"
@@ -309,10 +314,71 @@ def test_the_start_flushes_too_before_it_finishes_the_deletion(world, monkeypatc
     write(world.cfg / OLD, {"config.txt": "old\n"})
     record(world, phase="done")
     seen, delete = [], cut_off._delete
-    monkeypatch.setattr(os, "sync", lambda: seen.append("sync"), raising=False)
+    monkeypatch.setattr(cut_off, "_syncfs", lambda folder: seen.append("sync") or 0)
+    monkeypatch.setattr(os, "sync", lambda: seen.append("every file system"), raising=False)
     monkeypatch.setattr(cut_off, "_delete", lambda *a: (seen.append("delete"), delete(*a)))
     start(world)
     assert seen[:2] == ["sync", "delete"] and hidden(world) == [] and tree(live(world)) == BEFORE
+
+
+@pytest.mark.parametrize("at", [1, 2, 3, 4], ids=["extracted", "before-the-swap", "swapped", "healthy"])
+def test_a_write_error_of_the_disk_never_costs_the_old_data(world, calls, monkeypatch, at):  # noqa: F811
+    """The disk tells a write error once: at that call the restore has to act on it."""
+    d = make_set(world)
+    restored = tree(live(world))
+    reset(world)
+    synced = []
+    monkeypatch.setattr(cut_off, "_syncfs", lambda f: synced.append(f) or (errno.EIO if len(synced) == at else 0))
+    job = restore_job(world, d.name)
+    if at < 4:  # the restored files cannot be trusted: the app keeps, or gets back, what it had
+        assert job.status == "failed" and tree(live(world)) == BEFORE
+        assert hidden(world) == [] and records(world) == [] and items(world) == []
+        assert at > 1 or (calls == [] and "nothing was changed" in job.error)
+        return
+    assert job.status == "succeeded" and tree(live(world)) == restored
+    for _ in range(2):  # and after the next start
+        (old,) = hidden(world)
+        assert tree(world.cfg / old) == BEFORE
+        (item,) = items(world)
+        assert str(world.cfg / old) in item.detail and "does not delete it" in item.detail
+        start(world)
+
+
+def test_a_write_error_at_the_start_keeps_and_names_the_old_folder(world, monkeypatch):  # noqa: F811
+    reset(world)
+    write(world.cfg / OLD, {"config.txt": "old\n"})
+    record(world, phase="done")
+    monkeypatch.setattr(cut_off, "_syncfs", lambda f: errno.ENOSPC)
+    start(world)
+    monkeypatch.setattr(cut_off, "_syncfs", lambda f: 0)  # told once only
+    start(world)
+    assert tree(world.cfg / OLD) == {"config.txt": "old\n"} and tree(live(world)) == BEFORE
+    (item,) = items(world)
+    assert str(world.cfg / OLD) in item.detail
+
+
+def test_without_syncfs_everything_is_flushed(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(cut_off, "_syncfs", SYNCFS)
+    monkeypatch.setattr(ctypes, "CDLL", lambda *a, **k: SimpleNamespace())
+    monkeypatch.setattr(os, "sync", lambda: seen.append("sync"), raising=False)
+    cut_off.sync_all(tmp_path, tmp_path / "missing")
+    assert seen == ["sync"]
+
+
+def test_syncfs_is_asked_for_the_folder_and_its_error_is_told(tmp_path, monkeypatch):
+    """Windows has no such call; everywhere else the answer is that of the C library."""
+    posix = os.name == "posix"
+    if sys.platform in ("linux", "win32"):
+        assert SYNCFS(tmp_path) == (0 if posix else None)
+
+    def failing(fd):
+        assert os.path.samestat(os.fstat(fd), os.stat(tmp_path))
+        ctypes.set_errno(errno.EDQUOT)
+        return -1
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda *a, **k: SimpleNamespace(syncfs=failing))
+    assert SYNCFS(tmp_path) == (errno.EDQUOT if posix else None)
 
 
 def test_what_only_the_restored_app_made_does_not_stay_beside_the_old_data(world, monkeypatch):  # noqa: F811

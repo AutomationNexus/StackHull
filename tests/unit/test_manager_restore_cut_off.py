@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import shutil
 import sqlite3
 from types import SimpleNamespace
@@ -13,7 +15,7 @@ from test_backups_manager_restore import Host, h  # noqa: F401
 from test_restore_cut_off import Cut, Killed
 
 from stackhull import cli
-from stackhull.backups import cut_off_manager, keys, restore
+from stackhull.backups import cut_off, cut_off_manager, keys, restore
 from stackhull.core import naming
 from stackhull.core.runtime import BootstrapConfig, BootstrapError, open_runtime
 
@@ -87,7 +89,7 @@ class Runs:
 
 @pytest.fixture
 def runs(h, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(restore.os, "sync", lambda: None, raising=False)  # do not flush the whole test host
+    monkeypatch.setattr(cut_off, "_syncfs", lambda folder: 0)  # do not flush the test host's disk
     return Runs(h, tmp_path)
 
 
@@ -283,9 +285,25 @@ def test_the_parts_are_on_the_disk_before_the_record_and_the_record_goes_for_goo
     seen = []
     write_record, sync_dir = cut_off_manager.atomic_write, cut_off_manager.sync_dir
     record = runs.state / cut_off_manager.RECORD
-    monkeypatch.setattr(cut_off_manager.os, "sync", lambda: seen.append("sync"), raising=False)
+    monkeypatch.setattr(cut_off, "_syncfs", lambda folder: seen.append("sync") or 0)
+    monkeypatch.setattr(os, "sync", lambda: seen.append("every file system"), raising=False)
     monkeypatch.setattr(cut_off_manager, "atomic_write", lambda *a, **k: (seen.append("record"), write_record(*a, **k)))
     monkeypatch.setattr(cut_off_manager, "sync_dir",
                         lambda p: (seen.append(("folder", record.exists())), sync_dir(p)))  # fmt: skip
     assert runs.restore() == 0
     assert seen == ["sync", "record", "sync", ("folder", False)]
+
+
+@pytest.mark.parametrize("at", [1, 2], ids=["before-the-moves", "after-them"])
+@pytest.mark.parametrize("again", [False, True], ids=["once", "every-time"])
+def test_a_write_error_of_the_disk_puts_the_previous_state_back(runs, monkeypatch, at, again):
+    runs.fresh()
+    synced = []
+
+    def flush(folder):
+        synced.append(folder)
+        return errno.EIO if len(synced) == at or (again and len(synced) > at) else 0
+
+    monkeypatch.setattr(cut_off, "_syncfs", flush)
+    assert runs.restore() == 1 and "the previous manager state was put back" in " ".join(runs.out)
+    assert runs.is_old() and runs.calls == ["stop", "start"] and cut_off_manager.refusal(runs.state) is None
