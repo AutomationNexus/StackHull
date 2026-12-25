@@ -17,6 +17,14 @@ export function ApplySelect({ label, value, options, disabled, busy = false, onA
 }) {
   const list = useRef<HTMLSelectElement>(null)
   const [picked, setPicked] = useState<string | null>(null)
+  // A choice was made against what was in effect and on offer then. When either changes it is dropped: it must not come
+  // back later, nor be sent while the list, without that option, shows something else.
+  const offer = JSON.stringify([value, ...options.map((o) => o.value)])
+  const [seen, setSeen] = useState(offer)
+  if (seen !== offer) {
+    setSeen(offer)
+    setPicked(null)
+  }
   const choice = picked ?? value
   const apply = () => {
     list.current?.focus() // the button is about to go away
