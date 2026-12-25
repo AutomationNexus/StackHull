@@ -19,7 +19,7 @@ env:
 jobs:
   lint:
     name: lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -31,7 +31,7 @@ jobs:
 
   bandit:
     name: bandit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -42,7 +42,7 @@ jobs:
 
   secrets:
     name: secret scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +57,7 @@ jobs:
 
   test:
     name: test (py${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -78,7 +78,7 @@ jobs:
     # Docker-network coverage the fake-runtime unit tests cannot exercise. Tests
     # marked docker_heavy (root, iptables, long image pulls) skip unless
     # CS_TEST_DOCKER_HEAVY=1, which this job deliberately does not set.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
       CS_TEST_DOCKER: "1"
@@ -97,7 +97,7 @@ jobs:
     # resolution the test job uses. The lock goes into an empty venv with
     # --no-deps, as on a host, so a dependency the lock is missing fails
     # pip check or the import instead of being supplied by the dev install.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -119,7 +119,7 @@ jobs:
 
   frontend:
     name: frontend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     defaults:
       run:
         working-directory: frontend
@@ -138,8 +138,8 @@ jobs:
 
   e2e:
     name: e2e
-    # ubuntu-latest resolves to 26.04; the Playwright 1.65 chromium install has
-    # not been validated there yet, so e2e stays on 24.04 until it is.
+    # The other jobs run on 26.04; the Playwright 1.65 chromium install has not
+    # been validated there yet, so e2e stays on 24.04 until it is.
     runs-on: ubuntu-24.04
     needs: frontend
     defaults:
@@ -169,7 +169,7 @@ jobs:
 
   package:
     name: package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [lint, test]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

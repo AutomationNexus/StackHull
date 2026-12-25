@@ -35,7 +35,7 @@ concurrency:
 jobs:
   qualify:
     name: Qualify the pull request
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     if: github.event.workflow_run.event == 'pull_request'
     permissions:
@@ -160,7 +160,7 @@ jobs:
       pull-requests: write
     uses: AutomationNexus/.github/.github/workflows/auto-merge.yml@v1
     with:
-      runner-labels: '["ubuntu-latest"]'
+      runner-labels: '["ubuntu-26.04"]'
       # explicit PR and SHA: the shared workflow never has to look a PR up by commit
       pr-number: ${{ needs.qualify.outputs.pr }}
       head-sha: ${{ needs.qualify.outputs.sha }}
