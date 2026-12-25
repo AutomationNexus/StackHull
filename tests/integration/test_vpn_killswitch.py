@@ -38,6 +38,9 @@ _SERVER = (
     'echo "$sk" | wg pubkey && echo "$ck"'
 )
 
+# Egress is proven over TCP: a hosted CI runner drops pings to the internet, so there a failed ping alone proves nothing.
+_EGRESS = "nc -z -w 3 1.1.1.1 443"
+
 
 def _key() -> str:
     return base64.b64encode(os.urandom(32)).decode()
@@ -133,7 +136,9 @@ def _wait_healthy(container, seconds=90):
 
 
 def test_gluetun_leaves_a_namespace_sharer_no_way_out_and_keeps_the_bridge(lab):
-    peer_ip = lab.ip(lab.peer())
+    peer = lab.peer()
+    peer_ip = lab.ip(peer)
+    assert _sh(peer, _EGRESS)[0] == 0, "the test bridge itself has no way out"  # control for the refusals below
     gluetun = lab.gluetun(_custom("192.0.2.1", _key()), _key())
     time.sleep(8)  # let gluetun install its firewall; the tunnel itself can never come up
     probe = lab.probe(gluetun)
@@ -141,6 +146,7 @@ def test_gluetun_leaves_a_namespace_sharer_no_way_out_and_keeps_the_bridge(lab):
     # the bridge stays reachable through gluetun's firewall exception
     assert _sh(probe, f"ping -c 1 -W 3 {peer_ip}")[0] == 0
     # nothing else does: no v4 egress, no v6 egress
+    assert _sh(probe, _EGRESS)[0] != 0
     assert _sh(probe, "ping -c 1 -W 3 1.1.1.1")[0] != 0
     assert _sh(probe, "ping -6 -c 1 -W 3 2606:4700:4700::1111")[0] != 0
     # and no DNS query leaves, neither to a named server nor through the namespace's own resolver
@@ -152,6 +158,7 @@ def test_gluetun_leaves_a_namespace_sharer_no_way_out_and_keeps_the_bridge(lab):
     gluetun.stop(timeout=5)
     code, out = _sh(probe, "ip -o addr show | grep -v ' lo ' | grep -c inet")
     assert out.strip() in ("0", "") or code != 0
+    assert _sh(probe, _EGRESS)[0] != 0
     assert _sh(probe, "ping -c 1 -W 3 1.1.1.1")[0] != 0
 
 
@@ -170,12 +177,13 @@ def test_with_the_tunnel_up_names_resolve_and_a_dropped_tunnel_leaks_no_dns(lab)
     # tunnel up: the bridge alias and an external name both resolve, and egress goes through the tunnel
     assert _sh(probe, f"nslookup {peer.name}")[0] == 0
     assert _sh(probe, "nslookup example.com")[0] == 0
-    assert _sh(probe, "ping -c 1 -W 3 1.1.1.1")[0] == 0
+    assert _sh(probe, _EGRESS)[0] == 0
 
     # tunnel down at the server: external names fail, the alias stays. The name is one neither this test
     # nor gluetun asked before (its health check resolves github.com), so no cached answer hides a leak.
     assert _sh(server, "ip link set wg0 down")[0] == 0
     time.sleep(3)
     assert _sh(probe, "nslookup example.net")[0] != 0
+    assert _sh(probe, _EGRESS)[0] != 0
     assert _sh(probe, "ping -c 1 -W 3 1.1.1.1")[0] != 0
     assert _sh(probe, f"nslookup {peer.name}")[0] == 0
