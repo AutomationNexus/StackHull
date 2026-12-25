@@ -37,6 +37,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install -e ".[dev]"
+      # The self-update tests need uv, in the version the installer uses.
+      - run: python -m pip install "uv==$(sed -n 's/^UV_VERSION="\(.*\)"$/\1/p' install.sh)"
       # Fails when no daemon answers; without this the tests would all skip and look green.
       - name: versions
         run: |
@@ -44,7 +46,17 @@ jobs:
           docker version
           docker compose version
           sudo iptables --version
-      - run: sudo -E env "PATH=$PATH" python -m pytest tests/integration -q -rs --no-cov -p no:randomly
+      - name: tests
+        shell: bash
+        run: |
+          # The sudo of this image ignores -E, so each switch is passed by name.
+          sudo env "PATH=$PATH" "CS_TEST_DOCKER=$CS_TEST_DOCKER" "CS_TEST_DOCKER_HEAVY=$CS_TEST_DOCKER_HEAVY" \
+            python -m pytest tests/integration -q -rs --no-cov -p no:randomly | tee result.txt
+          # Only the tests that order a real certificate may skip: they need a domain and a token.
+          if grep '^SKIPPED' result.txt | grep -v 'test_lego_staging'; then
+            echo "::error::tests were skipped that this job is there to run"
+            exit 1
+          fi
 
   realdocker:
     name: network isolation tests
@@ -67,4 +79,13 @@ jobs:
           docker version
           docker compose version
           docker context show
-      - run: sudo -E env "PATH=$PATH" python -m pytest tests/realdocker -q -rs --no-cov -p no:randomly
+      - name: tests
+        shell: bash
+        run: |
+          # The sudo of this image ignores -E, so the switch is passed by name.
+          sudo env "PATH=$PATH" "DOCKER_REAL=$DOCKER_REAL" \
+            python -m pytest tests/realdocker -q -rs --no-cov -p no:randomly | tee result.txt
+          if grep '^SKIPPED' result.txt; then
+            echo "::error::tests were skipped that this job is there to run"
+            exit 1
+          fi
