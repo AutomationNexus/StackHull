@@ -5,7 +5,8 @@ differs is reset (PATCH), one live but not in the backup is deleted, unless an a
 either (a DKIM record, a TLSA pin the apply path keeps: skipped, with a reason). A foreign record is never touched; a foreign
 record now sitting where a backup record was makes that record skipped, with a reason. A fresh ``pre-restore``
 backup is taken before the first write. More writes than ``dns.write_cap`` is refused unless ``force`` (the API
-offers it only after a recent re-auth). Same lock as the reconcile; logs carry counts and masked labels only.
+offers it only after a recent re-auth). While the zone is on hold (``dns/machine.py``) nothing is restored.
+Same lock as the reconcile; logs carry counts and masked labels only.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from stackhull.dns import extras as X
+from stackhull.dns import machine
 from stackhull.dns import reconcile as R
 from stackhull.dns import store
 from stackhull.dns.cloudflare import CloudflareClient, LiveRecord
@@ -127,6 +129,8 @@ def _locked(rt: Any, backup_id: int, client: Any, force: bool, actor: str,
         zone, client = R._open(rt, client)
     except R._Skip as skip:
         return R.RunResult("skipped", skip.reason)
+    if why := machine.held(rt):
+        return R.RunResult("skipped", f"on hold: {why}. {machine.WAY_OUT}")
     got = store.get_backup(rt.db, backup_id)  # read before the pre-restore backup can prune it
     if got is None:
         return R.RunResult("failed", "no such backup")

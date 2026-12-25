@@ -796,7 +796,7 @@ def test_no_token_address_or_zone_in_any_result(tlsa_rt, monkeypatch):
                         reason=f"delete A at {Z}")  # fmt: skip
     results = [r for r in run_checks(ctx(rt), phase="doctor") if r.id.startswith("dns.")]
     assert {r.id for r in results} == {doctor.MODE, doctor.TOKEN, doctor.DRIFT, doctor.PENDING, doctor.V4, doctor.PTR,
-                                       doctor.DNSSEC, doctor.TLSA, doctor.LAN, doctor.MAIL}  # fmt: skip
+                                       doctor.DNSSEC, doctor.TLSA, doctor.LAN, doctor.MAIL, doctor.MACHINE}  # fmt: skip
     text = json.dumps([[r.summary, r.hint, r.data] for r in results])
     for bad in (TOKEN, V4, A6, Z, "2001:db8"):
         assert bad not in text

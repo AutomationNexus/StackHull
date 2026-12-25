@@ -4924,6 +4924,20 @@
         "title": "DnsRejected",
         "type": "object"
       },
+      "DnsReleased": {
+        "description": "Whether a hold was released (``False``: nothing was held).",
+        "properties": {
+          "released": {
+            "title": "Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "released"
+        ],
+        "title": "DnsReleased",
+        "type": "object"
+      },
       "DnsRestampOut": {
         "description": "A re-stamp approval: the counts plus each approved item's outcome.",
         "properties": {
@@ -5290,6 +5304,17 @@
           },
           "facts": {
             "$ref": "#/components/schemas/DnsFacts"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold"
           },
           "last_run": {
             "anyOf": [
@@ -21640,6 +21665,26 @@
           }
         },
         "summary": "Dns Plan"
+      }
+    },
+    "/api/dns/release": {
+      "post": {
+        "description": "Let this machine manage the zone: end the hold in one step and queue a run; needs a recent re-auth.",
+        "operationId": "dns_release_api_dns_release_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsReleased"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dns Release",
+        "x-sensitive": true
       }
     },
     "/api/dns/run": {

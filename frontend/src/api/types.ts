@@ -1899,6 +1899,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dns/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dns Release
+         * @description Let this machine manage the zone: end the hold in one step and queue a run; needs a recent re-auth.
+         */
+        post: operations["dns_release_api_dns_release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dns/run": {
         parameters: {
             query?: never;
@@ -6675,6 +6695,14 @@ export interface components {
             rejected: number;
         };
         /**
+         * DnsReleased
+         * @description Whether a hold was released (``False``: nothing was held).
+         */
+        DnsReleased: {
+            /** Released */
+            released: boolean;
+        };
+        /**
          * DnsRestampOut
          * @description A re-stamp approval: the counts plus each approved item's outcome.
          */
@@ -6835,6 +6863,8 @@ export interface components {
             /** Domain Set */
             domain_set: boolean;
             facts: components["schemas"]["DnsFacts"];
+            /** Hold */
+            hold?: string | null;
             last_run: components["schemas"]["DnsLastRun"] | null;
             /** Mode */
             mode: string;
@@ -14741,6 +14771,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dns_release_api_dns_release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsReleased"];
                 };
             };
         };

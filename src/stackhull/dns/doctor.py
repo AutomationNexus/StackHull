@@ -23,10 +23,11 @@ from types import SimpleNamespace
 from typing import Any
 
 from stackhull.core.checks import CheckContext, CheckResult, register_check
-from stackhull.dns import extras, lan, live, mail, old_zone, reconcile, store
+from stackhull.dns import extras, lan, live, machine, mail, old_zone, reconcile, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError
 from stackhull.dns.model import fqdn
 
+MACHINE = "dns.machine"
 MODE, TOKEN, DRIFT, PENDING, V4 = "dns.mode", "dns.token_scope", "dns.drift", "dns.pending_review", "dns.v4_unproven"
 PTR, DNSSEC, TLSA, LAN, MAIL = "dns.ptr", "dns.dnssec", "dns.tlsa", "dns.lan_rewrites", "dns.mail"
 OLD_ZONE = "dns.old_zone"
@@ -200,6 +201,17 @@ def check_drift(ctx: CheckContext) -> CheckResult | None:
                            f"see the dns.reconcile job log; held items wait under pending review ({PENDING_FIX})",
                            data)  # fmt: skip
     return CheckResult(DRIFT, "ok", "the last DNS run applied every automatic change", data=data)
+
+
+def check_machine(ctx: CheckContext) -> CheckResult | None:
+    """``dns.machine``: whether this is the machine that manages the zone; warns while DNS is on hold."""
+    if not _on(ctx):
+        return None
+    if why := machine.held(ctx):
+        return CheckResult(MACHINE, "warn", f"DNS is on hold: {why}", machine.WAY_OUT + " Until then a name whose "
+                           "address changes, and an HTTP-checked certificate of a name that points to another machine, "
+                           "are not kept up to date from here.", {"held": True})  # fmt: skip
+    return CheckResult(MACHINE, "ok", "this machine manages the zone", data={"held": False})
 
 
 def check_pending(ctx: CheckContext) -> CheckResult | None:
@@ -506,3 +518,4 @@ register_check(TLSA, check_tlsa, order=80, phases=["doctor"])
 register_check(LAN, check_lan_rewrites, order=81, phases=["doctor"])
 register_check(MAIL, check_mail, order=82, phases=["doctor"])
 register_check(OLD_ZONE, check_old_zone, order=83, phases=["doctor"])
+register_check(MACHINE, check_machine, order=84, phases=["doctor"])

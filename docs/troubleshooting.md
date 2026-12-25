@@ -198,6 +198,7 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 | `dns.lan_rewrites` | With AdGuard: unscoped legacy StackHull rewrites, an unknown LAN subnet, conflicts with foreign rewrites at StackHull names, or failed writes (warn). The wildcard is never a LAN rewrite. | Remove the foreign rewrite in AdGuard. |
 | `dns.mail` | With Stalwart: the DKIM read failed, another MX sits at the apex, or Stalwart still serves the old MTA-STS mode (warn) | Check Stalwart's admin credentials, remove the stray MX by hand, or `hull redeploy stalwart`. |
 | `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn). | `hull dns old-zone` lists them; remove what you no longer want in Cloudflare, then `hull dns old-zone --forget`. |
+| `dns.machine` | DNS is on hold: this is not the machine that last managed the zone, or that cannot be told (warn) | Only if no other install manages the zone: `hull dns release`, or Settings, DNS. |
 
 ## Backups, auth and development
 

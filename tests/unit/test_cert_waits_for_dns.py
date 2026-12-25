@@ -21,7 +21,7 @@ from stackhull.certs.store import CertStore
 from stackhull.certs.verify import VerifyResult
 from stackhull.core import runtime_state
 from stackhull.core.jobs import JobRunner
-from stackhull.dns import desired, reconcile
+from stackhull.dns import desired, machine, reconcile
 from stackhull.dns import store as dns_store
 from stackhull.dns.cloudflare import TOKEN_SECRET
 from stackhull.docker.fake import FakeDocker
@@ -258,3 +258,11 @@ def test_the_stored_list_holds_no_name_and_belongs_to_one_zone(rt):
     raw = dns_store.get_state(rt.db, reconcile.ADDRESSED)
     assert raw and Z not in raw and "stackhull" not in raw
     assert reconcile._addressed(rt, "other.example") is None
+
+
+def test_during_a_machine_hold_no_certificate_waits_for_a_record_the_run_will_not_write(rt):
+    """Nothing is written then, so waiting would be silent and endless: the order is made and its failure is told."""
+    new_app(rt)
+    assert reconcile.awaits_record(rt, [APP])
+    dns_store.set_state(rt.db, machine.HOLD, "restored")
+    assert not reconcile.awaits_record(rt, [APP])

@@ -20,7 +20,7 @@ from stackhull.api.routers.apps import JobAccepted, accepted
 from stackhull.dns import desired as D
 from stackhull.dns import extras
 from stackhull.dns import facts as F
-from stackhull.dns import importer, live, reconcile, restore, store
+from stackhull.dns import importer, live, machine, reconcile, restore, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError
 from stackhull.dns.model import fqdn
 
@@ -69,6 +69,7 @@ class DnsStatus(BaseModel):
     """The DNS status page."""
 
     mode: str
+    hold: str | None = None  # why every change waits: the zone may belong to another machine (``POST /release``)
     domain_set: bool
     zone_known: bool
     cloudflare_configured: bool  # the token is stored; no "token" in the key: the CLI output redactor masks it
@@ -168,6 +169,12 @@ class DnsRunOut(BaseModel):
     failed: int
     skipped: int
     backup_id: int | None
+
+
+class DnsReleased(BaseModel):
+    """Whether a hold was released (``False``: nothing was held)."""
+
+    released: bool
 
 
 class DnsItemKeys(BaseModel):
@@ -352,7 +359,7 @@ def dns_status(rt: Runtime) -> dict[str, Any]:
     stale = store.get_state(rt.db, "public_v4_stale") == "1"
     v6 = F.host_v6(rt)
     return {
-        "mode": rt.settings.dns.mode, "domain_set": bool(fqdn(rt.settings.edge.domain or "")),
+        "mode": rt.settings.dns.mode, "hold": machine.held(rt), "domain_set": bool(fqdn(rt.settings.edge.domain or "")),
         "zone_known": reconcile.zone_known(rt), "cloudflare_configured": rt.secrets.exists(TOKEN_SECRET),
         "last_run": last,
         "facts": {"public_v4": {"value": value, "fresh": value is not None and not stale, "stale": stale,
@@ -547,6 +554,15 @@ def dns_restore(backup_id: int, rt: Runtime, body: DnsRestoreBody | None = None)
     if res.status in ("refused", "skipped"):
         raise ApiError(ErrorCode.CONFLICT, f"dns: {res.reason}", {"status": res.status})
     return _run_out(res)
+
+
+@router.post("/release", response_model=DnsReleased, **_SENSITIVE)
+def dns_release(rt: Runtime) -> dict[str, bool]:
+    """Let this machine manage the zone: end the hold in one step and queue a run; needs a recent re-auth."""
+    done = reconcile.release_hold(rt)
+    if done is None:
+        raise _unavailable("a DNS run is in progress, try again")
+    return {"released": done}
 
 
 @router.post("/run", response_model=JobAccepted, status_code=202)

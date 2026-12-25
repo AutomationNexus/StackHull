@@ -62,6 +62,43 @@ Storing a Cloudflare token does not change the mode. `off` is the default and ma
 even with the token and domain set; pick **Review** or **Auto** under Settings, DNS (or `hull dns status` to see
 the current mode) when you want StackHull to plan or write records.
 
+## One install per zone
+
+**Only one StackHull may manage a zone.** The owner comment does not name an install, so a second StackHull on the
+same zone (a restored one, a copied disk, a cloned VM) would take the records for its own. StackHull therefore
+remembers which machine manages the zone: a hash of the machine id and of its network cards' own addresses.
+
+When StackHull runs on a machine that does not match, DNS is **on hold**. In `auto` mode every change then waits in
+the review queue, whatever explains it, and no DNS backup can be restored. The apps go on running. Settings, DNS,
+`hull dns status` and doctor `dns.machine` say why.
+
+| What happened | Hold? |
+|---|---|
+| The public IPv4 or the IPv6 prefix changed | No. The records move by themselves, as before. |
+| A network card was added, renamed or put in a bond | No. |
+| The only network card, or the machine id, was replaced; the system was installed again | Yes, until you release it. |
+| StackHull was restored from a set of another machine, or its disk was copied | Yes, until you release it. |
+| StackHull was restored on the machine it runs on | No. |
+| The machine id or the cards cannot be read | Yes, for as long as that lasts. |
+| The first run after an update from a version that did not remember the machine | No. This machine is remembered. |
+
+**To release it**, first make sure that the other install no longer manages the zone: stop it, or set its DNS mode to
+`off`. Then run `hull dns release` (it asks; `--yes` skips that and is needed without a terminal), or choose
+**Release the hold** under Settings, DNS (asks for your password). From then on this machine manages the zone, and
+in `auto` mode a run starts at once.
+
+While the hold lasts:
+
+- You can still approve single changes with `hull dns apply <id>`. Each one writes the live zone.
+- Certificates that use the DNS challenge go on renewing: the challenge record is written by the certificate order
+  itself, not by a DNS run. A new name gets no record, so its certificate order fails and says so.
+- Certificates that use the HTTP challenge renew only while their names point to this machine.
+- A mail key change waits for its TLSA pin, and the renewal goes on with the present key.
+
+**What StackHull cannot see:** a copy that keeps both the machine id and the card address of the original looks like
+the same machine. Give a cloned VM a new card address and a new machine id, or set the DNS mode to `off` in it
+before it reaches the network. The same goes for copies made before StackHull remembered its machine.
+
 ## Changing the domain
 
 The zone id is cached for the current `edge.domain`, so a new domain is looked up and managed in its own zone.
@@ -251,5 +288,6 @@ Cloudflare call is made for this.
 | `dns.lan_rewrites` | Unscoped legacy rewrites from StackHull still exist (the next run removes them), the LAN subnet is unknown, the rules are not in sync, or a foreign rewrite conflicts. |
 | `dns.mail` | A mail record does not follow Stalwart (a DKIM read failed, MTA-STS not served). |
 | `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn; silent while DNS is `off`). List them with `hull dns old-zone`, remove what you no longer want in Cloudflare, then `hull dns old-zone --forget`. |
+| `dns.machine` | DNS is on hold because another machine may manage the zone. See [One install per zone](#one-install-per-zone). |
 
 A check that says the DNS run is stale or has not run means the schedule has not fired yet: `hull dns run`.

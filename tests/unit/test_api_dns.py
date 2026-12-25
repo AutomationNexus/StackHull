@@ -10,7 +10,7 @@ from _auth_helpers import PASSWORD, Browser, freeze, setup_admin
 from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, setup, tag, wire
 from _forward_helpers import A6, widen
 
-from stackhull.dns import reconcile, store
+from stackhull.dns import machine, reconcile, store
 from stackhull.dns.cloudflare import TOKEN_SECRET
 
 P = "/api/dns"
@@ -19,7 +19,7 @@ ROUTES = [
     ("POST", "/pending/restamp"),
     ("POST", "/pending/reject"), ("GET", "/manual"), ("POST", "/manual"), ("PUT", "/manual/1"),
     ("DELETE", "/manual/1"), ("POST", "/import"), ("POST", "/import/accept"), ("GET", "/backups"),
-    ("POST", "/backups/1/restore"), ("POST", "/run"), ("GET", "/token/verify"),
+    ("POST", "/backups/1/restore"), ("POST", "/run"), ("POST", "/release"), ("GET", "/token/verify"),
 ]  # fmt: skip
 
 
@@ -48,6 +48,24 @@ def aged(api, monkeypatch):
     assert b.login().status_code == 200
     clock.advance(seconds=400)  # past the re-auth window
     return b
+
+
+def test_the_hold_is_in_the_status_and_one_call_releases_it(api, monkeypatch):
+    c = api.client()
+    assert c.get(f"{P}/status").json()["hold"] is None
+    assert c.post(f"{P}/release").json() == {"released": False}
+    store.set_state(api.rt.db, machine.HOLD, "restored")
+    assert "restored from a set" in c.get(f"{P}/status").json()["hold"]
+    assert c.post(f"{P}/release").json() == {"released": True}
+    assert c.get(f"{P}/status").json()["hold"] is None
+
+
+def test_the_release_needs_a_recent_password(api, monkeypatch):
+    b = aged(api, monkeypatch)
+    store.set_state(api.rt.db, machine.HOLD, "restored")
+    r = b.post(f"{P}/release")
+    assert r.status_code == 403 and r.json()["code"] == "reauth_required"
+    assert machine.held(api.rt)
 
 
 def test_every_route_needs_an_admin_session(api):

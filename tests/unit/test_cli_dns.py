@@ -61,6 +61,25 @@ def test_status_human_and_json(cli, capsys):
     assert json.loads(capsys.readouterr().out) == STATUS
 
 
+def test_the_hold_is_shown_and_released_only_on_a_yes(cli, capsys, monkeypatch):
+    held = {**STATUS, "hold": "this is not the machine that last managed the zone"}
+    fake = Fake({("GET", f"{P}/status"): [jdoc(held)], ("POST", f"{P}/release"): [jdoc({"released": True})]})
+    assert run_with(cli, fake, "dns", "status") == 0
+    out = capsys.readouterr().out
+    assert "ON HOLD: this is not the machine" in out and "hull dns release" in out
+    monkeypatch.setattr("stackhull.cli.commands._common.interactive", lambda: False)
+    assert run_with(cli, fake, "dns", "release") == 2
+    assert "--yes" in capsys.readouterr().err and bodies(fake, "POST", f"{P}/release") == []
+    assert run_with(cli, fake, "dns", "release", "--yes") == 0
+    assert "this machine manages the zone" in capsys.readouterr().out and len(bodies(fake, "POST", f"{P}/release")) == 1
+
+
+def test_a_release_without_a_hold_changes_nothing(cli, capsys):
+    fake = Fake({("GET", f"{P}/status"): [jdoc(STATUS)]})
+    assert run_with(cli, fake, "dns", "release") == 0
+    assert "nothing is on hold" in capsys.readouterr().out
+
+
 def test_plan_fresh_and_pending(cli, capsys):
     fake = Fake({("GET", f"{P}/plan?fresh=true"): [jdoc(PLAN)], ("GET", f"{P}/pending"): [jdoc(PENDING)]})
     assert run_with(cli, fake, "dns", "plan", "--fresh") == 0

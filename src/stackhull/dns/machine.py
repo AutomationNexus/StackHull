@@ -1,0 +1,197 @@
+"""The machine mark: which machine manages the zone, so a copy of the install never takes it over unasked.
+
+The ownership note of a record names no install, so a restored or copied StackHull would see the records as its
+own and move them to itself. The mark (hashes of the machine id and of the network cards' own addresses) is kept in
+``dns_state``. A run on a machine that does not match it holds every automatic change for review (``guard.apply``)
+until the operator releases it (``release``). A public address is no part of the mark: a machine that gets a new one
+still moves its records by itself.
+
+What counts as the same machine: an equal machine id and at least one network card in common, so an added card, a
+new order or a bond (the cards' permanent addresses count) holds nothing. Another machine id, or not one card in
+common, is another machine. Something that could be read before and cannot be read now is ``unsure``: held for as
+long as it lasts. A card whose address is made up at every boot is left out; without any other card the machine id
+decides alone. No mark yet (a new install, or one updated from a version without it) is recorded and not held.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from stackhull.core import activity, naming, state_migration
+from stackhull.core.checks import SystemHostProbe
+from stackhull.core.db import Database
+from stackhull.dns import store
+from stackhull.dns.facts import BRIDGE_PREFIXES
+
+log = logging.getLogger(__name__)
+
+MARK, HOLD = "machine_mark", "machine_hold"  # dns_state: the machine that manages the zone; a restore's own hold
+RELEASED = "dns.machine_released"
+SAME, OTHER, UNSURE = "same", "other", "unsure"
+ID_FILES = ("/etc/machine-id", "/var/lib/dbus/machine-id")
+VIRTUAL = (*BRIDGE_PREFIXES, "podman", "tap", "tun", "wg", "dummy", "cali", "bond", "vmbr", "fwbr", "fwpr", "fwln")
+
+WHY = {
+    OTHER: "this is not the machine that last managed the zone (a restored or copied install, or its network card "
+           "or machine id was replaced)",
+    UNSURE: "the machine id or the network cards could not be read, so StackHull cannot tell whether this is the "
+            "machine that manages the zone",
+    "restored": "this install was restored from a set that does not say which machine made it",
+}  # fmt: skip
+WAY_OUT = (f"No DNS change is written without your review. If no other install manages the zone, release the hold with "
+           f"`{naming.cmd('dns', 'release')}` or under Settings, DNS.")  # fmt: skip
+ITEM_WHY = f"the zone may belong to another machine (see `{naming.cmd('dns', 'release')}`)"  # a queue row's reason
+
+
+@dataclass(frozen=True)
+class Machine:
+    """What identifies a machine, hashed; ``None`` or empty where the host does not say."""
+
+    id: str | None = None
+    cards: frozenset[str] = frozenset()
+
+    def dump(self) -> str:
+        """Return the stored form."""
+        return json.dumps({"id": self.id, "cards": sorted(self.cards)}, sort_keys=True)
+
+
+def _hash(kind: str, value: str) -> str:
+    return hashlib.sha256(f"stackhull {kind} {value.strip().lower()}".encode()).hexdigest()[:20]
+
+
+def _cards(host: Any) -> frozenset[str]:
+    real, other = set(), set()
+    for row in host.ip_json("link", "show") or []:
+        name, addr = str(row.get("ifname") or ""), row.get("permaddr") or row.get("address")
+        if not name or not addr or row.get("link_type") != "ether":
+            continue
+        base = f"/sys/class/net/{name}"
+        if (host.read_text(f"{base}/addr_assign_type") or "").strip() == "1":  # made up at every boot
+            continue
+        if host.read_text(f"{base}/device/uevent") is not None:
+            real.add(_hash("card", addr))
+        elif not name.startswith(VIRTUAL):  # a container's own card has no device behind it
+            other.add(_hash("card", addr))
+    return frozenset(real or other)
+
+
+def present(host: Any) -> Machine:
+    """Read the machine StackHull runs on; whatever cannot be read is left empty (never raises)."""
+    mid, cards = None, frozenset()
+    try:
+        text = next((t.strip() for f in ID_FILES if (t := host.read_text(f)) and t.strip()), "")
+        mid = _hash("id", text) if text and text != "uninitialized" else None
+    except Exception:
+        log.debug("the machine id could not be read", exc_info=True)
+    try:
+        cards = _cards(host)
+    except Exception:
+        log.debug("the network cards could not be read", exc_info=True)
+    return Machine(mid, cards)
+
+
+def compare(was: Machine, now: Machine) -> str:
+    """Return ``same``, ``other`` or ``unsure`` (module docstring)."""
+    if was.id and now.id and was.id != now.id:
+        return OTHER
+    if was.cards and now.cards:
+        return SAME if was.cards & now.cards else OTHER
+    if not was.cards and was.id and was.id == now.id:
+        return SAME
+    return UNSURE
+
+
+def _stored(db: Any) -> Machine | None:
+    raw = store.get_state(db, MARK)
+    if not raw:
+        return None
+    try:
+        got = json.loads(raw)
+        return Machine(got["id"], frozenset(got["cards"]))
+    except (ValueError, TypeError, KeyError):
+        return Machine()  # unreadable: matches nothing, so it is held and not overwritten
+
+
+def _state(rt: Any) -> str | None:
+    if store.get_state(rt.db, HOLD):
+        return "restored"
+    was = _stored(rt.db)
+    if was is None:
+        return None
+    got = compare(was, present(rt.host))
+    return None if got == SAME else got
+
+
+def held(rt: Any) -> str | None:
+    """Return why every DNS change waits on this machine, or ``None`` (reads only; needs ``db`` and ``host``)."""
+    state = _state(rt)
+    return None if state is None else WHY[state]
+
+
+def note(rt: Any) -> None:
+    """Record the mark where there is none and follow an added or removed card; a held machine changes nothing."""
+    if _state(rt) is not None:
+        return
+    was, now = _stored(rt.db) or Machine(), present(rt.host)
+    new = Machine(now.id or was.id, now.cards or was.cards)
+    if new != was:
+        store.set_state(rt.db, MARK, new.dump())
+
+
+def release(rt: Any, *, actor: str = "operator") -> bool:
+    """Make this machine the one that manages the zone; return whether anything was held."""
+    if (why := _state(rt)) is None:
+        return False
+    now = present(rt.host)
+    store.set_states(rt.db, {MARK: now.dump() if now != Machine() else None, HOLD: None})
+    activity.record(rt.db, actor=actor, action=RELEASED, detail={"held": why})
+    return True
+
+
+# -- the manager restore ---------------------------------------------------------------------------------------
+
+
+def _replaced(root: Path) -> tuple[dict[int, str], str | None, str | None]:
+    """Return ``(schema history, mark, hold)`` of the database a restore replaced; all empty without one."""
+    db = state_migration.existing_db(root)
+    if not db.is_file():
+        return {}, None, None
+    try:
+        with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as conn:
+            history = dict(conn.execute("SELECT version, applied_at FROM schema_version"))
+            state = dict(conn.execute("SELECT key, value FROM dns_state WHERE key IN (?,?)", (MARK, HOLD)))
+    except sqlite3.Error:
+        return {}, None, None
+    return history, state.get(MARK), state.get(HOLD)
+
+
+def after_restore(path: Path, replaced: Path) -> str | None:
+    """Settle the hold of a database just restored to ``path``; return what to tell the operator, if held.
+
+    ``replaced`` is the directory with the state it replaced. When that was the same install (the two databases
+    share their schema history, which no two installs do), this machine keeps what it had: its mark, or its hold.
+    A set of any other install keeps the mark it carries, which decides at the next run; a set without one, from
+    an install that did manage a zone, is held here.
+    """
+    history, mark, hold = _replaced(replaced)
+    db = Database(path)
+    try:
+        mine = dict(tuple(r) for r in db.connection().execute("SELECT version, applied_at FROM schema_version"))
+        both = history.keys() & mine.keys()
+        if both and all(history[v] == mine[v] for v in both):
+            if mark or hold:
+                store.set_states(db, {MARK: mark, HOLD: hold})
+        elif not store.get_state(db, MARK) and store.has_state(db, "last_run"):
+            store.set_state(db, HOLD, "restored")
+        why = held(SimpleNamespace(db=db, host=SystemHostProbe()))
+        return f"DNS is on hold: {why}. {WAY_OUT}" if why and store.has_state(db, "last_run") else None
+    finally:
+        db.close()
