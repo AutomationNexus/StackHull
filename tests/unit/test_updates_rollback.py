@@ -162,8 +162,9 @@ def test_a_failed_rollback_keeps_the_snapshot_a_source(upd):
     upd.rt.docker.fail_next("compose_up", ComposeResult(False, 1, ("boom",), 0.0))
     rec = run_rollback(upd)
     assert rec.status == "failed" and "hull update web --rollback" in rec.error
-    assert upd.read_snap(upd.snaps()[0])["outcome"] == "applied"
+    assert upd.read_snap(upd.snaps()[0])["outcome"] == "rolling_back" and interrupted_items(upd)
     assert [e for e, _ in upd.events if e == "update_failed"]
+    assert UNFINISHED in upd.run().error  # an update would take the old data for the present data
     assert run_rollback(upd).status == "succeeded"  # fixed: run it again
 
 
@@ -331,6 +332,7 @@ def test_the_interrupted_update_shows_in_attention_until_rolled_back(upd):
 
 
 REFUSED = "The last update of web was interrupted. Roll it back first."
+UNFINISHED = "The last rollback of web did not finish. Roll it back first."
 
 
 def refused(upd, call):
@@ -652,15 +654,23 @@ def test_an_interrupted_update_with_an_open_restore_point_is_one_warning(upd):
     assert jobs_interrupted_ids(upd) == []  # the rollback advice covers it; no second "retry it" line
 
 
-def test_a_death_rolling_back_an_applied_update_is_still_reported(upd, monkeypatch):
-    """An applied source is never an open restore point, so the update item stays quiet: the job item reports it."""
+def test_a_death_rolling_back_an_applied_update_blocks_the_next_update(upd, monkeypatch):
+    before = tree_hash(upd.cfg)
     applied_update(upd)
     die_putting_the_config_back(monkeypatch)
     with pytest.raises(Died):
         run_rollback(upd)
     restart(upd, apply.ROLLBACK)
-    assert interrupted_items(upd) == []
-    assert jobs_interrupted_ids(upd) == ["jobs.interrupted:update.rollback:web"]
+    (item,) = interrupted_items(upd)
+    assert item["title"] == "Rollback of web did not finish" and "hull update web --rollback" in item["detail"]
+    assert jobs_interrupted_ids(upd) == []
+    assert UNFINISHED in refused(upd, lambda: redeploy(upd)).error
+    assert UNFINISHED in refused(upd, upd.run).error
+    refused(upd, lambda: upd.run(manual=False, actor="scheduler"))
+    assert any("earlier rollback did not finish" in w for w in roll(upd, dry_run=True)["warnings"])
+    assert run_rollback(upd).status == "succeeded" and tree_hash(upd.cfg) == before
+    assert interrupted_items(upd) == [] and len(queued_redeploys(upd)) == 1
+    assert [d["status"] for d in upd.deployments()] == ["active", "rolled_back"]
 
 
 # -- Docker stops answering after the new containers were started -------------------------------------------------
@@ -736,6 +746,7 @@ def test_nothing_is_put_back_while_the_app_cannot_be_stopped(upd):
     rec = run_rollback(upd)
     assert rec.status == "failed"
     assert (tree_hash(upd.stack), tree_hash(upd.cfg)) == state
+    assert upd.read_snap(upd.snaps()[0])["outcome"] == "applied" and interrupted_items(upd) == []  # nothing to finish
     assert run_rollback(upd).status == "succeeded"
 
 
@@ -850,6 +861,85 @@ def test_an_update_never_deletes_the_folder_of_a_rollback_that_did_not_end_well(
     assert rec.status == "succeeded", rec.error
     assert kept(upd) == [folder] and tree_hash(folder) == after  # only the folder of the good rollback is gone
     assert f"StackHull does not delete it: {folder}" in named
+
+
+def die_in_the_swap(monkeypatch):
+    """The manager dies (once) inside the folder swap: between its two renames, or after a mount's first entry."""
+    real = restore.swap
+
+    def swap(live, stage, pre, mount):
+        monkeypatch.setattr(restore, "swap", real)
+        if mount:
+            pre.mkdir()
+            first = min(n for n in os.listdir(live) if n not in (stage.name, pre.name))
+            os.rename(live / first, pre / first)
+        else:
+            os.rename(live, pre)
+        raise Died
+
+    monkeypatch.setattr(restore, "swap", swap)
+
+
+SCRATCH = {"snapshot": '{ exclude: ["cache/**"], sqlite: [] }'}
+
+
+@pytest.mark.parametrize(("upd", "mount"), [(SCRATCH, False), (SCRATCH, True)], indirect=["upd"])
+def test_a_death_inside_the_folder_swap_loses_nothing(upd, monkeypatch, mount):
+    """The app's folder is gone or half empty then: no update may run, and no folder with newer data may go."""
+    (upd.cfg / "cache").mkdir()
+    applied_update(upd)
+    (upd.cfg / "cache" / "scratch").write_text("present", encoding="utf-8")
+    present = {p.name: p.read_bytes() for p in upd.cfg.iterdir() if p.is_file()}
+    if mount:
+        mounted(monkeypatch, upd.cfg)
+    die_in_the_swap(monkeypatch)
+    with pytest.raises(Died):
+        run_rollback(upd)
+    restart(upd, apply.ROLLBACK)
+    (folder,) = kept(upd)
+    (item,) = interrupted_items(upd)
+    assert str(folder) in item["detail"]
+    jobs = [upd.run(), redeploy(upd)]
+    assert all(UNFINISHED in j.error for j in jobs) and kept(upd) == [folder]
+    assert any(str(folder) in w for w in roll(upd, dry_run=True)["warnings"])
+
+    rec = run_rollback(upd)
+    assert rec.status == "succeeded", rec.error
+    assert (upd.cfg / "cache" / "scratch").read_text(encoding="utf-8") == "present"
+    assert (upd.cfg / "settings.json").read_text(encoding="utf-8") != '{"v": 2}' and not (upd.cfg / "marker").exists()
+    assert not list(upd.cfg.parent.rglob(".hull-restore-*"))
+    upd.reg.answers["example.com/web:1"] = OTHER
+    assert upd.run().status == "succeeded"
+    found = {p.name: p.read_bytes() for d in kept(upd) for p in d.iterdir() if p.is_file()}
+    assert {n: found.get(n) for n in present} == present
+
+
+@pytest.mark.parametrize("upd", [SCRATCH], indirect=True)
+def test_a_death_in_the_swap_of_the_updates_own_rollback_keeps_the_excluded_path(upd, monkeypatch):
+    (upd.cfg / "cache").mkdir()
+    (upd.cfg / "cache" / "scratch").write_text("present", encoding="utf-8")
+    upd.script_gate("boom", True)
+    die_in_the_swap(monkeypatch)
+    with pytest.raises(Died):
+        upd.run()
+    restart(upd)
+    assert not upd.cfg.exists() and interrupted_items(upd)
+    rec = run_rollback(upd)
+    assert rec.status == "succeeded", rec.error
+    assert (upd.cfg / "cache" / "scratch").read_text(encoding="utf-8") == "present"
+
+
+def test_a_rollback_that_cannot_be_recorded_changes_nothing(upd, monkeypatch):
+    applied_update(upd)
+    before = (tree_hash(upd.stack), tree_hash(upd.cfg), len(upd.rt.docker.calls))
+
+    def full(*_a, **_k):
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(apply, "_set_outcome", full)
+    rec = run_rollback(upd)
+    assert rec.status == "failed" and "nothing was changed" in rec.error
+    assert (tree_hash(upd.stack), tree_hash(upd.cfg), len(upd.rt.docker.calls)) == before
 
 
 def test_a_failed_update_leaves_the_kept_folder(upd):

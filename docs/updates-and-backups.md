@@ -144,6 +144,11 @@ first; you can also delete it by hand. A rollback needs free space for both fold
 A rollback that fails or is cut off leaves such a folder too, and it may hold the only copy of the app's newer
 data. StackHull never deletes that one: the job log names it, and you delete it when you no longer need it.
 
+**A rollback that did not finish has to be run again.** Until one ends well, the version and the data of the app may
+not fit, so StackHull refuses a redeploy and an update with "The last rollback of `<app>` did not finish. Roll it back
+first.", and Needs attention shows "Rollback of `<app>` did not finish". The next run uses the same snapshot. It finds
+the folder the cut-off one had moved, takes the paths the snapshot leaves out from there, and keeps that folder.
+
 A rollback is refused, with the reason, when the app's VPN was turned on or off since the snapshot, or when the
 snapshot would bring back a port, a network or a fixed address the present settings no longer have. Nothing is
 stopped then.
