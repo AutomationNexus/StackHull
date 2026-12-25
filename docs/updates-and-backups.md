@@ -585,8 +585,10 @@ definitions (`apps.drift`); redeploy them.
 **On another machine, DNS is on hold after the restore.** Only one install may manage a DNS zone, so StackHull does
 not move the live records to the new machine by itself. The restore says so when DNS management was in use. Stop the
 old install first, or set its DNS mode to `off`: it does not learn of the release and would go on writing its own
-addresses. Then run `hull dns release`, or choose **Release the hold** under Settings, DNS. Until then every DNS change waits for your review, and the names keep pointing where they point now. A restore
-on the machine the install already runs on needs no release. See
+addresses. Then run `hull dns release`, or choose **Release the hold** under Settings, DNS. Until then every DNS change waits for your review, and the names keep pointing where they point now.
+
+A restore on the same machine normally needs no release. DNS can still go on hold when the set does not name its
+machine, for example a set from before an earlier restore. Then run `hull dns release`. See
 [One install per zone](operator/dns.md#one-install-per-zone).
 
 If the restore itself is cut off, its parts can be mixed. The service then does not start; its log
