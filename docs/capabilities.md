@@ -411,8 +411,11 @@ half-applied when a set is incomplete.
   activity row, which is what the panel and `hull` report from. The Audit log page hides the rows the
   scheduler makes on its own; turn on Show scheduler entries to see them.
 - **Notifications** — ntfy, Discord, Telegram or SMTP, for events such as a failed update, a
-  certificate problem, a backup failure, a health failure, a link error, a lockout, a VPN or
-  forward drop, a switch expiry and a self-update.
+  certificate problem, a backup failure, stale backups, a health failure, a link error, a lockout, a VPN or
+  forward drop, a switch expiry and a self-update. A message that cannot be sent is tried again after
+  10 seconds, 1 minute, 5 minutes, 30 minutes and 2 hours. A health failure that no channel could deliver
+  is sent again by a later hourly check, at most 3 messages for one failure of an app (a restart of StackHull
+  starts that count again).
   With the bundled ntfy installed on a domain, StackHull adds a channel `ntfy-local` for it by itself (see
   [apps](apps.md)).
 
