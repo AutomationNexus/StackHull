@@ -49,7 +49,8 @@ WHY = {
            "or machine id was replaced)",
     UNSURE: "the machine id or the network cards could not be read, so StackHull cannot tell whether this is the "
             "machine that manages the zone",
-    "restored": "this install was restored from a set that does not say which machine made it",
+    "restored": "this install was restored from a set that does not say which machine made it, or that would make DNS "
+                "more active than it was here",
 }  # fmt: skip
 WAY_OUT = (f"No DNS change is written without your review. If no other install manages the zone, release the hold with "
            f"`{naming.cmd('dns', 'release')}` or under Settings, DNS.")  # fmt: skip
@@ -192,6 +193,12 @@ def _mode(path: Path) -> str | None:
     return None
 
 
+def _more_active(now: str | None, was: str | None) -> bool:
+    """Say whether the DNS mode ``now`` does more than ``was``; a mode that could not be read counts as more."""
+    order = {"off": 0, "review": 1, "auto": 2}
+    return now not in order or was not in order or order[now] > order[was]
+
+
 def _same_install(was: dict[int, str], mine: dict[int, str], replaced: Path) -> bool:
     """Say whether two schema histories are of one install: no two installs share theirs.
 
@@ -209,12 +216,12 @@ def after_restore(path: Path, replaced: Path) -> str | None:
     """Settle the hold of a database just restored to ``path``; return what to tell the operator, if held.
 
     ``replaced`` is the directory with the state it replaced. When that was the same install (the two databases
-    share their schema history, see ``_same_install``), this machine keeps what it had: its mark, or its hold.
-    When it was not on hold, another mark in the set decides, and a set without one is held if it would switch DNS
-    on where it was off (a clone kept quiet). Settling twice ends the same (``finish-restore --go-on``).
-    Otherwise the set keeps the mark it carries, which decides at the next run; a set without one, from an install
-    that did manage a zone, is held here. That includes the same install with neither mark nor hold: a VM cloned
-    before the mark existed shares the history too, and the set can bring back the mode ``auto``.
+    share their schema history, see ``_same_install``), a machine that was on hold stays on hold. Otherwise the mark
+    of another machine in the set decides, and a set that would make DNS more active than it was here is held, with
+    or without a mark (a VM cloned before the mark existed shares the history too). So is a set that is not ``off``
+    when neither side has a mark. In any other case the machine keeps its mark.
+    A set of another install keeps the mark it carries, which decides at the next run; one without a mark is held.
+    Only a set that did manage a zone is held here. Settling twice ends the same (``finish-restore --go-on``).
     """
     history, mark, hold = _replaced(replaced)
     db = Database(path)
@@ -222,17 +229,17 @@ def after_restore(path: Path, replaced: Path) -> str | None:
         mine = dict(tuple(r) for r in db.connection().execute("SELECT version, applied_at FROM schema_version"))
         rt, ran = SimpleNamespace(db=db, host=SystemHostProbe()), store.has_state(db, "last_run")
         own = {k: store.get_state(db, k) for k in (MARK, HOLD)}
-        if (mark or hold) and _same_install(history, mine, replaced):
-            was, now = _mode(state_migration.existing_db(replaced)), _mode(path)
-            with db.transaction():
+        same = _same_install(history, mine, replaced)
+        was, now = _mode(state_migration.existing_db(replaced)), _mode(path)
+        with db.transaction():
+            if same and (mark or hold):
                 store.set_states(db, {MARK: mark, HOLD: hold})
-                if _state(rt) not in ("restored", OTHER):  # it was not on hold here: the set has a say
-                    if own[MARK] and own[MARK] != mark:
-                        store.set_states(db, own)
-                    elif not own[MARK] and ran and (None in (was, now) or (was == "off" and now != "off")):
-                        store.set_states(db, {MARK: None, HOLD: "restored"})
-        elif not own[MARK] and ran:
-            store.set_state(db, HOLD, "restored")
+                if _state(rt) not in ("restored", OTHER) and own[MARK] not in (None, mark):
+                    store.set_states(db, own)
+            if ran and _state(rt) not in ("restored", OTHER):
+                nobody = not own[MARK] and not (same and mark)  # neither side says which machine it is
+                if (nobody and not (same and now == "off")) or (same and _more_active(now, was)):
+                    store.set_states(db, {MARK: None, HOLD: "restored"})
         why = held(rt)
         return f"DNS is on hold: {why}. {WAY_OUT}" if why and ran else None
     finally:

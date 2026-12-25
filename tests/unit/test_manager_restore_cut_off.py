@@ -364,8 +364,8 @@ def dns_runs(world, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(cut_off, "_syncfs", lambda folder: 0)
     monkeypatch.setattr(machine, "SystemHostProbe", Box)
 
-    def make(in_set, *, same_install=False, old=False):
-        _edit(world.rt.db.path, {**RAN, **in_set}, "2026-01-01T00:00:00Z", old)
+    def make(in_set, *, same_install=False, old=False, mode=None):
+        _edit(world.rt.db.path, {**RAN, **in_set}, "2026-01-01T00:00:00Z", old, mode)
         h = Host(tmp_path, world)  # noqa: F811
         _edit(h.db, {machine.MARK: HERE}, "2026-01-01T00:00:00Z" if same_install else "2026-02-02T00:00:00Z")
         return Runs(h, tmp_path)
@@ -382,13 +382,14 @@ def dns_state(runs):
         db.close()
 
 
-@pytest.mark.parametrize(("in_set", "same", "mark", "why"), [
-    ({machine.MARK: THERE}, False, THERE, "other"), ({}, False, None, "restored"),
-    ({machine.MARK: THERE}, True, THERE, "other"), ({}, True, HERE, None)],
-    ids=["another-machine", "no-mark", "same-install-another-mark", "same-install"])  # fmt: skip
+@pytest.mark.parametrize(("in_set", "same", "mode", "mark", "why"), [
+    ({machine.MARK: THERE}, False, None, THERE, "other"), ({}, False, None, None, "restored"),
+    ({machine.MARK: THERE}, True, None, THERE, "other"), ({}, True, None, HERE, None),
+    ({machine.MARK: HERE}, True, "auto", None, "restored")],
+    ids=["another-machine", "no-mark", "same-install-another-mark", "same-install", "same-install-more-active"])  # fmt: skip
 def test_a_cut_off_restore_judges_dns_when_it_goes_on_and_not_when_it_goes_back(
-        dns_runs, monkeypatch, in_set, same, mark, why):  # fmt: skip
-    runs = dns_runs(in_set, same_install=same)
+        dns_runs, monkeypatch, in_set, same, mode, mark, why):  # fmt: skip
+    runs = dns_runs(in_set, same_install=same, mode=mode)
     after, n, stopped = (mark, why and machine.WHY[why]), 0, 0
     while True:
         n += 1

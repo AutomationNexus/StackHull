@@ -352,7 +352,7 @@ def test_which_histories_are_of_one_install(tmp_path, was, mine, name, same):
 
 def test_a_restore_on_a_copy_that_never_had_a_mark_is_held(restored):
     """A VM cloned before the mark existed has the same history; only the zone's machine may go on by itself."""
-    got = restored({}, {}, same_install=True)
+    got = restored({}, {}, same_install=True, modes=("auto", "off"))
     assert got.code == 0 and got.mark is None and got.why == machine.WHY["restored"]
     assert "DNS is on hold" in got.text and "hull dns release" in got.text
 
@@ -380,13 +380,15 @@ def test_a_restore_on_a_held_copy_stays_held(restored):
     # a set that names another machine, or this one before its card was replaced, says so itself
     ({machine.MARK: THERE}, {machine.MARK: HERE}, ("auto", "auto"), THERE, "other"),
     ({machine.MARK: THERE}, {machine.MARK: HERE}, ("auto", "off"), THERE, "other"),
-    # DNS was off here and the set would switch it on
+    # the set would make DNS more active than it was here
+    ({machine.MARK: HERE}, {machine.MARK: HERE}, ("auto", "off"), None, "restored"),
+    ({}, {machine.MARK: HERE}, ("auto", "review"), None, "restored"),
     ({}, {machine.MARK: HERE}, ("auto", "off"), None, "restored"),
     ({}, {machine.MARK: HERE}, ("review", "off"), None, "restored"),
     # an ordinary restore on the same machine
-    ({machine.MARK: HERE}, {machine.MARK: HERE}, ("auto", "off"), HERE, None),
+    ({machine.MARK: HERE}, {machine.MARK: HERE}, ("auto", "auto"), HERE, None),
+    ({machine.MARK: HERE}, {machine.MARK: HERE}, ("off", "auto"), HERE, None),
     ({}, {machine.MARK: HERE}, ("auto", "auto"), HERE, None),
-    ({}, {machine.MARK: HERE}, ("auto", "review"), HERE, None),
     ({}, {machine.MARK: HERE}, ("off", "off"), HERE, None),
     ({}, {machine.MARK: HERE}, ("off", "auto"), HERE, None)])  # fmt: skip
 def test_a_restore_on_the_same_install_weighs_both_marks_and_modes(restored, in_set, live, modes, mark, why):
@@ -408,7 +410,7 @@ def judge(tmp_path, monkeypatch):
     old.mkdir()
     paths = tmp_path / naming.DB_FILE, old / naming.DB_FILE
 
-    def do(in_set, live, modes, spoil=None, times=1):
+    def do(in_set, live, modes, spoil=None):
         for path, state, mode in zip(paths, (in_set, live), modes, strict=True):
             db = Database(path)
             db.migrate()
@@ -418,13 +420,14 @@ def judge(tmp_path, monkeypatch):
             db = Database(paths[spoil])
             db.connection().execute("UPDATE settings SET value_json='{\"mode\": 7}' WHERE key='dns'")
             db.close()
-        for _ in range(times):
+        whys = []
+        for _ in range(2):  # going on after a cut settles again what was settled
             machine.after_restore(paths[0], old)
-        db = Database(paths[0])
-        try:
-            return machine.held(SimpleNamespace(db=db, host=Box()))
-        finally:
+            db = Database(paths[0])
+            whys.append(machine.held(SimpleNamespace(db=db, host=Box())))
             db.close()
+        assert whys[0] == whys[1]
+        return whys[0]
 
     return do
 
@@ -436,12 +439,37 @@ def test_a_mode_that_cannot_be_read_holds_only_a_set_that_managed_a_zone(judge, 
     assert got == (machine.WHY["restored"] if ran else None)
 
 
-@pytest.mark.parametrize(("in_set", "modes", "why"), [
-    ({}, ("auto", "off"), "restored"), ({machine.MARK: THERE}, ("auto", "auto"), "other"),
-    ({}, ("auto", "auto"), None)])  # fmt: skip
-def test_settling_the_hold_twice_ends_the_same(judge, in_set, modes, why):
-    """``finish-restore --go-on`` settles again what a cut-off restore had settled."""
-    assert judge({**RAN, **in_set}, {machine.MARK: HERE}, modes, times=2) == (why and machine.WHY[why])
+MODES = ("off", "review", "auto")
+
+
+@pytest.mark.parametrize("live", [{machine.MARK: HERE}, {}], ids=["marked", "unmarked"])
+@pytest.mark.parametrize("in_set", [{}, {machine.MARK: HERE}, {machine.MARK: THERE}], ids=["none", "here", "there"])
+@pytest.mark.parametrize("was", MODES)
+@pytest.mark.parametrize("now", MODES)
+def test_a_set_of_the_same_install_that_makes_dns_more_active_is_held(judge, in_set, live, was, now):
+    """``judge`` settles twice, as ``finish-restore --go-on`` does after a cut-off restore."""
+    more = (was, now) in {("off", "review"), ("off", "auto"), ("review", "auto")}
+    nobody = not in_set and not live and now != "off"  # neither side says which machine it is
+    why = "other" if in_set.get(machine.MARK) == THERE else "restored" if more or nobody else None
+    assert judge({**RAN, **in_set}, live, (now, was)) == (why and machine.WHY[why])
+
+
+@pytest.mark.parametrize(("was", "why"), [("off", machine.WHY["restored"]), ("auto", None)])
+def test_a_set_with_other_cards_of_this_machine_does_not_switch_dns_on(judge, was, why):
+    fewer = {machine.MARK: HERE}
+    more = {machine.MARK: machine.present(Box(cards={**Box().cards, "eth9": C2})).dump()}
+    assert more != fewer
+    assert judge({**RAN, **more}, fewer, ("auto", was)) == why
+
+
+@pytest.mark.parametrize("spoil", [0, 1], ids=["set", "replaced"])
+def test_a_mode_that_cannot_be_read_holds_without_any_mark_too(judge, spoil):
+    assert judge(RAN, {}, ("auto", "auto"), spoil) == machine.WHY["restored"]
+
+
+def test_a_set_of_another_install_with_dns_off_is_held_as_before(restored):
+    got = restored({}, {}, same_install=False, modes=("off", "off"))
+    assert got.code == 0 and got.why == machine.WHY["restored"]
 
 
 def test_a_fault_while_settling_the_hold_keeps_the_restore_and_holds_dns(restored):

@@ -598,9 +598,10 @@ not move the live records to the new machine by itself. The restore says so when
 old install first, or set its DNS mode to `off`: it does not learn of the release and would go on writing its own
 addresses. Then run `hull dns release`, or choose **Release the hold** under Settings, DNS. Until then every DNS change waits for your review, and the names keep pointing where they point now.
 
-A restore on the same machine normally needs no release. DNS can still go on hold when the set names another machine
-(also this one before its network card was replaced), or when it names none, for example a set from before an earlier
-restore, or one that would switch DNS on where it was `off`. Then run `hull dns release`. See
+A restore on the same machine normally needs no release. DNS goes on hold when the set names another machine (also
+this one before its network card was replaced), when it would make DNS more active than it is now, for example from
+`off` to `auto` or from `review` to `auto`, or when StackHull cannot tell which machine the set is from. Then run
+`hull dns release`. See
 [One install per zone](operator/dns.md#one-install-per-zone).
 
 If the restore itself is cut off, its parts can be mixed. The service then does not start; its log
