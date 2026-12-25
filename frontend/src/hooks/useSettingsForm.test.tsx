@@ -222,7 +222,7 @@ test('the edit of a field that is hidden is kept, but not counted, checked or se
   expect(result.current).toMatchObject({ count: 2, consequence: '', values: { port: 70000 } })
   await act(async () => { expect(await result.current.save()).toBe(true) })
   expect(save.net).toHaveBeenCalledWith(expect.anything(), ['hosts'])
-  expect(result.current).toMatchObject({ count: 0, dirty: false })
+  expect(result.current).toMatchObject({ count: 0, dirty: false, unsaved: 1 })
   act(() => result.current.set('zone', 'UTC'))
   expect(result.current).toMatchObject({ count: 2, values: { port: 70000 } })
   await act(async () => { expect(await result.current.save()).toBe(false) })

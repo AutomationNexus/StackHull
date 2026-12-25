@@ -15,7 +15,7 @@ export interface SettingsSection<T> {
   writeOnly?: readonly Key<T>[]
   /**
    * One API call. Gets all values and the keys of this section that changed. What it resolves with replaces the saved
-   * values: return the server's own reading when it may differ from what was sent.
+   * values: return the server's own reading when it may differ from what was sent, never a key that was not sent.
    */
   save: (values: T, changed: Key<T>[]) => Promise<Partial<T> | void>
   /** What saving does beyond storing: "Restarts Traefik." Shown in the save bar while the section has edits. */
@@ -86,6 +86,7 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
   const changedIn = (s: SettingsSection<T>) => s.keys.filter((k) => changed(k) && !away.includes(k))
   const dirtySections = sections.filter((s) => changedIn(s).length > 0)
   const count = sections.reduce((n, s) => n + changedIn(s).length, 0)
+  const unsaved = sections.reduce((n, s) => n + s.keys.filter(changed).length, 0)
 
   // An edit that was undone by hand is no edit: kept, it would come back when somebody else changes the setting. While
   // a save runs it stays, because `base` is about to become the value that was sent.
@@ -192,6 +193,8 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
     section: (id: string) => ({ id, error: failure?.section === id && failure.text ? failure.text : undefined }),
     count,
     dirty: count > 0,
+    /** Like `count`, with the edits of hidden fields: what leaving the page would lose. */
+    unsaved,
     discard,
     save,
     /** For `<form onSubmit>`; SettingsForm does this. */
@@ -207,4 +210,4 @@ export function useSettingsForm<T extends object>({ saved, sections, defaults, v
 }
 
 /** The part of the form the save bar needs, whatever the page's own values are. */
-export type SettingsFormState = Pick<ReturnType<typeof useSettingsForm<object>>, 'count' | 'dirty' | 'discard' | 'save' | 'submit' | 'status' | 'message' | 'consequence'>
+export type SettingsFormState = Pick<ReturnType<typeof useSettingsForm<object>>, 'count' | 'dirty' | 'unsaved' | 'discard' | 'save' | 'submit' | 'status' | 'message' | 'consequence'>

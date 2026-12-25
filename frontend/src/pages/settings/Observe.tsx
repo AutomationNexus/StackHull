@@ -277,7 +277,9 @@ function ObserveForm({ settings, federation, push, receiverReady, onSaved }: {
           await api('/api/settings/observe', {
             method: 'PUT', body: Object.fromEntries(Object.entries(all).filter(([k]) => (changed as string[]).includes(k))),
           })
-          return { ingest_hosts: all.ingest_hosts.join(', '), agent_silent_s: String(all.agent_silent_s) }
+          // Only what was sent is saved: an edit that another role hides stays an edit.
+          const kept = { ingest_hosts: all.ingest_hosts.join(', '), agent_silent_s: String(all.agent_silent_s) }
+          return Object.fromEntries(Object.entries(kept).filter(([k]) => (changed as string[]).includes(k)))
         },
       },
     ],
