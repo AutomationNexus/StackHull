@@ -54,7 +54,8 @@ def make_hub(papi, monkeypatch):
     monkeypatch.setattr(observe_ingest, "ERROR_EVERY_S", 0.0)
     monkeypatch.setattr(observe_ingest, "_quota", quota.Buckets())
     tokens.forget_cached()
-    for name, fresh in (("_busy", {}), ("_held", {}), ("_receipts", {}), ("_error_at", {}), ("_flushed_at", 0.0)):
+    for name, fresh in (("_busy", {}), ("_held", {}), ("_receipts", {}), ("_error_at", {}), ("_named", {}),
+                        ("_flushed_at", 0.0)):
         monkeypatch.setattr(observe_ingest, name, fresh)
     monkeypatch.setattr(sinks, "forward_metrics", lambda _rt, body: sent["metrics"].append(body))
     monkeypatch.setattr(sinks, "forward_logs", lambda _rt, payload: sent["logs"].append(payload))
@@ -556,3 +557,41 @@ def test_a_refused_push_names_the_sender_behind_a_trusted_proxy_only(hub, monkey
     assert r.status_code == 401
     lines = [m for m in caplog.messages if "refused observe push" in m]
     assert len(lines) == 1 and lines[0].endswith(f"from {named}")
+
+
+@pytest.mark.parametrize("token", [None, "not-a-token"])
+def test_a_refusal_looks_the_sender_up_off_the_event_loop(hub, monkeypatch, token):
+    """The lookup can ask Docker for the proxy's addresses: a slow daemon must not hold the panel."""
+    seen = []
+
+    def client_ip(_request):
+        try:
+            asyncio.get_running_loop()
+            seen.append("loop")
+        except RuntimeError:
+            seen.append("thread")
+        return "192.0.2.1"
+
+    monkeypatch.setattr(observe_ingest, "client_ip", client_ip)
+    assert hub.push(token=token).status_code == 401
+    assert set(seen) == {"thread"}
+
+
+def test_many_senders_share_one_log_line_and_push_no_other_key_out(hub, monkeypatch, caplog):
+    from stackhull.core import logsetup
+
+    logsetup.reset_limits()
+    logsetup.warn_limited(observe_ingest.log, "another-key", "another warning")
+    monkeypatch.setattr(observe_ingest, "client_ip", lambda request: request)
+    for i in range(logsetup.MAX_KEYS + 50):
+        observe_ingest._refuse(f"2001:db8::{i:x}", "bad token")
+    lines = [m for m in caplog.messages if "refused observe push" in m]
+    assert len(lines) == observe_ingest.MAX_NAMED + 1
+    assert lines[-1] == f"refused observe push: bad token from more than {observe_ingest.MAX_NAMED} addresses"
+    assert "another-key" in logsetup._seen
+    # another reason has its own places, and a new window names senders again
+    observe_ingest._refuse("198.51.100.9", "not a hub")
+    assert caplog.messages[-1] == "refused observe push: not a hub from 198.51.100.9"
+    monkeypatch.setattr(observe_ingest, "REFUSAL_WINDOW_S", 0.0)
+    observe_ingest._refuse("198.51.100.9", "bad token")
+    assert caplog.messages[-1] == "refused observe push: bad token from 198.51.100.9"

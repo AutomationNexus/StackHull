@@ -10,8 +10,9 @@ dropped from every push, but for the hub's own site agent's scrape of its daemon
 ``hull_target`` label): an exporter that agent scrapes cannot carry them either. Each request is checked in a fixed order, and nothing about
 the body is looked at before the caller is known:
 
-1. 401 (``WWW-Authenticate: Bearer``) at once, on the event loop, when the ``Authorization`` header is missing or
-   not a well-formed bearer token: no thread and no database work for it.
+1. 401 (``WWW-Authenticate: Bearer``) when the ``Authorization`` header is missing or not a well-formed bearer
+   token: no database work for it. Naming the sender in the log can ask Docker for the proxy's addresses, so that
+   happens in a worker thread, one at a time.
 2. The same 401 when this host's federation role is not ``hub`` (a spoke does not reveal that the route exists
    differently from a wrong token), when no token is live at all, or when the token is unknown, revoked, or of
    an agent that is no longer registered.
@@ -86,16 +87,20 @@ ERROR_EVERY_S = 30.0  # an agent's last_error is written at most this often
 # of these from any other agent is dropped, so no push can fake or hide another agent's health
 HUB_ONLY_PREFIXES = (naming.metric("observe_"),)
 _slots = threading.BoundedSemaphore(CONCURRENCY)
-_lock = threading.Lock()  # guards the five below
+_lock = threading.Lock()  # guards the six below
 PER_AGENT = {"metrics": 2, "logs": 1}  # pushes in progress at once per agent and route
 _busy: dict[tuple[str, str], int] = {}  # (agent, route) -> pushes in progress
 _held: dict[str, int] = {}  # agent -> global slots it holds (at most SLOT_SHARE)
 _receipts: dict[str, state.Push] = {}  # accepted pushes not yet written, the latest per agent
 _flushed_at = 0.0  # monotonic time of the last receipt write (0: the first accepted push writes at once)
 _error_at: dict[str, float] = {}  # monotonic time of each agent's last written last_error
+REFUSAL_WINDOW_S = 60.0
+MAX_NAMED = 20  # senders named in the log per reason and window; the rest share one line
+_named: dict[str, tuple[float, set[str]]] = {}  # reason -> (start of its window, the limiter keys named in it)
 _quota = quota.Buckets()  # per-agent bytes, samples and lines per minute (DEFAULT_LIMITS.quota_*)
 
 _UNAUTHORIZED = {"WWW-Authenticate": "Bearer"}
+_refusals = anyio.CapacityLimiter(1)  # a slow Docker daemon holds this one thread, not the pool every route shares
 
 
 class _Agent:
@@ -116,10 +121,28 @@ def _client(request: Request) -> str:
     return client_ip(request) or "-"
 
 
+def _may_name(why: str, key: str) -> bool:
+    """Say whether this sender still gets a log line of its own: ``MAX_NAMED`` do per reason and window."""
+    now = time.monotonic()
+    with _lock:
+        start, keys = _named.get(why, (now, set()))
+        if now - start >= REFUSAL_WINDOW_S:
+            start, keys = now, set()
+        _named[why] = (start, keys)
+        if key not in keys and len(keys) >= MAX_NAMED:
+            return False
+        keys.add(key)
+        return True
+
+
 def _refuse(request: Request, why: str) -> ApiError:
-    """Return the 401; the log line names the reason and the sender, never the header."""
-    key = redact(f"ingest:{why}:{_client(request)}")[:100]
-    warn_limited(log, key, "refused observe push: %s from %s", why, _client(request))
+    """Return the 401; the log line names the reason and the sender, never the header. Blocking: never on the loop."""
+    sender = _client(request)
+    key = redact(f"ingest:{sender}:{why}")[:100]  # the reason last: "token:" would mask the address after it
+    if _may_name(why, key):
+        warn_limited(log, key, "refused observe push: %s from %s", why, sender)
+    else:
+        warn_limited(log, f"ingest:{why}", "refused observe push: %s from more than %d addresses", why, MAX_NAMED)
     return ApiError(ErrorCode.UNAUTHORIZED, "authentication required", headers=dict(_UNAUTHORIZED))
 
 
@@ -393,8 +416,8 @@ async def _ingest(request: Request, app_id: str, what: str, check_headers: Calla
     rt = request.app.state.runtime
     if rt is None:
         raise ApiError(ErrorCode.UNAVAILABLE, "the service is starting")
-    if auth.bearer(request.headers.get("authorization")) is None:  # on the loop: no thread, no database
-        raise _refuse(request, "bad token")
+    if auth.bearer(request.headers.get("authorization")) is None:  # no database work
+        raise await to_thread.run_sync(_refuse, request, "bad token", limiter=_refusals)
     agent = await to_thread.run_sync(_authenticate, rt, request, app_id)
     check_headers(request)
     _check_length(request)
