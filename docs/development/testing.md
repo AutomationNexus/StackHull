@@ -34,6 +34,14 @@ everything locally on Linux, as root and with a daemon:
 CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 PYTHONPATH=./src python -m pytest tests/integration -q --no-cov
 ```
 
+## The self-update drill (`tests/drill/`)
+
+The drill installs StackHull on a real host with systemd, updates it to a second wheel of the same tree and stops the
+update at each step, by a kill and by an imitated server restart. It also walks through the way back by hand for a new
+version that never starts. It runs only with `HULL_UPDATE_DRILL=1`, as root, on a **throw-away** Linux machine: it
+leaves an install behind and refuses a host that already has one. The weekly `Docker tests` workflow runs it in its own
+job; everywhere else it skips.
+
 ## Real-Docker network tests (`tests/realdocker/`)
 
 The network guarantees of the per-stack segmentation (Docker network isolation, live joins and their loss on

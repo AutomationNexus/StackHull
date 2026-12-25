@@ -5,7 +5,10 @@ name: Docker tests
 # the stacks. ci.yml skips them, because they are too slow and too close to the host for
 # every pull request.
 #
-# Both jobs run one test at a time: the tests share the daemon and sweep their leftovers.
+# The update drill needs a real systemd and root: it installs StackHull on the runner and cuts its
+# self-update off at every step.
+#
+# Every job runs one test at a time: the tests share the daemon (or the install) and sweep their leftovers.
 
 on:
   schedule:
@@ -68,3 +71,32 @@ jobs:
           docker compose version
           docker context show
       - run: sudo -E env "PATH=$PATH" python -m pytest tests/realdocker -q -rs --no-cov -p no:randomly
+
+  update-drill:
+    name: self-update drill
+    # Installs StackHull on the runner from a wheel of this branch, updates it to a second one and
+    # stops the update at each step (tests/drill). Nothing is published and no secret is used.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      HULL_UPDATE_DRILL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip wheel --no-deps --wheel-dir dist .
+      - name: versions
+        run: |
+          systemctl --version
+          docker version
+          docker compose version
+          ls -l dist
+      - run: sudo -E env "PATH=$PATH" "HULL_DRILL_WHEEL=$(ls "$PWD"/dist/stackhull-*.whl)" python -m pytest tests/drill -v -rs --durations=0 --no-cov -p no:randomly --maxfail=3
