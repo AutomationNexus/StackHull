@@ -193,7 +193,7 @@ async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
     log.error("unhandled %s error_id=%s", type(exc).__name__, error_id, exc_info=exc)
     from stackhull.api.auth import hsts_headers  # deferred: auth imports this module at load time
 
-    headers = {**SECURITY_HEADERS, **hsts_headers(request)}  # the outer ServerErrorMiddleware skips our middleware
+    headers = {**SECURITY_HEADERS, **await hsts_headers(request)}  # the outer ServerErrorMiddleware skips our middleware
     if (req := logctx.current("req")) is not None:  # RequestId does not reset on this path
         headers["X-Request-Id"] = str(req)
     if request.url.path.startswith("/api/"):

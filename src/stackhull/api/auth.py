@@ -17,6 +17,7 @@ from datetime import timedelta
 from urllib.parse import urlsplit, urlunsplit
 from typing import Any
 
+import anyio.to_thread
 from fastapi import Request, Response
 from starlette.requests import HTTPConnection
 
@@ -119,6 +120,23 @@ def trusted_peer(request: HTTPConnection) -> bool:
     return peer in trusted_proxy_peers()
 
 
+def known_peer(request: HTTPConnection) -> bool:
+    """``trusted_peer`` from the cached list alone: it never looks anything up, so it may run on the event loop."""
+    if via_remote_access(request):
+        return True
+    peer = request.client.host if request.client else None
+    return peer is not None and peer != LOOPBACK_ADDR and peer in trusted_proxy_peers()
+
+
+async def refresh_stale_peers(request: HTTPConnection) -> None:
+    """Re-read a stale list that lacks this peer, in a worker thread: a slow lookup holds up this request only."""
+    peer = request.client.host if request.client else None
+    if peer is None or peer == LOOPBACK_ADDR or known_peer(request):
+        return
+    if _peer_source is not None and time.monotonic() - _peer_stamp >= _PEER_REFRESH_SECONDS:
+        await anyio.to_thread.run_sync(_refresh_peers)
+
+
 def client_ip(request: HTTPConnection) -> str:
     """Return the TCP peer, or the last ``X-Forwarded-For`` entry when the peer is trusted."""
     peer = request.client.host if request.client else ""
@@ -131,11 +149,17 @@ def request_is_https(request: HTTPConnection) -> bool:
     return trusted_peer(request) and request.headers.get("x-forwarded-proto", "").lower() == "https"
 
 
-def hsts_headers(request: HTTPConnection) -> dict[str, str]:
+async def hsts_headers(request: HTTPConnection) -> dict[str, str]:
     """Return the HSTS header when the request arrived over https (directly or via the edge), else nothing."""
     from stackhull.api.errors import HSTS
 
-    return dict(HSTS) if request.url.scheme == "https" or request_is_https(request) else {}
+    if request.url.scheme != "https":
+        if request.headers.get("x-forwarded-proto", "").lower() != "https":
+            return {}
+        await refresh_stale_peers(request)
+        if not known_peer(request):
+            return {}
+    return dict(HSTS)
 
 
 def check_origin(request: HTTPConnection) -> None:

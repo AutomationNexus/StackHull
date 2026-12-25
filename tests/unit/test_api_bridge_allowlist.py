@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -205,3 +206,35 @@ def test_the_logged_path_has_no_control_characters(cli, caplog):
     text = " ".join(r.getMessage() for r in caplog.records if "bridge request refused" in r.getMessage())
     assert "bridge request refused: GET /api/system/info from" in text  # the sanitised path
     assert "\n" not in text and "\x1b" not in text and "forged" not in text and "[31m" not in text
+
+
+def on_the_event_loop():
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+@pytest.mark.parametrize(("base", "path"), [(LOOPBACK, "/api/health"), (BRIDGE, "/api/system/info")])
+def test_the_proxy_lookup_never_runs_on_the_event_loop(cli, base, path):
+    api, where = make_api(cli), []
+
+    def slow_lookup():
+        where.append(on_the_event_loop())
+        return frozenset({TRAEFIK[0]})
+
+    api_auth.set_peer_source(slow_lookup)
+    client = api.client(base=base, peer=CONTAINER, token=False)
+    r = client.get(path, headers={"x-forwarded-proto": "https"})
+    assert where and not any(where)  # a slow name lookup holds up this request only, never the panel
+    assert "strict-transport-security" not in r.headers  # not the proxy: its header proves nothing
+    r = api.client(base=base, peer=TRAEFIK, token=False).get(path, headers={"x-forwarded-proto": "https"})
+    assert "strict-transport-security" in r.headers
+
+
+def test_a_plain_request_looks_no_proxy_up_for_its_headers(cli):
+    api, calls = make_api(cli), []
+    api_auth.set_peer_source(lambda: calls.append(1) or frozenset())
+    assert api.client(base=LOOPBACK, peer=CONTAINER, token=False).get("/api/health").status_code == 200
+    assert calls == []
