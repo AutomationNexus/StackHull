@@ -133,6 +133,7 @@ hull.backup.encryption.on.txt
 hull.backup.encryption.off.txt
 hull.backup.recovery-key.txt
 hull.backup.restore.txt
+hull.backup.finish-restore.txt
 hull.backup.verify.txt
 hull.backup.export.txt
 hull.links.txt
