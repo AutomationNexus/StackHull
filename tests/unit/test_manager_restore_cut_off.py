@@ -1,0 +1,231 @@
+"""A restore of the manager that dies at any point: the start stops, and the command goes on or back."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+from types import SimpleNamespace
+
+import pytest
+from test_backups import world  # noqa: F401
+from test_backups_manager_restore import Host, h  # noqa: F401
+from test_restore_cut_off import Cut, Killed
+
+from stackhull import cli
+from stackhull.backups import cut_off_manager, restore
+from stackhull.core import naming
+from stackhull.core.runtime import BootstrapConfig, BootstrapError, open_runtime
+
+LIVE_ONLY = ("secrets/live-only", "stacks/live/compose.yml", "traefik/live.yml", "certs/live.pem")
+
+
+class Runs:
+    """Run the same restore again and again, each time on a fresh copy of the live state dir."""
+
+    def __init__(self, h, tmp_path):  # noqa: F811
+        self.h, self.tmp, self.n = h, tmp_path, 0
+        self.base = tmp_path / "base"
+        shutil.copytree(h.state, self.base)
+        self.before = self.files(self.base)
+
+    def fresh(self, healthy=True):
+        self.n += 1
+        self.state = self.tmp / f"run{self.n}"
+        shutil.copytree(self.base, self.state)
+        self.calls, self.out, self.cut, self.arm_after = [], [], None, 0
+        self.host = restore.ManagerHost(state=self.state, systemctl=self.ctl, healthy=lambda: healthy, docker=None,
+                                        lchown=None, is_root=lambda: True)  # fmt: skip
+
+    def ctl(self, action):
+        if self.cut is not None:
+            if self.cut.dead:
+                raise Killed
+            if self.calls.count("stop") >= self.arm_after:
+                self.cut.arm()
+        self.calls.append(action)
+        return 0
+
+    def killed(self, monkeypatch, n, fn):
+        """Run ``fn``, killed at step ``n``; return whether it was."""
+        with monkeypatch.context() as mp:
+            self.cut = Cut(mp, n)
+            try:
+                fn()
+            except Killed:
+                pass
+            dead, self.cut = self.cut.dead, None
+        return dead
+
+    def restore(self):
+        return restore.restore_manager(str(self.h.setdir), dry_run=False, host=self.host, out=self.out.append)
+
+    def finish(self, go_on):
+        return restore.finish_manager(go_on=go_on, host=self.host, out=self.out.append)
+
+    @staticmethod
+    def files(state):
+        return {p.relative_to(state).as_posix(): p.read_bytes() for p in sorted(state.rglob("*"))
+                if p.is_file() and not p.relative_to(state).parts[0].startswith(".")
+                and not p.name.endswith(("-wal", "-shm", "manager-restore.json"))}  # fmt: skip
+
+    def actions(self):
+        conn = sqlite3.connect(self.state / naming.DB_FILE)
+        try:
+            return [r[0] for r in conn.execute("SELECT action FROM activity")]
+        finally:
+            conn.close()
+
+    def is_old(self):
+        return self.files(self.state) == self.before
+
+    def is_new(self):
+        return ("backup.restore_manager" in self.actions() and "live.marker" not in self.actions()
+                and not any((self.state / p).exists() for p in LIVE_ONLY)
+                and (self.state / "stacks/alpha/compose.yml").is_file())  # fmt: skip
+
+
+@pytest.fixture
+def runs(h, tmp_path):  # noqa: F811
+    return Runs(h, tmp_path)
+
+
+@pytest.mark.parametrize("healthy", [True, False], ids=["healthy", "unhealthy"])
+def test_a_cut_at_any_step_stops_the_start_and_both_ways_out_work(runs, monkeypatch, healthy):
+    n, stopped = 0, 0
+    while True:
+        n += 1
+        assert n < 200
+        runs.fresh(healthy)
+        runs.arm_after = 0 if healthy else 1  # unhealthy: the cuts are in the way back after the failed check
+        if not runs.killed(monkeypatch, n, runs.restore):
+            break
+        why = cut_off_manager.refusal(runs.state)
+        if why is None:
+            assert runs.is_old() or runs.is_new(), n
+            continue
+        stopped += 1
+        (old,) = [p for p in runs.state.iterdir() if p.name.startswith(".pre-restore-")]
+        assert str(old) in why and "hull backup finish-restore --go-back" in why, n
+        seen = sorted(p.name for p in runs.state.iterdir())
+        with pytest.raises(BootstrapError, match="was cut off"):
+            open_runtime(bootstrap=BootstrapConfig(state_dir=runs.state))
+        assert sorted(p.name for p in runs.state.iterdir()) == seen, n  # no database, no folder was made
+        assert runs.restore() == 1 and "was cut off" in runs.out[-1], n  # nor a second restore on top
+        half = runs.tmp / f"half{n}"
+        shutil.copytree(runs.state, half)
+
+        runs.calls.clear()
+        assert runs.finish(go_on=False) == (0 if healthy else 1), (n, runs.out)
+        assert runs.is_old() and cut_off_manager.refusal(runs.state) is None, n
+        assert runs.calls == ["stop", "start"], n
+
+        shutil.rmtree(runs.state)
+        shutil.copytree(half, runs.state)
+        if "--go-on" not in why:  # the set's parts are not complete, or it was going back already
+            assert runs.finish(go_on=True) == 1 and cut_off_manager.refusal(runs.state) == why, n
+        elif healthy:
+            assert runs.finish(go_on=True) == 0, (n, runs.out)
+            assert runs.is_new() and cut_off_manager.refusal(runs.state) is None, n
+    assert stopped > 3
+    assert runs.is_new() if healthy else runs.is_old()
+    assert not (runs.state / cut_off_manager.RECORD).exists()
+
+
+@pytest.mark.parametrize("go_on", [True, False], ids=["on", "back"])
+def test_the_way_out_can_be_cut_off_too(runs, monkeypatch, go_on):
+    for m in range(1, 60, 2):
+        runs.fresh()
+        assert runs.killed(monkeypatch, 6, runs.restore)
+        assert cut_off_manager.refusal(runs.state)
+        if not runs.killed(monkeypatch, m, lambda: runs.finish(go_on)):
+            break
+        if cut_off_manager.refusal(runs.state) is not None:
+            assert runs.finish(go_on=False) == 0, (m, runs.out)
+            assert runs.is_old(), m
+        else:
+            assert runs.is_new() if go_on else runs.is_old(), m
+    else:
+        pytest.fail("the way out never ended")
+
+
+def test_a_part_that_cannot_go_back_keeps_the_service_stopped(runs, monkeypatch):
+    runs.fresh(healthy=False)
+    real = restore.os.rename
+
+    def rename(src, dst, **k):
+        if ".pre-restore-" in str(src) and str(src).endswith("certs"):
+            raise PermissionError("synthetic")
+        return real(src, dst, **k)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(restore.os, "rename", rename)
+        assert runs.restore() == 1
+    assert "could not put back certs" in runs.out[-1] and "finish-restore --go-back" in runs.out[-1]
+    assert runs.calls == ["stop", "start", "stop"] and cut_off_manager.refusal(runs.state)
+    assert runs.finish(go_on=False) == 1  # /api/health still fails here, the parts are back
+    assert runs.is_old() and cut_off_manager.refusal(runs.state) is None
+
+
+def test_ctrl_c_puts_the_previous_state_back(runs, monkeypatch):
+    runs.fresh()
+
+    def stop(*a):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(restore, "_regenerate", stop)
+    with pytest.raises(KeyboardInterrupt):
+        runs.restore()
+    assert runs.is_old() and runs.calls == ["stop", "start"] and cut_off_manager.refusal(runs.state) is None
+
+
+def test_a_normal_start_and_an_earlier_leftover_change_nothing(runs):
+    runs.fresh()
+    old = runs.state / ".pre-restore-20260101T000000Z"
+    old.mkdir()
+    shutil.copy2(runs.state / naming.DB_FILE, old / naming.DB_FILE)
+    rt = open_runtime(bootstrap=BootstrapConfig(state_dir=runs.state))
+    rt.db.close()
+    assert "live.marker" in runs.actions() and (old / naming.DB_FILE).is_file()
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{}", '{"schema": 2}', "not json"])
+def test_a_record_of_another_form_does_not_stop_the_start(runs, text):
+    runs.fresh()
+    f = runs.state / cut_off_manager.RECORD
+    f.write_text(text, encoding="utf-8")
+    rt = open_runtime(bootstrap=BootstrapConfig(state_dir=runs.state))
+    rt.db.close()
+    assert f.read_text(encoding="utf-8") == text and "live.marker" in runs.actions()
+
+
+def test_a_record_without_a_move_is_removed_by_the_start(runs):
+    runs.fresh()
+    doc = {"schema": 1, "set": "s", "stage": ".restore-20260101T000000Z", "old": ".pre-restore-20260101T000000Z",
+           "parts": [naming.DB_FILE, "certs"], "had": [naming.DB_FILE, "certs"], "new": [naming.DB_FILE],
+           "phase": "move"}  # fmt: skip
+    f = runs.state / cut_off_manager.RECORD
+    f.write_text(json.dumps(doc), encoding="utf-8")
+    assert cut_off_manager.refusal(runs.state) is None
+    cut_off_manager.forget_settled(runs.state)
+    assert not f.exists() and runs.is_old()
+
+
+def test_the_command_needs_no_service(runs, monkeypatch):
+    got = []
+    monkeypatch.setattr(restore, "finish_manager", lambda **k: got.append(k["go_on"]) or 0)
+    monkeypatch.setattr("stackhull.cli.commands._common.load_bootstrap_config",
+                        lambda: SimpleNamespace(state_dir=runs.base, port=1))  # fmt: skip
+
+    def never(*a, **k):
+        raise AssertionError("this command must not need the service or the database")
+
+    for way, go_on in (("--go-back", False), ("--go-on", True)):
+        assert cli.main(["backup", "finish-restore", way], runtime_factory=never, client_factory=never) == 0
+        assert got.pop() is go_on
+
+
+def test_without_a_record_the_command_changes_nothing(runs):
+    runs.fresh()
+    assert runs.finish(go_on=False) == 1 and "nothing was changed" in runs.out[-1]
+    assert runs.calls == [] and runs.is_old()

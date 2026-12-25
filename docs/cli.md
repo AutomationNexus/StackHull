@@ -194,6 +194,7 @@ See [operator/switch.md](operator/switch.md).
 | `hull backup list [--json]` | List the backup sets |
 | `hull backup restore <set> --app APP [--dry-run] [--yes]` | Restore one app's config (a job) |
 | `hull backup restore <set> --manager [--dry-run] [--yes] [--key-file FILE]` | Restore the manager's state (offline, stops and starts the service) |
+| `hull backup finish-restore --go-back`, `hull backup finish-restore --go-on` | End a restore of the manager that was cut off: put the previous state back, or finish it (root, offline; works while the service cannot start) |
 | `hull backup verify <set> [--key-file FILE] [--no-wait]` | Read every archive back and check it end to end (a job) |
 | `hull backup export <set> [--out FILE] [--yes]` | Write the whole set as one tar for an off-site copy |
 | `hull backup encryption status`, `hull backup encryption on`, `hull backup encryption off` | Show or switch at-rest encryption of new sets |

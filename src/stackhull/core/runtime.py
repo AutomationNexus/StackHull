@@ -167,7 +167,11 @@ def open_runtime(
     from stackhull.adopt.resume import refuse_if_incomplete  # local import: adopt imports this module
     from stackhull.adopt import legacy_mounts as _legacy_mounts  # noqa: F401  (registers adopt.legacy_mounts)
 
+    from stackhull.backups import cut_off_manager  # local import: only the start needs it
+
     refuse_if_incomplete()
+    if why := cut_off_manager.refusal(Path(bootstrap.state_dir or state_dir())):  # before anything is created there
+        raise BootstrapError(why)
     paths = ensure_state_tree(bootstrap.state_dir)
     from stackhull.core import state_migration  # before the database is opened: rename cs.db first
 

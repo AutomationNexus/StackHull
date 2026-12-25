@@ -97,6 +97,8 @@ def main(
                 return commands.adopt(args)
             if args.command == "backup" and args.action == "restore" and args.manager:
                 return commands.restore_manager(args)  # in-process: the restore stops the service itself
+            if args.command == "backup" and args.action == "finish-restore":  # in-process: the service cannot start
+                return commands.finish_restore(args)
             if args.command == "dns" and args.action == "old-zone":  # in-process: no API route
                 rt = runtime_factory()
                 return commands.dns_old_zone(rt, args)
