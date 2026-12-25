@@ -1294,8 +1294,8 @@ def _vaultwarden_token(ctx: _Ctx, s: Section, plan: Plan) -> None:
     entry = next((x for x in plan.secrets if x["new_name"] == "vaultwarden.admin_token"), None)
     plain = v1_probes.state_secret(ctx.snap.state_path, entry["v1_key"]) if entry and entry["present"] else None
     result = v1_probes.vaultwarden_admin_token(text, plain)
-    s.data["vaultwarden_admin_token"] = result
-    s.lines.append(f"vaultwarden ADMIN_TOKEN: {result} (live .env against the token to import)")
+    s.data["vaultwarden_admin_check"] = result  # a key with "token" in it is masked in the stored report
+    s.lines.append(f"vaultwarden ADMIN_TOKEN, live .env against the token to import: {result}")
     if result == v1_probes.MISMATCH:
         ctx.blocker(6, "vaultwarden_admin_token", "Vaultwarden's live ADMIN_TOKEN does not match the token v1 state holds",
                     "the live hash was set outside v1 state: put the matching token into v1 state, or clear "
