@@ -6,18 +6,9 @@ import json
 from typing import Any
 
 from stackhull.core.db import Database
-from stackhull.core.redaction import redact
+from stackhull.core.redaction import redact_leaves
 
 KEEP = 20
-
-
-def redact_leaves(obj: Any) -> Any:
-    """Redact every string leaf; redacting the encoded JSON would mask the plan's "secrets" key."""
-    if isinstance(obj, dict):
-        return {k: redact_leaves(v) for k, v in obj.items()}
-    if isinstance(obj, list | tuple):
-        return [redact_leaves(v) for v in obj]
-    return redact(obj) if isinstance(obj, str) else obj
 
 
 def store_report(db: Database, report: dict[str, Any], source: str) -> dict[str, Any]:

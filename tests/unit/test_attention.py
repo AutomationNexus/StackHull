@@ -580,6 +580,15 @@ def test_backup_stale_when_the_newest_row_is_incomplete(api):
     assert only(api.rt, "backup.stale") == []
 
 
+def test_sets_that_never_finish_count_from_the_oldest_attempt(api):
+    backup(api.rt, "incomplete", -timedelta(hours=47))
+    assert only(api.rt, "backup.stale") == []
+    backup(api.rt, "incomplete", -timedelta(hours=49))
+    backup(api.rt, "incomplete", -timedelta(hours=1))
+    (item,) = only(api.rt, "backup.stale")
+    assert item["since"] is None  # there is no good set to name
+
+
 def test_a_per_app_snapshot_is_not_a_backup(api):
     backup(api.rt, "ok", -timedelta(hours=49))
     backup(api.rt, "ok", -timedelta(hours=1), scope="sonarr")

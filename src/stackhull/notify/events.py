@@ -109,6 +109,9 @@ EVENTS: dict[str, EventSpec] = {s.name: s for s in (
         ("error", "A backup failed: {error}."),
         ("", "A backup failed."),
     )),
+    _e("backup_stale", "error", True, "Backups need attention", "since", "since", leads=(  # one per occurrence
+        ("", "The newest backup failed, or no backup has completed in the last 48 hours. Open the Backups page."),
+    ), omit="since"),
     _e("health_failed", "error", True, "App unhealthy: {app}", "app container", "app", HOUR, leads=(
         ("app container", "{app} ({container}) is not passing its health check."),
         ("app", "{app} is not passing its health check."),

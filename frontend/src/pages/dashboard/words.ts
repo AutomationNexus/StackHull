@@ -16,6 +16,7 @@ const TASKS: ReadonlyMap<string, string> = new Map([
   ['auth.login_policy', 'Check the sign-in rules'],
   ['backups.run', 'Back up all apps'],
   ['certs.check', 'Check and renew certificates'],
+  ['certs.record_retry', 'Retry certificates that waited for DNS'],
   ['certs.safety_net', 'Second check of certificates'],
   ['credentials.verify', 'Test saved credentials'],
   ['dns.reconcile', 'Check DNS records'],

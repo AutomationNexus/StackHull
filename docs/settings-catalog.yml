@@ -75,7 +75,7 @@ apps:
   code-server:
     fixed:
       DEFAULT_WORKSPACE: the workspace directory under the managed mounts
-    reviewed_image: 4.149.0-ls381
+    reviewed_image: 4.149.1-ls382
   cortendesk:
     fixed:
       APP_URL: the public URL its clients are told to use, computed from the route
@@ -162,7 +162,7 @@ apps:
     reviewed_image: 1.43.6.11212-fa660d0cd-ls336
   portainer:
     fixed: {}
-    reviewed_image: 2.45.4-alpine
+    reviewed_image: 2.45.6-alpine
   profilarr:
     fixed:
       AUTH: the app's own login stays on; StackHull's sign-in decides who gets through
@@ -239,7 +239,7 @@ apps:
     reviewed_image: 1.2.37
   traefik:
     fixed: {}
-    reviewed_image: v3.7.19
+    reviewed_image: v3.7.23
   trawl:
     fixed:
       MITM_CA_DIR: the proxy CA store StackHull creates
@@ -273,4 +273,4 @@ apps:
     fixed:
       HOME: a config path StackHull owns
       TRUST_PROXY_HEADERS: the edge is the only proxy allowed to set the client address
-    reviewed_image: v2026.12.0
+    reviewed_image: v2026.12.2

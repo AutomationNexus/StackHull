@@ -100,7 +100,10 @@ a volume or share of its own (a dedicated disk, a second NAS share) without leav
 
 ### Move one app's data
 
-Back up first: `data_root` is not part of StackHull's backups.
+Back up first: `data_root` is not part of StackHull's backups. For the app's config, run
+`hull backup run --app <app> --pin`. Note the version the app runs, and check it after the install:
+StackHull installs the version that ran last when it is newer than its own default,
+[with a few exceptions](#the-version-a-removed-app-comes-back-with).
 
 1. Remove the app. Its config, data and secrets are kept. An app that another app requires cannot be
    removed before that one.
@@ -134,12 +137,34 @@ old path, and start the apps. No setting changes. If the root has a mount declar
 identity to match the new disk; the declaration is locked while apps are installed, so in that case use
 the steps below.
 
-To use a new path, back up first, then:
+To use a new path, back up first: run `hull backup run --app <app> --pin` for each app, note the version
+it runs, and check it after the install. StackHull installs the version that ran last when it is newer than
+its own default, [with a few exceptions](#the-version-a-removed-app-comes-back-with). Then:
 
 1. Remove every app. Config, data and secrets are kept.
 2. Copy the root to its new place, with owners and modes.
 3. Change the root under Settings, Storage.
 4. Install the apps again. Each one finds its config under the new root.
+
+### The version a removed app comes back with
+
+An app that kept its config comes back with the version that ran last when that one is newer than StackHull's
+own default: an older version could damage the config. The install dialog and the job log name it.
+
+When that image cannot be downloaded, nothing is installed. Try again later, unless the message says that the
+registry no longer has the image. Then you can start again on StackHull's default version with an empty config:
+move the app's config folder (the message names it) to another place and install the app again. The moved folder
+still holds your old config.
+
+StackHull cannot compare every version. In these cases it installs its own default, which can be older than what
+ran before:
+
+- the app was taken over from v1 and has not been updated since;
+- the app ran under a tag without a version, such as `latest`;
+- the container has no update rules in its app definition, so StackHull never offers an update for it.
+
+Before you remove such an app, look at `hull updates ls <app>`. If it offers an update, apply it first: from then
+on StackHull knows the version.
 
 ## What StackHull keeps and for how long
 

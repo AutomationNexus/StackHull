@@ -84,7 +84,7 @@ full matrix is in [install.md](install.md).
 | `docker.daemon` | Docker is unreachable, rootless, Docker Desktop or Podman (fail); Docker from snap (warn) | Install rootful Docker Engine from Docker's packages. |
 | `docker.version` | Docker Engine below 28.0, or the Compose plugin below 2.33 or missing (fail) | Upgrade Docker Engine or the compose plugin, then run setup again. |
 | `docker.ip6tables` | Docker has `ip6tables` off, so IPv6 NAT cannot work (fail for `nat66` and `ula`) | Enable `ip6tables` in the Docker daemon config, or choose v6 mode `off` or `routed`. |
-| `python.version` | The running Python is below CPython 3.12.11 (warn) | Run `install.sh` again; it installs a current Python. |
+| `python.version` | The running Python is below CPython 3.12.11 (warn) | Run `install.sh` again. It keeps a Python 3.12 that it installed earlier, so it can stop with "below CPython 3.12.11" and name the folder under `/opt/stackhull/python/` to remove. Remove that folder and run the script again right away: until it is done, the service cannot start again. |
 
 ## State directory
 

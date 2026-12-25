@@ -1,9 +1,12 @@
 """The archiver: one directory to a gzip tar, shared by several callers.
 
 Symlinks are stored and never followed, also on the read side: on Linux every file is opened
-``O_NOFOLLOW`` through dir fds opened the same way, and must still be the inode the walk saw (else it
-is skipped and reported in ``refused``). Devices, FIFOs and sockets are skipped; entries on another
-filesystem and anything under ``skip_roots`` (``data_root``) are left out and reported. SQLite files
+``O_NOFOLLOW`` through dir fds opened the same way, and must still be the inode the walk saw. A file
+the app replaced since then is read through the same dir fd when it is a plain file with no other
+name (never a database); anything else is skipped and reported in ``refused``. When the app is
+stopped for the copy, the directory is listed again after the stop, so what the app writes while it
+closes is stored. Devices, FIFOs and sockets are skipped; entries on another filesystem and anything
+under ``skip_roots`` (``data_root``) are left out and reported. SQLite files
 are copied with the online backup API while the app runs (on Linux checked against the walk through
 the same dir fds; a database that fails that check is archived with the app stopped instead), or
 archived while the app is stopped.
@@ -85,6 +88,8 @@ class ArchiveResult:
     stopped: bool = False
     refused: tuple[str, ...] = ()  # entries that became a link or another file after the walk
     skipped_links: tuple[str, ...] = ()  # symlinks left out: restore's filter refuses them (absolute or outside)
+    vanished: tuple[str, ...] = ()  # entries that were removed after the walk
+    missing: tuple[str, ...] = ()  # regular files of ``refused`` and ``vanished`` although the app was stopped
 
 
 # -- the sink seam ----------------------------------------------------------------------------
@@ -724,6 +729,53 @@ class _Exact(io.RawIOBase):
 # -- the archive ------------------------------------------------------------------------------
 
 
+@dataclass
+class _Listing:
+    """One walk of the archive root and everything that is worked out from it."""
+
+    entries: list[_Entry]
+    skipped: list[str]
+    skipped_links: list[str]
+    seen: dict[str, os.stat_result]  # the walked dirs, the root as ``""``
+    declared: set[str]
+    undeclared: set[str]
+
+    @property
+    def databases(self) -> set[str]:
+        return self.declared | self.undeclared
+
+
+def _listing(src: Path, top: os.stat_result, excludes: Sequence[str], skip_roots: Sequence[Path], glob_base: str,
+             sqlite_globs: Sequence[str], say: Callable[[str], None]) -> _Listing:  # fmt: skip
+    entries, skipped, _ = _walk(src, excludes, skip_roots, glob_base)
+    entries, skipped_links = _links_inside(src, entries, say)
+    seen = {"": top} | {e.rel: e.st for e in entries if stat.S_ISDIR(e.st.st_mode)}
+    rx, pre = [glob_re(g) for g in sqlite_globs], _base(glob_base)
+    declared = {e.rel for e in entries if stat.S_ISREG(e.st.st_mode) and _matches(rx, pre + e.rel)}
+    undeclared = {e.rel for e in entries if stat.S_ISREG(e.st.st_mode) and e.rel not in declared
+                  and not e.rel.endswith(SIDE_SUFFIXES) and _is_sqlite(e.abs, e.st.st_size)}  # fmt: skip
+    for rel in sorted(undeclared):
+        say(f"warning: undeclared SQLite file {rel}; declare it in snapshot.sqlite")
+    return _Listing(entries, skipped, skipped_links, seen, declared, undeclared)
+
+
+def _turned(src: Path, rel: str) -> bool:
+    """Return whether ``rel``, no longer listed, is still there as something else (it, or a dir above it, is a link).
+
+    A file the app removed is not. Each component is only ``lstat``-ed, and none below a link.
+    """
+    path, parts = str(src), rel.split("/")
+    for i, name in enumerate(parts):
+        path = os.path.join(path, name)
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return False
+        if i < len(parts) - 1 and not stat.S_ISDIR(st.st_mode):
+            return True
+    return True
+
+
 def archive_dir(
     src: Path, dest: Path, *, excludes: Sequence[str] = (), sqlite_globs: Sequence[str] = (),
     stop: Stop | None = None, force_stop: bool = False, encrypt: bool = False,
@@ -736,39 +788,43 @@ def archive_dir(
     ``stop`` is a callable returning a context manager that brings the app down for the
     ``with`` body and back up afterwards (health gate included); without it nothing is stopped:
     declared databases use the online copy or a plain copy, undeclared ones are flagged
-    ``unsafe-copy``. ``force_stop`` is ``snapshot.stop``. The archive is built in ``<dest>.tmp`` and
+    ``unsafe-copy``. ``force_stop`` is ``snapshot.stop``. Once the app is down the directory is listed
+    again and only that second listing counts. The archive is built in ``<dest>.tmp`` and
     renamed, so a crash leaves only the ``.tmp``. ``staging`` is a 0700 dir for online copies.
     ``glob_base`` is ``src``'s path below the root ``excludes`` and ``sqlite_globs`` are written against.
     """
     src, dest = Path(src), Path(dest)
-    say = log or (lambda _m: None)
+    told: set[str] = set()
+
+    def say(line: str) -> None:  # the second listing does not repeat the warnings of the first
+        if log is not None and line not in told:
+            told.add(line)
+            log(line)
+
     if any(_under(os.path.realpath(src), os.path.realpath(r)) for r in skip_roots):
         raise ArchiveError("refusing to archive a directory under the media root")
     top = os.lstat(src)
     if SAFE_OPEN and stat.S_ISLNK(top.st_mode):
         raise ArchiveError("refusing to archive a symlinked directory")
-    entries, skipped, _ = _walk(src, excludes, skip_roots, glob_base)
-    entries, skipped_links = _links_inside(src, entries, say)
-    seen = {"": top} | {e.rel: e.st for e in entries if stat.S_ISDIR(e.st.st_mode)}
-    rx, pre = [glob_re(g) for g in sqlite_globs], _base(glob_base)
-    declared = {e.rel for e in entries if stat.S_ISREG(e.st.st_mode) and _matches(rx, pre + e.rel)}
-    undeclared = {e.rel for e in entries if stat.S_ISREG(e.st.st_mode) and e.rel not in declared
-                  and not e.rel.endswith(SIDE_SUFFIXES) and _is_sqlite(e.abs, e.st.st_size)}  # fmt: skip
-    for rel in sorted(undeclared):
-        say(f"warning: undeclared SQLite file {rel}; declare it in snapshot.sqlite")
-    need_stop = force_stop or bool(undeclared) or on_remote_fs(src, mountinfo)
+
+    def listing() -> _Listing:
+        return _listing(src, top, excludes, skip_roots, glob_base, sqlite_globs, say)
+
+    seen = listing()
+    need_stop = force_stop or bool(seen.undeclared) or on_remote_fs(src, mountinfo)
     methods: dict[str, str] = {}
     checks: dict[str, str] = {}
     copies: dict[str, str] = {}  # rel -> online copy
+    dropped: set[str] = set()  # databases whose online copy was given up for the stop
     stage = Path(tempfile.mkdtemp(prefix=f".{naming.TAG}-stage-", dir=staging or dest.parent))
     os.chmod(stage, 0o700)
     stopped = False
     dirs: _Dirs | None = None
     try:
-        if declared and not need_stop:
-            byrel = {e.rel: e for e in entries}
-            dirs = _Dirs(src, seen) if SAFE_OPEN else None
-            for rel in sorted(declared):
+        if seen.declared and not need_stop:
+            byrel = {e.rel: e for e in seen.entries}
+            dirs = _Dirs(src, seen.seen) if SAFE_OPEN else None
+            for rel in sorted(seen.declared):
                 tmp = str(stage / f"{len(copies)}.db")
                 abs_ = os.path.join(src, *rel.split("/"))
                 try:
@@ -789,26 +845,44 @@ def archive_dir(
                     need_stop = True
                     Path(tmp).unlink(missing_ok=True)
                     break
-            if need_stop:
+            if need_stop:  # nothing of the online copies is stored: the stop path starts over
+                dropped = set(copies)
                 copies.clear()
+                methods.clear()
+                checks.clear()
         ctx: AbstractContextManager[None] = contextlib.nullcontext()
         if need_stop and stop is not None:
             ctx, stopped = stop(), True
-        for rel in declared - copies.keys():
-            methods[rel] = "stop" if stopped else "plain"
-            checks[rel] = "skipped"
-        for rel in undeclared:
-            methods[rel], checks[rel] = ("stop" if stopped else "unsafe-copy"), "skipped"
         with ctx:
-            sha, size, raw, count, refused = _write(src, dest, entries, copies, encrypt, key, say, seen)
+            turned: list[str] = []
+            lost: list[str] = []
+            if stopped:
+                before, seen = seen, listing()
+                gone = before.databases - {e.rel for e in seen.entries}
+                turned = sorted(rel for rel in gone if _turned(src, rel))
+                for rel in turned:
+                    say(f"warning: {rel} became a link or another file while archiving; skipped")
+                    methods[rel], checks[rel] = "stop", "skipped"
+                lost = sorted((gone & dropped) - set(turned))  # there while the app ran, removed as it closed
+                for rel in lost:
+                    say(f"warning: {rel} was removed while the app stopped; skipped")
+            for rel in seen.declared - copies.keys():
+                methods[rel] = "stop" if stopped else "plain"
+                checks[rel] = "skipped"
+            for rel in seen.undeclared:
+                methods[rel], checks[rel] = ("stop" if stopped else "unsafe-copy"), "skipped"
+            sha, size, raw, count, refused, vanished = _write(src, dest, seen.entries, copies, encrypt, key, say,
+                                                              seen.seen, seen.databases)  # fmt: skip
         for rel in sorted(methods):
             say(f"sqlite {label} {rel}: method={methods[rel]} quick_check={checks[rel]}")
     finally:
         if dirs is not None:
             dirs.close()
         shutil.rmtree(stage, ignore_errors=True)
-    return ArchiveResult(dest, sha, size, raw, count, methods, checks, tuple(skipped), stopped, tuple(refused),
-                         tuple(skipped_links))  # fmt: skip
+    regular = {e.rel for e in seen.entries if stat.S_ISREG(e.st.st_mode)}
+    missing = [rel for rel in (*refused, *vanished) if rel in regular] if stopped else []
+    return ArchiveResult(dest, sha, size, raw, count, methods, checks, tuple(seen.skipped), stopped,
+                         (*turned, *refused), tuple(seen.skipped_links), (*lost, *vanished), tuple(missing))  # fmt: skip
 
 
 class _Dirs:
@@ -850,12 +924,15 @@ class _Dirs:
             os.close(self._stack.pop()[1])
 
 
-def _open_entry(tf: tarfile.TarFile, dirs: _Dirs, e: _Entry,
+def _open_entry(tf: tarfile.TarFile, dirs: _Dirs, e: _Entry, database: bool = False,
                 ) -> tuple[BinaryIO | None, tarfile.TarInfo | None]:  # fmt: skip
     """Open a walked entry without following a link; ``(None, None)`` when it is not what the walk saw.
 
     A regular file is opened ``O_NOFOLLOW | O_NONBLOCK`` (a FIFO never blocks) relative to its
-    parent's fd and must be the walked inode. A dir or a symlink is read by path once its parents
+    parent's fd and must be the walked inode. When the app replaced it since (written anew and renamed over the
+    old one), the open found the new file in the checked dir: it is stored with its own owner and mode, unless
+    it is a ``database``, lies on another filesystem or has a second name (a hard link may lead to a file
+    outside the app's directory). A dir or a symlink is read by path once its parents
     check out and must keep its type; only its metadata or link text is read.
     """
     parent, _, name = e.rel.rpartition("/")
@@ -871,6 +948,9 @@ def _open_entry(tf: tarfile.TarFile, dirs: _Dirs, e: _Entry,
             raise
         return None, None
     st = os.fstat(fd)
+    if stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) != (e.st.st_dev, e.st.st_ino) \
+            and not database and st.st_dev == e.st.st_dev and st.st_nlink == 1:  # fmt: skip
+        e.st = st
     if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (e.st.st_dev, e.st.st_ino):
         os.close(fd)
         return None, None
@@ -885,18 +965,19 @@ def _open_entry(tf: tarfile.TarFile, dirs: _Dirs, e: _Entry,
 
 def _write(src: Path, dest: Path, entries: list[_Entry], copies: dict[str, str],
            encrypt: bool, key: bytes | None, say: Callable[[str], None],
-           seen: dict[str, os.stat_result] | None = None,
-           ) -> tuple[str, int, int, int, list[str]]:  # fmt: skip
+           seen: dict[str, os.stat_result] | None = None, databases: set[str] | None = None,
+           ) -> tuple[str, int, int, int, list[str], list[str]]:  # fmt: skip
     """Build ``<dest>.tmp`` from the entries, fsync it and rename it to ``dest``.
 
     An entry that vanished since the walk is skipped and one that shrank is padded; one that became
-    a link or another file is skipped and returned. All are reported, so a live app that rotates a
+    a link or another file is skipped. The skipped ones are returned (refused, then vanished), so a live app that rotates a
     log never fails its backup.
     """
     tmp = dest.with_name(dest.name + ".tmp")
     sink = _open_sink(tmp, encrypt=encrypt, key=key)
     raw = count = 0
     refused: list[str] = []
+    vanished: list[str] = []
     side = {f"{rel}{s}" for rel in copies for s in SIDE_SUFFIXES}  # the live files stay out
     dirs: _Dirs | None = None
     try:
@@ -909,11 +990,12 @@ def _write(src: Path, dest: Path, entries: list[_Entry], copies: dict[str, str],
                 path = copies.get(e.rel, e.abs)
                 try:
                     if dirs is not None and e.rel not in copies:  # an online copy is our own staged file
-                        f, info = _open_entry(tf, dirs, e)
+                        f, info = _open_entry(tf, dirs, e, e.rel in (databases or ()))
                     else:
                         info = tf.gettarinfo(path, arcname=e.rel)
                         f = open(path, "rb") if info.isreg() else None  # noqa: SIM115 - closed below
                 except FileNotFoundError:
+                    vanished.append(e.rel)
                     say(f"warning: {e.rel} was removed while archiving; skipped")
                     continue
                 if info is None:
@@ -942,5 +1024,5 @@ def _write(src: Path, dest: Path, entries: list[_Entry], copies: dict[str, str],
         if dirs is not None:
             dirs.close()
     os.replace(tmp, dest)
-    return sha, size, raw, count, refused
+    return sha, size, raw, count, refused, vanished
 

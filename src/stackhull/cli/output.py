@@ -7,7 +7,7 @@ import sys
 from typing import Any
 
 from stackhull.core.jobs import JobEvent
-from stackhull.core.redaction import redact
+from stackhull.core.redaction import redact, redact_leaves
 
 
 def clean(text: object) -> str:
@@ -26,8 +26,9 @@ def warn(text: object) -> None:
 
 
 def say_json(obj: Any) -> None:
-    """Print ``obj`` as indented JSON (redacted)."""
-    say(json.dumps(obj, indent=2, default=str))
+    """Print ``obj`` as indented JSON: the values are redacted, then encoded, so the output always parses."""
+    plain = json.loads(json.dumps(obj, default=str))  # a value printed through ``str`` is redacted like any text
+    print(json.dumps(redact_leaves(plain), indent=2), file=sys.stdout, flush=True)
 
 
 def ask(prompt: str) -> bool:

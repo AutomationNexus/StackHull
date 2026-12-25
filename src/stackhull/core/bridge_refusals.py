@@ -73,10 +73,12 @@ def schedule(db: Any) -> None:
     _thread.start()
 
 
-def join(timeout: float = 5.0) -> None:
-    """Wait for a scheduled write (tests)."""
-    if _thread is not None:
-        _thread.join(timeout)
+def join(timeout: float = 5.0) -> bool:
+    """Wait for a scheduled write; return False when it is still running after ``timeout`` seconds."""
+    if _thread is None:
+        return True
+    _thread.join(timeout)
+    return not _thread.is_alive()
 
 
 def _stored(db: Any) -> dict[str, dict[str, float]]:

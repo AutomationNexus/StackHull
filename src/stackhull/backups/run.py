@@ -189,14 +189,24 @@ def _entry(res: archive.ArchiveResult, name: str, excludes: list[str]) -> dict[s
         entry["refused"] = list(res.refused)  # swapped after the walk
     if res.skipped_links:
         entry["skipped_links"] = list(res.skipped_links)  # left out: a restore's filter would refuse them
+    if res.vanished:
+        entry["vanished"] = list(res.vanished)  # removed after the walk
     return entry
 
 
-def _refused_db(ctx: JobContext, run: _Run, res: archive.ArchiveResult, app_id: str | None) -> None:
-    """Count a database left out of the archive (refused even on the stop path) as a run error."""
+def _left_out(ctx: JobContext, run: _Run, res: archive.ArchiveResult, app_id: str | None) -> None:
+    """Count what the archive lacks as a run error: a refused database, or any file of a stopped app.
+
+    A file a running app removes or swaps is its normal life and only recorded in the index.
+    """
     if set(res.refused) & res.methods.keys():
-        run.errors.append(("refused", app_id))
-        ctx.log(f"{app_id or 'manager'}: failed (refused)")
+        error = "refused"
+    elif res.missing:
+        error = "missing_files"
+    else:
+        return
+    run.errors.append((error, app_id))
+    ctx.log(f"{app_id or 'manager'}: failed ({error})")
 
 
 def _running(rt: Any, app_id: str) -> bool:
@@ -331,7 +341,7 @@ def _manager_part(ctx: JobContext, rt: Any, setdir: Path, run: _Run) -> None:
             )  # fmt: skip
         run.files.append(_entry(res, "manager.tar.gz", ex))
         run.methods.update({f"manager/{k}": v for k, v in res.methods.items()})
-        _refused_db(ctx, run, res, None)
+        _left_out(ctx, run, res, None)
         if res.methods.get(naming.DB_FILE, "online") != "online":
             # The checked online copy failed (a damaged or unreadable database): the raw file is in the
             # archive, but nothing proved it is usable, so the set must not read as a good one.
@@ -360,7 +370,7 @@ def _app_part(ctx: JobContext, rt: Any, app_id: str, setdir: Path, run: _Run, *,
         run.files.append(_entry(res, f"apps/{app_id}.tar.gz", app_excludes(rt, app_id, base, manifest)))
         run.details[app_id] = {"rev": dep.rev if dep else None, "images": dep.image_refs if dep else {}}
         run.methods.update({f"{app_id}/{k}": v for k, v in res.methods.items()})
-        _refused_db(ctx, run, res, app_id)
+        _left_out(ctx, run, res, app_id)
     except LockBusy:
         run.errors.append(("lock_busy", app_id))
         ctx.log(f"{app_id}: skipped (busy)")

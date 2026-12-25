@@ -62,8 +62,8 @@ def test_table_is_read_only():
 
 def test_traefik_pin_is_a_multi_arch_index_digest_with_a_v3_tag():
     repo, tag, digest = images.pin_parts("traefik")
-    assert (repo, tag) == ("docker.io/library/traefik", "v3.7.19")
-    assert digest == "sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4"
+    assert (repo, tag) == ("docker.io/library/traefik", "v3.7.23")
+    assert digest == "sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968"
     assert HELPER_IMAGES["traefik"].owner_wp == "WP-14"
 
 

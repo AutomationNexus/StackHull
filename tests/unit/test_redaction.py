@@ -1,4 +1,5 @@
 import io
+import json
 import logging
 
 import pytest
@@ -8,6 +9,7 @@ from stackhull.core.redaction import (
     RedactingFormatter,
     install_log_redaction,
     redact,
+    redact_leaves,
     register_secret_value,
 )
 
@@ -136,3 +138,32 @@ def test_an_observe_push_token_never_reaches_a_formatted_log_or_traceback():
         lg.exception("boom")
     out = stream.getvalue()
     assert "Traceback" in out and token not in out and token[len(tokens.TOKEN_PREFIX):] not in out
+
+
+def test_leaves_keep_their_types_and_shape_and_lose_their_secrets():
+    register_secret_value(SECRET)
+    doc = {
+        "secret": False, "token": {"set": True}, "secrets": ["DB_PASSWORD"], "password": None, "api_key": 7,
+        "token_expires": "", "note": f"see {SECRET}", SECRET: 1, "url": "https://bob:hunter22@example.com/",
+        "env": [{"name": "A", "password": "plain-text"}], "Authorization": "Bearer abc.def",
+    }  # fmt: skip
+    got = json.loads(json.dumps(redact_leaves(doc)))
+    assert got == {
+        "secret": False, "token": {"set": True}, "secrets": ["DB_PASSWORD"], "password": None, "api_key": 7,
+        "token_expires": "", "note": "see ****", "****": 1, "url": "https://****@example.com/",
+        "env": [{"name": "A", "password": "****"}], "Authorization": "****",
+    }  # fmt: skip
+
+
+def test_say_json_prints_json_that_parses_and_hides_nested_secrets(capsys):
+    from pathlib import PurePosixPath
+
+    from stackhull.cli.output import say_json
+
+    register_secret_value(SECRET)
+    say_json({"extra": [{"secret": True, "value": {"set": True}}], "deep": {"a": [{"b": f"x {SECRET}"}]},
+              "client_secret": "never-registered", "path": PurePosixPath("/srv") / SECRET})  # fmt: skip
+    out = capsys.readouterr().out
+    assert SECRET not in out and "never-registered" not in out
+    assert json.loads(out) == {"extra": [{"secret": True, "value": {"set": True}}], "deep": {"a": [{"b": "x ****"}]},
+                               "client_secret": "****", "path": "/srv/****"}  # fmt: skip
