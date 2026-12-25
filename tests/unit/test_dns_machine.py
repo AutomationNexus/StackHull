@@ -476,14 +476,15 @@ def test_the_advice_for_a_hold_that_cannot_be_written_comes_before_the_start_and
     assert len(advice) == 2 and advice[0] < start < done < advice[1]
 
 
-def test_a_closed_output_does_not_keep_the_service_stopped(restored, monkeypatch):
+@pytest.mark.parametrize("closed", [BrokenPipeError, ValueError])
+def test_a_closed_output_does_not_keep_the_service_stopped(restored, monkeypatch, closed):
     def broken(*a):
         raise RuntimeError("synthetic")
 
     class Closed(list):
         def append(self, line):
             if "set the DNS mode to `off`" in line and "systemctl start" not in self:
-                raise BrokenPipeError
+                raise closed
             super().append(line)
 
     real = Manager.go

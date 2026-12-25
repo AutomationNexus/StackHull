@@ -924,7 +924,7 @@ def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: 
         return 1
     shutil.rmtree(rec.stage_path, ignore_errors=True)
     if dns_hold and urgent:  # a DNS run can begin with the start; said again at the end
-        with contextlib.suppress(OSError):  # a closed output must not keep the service stopped
+        with contextlib.suppress(OSError, ValueError):  # a closed output must not keep the service stopped
             out(dns_hold)
     host.systemctl("start")
     if host.healthy is not None and not host.healthy():
@@ -969,11 +969,12 @@ def finish_manager(*, go_on: bool, host: ManagerHost, out: Callable[[str], None]
         if go_on:
             return _finish_manager(rec, host, out)
         whole, text = _put_manager_back(rec)
+        if whole:  # before the first line: a closed output must not keep the service stopped
+            host.systemctl("start")
         out(text)
         if not whole:
             return 1
         out(f"what the restore had put in place is in {rec.stage_path}; delete that folder when you do not need it")
-        host.systemctl("start")
         if host.healthy is not None and not host.healthy():
             out("/api/health does not answer; see `journalctl -u stackhull`")
             return 1

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
@@ -274,6 +275,19 @@ def test_going_on_refuses_a_set_whose_database_did_not_reach_the_disk(runs, monk
     if damage is _empty:
         assert "--go-on" not in cut_off_manager.refusal(runs.state)
     assert runs.finish(go_on=False) == 0 and runs.is_old()
+
+
+@pytest.mark.parametrize("closed", [BrokenPipeError(), ValueError("I/O operation on closed file")], ids=["pipe", "file"])
+def test_going_back_starts_the_service_when_nobody_reads_the_output(runs, monkeypatch, closed):
+    half(runs, monkeypatch)
+
+    def out(line):
+        raise closed
+
+    with contextlib.suppress(OSError, ValueError):  # what is said to nobody is not the point
+        restore.finish_manager(go_on=False, host=runs.host, out=out)
+    assert runs.is_old() and cut_off_manager.refusal(runs.state) is None
+    assert runs.calls == ["stop", "start"]
 
 
 def _sqlite_full(*a, **k):
