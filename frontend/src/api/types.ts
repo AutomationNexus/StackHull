@@ -7592,6 +7592,22 @@ export interface components {
             name: string;
         };
         /**
+         * ExtraSecretOut
+         * @description One extra variable the pack declares as a secret; its value is never returned.
+         */
+        ExtraSecretOut: {
+            /** Env */
+            env: string;
+            /** Help */
+            help?: string | null;
+            /** Label */
+            label: string;
+            /** Plain Text */
+            plain_text: boolean;
+            /** Set */
+            set: boolean;
+        };
+        /**
          * FederationSettings
          * @description Independent-site federation: off by default; a spoke pushes its metrics and logs to one hub.
          *
@@ -9253,6 +9269,8 @@ export interface components {
         OptionsOut: {
             /** App */
             app: string;
+            /** Extra Env Declared */
+            extra_env_declared?: components["schemas"]["ExtraSecretOut"][];
             /**
              * Extra Env Enabled
              * @default false
@@ -9281,6 +9299,8 @@ export interface components {
             app: string;
             /** Changed */
             changed: string[];
+            /** Extra Env Declared */
+            extra_env_declared?: components["schemas"]["ExtraSecretOut"][];
             /**
              * Extra Env Enabled
              * @default false

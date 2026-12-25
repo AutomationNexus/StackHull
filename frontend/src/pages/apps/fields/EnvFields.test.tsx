@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type { Schemas } from '../../../api/client'
 import type { Extra } from './model'
-import { ExtraEnvFields, SettingsFields } from './EnvFields'
+import { DeclaredSecrets, ExtraEnvFields, SettingsFields } from './EnvFields'
 
 const specs = [
   { key: 'debug', label: 'Debug', type: 'bool', default: false, help: 'turn it on' },
@@ -79,4 +79,60 @@ test('an extra list error is a banner, and an unnamed row still has a remove nam
   render(<ExtraEnvFields rows={[{ name: '', secret: false, value: '' }]} errors={{ extra_env: ['Remove the secret named A'] }} onChange={vi.fn()} />)
   expect(screen.getByRole('alert')).toHaveTextContent('Remove the secret named A')
   expect(screen.getByRole('button', { name: 'Remove variable' })).toBeInTheDocument()
+})
+
+const secrets = [
+  { env: 'TRAKT_SECRET', label: 'Trakt client secret', help: 'From your Trakt API app.', set: true, plain_text: false },
+  { env: 'TMDB_KEY', label: 'TMDB key', help: null, set: false, plain_text: false },
+]
+const plain: Extra = { name: 'A', secret: false, value: 'x' }
+const trakt: Extra = { name: 'TRAKT_SECRET', secret: true, declared: true }
+
+test('a declared secret is a write-only field that says whether it is set', () => {
+  const onChange = vi.fn()
+  const rows = [trakt, plain]
+  render(<DeclaredSecrets secrets={secrets} rows={rows} saved={rows} errors={{}} onChange={onChange} />)
+  const field = screen.getByLabelText('Trakt client secret')
+  expect(field).toHaveAttribute('type', 'password')
+  expect(field).toHaveValue('')
+  expect(field).toHaveAccessibleDescription('From your Trakt API app. Set. Type a new value to replace it.')
+  const other = screen.getByLabelText('TMDB key')
+  expect(other).toHaveAccessibleDescription('Not set.')
+  expect(screen.queryByRole('button', { name: 'Remove TMDB key' })).toBeNull()
+  fireEvent.change(field, { target: { value: 'new' } })
+  expect(onChange).toHaveBeenLastCalledWith([{ ...trakt, value: 'new' }, plain])
+  fireEvent.change(other, { target: { value: 'k' } })
+  expect(onChange).toHaveBeenLastCalledWith([trakt, plain, { name: 'TMDB_KEY', secret: true, declared: true, value: 'k' }])
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Trakt client secret' }))
+  expect(onChange).toHaveBeenLastCalledWith([plain])
+})
+
+test('a removed secret can be kept after all, in its old place, and an emptied field keeps the stored value', () => {
+  const onChange = vi.fn()
+  const { rerender } = render(<DeclaredSecrets secrets={secrets} rows={[plain]} saved={[trakt, plain]} errors={{}} onChange={onChange} />)
+  expect(screen.getByLabelText('Trakt client secret')).toHaveAccessibleDescription(/removed when you save/)
+  fireEvent.click(screen.getByRole('button', { name: 'Keep Trakt client secret' }))
+  expect(onChange).toHaveBeenLastCalledWith([trakt, plain])
+  rerender(<DeclaredSecrets secrets={secrets} rows={[{ ...trakt, value: 'n' }, plain]} saved={[trakt, plain]} errors={{}} onChange={onChange} />)
+  fireEvent.change(screen.getByLabelText('Trakt client secret'), { target: { value: '' } })
+  expect(onChange).toHaveBeenLastCalledWith([trakt, plain])
+})
+
+test('a declared secret still stored as plain text says so, and an error sits on its field', () => {
+  render(<DeclaredSecrets secrets={[{ ...secrets[0], plain_text: true }]} rows={[plain, trakt]} saved={[plain, trakt]}
+    errors={{ 'extra_env.1.value': ['a secret value may not contain a single quote'] }} onChange={vi.fn()} />)
+  const field = screen.getByLabelText('Trakt client secret')
+  expect(field).toHaveAccessibleDescription(/still stored as plain text/)
+  expect(field).toHaveAccessibleDescription(/another change under Options, VPN or Advanced moves .* a backslash at the end stays/) // not every save
+  expect(field).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('alert')).toHaveTextContent('single quote')
+})
+
+test('the free-form list leaves the declared secrets out and keeps the positions of the others', () => {
+  const onChange = vi.fn()
+  render(<ExtraEnvFields rows={[trakt, plain]} errors={{ 'extra_env.1.value': ['too long'] }} onChange={onChange} />)
+  expect(screen.getAllByLabelText('Name')).toHaveLength(1)
+  expect(screen.getByLabelText('Value')).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
+  expect(onChange).toHaveBeenLastCalledWith([trakt])
 })

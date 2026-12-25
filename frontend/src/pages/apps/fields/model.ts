@@ -107,14 +107,24 @@ export type Spec = Schemas['SettingOut']
 /** A setting's draft: text for the controls, a boolean for a toggle, null = back to the default. */
 export type Draft = Record<string, string | boolean | null>
 /** An extra variable row; a secret row with `value === undefined` keeps the stored value. */
-export interface Extra { name: string; secret: boolean; value?: string }
+export interface Extra {
+  name: string
+  secret: boolean
+  value?: string
+  /** The row belongs to a secret the pack declares: it has a field of its own and is not in the free-form list. */
+  declared?: true
+}
+export type DeclaredSecret = Schemas['ExtraSecretOut']
 
 export const draftFrom = (specs: Spec[], stored: Row | undefined): Draft =>
   Object.fromEntries(specs.map((s) => [s.key, stored && s.key in stored ? (s.type === 'bool' ? stored[s.key] === true : String(stored[s.key])) : null]))
 
-export const extraFrom = (stored: unknown): Extra[] =>
-  (Array.isArray(stored) ? stored : []).map((e: { name: string; secret: boolean; value: unknown }) =>
-    e.secret ? { name: e.name, secret: true } : { name: e.name, secret: false, value: String(e.value ?? '') })
+export const extraFrom = (stored: unknown, secrets: DeclaredSecret[] = []): Extra[] =>
+  (Array.isArray(stored) ? stored : []).flatMap((e: { name: string; secret: boolean; value: unknown }): Extra[] => {
+    const own = secrets.find((s) => s.env === e.name)
+    if (own) return own.set ? [{ name: e.name, secret: true, declared: true }] : [] // a name without a value is "not set"
+    return [e.secret ? { name: e.name, secret: true } : { name: e.name, secret: false, value: String(e.value ?? '') }]
+  })
 
 /** The whole list of a `PUT`; a secret without a new value goes without one, which keeps the stored value. */
 export const extraOut = (rows: Extra[]): Row[] =>

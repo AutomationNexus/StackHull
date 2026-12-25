@@ -55,7 +55,7 @@ def test_get_returns_the_stored_options_and_an_unknown_app_is_404(papi):
     c = papi.client()
     assert c.get("/api/apps/plain/options").json() == {
         "app": "plain", "options": {"network": {"static_v4": "auto"}}, "gpu_modes": None,
-        "settings_schema": [], "extra_env_enabled": False}
+        "settings_schema": [], "extra_env_enabled": False, "extra_env_declared": []}
     assert c.get("/api/apps/nope/options").status_code == 404
     assert c.put("/api/apps/nope/options", json={}).status_code == 404
 
