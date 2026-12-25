@@ -13,7 +13,7 @@ ROLLBACK = ("POST", "/api/updates/rollback/a")
 PREVIEW = ("POST", "/api/updates/rollback/a/preview")
 PREVIEW_DOC = {"app": "a", "snapshot_job": 3, "source_rev": 1, "created_at": "2026-10-17T00:00:00+00:00",
                "age_seconds": 90, "current": {"main": D2}, "restored": {"main": D1},
-               "warnings": ["config changes made since the snapshot are lost"]}  # fmt: skip
+               "warnings": ["Everything A stored since 2026-10-17 00:00 UTC is replaced"]}  # fmt: skip
 
 
 def jobs(*ids, status="succeeded"):
@@ -70,7 +70,7 @@ def test_rollback_dry_run_shows_the_preview_only(cli, capsys):
     assert run_with(cli, f, "update", "a", "--rollback", "--dry-run") == 0
     assert [c[1] for c in f.calls] == ["/api/updates/rollback/a/preview"]
     cap = capsys.readouterr()
-    assert "config changes made since the snapshot are lost" in cap.err and "dry run" in cap.out
+    assert "Everything A stored since 2026-10-17 00:00 UTC is replaced" in cap.err and "dry run" in cap.out
 
 
 def test_rollback_needs_yes_then_runs(cli, capsys):
@@ -80,6 +80,33 @@ def test_rollback_needs_yes_then_runs(cli, capsys):
     f = Fake({PREVIEW: [jdoc(PREVIEW_DOC)], ROLLBACK: [jdoc({"job_id": 7}, 202)], **jobs(7)})
     assert run_with(cli, f, "update", "a", "--rollback", "--yes") == 0
     assert "/api/updates/rollback/a" in [c[1] for c in f.calls]
+
+
+OLD_PREVIEW = {**PREVIEW_DOC, "age_seconds": 24 * 3600 + 1}
+
+
+@pytest.mark.parametrize("args", [("--yes",), ("--confirm", "roll back b"), ("--yes", "--confirm", "yes")])
+def test_an_old_snapshot_is_not_rolled_back_without_its_phrase(cli, capsys, args):
+    f = Fake({PREVIEW: [jdoc(OLD_PREVIEW)]})
+    assert run_with(cli, f, "update", "a", "--rollback", *args) == 2
+    assert [c[1] for c in f.calls] == ["/api/updates/rollback/a/preview"]
+    assert '--confirm "roll back a"' in capsys.readouterr().err
+
+
+def test_a_script_rolls_an_old_snapshot_back_with_the_phrase(cli):
+    f = Fake({PREVIEW: [jdoc(OLD_PREVIEW)], ROLLBACK: [jdoc({"job_id": 7}, 202)], **jobs(7)})
+    assert run_with(cli, f, "update", "a", "--rollback", "--confirm", "roll back a") == 0
+    assert "/api/updates/rollback/a" in [c[1] for c in f.calls]
+
+
+@pytest.mark.parametrize(("typed", "code"), [("roll back a", 0), ("y", 2)])
+def test_a_terminal_asks_for_the_phrase_of_an_old_snapshot(cli, monkeypatch, typed, code):
+    from stackhull.cli.commands import _common
+
+    monkeypatch.setattr(_common, "interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": typed)
+    f = Fake({PREVIEW: [jdoc(OLD_PREVIEW)], ROLLBACK: [jdoc({"job_id": 7}, 202)], **jobs(7)})
+    assert run_with(cli, f, "update", "a", "--rollback") == code
 
 
 def test_rollback_with_nothing_to_restore_exits_non_zero(cli, capsys):

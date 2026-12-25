@@ -12,13 +12,16 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
+import tarfile
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from stackhull.apps.generations import manifest_for
-from stackhull.backups import restore, run
+from stackhull.backups import archive, restore, run
 from stackhull.core import activity, naming, safecopy
 from stackhull.core.atomic import atomic_write
 from stackhull.core.db import now_iso
@@ -35,6 +38,8 @@ from stackhull.lifecycle import pcd_check
 from stackhull.lifecycle.health import PROJECT_LABEL, HealthGateFailed, container_name, health_gate, namespace_gone
 from stackhull.lifecycle.hookctx import run_phase
 from stackhull.lifecycle.order import start_order
+from stackhull.lifecycle.redeploy import LifecycleError
+from stackhull.lifecycle.remove import _refuse_mounts
 from stackhull.links import reconcile
 from stackhull.notify import emit
 from stackhull.updates import check, notes_link, series, versions
@@ -54,6 +59,10 @@ OPEN = ("interrupted", "rolling_back")
 # job kinds whose success since an interruption settles it: the app was redeployed or rolled back. A backup
 # restore is not here: it puts back the config only, never the stack on disk or the images.
 SETTLES = ("app.redeploy", ROLLBACK)
+
+
+def _free_bytes(path: Path) -> int:  # a seam for the tests
+    return shutil.disk_usage(path).free
 
 
 def _now() -> datetime:
@@ -551,7 +560,8 @@ class _Update:
             os.replace(res.path, self.snap / "config.tar.gz")
             os.chmod(self.snap / "config.tar.gz", 0o600)
             (self.snap / "apps").rmdir()
-            config = {"sha256": res.sha256, "excludes": run.app_excludes(self.rt, self.id, base, manifest)}
+            excludes = run.app_excludes(self.rt, self.id, base, manifest)
+            config = {"sha256": res.sha256, "excludes": excludes, "size": archive.measure(base, excludes)[0]}
         atomic_write(self.snap / "snapshot.json", json.dumps({
             "job_id": self.ctx.job_id, "source_rev": self.active.rev, "render_hash": self.active.render_hash,
             "image_refs": self.active.image_refs, "outcome": "pending", "config": config,
@@ -680,6 +690,22 @@ class _Update:
                    **({"untested": acked} if acked else {}))  # fmt: skip
         _set_outcome(self.snap, "applied")
         prune_snapshots(self.rt, self.id, self.ctx.job_id)
+        self._drop_kept()
+
+    def _drop_kept(self) -> None:
+        """Delete the folders earlier rollbacks by hand kept: the app has moved on. Never fails the update."""
+        for path in kept_folders(self.rt, self.id):
+            try:
+                if path.is_symlink():
+                    raise LifecycleError(f"{path} is a link")
+                _refuse_mounts(path)
+                shutil.rmtree(path)
+            except (OSError, LifecycleError) as exc:
+                self.ctx.log(f"could not delete the folder an earlier rollback kept ({path}): {redact(str(exc))}; "
+                             "delete it by hand")  # fmt: skip
+                continue
+            self.ctx.log(f"deleted the folder an earlier rollback kept: {path}")
+            self._done("update.kept_folder_deleted", path=str(path))
 
     def _clear_untested(self, conn: Any, key: str, tag: str) -> None:
         """Clear the untested offer once the applied ``tag`` is at or above it (it is no longer news)."""
@@ -719,8 +745,12 @@ class _Update:
             if up:
                 raise _Step("rollback", f"{', '.join(sorted(up))} could not be stopped")
 
-    def _put_config(self) -> None:
-        """Restore ``config.tar.gz`` through the staging and swap; excluded live paths are carried."""
+    def _put_config(self, keep: bool = False) -> None:
+        """Restore ``config.tar.gz`` through the staging and swap; excluded live paths are carried.
+
+        ``keep`` (a rollback by hand) leaves the replaced folder beside the new one under a ``KEPT_DIR`` name and
+        sets ``self.kept``: the snapshot can be weeks old, so the folder may hold the only copy of what came since.
+        """
         cfg = _read(self.snap).get("config")
         if cfg is None:
             return
@@ -729,6 +759,8 @@ class _Update:
         where = live if mount else live.parent
         stage = where / f".hull-restore-{name}-{self.ctx.job_id}"
         pre = where / f".hull-pre-restore-{name}-{self.ctx.job_id}"
+        if keep and live.is_dir():
+            pre = _free_name(where / f"{'' if mount else name}{run.KEPT_DIR}{self.ctx.job_id}")
         lchown = restore.lchown_fn()
         shutil.rmtree(stage, ignore_errors=True)
         try:
@@ -739,11 +771,18 @@ class _Update:
                 if lchown:
                     lchown(str(stage), st.st_uid, st.st_gid)
                 restore.carry_over(live, stage, restore.carried_paths(live, cfg["excludes"]), lchown)
+            if keep and live.is_dir():  # named before the move: a death half way must not hide where it went
+                self.ctx.log(f"the present folder {live} moves to {pre} and is kept there")
             restore.swap(live, stage, pre, mount)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
+            if keep and os.path.lexists(pre):
+                self.kept = pre
             raise
-        shutil.rmtree(pre, ignore_errors=True)
+        if not keep:
+            shutil.rmtree(pre, ignore_errors=True)
+        elif os.path.lexists(pre):
+            self.kept = pre
 
     def _put_images(self, ctx: Any) -> None:
         for key, ref in _read(self.snap)["image_refs"].items():
@@ -1029,6 +1068,10 @@ class NothingToRollBack(Exception):  # the 409 answer's message
     """No snapshot of this app is a rollback source (``_restore_source``)."""
 
 
+class RollbackRefused(NothingToRollBack):
+    """There is a source, but restoring it now would do harm; the message says why and what to do."""
+
+
 def _snapshot_dirs(rt: Any, app_id: str) -> list[Path]:
     """Return the app's snapshot dirs, newest job first."""
     root = rt.paths.root / "snapshots" / app_id
@@ -1156,11 +1199,80 @@ def _refs(images: dict[str, Any]) -> dict[str, str]:
     return {k: f"{r['repo']}@{r['digest']}" for k, r in images.items()}
 
 
+def _free_name(path: Path) -> Path:
+    """Return ``path``, or it with the first free ``-<n>``: nothing kept is ever written over."""
+    n, out = 1, path
+    while os.path.lexists(out):
+        n += 1
+        out = path.with_name(f"{path.name}-{n}")
+    return out
+
+
+def kept_folders(rt: Any, app_id: str) -> list[Path]:
+    """Return the folders earlier rollbacks by hand kept for ``app_id``: beside its folder, or inside a mount."""
+    live = run._app_base(rt, app_id)[0]
+    out: list[Path] = []
+    for where, prefix in ((live.parent, live.name), (live, "")):
+        rx = re.compile(re.escape(f"{prefix}{run.KEPT_DIR}") + r"\d+(-\d+)?")
+        if where.is_dir():
+            out += sorted(p for p in where.iterdir() if rx.fullmatch(p.name))
+    return out
+
+
+def _when(created_at: str) -> str:
+    return datetime.fromisoformat(created_at).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def replaced_text(name: str, created_at: str) -> str:
+    """Return the one sentence every surface says about what a rollback replaces."""
+    return f"Everything {name} stored since {_when(created_at)} is replaced, for example mail, passwords or accounts."
+
+
+def _tree_size(path: Path) -> int:
+    if not path.is_dir() or path.is_symlink():
+        return path.lstat().st_size
+    return archive.measure(path)[0]
+
+
+def _config_effect(rt: Any, app_id: str, snap: Path, data: dict[str, Any]) -> tuple[list[str], str | None]:
+    """Return what a rollback does to the app's folder as warnings, and why it cannot (too little free space).
+
+    The replaced folder is kept, so the restored copy and the excluded paths copied into it need their own room.
+    """
+    live, manifest, present = run._app_base(rt, app_id)
+    cfg = data.get("config")
+    if cfg is None:  # the folder did not exist when the snapshot was taken
+        return [f"{live} is not put back; the old version runs on the present data."], None
+    if not present:
+        return [], None
+    warnings = [replaced_text(manifest.name, data["created_at"]),
+                "The replaced folder is kept beside the app's folder until the next successful update of the app."]
+    excludes = [g for g in cfg.get("excludes") or [] if not g.startswith(run.KEPT_DIR)]
+    carried = restore.carried_paths(live, excludes)
+    for g in excludes:
+        rx = [archive.glob_re(g)]
+        if any(archive._matches(rx, r) for r in carried):
+            shown = re.sub(r"(/\*{1,2})+$", "", g)
+            warnings.append(f"{live / shown} is not put back; the old version runs on the present data.")
+    size = cfg.get("size")
+    try:
+        need = size if isinstance(size, int) else restore._uncompressed(snap / "config.tar.gz")
+    except (OSError, EOFError, tarfile.TarError, zlib.error):
+        return warnings, f"the snapshot of {app_id} cannot be read ({snap / 'config.tar.gz'}); nothing was changed"
+    need = int((need + sum(_tree_size(live / r) for r in carried)) * 1.1)
+    free = _free_bytes(live if os.path.ismount(live) else live.parent)
+    if free < need:
+        return warnings, (f"not enough free space to roll {app_id} back: the present folder is kept, so it needs about "
+                          f"{need >> 20} MiB in {live.parent}, {free >> 20} MiB are free. Free some space first.")
+    return warnings, None
+
+
 class _Rollback(_Update):
     """``update.rollback``: step 8's stop, stack, config, images and recreate against the newest source."""
 
     def __init__(self, ctx: JobContext, app_id: str, actor: str) -> None:
         super().__init__(ctx, app_id, True, actor)
+        self.kept: Path | None = None  # where the replaced folder went
         found = _restore_source(self.rt, app_id)
         if found is None:
             raise UpdateFailed(f"nothing to roll back to for {app_id}")
@@ -1181,6 +1293,8 @@ class _Rollback(_Update):
                                          (self.id, snap["source_rev"])).fetchone()  # fmt: skip
         if row is None:
             raise UpdateFailed(f"the deployment {snap['source_rev']} of {self.id} no longer exists")
+        if why := _config_effect(rt, self.id, self.snap, snap)[1]:  # before anything is stopped
+            raise UpdateFailed(why)
         nc = restore.Committed(ctx)  # nothing cancels a rollback
         if snap["outcome"] in OPEN:
             self._mark_rolling_back(nc)
@@ -1191,16 +1305,17 @@ class _Rollback(_Update):
             self._put_stack()
             if snap["render_hash"] not in (self.stack / "compose.yml").read_text(encoding="utf-8"):
                 raise _Step("rollback", "the restored stack does not match its recorded render hash")
-            self._put_config()
+            self._put_config(keep=True)
             self._put_images(nc)
             self._recreate(nc, _refs(snap["image_refs"]), pull_never=True, gate_hook=False)
         except Exception as exc:  # reported as one failure below
             ctx.log(f"rollback failed ({type(exc).__name__}): {redact(str(exc))}")
             restore.log_tail(rt, self.id, ctx)
             self._emit("update_failed", error="rollback", reason="manual")
-            self._done("update.rollback_failed")
+            self._done("update.rollback_failed", **self._kept_detail())
+            where = f". What the app stored before is kept at {self.kept}" if self.kept else ""
             raise UpdateFailed(f"the rollback of {self.id} failed; fix the cause and run "
-                               f"`hull update {self.id} --rollback` again") from None
+                               f"`hull update {self.id} --rollback` again{where}") from None
         now, was = snap["image_refs"], self.active.image_refs
         with rt.db.transaction() as conn:
             if row["id"] != self.active.id:
@@ -1216,10 +1331,16 @@ class _Rollback(_Update):
                     conn.execute("UPDATE updates SET tag = ?, held_tag = ?, available_tag = NULL, "
                                  "available_version = NULL, bump = NULL WHERE app_id = ? AND container = ?",
                                  (r["tag"], was[key]["tag"], self.id, key))  # fmt: skip
-        _set_outcome(self.snap, "restored")
-        self._done("update.restored", source=snap["job_id"], rev=snap["source_rev"])
+        _set_outcome(self.snap, "restored", **self._kept_detail())
+        self._done("update.restored", source=snap["job_id"], rev=snap["source_rev"], **self._kept_detail())
         prune_snapshots(rt, self.id, ctx.job_id)
+        if self.kept:
+            ctx.log(f"the replaced folder of {self.id} is kept at {self.kept}; the next successful update of "
+                    f"{self.id} deletes it")  # fmt: skip
         return True
+
+    def _kept_detail(self) -> dict[str, str]:
+        return {"kept_folder": str(self.kept)} if self.kept else {}
 
 
 def _rollback_job(ctx: JobContext, p: dict[str, Any]) -> None:
@@ -1239,7 +1360,9 @@ def rollback_preview(rt: Any, app_id: str) -> dict[str, Any]:
         raise NothingToRollBack(f"nothing to roll back to for {app_id}")
     snap = found[1]
     age = (_now() - datetime.fromisoformat(snap["created_at"])).total_seconds()
-    warnings = ["config changes made since the snapshot are lost"]
+    warnings, refused = _config_effect(rt, app_id, *found)
+    if refused:
+        raise RollbackRefused(refused)
     if snap["outcome"] in OPEN:  # the recorded digests are the old ones; the containers may not be
         warnings.append(f"update job {snap['job_id']} was interrupted before it finished; the containers may run "
                         "the new images even where the current digest shows the old one")  # fmt: skip

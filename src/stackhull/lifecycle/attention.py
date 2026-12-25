@@ -404,14 +404,21 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
     clears it (a backup restore does not: it puts back the config only), as does the stack being back on its
     recorded render before any rollback started.
     """
+    from stackhull.updates import apply  # inside: updates imports lifecycle
+
     out = []
     for app_id, snap in _interrupted_updates(ctx).items():
         job = snap.get("job_id")
         how = "was being rolled back when the manager stopped" if snap.get("outcome") == "rolling_back" \
             else "stopped before it finished"  # fmt: skip
+        try:
+            lost = " " + apply.replaced_text(ctx.rt.registry.get(app_id).name, snap["created_at"])
+        except (KeyError, TypeError, ValueError):  # a record without a readable date
+            lost = ""
         detail = (f"The update of {app_id}{f' (job {job})' if job else ''} {how}, so the app may "
                   f"run a mix of the old and new version. Restore the previous version with "
-                  f"`hull update {app_id} --rollback`, or Roll back on the app's Actions tab.")  # fmt: skip
+                  f"`hull update {app_id} --rollback`, or Roll back on the app's Actions tab.{lost} "
+                  "The replaced folder is kept beside the app's folder.")  # fmt: skip
         out.append(Item(f"update.interrupted:{app_id}", "update.interrupted", "warning",
                         f"Update of {app_id} was interrupted", detail, app_id, snap.get("created_at"),
                         ("Open app", f"/apps/{app_id}")))  # fmt: skip

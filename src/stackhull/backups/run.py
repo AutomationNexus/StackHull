@@ -253,13 +253,19 @@ def _stopper(ctx: JobContext, rt: Any, app_id: str, manifest: Any, health: list[
     return stop
 
 
+# The folder a rollback by hand replaced: ``<Name>.hull-before-rollback-<job>`` beside the app's folder, or
+# ``.hull-before-rollback-<job>`` inside it when the app's folder is a mount point (it cannot be renamed).
+KEPT_DIR = f".{naming.TAG}-before-rollback-"
+
+
 def app_excludes(rt: Any, app_id: str, base: Path, manifest: Any) -> list[str]:
     """Return ``snapshot.exclude`` relative to the app base the archive walks.
 
-    Recorded in the set's index and an update snapshot, so a restore carries the same paths over.
-    The unused arguments keep this shared backup/update call site uniform.
+    Recorded in the set's index and an update snapshot, so a restore carries the same paths over. A folder a
+    rollback kept inside the base (``KEPT_DIR``) is old data, never part of the app: it is left out too.
     """
-    return list(manifest.snapshot.exclude)
+    kept = [f"{KEPT_DIR}*"] if base.is_dir() and any(base.glob(f"{KEPT_DIR}*")) else []
+    return [*manifest.snapshot.exclude, *kept]
 
 
 def _archive_app(ctx: JobContext, rt: Any, app_id: str, setdir: Path, base: Path, manifest: Any,

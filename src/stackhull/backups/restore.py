@@ -50,7 +50,7 @@ KIND = "backup.restore"
 LOG_TAIL = 200
 # A stage left by a release before the rename is still recognised and never carried over.
 RESTORE_DIRS = tuple(f".{tag}-restore-" for tag in {naming.TAG, naming.OLD_TAG}) + tuple(
-    f".{tag}-pre-restore-" for tag in {naming.TAG, naming.OLD_TAG})
+    f".{tag}-pre-restore-" for tag in {naming.TAG, naming.OLD_TAG}) + (run.KEPT_DIR,)
 ENCRYPTED = ("this backup set is encrypted with a key this host does not have; restore the manager first "
              f"({naming.cmd('backup restore SET --manager --key-file PATH')}), which imports the recovery key")
 WRONG_KEY = "that recovery key does not match this backup set"
@@ -406,7 +406,7 @@ def swap(live: Path, stage: Path, pre: Path, mount: bool) -> None:
     try:
         # sorted, so a failed swap undoes its entries in the same order on every filesystem
         for name in sorted(os.listdir(live)):  # a mount point cannot be renamed: swap its top-level entries
-            if name not in (stage.name, pre.name):
+            if name not in (stage.name, pre.name) and not name.startswith(run.KEPT_DIR):  # a kept folder stays put
                 os.rename(live / name, pre / name)
                 out.append(name)
         for name in sorted(os.listdir(stage)):
@@ -432,7 +432,7 @@ def _swap_back(live: Path, stage: Path, pre: Path, mount: bool) -> None:
         shutil.rmtree(stage, ignore_errors=True)
         return
     for name in os.listdir(live):
-        if name != pre.name:
+        if name != pre.name and not name.startswith(run.KEPT_DIR):
             p = live / name
             shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink()
     for name in os.listdir(pre):

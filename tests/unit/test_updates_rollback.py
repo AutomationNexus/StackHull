@@ -414,7 +414,8 @@ def test_an_interrupted_snapshot_superseded_by_a_newer_deployment_is_never_the_s
     records.activate(upd.rt.db, dep)  # a redeploy onto a newer render: rev 4 is active
     assert apply.source_snapshot(upd.rt, "web") == a  # update A's snapshot, as if B had never run
     p = roll(upd, dry_run=True)
-    assert (p["source_rev"], p["restored"]) == (1, {"main": OLD}) and len(p["warnings"]) == 1
+    assert (p["source_rev"], p["restored"]) == (1, {"main": OLD})
+    assert not any("interrupted" in w for w in p["warnings"])
     assert interrupted_items(upd) == [] and apply.interrupted_restore_point(upd.rt, "web") is None
     for job in (100, 101, 102):
         fake_snap(upd, job, "rolled_back")
@@ -450,7 +451,7 @@ def die_putting_the_config_back(monkeypatch):
     """The manager dies the next time a snapshot's config is being put back (once)."""
     real = apply._Update._put_config
 
-    def put(self):
+    def put(self, keep=False):
         monkeypatch.setattr(apply._Update, "_put_config", real)
         raise Died
 
@@ -659,3 +660,123 @@ def test_a_pending_snapshot_of_an_ended_job_reads_as_interrupted(upd, status, wa
         conn.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, int(snap.name)))
     assert apply._outcome(upd.rt.db.connection(), upd.read_snap(snap)) == want
     assert apply.source_snapshot(upd.rt, "web") == (snap if want == "interrupted" else None)
+
+
+# -- a rollback by hand keeps the folder it replaces ------------------------------------------------
+
+import json  # noqa: E402
+import os  # noqa: E402
+
+from stackhull.backups import archive, restore, run  # noqa: E402
+
+
+def kept(upd):
+    return apply.kept_folders(upd.rt, "web")
+
+
+def activity_detail(upd, action):
+    row = upd.rt.db.connection().execute(
+        "SELECT detail_json FROM activity WHERE action = ? ORDER BY id DESC", (action,)).fetchone()  # fmt: skip
+    return json.loads(row["detail_json"])
+
+
+def mounted(monkeypatch, live):
+    real = os.path.ismount
+    monkeypatch.setattr(restore.os.path, "ismount", lambda p: str(p) == str(live) or real(p))
+
+
+@pytest.mark.parametrize("mount", [False, True])
+def test_a_manual_rollback_keeps_the_replaced_folder(upd, monkeypatch, mount):
+    before = tree_hash(upd.cfg)
+    applied_update(upd)
+    after = tree_hash(upd.cfg)
+    if mount:
+        mounted(monkeypatch, upd.cfg)
+    rec = run_rollback(upd)
+    assert rec.status == "succeeded", rec.error
+    (folder,) = kept(upd)
+    assert folder.parent == (upd.cfg if mount else upd.cfg.parent) and ".hull-before-rollback-" in folder.name
+    assert tree_hash(folder) == after
+    assert activity_detail(upd, "update.restored")["kept_folder"] == str(folder)
+    assert upd.read_snap(upd.snaps()[0])["kept_folder"] == str(folder)
+    if not mount:
+        assert tree_hash(upd.cfg) == before
+        return
+    excludes = run.app_excludes(upd.rt, "web", upd.cfg, upd.rt.registry.get("web"))  # what a backup and a size count use
+    assert archive.estimate(upd.cfg, excludes) == len((upd.cfg / "settings.json").read_bytes())
+    assert restore.carried_paths(upd.cfg, [".*"]) == []
+
+
+def test_a_backup_restore_inside_a_mount_leaves_the_kept_folder_alone(tmp_path):
+    live = tmp_path / "Web"
+    for d in (f"{run.KEPT_DIR}7", "stage", "old"):
+        (live / d).mkdir(parents=True)
+        (live / d / "f").write_text(d, encoding="utf-8")
+    restore.swap(live, live / "stage", live / "pre", True)
+    assert (live / f"{run.KEPT_DIR}7" / "f").exists() and (live / "pre" / "old" / "f").exists()
+    restore._swap_back(live, live / "stage", live / "pre", True)
+    assert (live / f"{run.KEPT_DIR}7" / "f").exists() and (live / "old" / "f").exists()
+
+
+def test_a_rollback_that_fails_at_the_start_still_has_the_folder(upd):
+    applied_update(upd)
+    after = tree_hash(upd.cfg)
+    upd.rt.docker.fail_next("compose_up", ComposeResult(False, 1, ["boom"], 0.1))
+    rec = run_rollback(upd)
+    (folder,) = kept(upd)
+    assert rec.status == "failed" and str(folder) in rec.error and tree_hash(folder) == after
+    assert activity_detail(upd, "update.rollback_failed")["kept_folder"] == str(folder)
+    assert run_rollback(upd).status == "succeeded"  # a second try keeps its own folder and the first one
+    assert len(kept(upd)) == 2 and tree_hash(folder) == after
+
+
+def test_the_next_successful_update_deletes_only_the_kept_folder(upd):
+    applied_update(upd)
+    run_rollback(upd)
+    others = [upd.cfg.parent / n for n in ("Web.hull-rollback-kept-7", "Web2.hull-before-rollback-7",
+                                           "Web.hull-before-rollback-7.copy")]  # fmt: skip
+    for p in others:
+        p.mkdir()
+    assert len(kept(upd)) == 1
+    assert upd.run().status == "succeeded"
+    assert kept(upd) == [] and all(p.is_dir() for p in others) and upd.cfg.is_dir()
+    assert activity_detail(upd, "update.kept_folder_deleted")["path"]
+
+
+def test_a_failed_update_leaves_the_kept_folder(upd):
+    applied_update(upd)
+    run_rollback(upd)
+    upd.script_gate("not ready", True)
+    assert upd.run().status == "failed"
+    assert len(kept(upd)) == 1
+
+
+def test_a_rollback_without_room_for_both_folders_changes_nothing(upd, monkeypatch):
+    applied_update(upd)
+    after = tree_hash(upd.cfg)
+    monkeypatch.setattr(apply, "_free_bytes", lambda p: 1)
+    with pytest.raises(apply.RollbackRefused, match="not enough free space"):
+        roll(upd, dry_run=True)
+    calls = len(upd.rt.docker.calls)
+    rec = run_rollback(upd)
+    assert rec.status == "failed" and "not enough free space" in rec.error
+    assert tree_hash(upd.cfg) == after and len(upd.rt.docker.calls) == calls and kept(upd) == []
+
+
+@pytest.mark.parametrize("upd", [{"snapshot": '{ exclude: ["transcode/**", "none/**"], sqlite: [] }'}], indirect=True)
+def test_the_preview_says_what_is_replaced_and_what_is_not_put_back(upd):
+    (upd.cfg / "transcode").mkdir()
+    applied_update(upd)
+    warnings = roll(upd, dry_run=True)["warnings"]
+    since = apply._when(upd.read_snap(upd.snaps()[0])["created_at"])
+    assert f"Everything Web stored since {since} is replaced, for example mail, passwords or accounts." in warnings
+    assert f"{upd.cfg / 'transcode'} is not put back; the old version runs on the present data." in warnings
+    assert not any("none" in w for w in warnings) and any("is kept" in w for w in warnings)
+
+
+def test_the_interrupted_item_says_what_a_rollback_replaces(upd):
+    interrupted_update(upd)
+    (item,) = interrupted_items(upd)
+    since = apply._when(upd.read_snap(upd.snaps()[0])["created_at"])
+    assert f"Everything Web stored since {since} is replaced, for example mail, passwords or accounts." in item["detail"]
+    assert "is kept" in item["detail"]

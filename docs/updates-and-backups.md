@@ -131,7 +131,20 @@ it.
 hull update <app> --rollback
 ```
 
-This re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
+Everything the app stored since the date of the snapshot is replaced, for example mail, passwords or
+accounts. A path the app's snapshot leaves out (a cache, for example) is not put back; the old version runs
+on the present data there. The preview names the date and those paths.
+
+The replaced folder is not deleted. It is kept beside the app's folder as
+`<folder>.hull-before-rollback-<job>` (inside it as `.hull-before-rollback-<job>` when the app's folder is a
+mount point), so you can take single files out of it. The job log and the activity list show the path. Backups
+leave it out. The next successful update of the app deletes it, a scheduled one too, so copy what you need
+first; you can also delete it by hand. A rollback needs free space for both folders and does not start without it.
+
+When the snapshot is older than 24 hours the command asks you to type `roll back <app>`. `--yes` does not
+replace the phrase; a script passes it: `hull update <app> --rollback --confirm "roll back <app>"`.
+
+The rollback re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
 middle of (a crash or restart while it ran, including while the update's own rollback was putting the old
 version back). An interrupted update is never restored on its own: the stack on disk, the config and the
 containers may be any mix of the old and new version while the app's record still names the old one. Needs

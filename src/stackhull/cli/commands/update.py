@@ -7,14 +7,15 @@ from types import SimpleNamespace
 from typing import Any
 
 from stackhull.cli.client import LocalClient
-from stackhull.cli.output import JobPrinter, ask, say, say_json, warn
+from stackhull.cli.output import JobPrinter, ask, ask_text, say, say_json, warn
 from stackhull.cli.commands import _common, updates
 from stackhull.cli.commands._common import _show_job, follow
 from stackhull.core import naming
 
 
 UPDATE_USAGE = (f"usage: {naming.cmd('update')} --check [<app>] [--json] | <app> [--yes] | --all [--safe] [--yes]"
-                " | <app> --rollback [--dry-run] [--yes]")
+                ' | <app> --rollback [--dry-run] [--yes] [--confirm "roll back <app>"]')
+OLD_SNAPSHOT_S = 24 * 3600  # above this age a rollback replaces more than a day of the app's data
 
 
 def _usage() -> int:
@@ -133,6 +134,24 @@ def _show_gated(listed: list[dict[str, Any]], gated_rows: list[tuple[str, str, d
         say(f"{'':<18} {reason}: run {_hint(r['app'], listed)}")
 
 
+def _typed(a: Any, phrase: str) -> bool:
+    """Return True when ``phrase`` came by ``--confirm`` or was typed on a terminal; ``--yes`` alone never counts."""
+    if phrase in (a.confirm or []):
+        return True
+    return _common.interactive() and ask_text(f'Type "{phrase}" to continue: ') == phrase
+
+
+def _rollback_confirmed(a: Any, age_seconds: int) -> bool:
+    if age_seconds <= OLD_SNAPSHOT_S:
+        return _confirm(a, f"Roll {a.app} back? [y/N] ")
+    phrase = f"roll back {a.app}"
+    if _typed(a, phrase):
+        return True
+    warn(f'not done; the snapshot is {age_seconds // 86400} day(s) old, so it needs the typed phrase "{phrase}" '
+         f'(--confirm "{phrase}" when not interactive); --yes does not satisfy it')  # fmt: skip
+    return False
+
+
 def _rollback(client: LocalClient, a: Any) -> int:
     """``hull update APP --rollback [--dry-run] [--yes]``: preview, confirm, queue and follow the rollback."""
     p = client.post(f"/api/updates/rollback/{a.app}/preview")
@@ -145,7 +164,7 @@ def _rollback(client: LocalClient, a: Any) -> int:
     if a.dry_run:
         say("dry run: nothing was changed")
         return 0
-    if not _confirm(a, f"Roll {a.app} back? [y/N] "):
+    if not _rollback_confirmed(a, p["age_seconds"]):
         return _common.DECLINED
     job = client.post(f"/api/updates/rollback/{a.app}")
     return _show_job(client, job, "update.rollback", a)
@@ -254,6 +273,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--rollback", action="store_true", help="restore the app's stack, config and images from before its last update")
     s.add_argument("--dry-run", action="store_true", help="show what would happen; change nothing")
     s.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    s.add_argument("--confirm", action="append", metavar="PHRASE",
+                   help='with --rollback of a snapshot older than 24 hours: "roll back <app>", instead of typing it')  # fmt: skip
     s.add_argument("--no-wait", action="store_true", help="print the job id(s) and return")
     s.add_argument("--json", action="store_true", help="with --check: print the results as JSON (refused otherwise)")
 
