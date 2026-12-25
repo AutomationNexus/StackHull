@@ -10,6 +10,7 @@ export type Manual = Schemas['DnsManualOut']
 export type Suggestion = Schemas['DnsSuggestion']
 export type ImportOut = Schemas['DnsImportOut']
 export type Backup = Schemas['DnsBackupOut']
+export type RestorePlan = Schemas['DnsRestorePlan']
 export type RunOut = Schemas['DnsRunOut']
 export type Mode = 'off' | 'review' | 'auto'
 

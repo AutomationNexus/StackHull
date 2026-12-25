@@ -213,6 +213,32 @@ def _restamp(client: LocalClient, a: Any) -> int:
     return 0 if r["status"] == "ok" and not r["failed"] and not r["skipped"] and r["applied"] else 1
 
 
+def _restore_ok(client: LocalClient, a: Any) -> int | None:
+    """Print what the restore would do and ask; return the exit code when it must not go on, else ``None``."""
+    p = client.get(f"{_P}/backups/{int(a.id)}/plan")
+    say(f"restoring backup {a.id} creates {p['create']}, changes {p['change']} and deletes {p['delete']} record(s)")
+    for name in p["deletes"]:
+        say(f"  delete {name}")
+    for why in p["skipped"]:
+        say(f"  left as it is: {why}")
+    if not p["create"] + p["change"] + p["delete"]:
+        say("nothing to restore")
+        return 0
+    if p["over_cap"] and not a.force:
+        warn("that is more than the write cap (dns.write_cap); repeat it with --force")
+        return 1
+    if a.dry_run:
+        return 0
+    if not a.yes:
+        if not _common.interactive():
+            warn("not confirmed; pass --yes to restore without a terminal")
+            return _common.DECLINED
+        if not ask("Write these records to the live zone? [y/N] "):
+            warn("not confirmed; nothing was written")
+            return _common.DECLINED
+    return None
+
+
 def _release(client: LocalClient, a: Any) -> int:
     """``hull dns release [--yes]``: this machine manages the zone from now on."""
     hold = client.get(f"{_P}/status").get("hold")
@@ -294,6 +320,8 @@ def dns(client: LocalClient, a: Any) -> int:
             warn(f"no suggestion matched (run `{naming.cmd('dns', 'import')}` again)")
         return 0
     if act == "restore":
+        if (code := _restore_ok(client, a)) is not None:
+            return code
         r = _long_call(client, f"{_P}/backups/{int(a.id)}/restore", {"force": a.force}, _RESTORE_TIMEOUT)
         if r is None:
             return EXIT_TIMEOUT
@@ -400,6 +428,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     rs = act.add_parser("restore", help="restore the StackHull records of a backup", epilog=_EXIT3)
     rs.add_argument("id", type=int)
     rs.add_argument("--force", action="store_true", help="go past the write cap")
+    rs.add_argument("--dry-run", action="store_true", help="only show what it would create, change and delete")
+    rs.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     act.add_parser("run", help="queue a reconcile now")
     rl = act.add_parser("release", help="end a hold: this machine manages the zone from now on")
     rl.add_argument("--yes", action="store_true", help="do not ask for confirmation")

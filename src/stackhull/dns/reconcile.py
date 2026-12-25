@@ -398,9 +398,9 @@ def _live_dict(lv: LiveRecord | None) -> dict[str, Any] | None:
     return {"id": lv.id, "comment": lv.comment, **record_dict(lv.record)}
 
 
-def _backup(rt: Any, live: list[LiveRecord], reason: str = "pre-apply") -> int:
+def _backup(rt: Any, live: list[LiveRecord], zone: str | None = None, reason: str = "pre-apply") -> int:
     payload = json.dumps([_live_dict(lv) for lv in live], sort_keys=True)
-    return store.add_backup(rt.db, reason=reason, record_count=len(live), payload=payload)
+    return store.add_backup(rt.db, reason=reason, record_count=len(live), payload=payload, zone=zone)
 
 
 def _pending_json(item: PlanItem) -> str:
@@ -565,7 +565,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
         _LAST.update(at=now_iso(), items=[i.as_dict() for i in plan.items], kept=[i.as_dict() for i in plan.in_sync])
         auto = sorted((i for i in plan.items if i.cls == AUTO), key=lambda i: i.action != "create")
         if auto:
-            res.backup_id = _backup(rt, live)  # before the first write
+            res.backup_id = _backup(rt, live, zone)  # before the first write
     except _Skip as skip:
         return _finish(rt, RunResult("failed", skip.reason), actor, RECONCILED, log_line)
     except Exception as exc:  # nothing was written; the next run tries again
@@ -757,7 +757,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
     ready.sort(key=lambda pr: pr[0].action != "delete")  # a delete frees the name a create needs (CNAME)
     if ready:
         try:
-            res.backup_id = _backup(rt, live)
+            res.backup_id = _backup(rt, live, zone)
         except Exception as exc:  # no backup, no write
             return _finish(rt, RunResult("failed", f"backup: {_why(exc)}"), actor, PENDING_APPLIED, log_line)
     for p, rec, restamp in ready:

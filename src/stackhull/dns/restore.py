@@ -5,8 +5,9 @@ differs is reset (PATCH), one live but not in the backup is deleted, unless an a
 either (a DKIM record, a TLSA pin the apply path keeps: skipped, with a reason). A foreign record is never touched; a foreign
 record now sitting where a backup record was makes that record skipped, with a reason. A fresh ``pre-restore``
 backup is taken before the first write. More writes than ``dns.write_cap`` is refused unless ``force`` (the API
-offers it only after a recent re-auth). While the zone is on hold (``dns/machine.py``) nothing is restored.
-Same lock as the reconcile; logs carry counts and masked labels only.
+offers it only after a recent re-auth). A backup of another zone is refused (``other_zone``), and ``preview`` says
+what a restore would do. While the zone is on hold (``dns/machine.py``) nothing is restored. Same lock as the
+reconcile; logs carry counts and masked labels only.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from stackhull.dns import extras as X
@@ -112,6 +114,82 @@ def refuse_deletes(rt: Any, writes: list[tuple[str, Record, str | None]], live: 
     return kept, skipped
 
 
+def other_zone(rt: Any, backup_id: int, payload: list[Any], zone: str) -> str | None:
+    """Return why the backup does not belong to ``zone``, or ``None``; ``force`` never lifts this.
+
+    A backup made before the zone was kept is judged by its names; without any record it says nothing about its
+    zone, and a restore of it could only delete.
+    """
+    if made := store.backup_zone(rt.db, backup_id):
+        if made.lower() != zone.lower():
+            return "the backup was made of another zone; it can only be restored while its domain is set"
+        return None
+    names = [str(d.get("name") or "").lower().rstrip(".") for d in payload if isinstance(d, dict)]
+    if not names:
+        return "the backup holds no record and does not say which zone it was made of"
+    if any(n != zone.lower() and not n.endswith(f".{zone.lower()}") for n in names):
+        return "the backup holds names outside the present domain, so it was made of another zone"
+    return None
+
+
+@dataclass
+class Prepared:
+    """What a restore would write now, or why it cannot (``status`` other than ``ok``)."""
+
+    status: str = "ok"
+    reason: str = ""
+    recorded: bool = False  # whether a restore stores this failure as its run
+    zone: str = ""
+    zid: str = ""
+    client: Any = None
+    live: list[LiveRecord] = field(default_factory=list)
+    writes: list[tuple[str, Record, str | None]] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+
+    def count(self, action: str) -> int:
+        """Return how many records get ``action``."""
+        return sum(a == action for a, _, _ in self.writes)
+
+    @property
+    def deletes(self) -> list[str]:
+        """Return ``<type> <name>`` of every record it deletes."""
+        return sorted(f"{r.type} {r.name}" for a, r, _ in self.writes if a == "delete")
+
+
+def _prepare(rt: Any, backup_id: int, client: Any) -> Prepared:
+    """Read the backup and the live zone and compute the writes; writes nothing to the zone."""
+    try:
+        zone, client = R._open(rt, client)
+    except R._Skip as skip:
+        return Prepared("skipped", skip.reason)
+    if why := machine.held(rt):
+        return Prepared("skipped", f"on hold: {why}. {machine.WAY_OUT}")
+    got = store.get_backup(rt.db, backup_id)  # read before the pre-restore backup can prune it
+    if got is None:
+        return Prepared("failed", "no such backup")
+    try:
+        payload = json.loads(got.payload)
+        if not isinstance(payload, list):
+            raise ValueError
+    except ValueError:
+        return Prepared("failed", "the backup is unreadable", recorded=True)
+    if why := other_zone(rt, backup_id, payload, zone):
+        return Prepared("skipped", why)
+    try:
+        zid, live = R._list(rt, client, zone)
+        writes, skipped = plan_restore(payload, live, zone)
+        writes, refused = refuse_deletes(rt, writes, live, zone)
+    except Exception as exc:  # nothing was written
+        reason = exc.reason if isinstance(exc, R._Skip) else R._why(exc)
+        return Prepared("failed", reason, recorded=True)
+    return Prepared(zone=zone, zid=zid, client=client, live=live, writes=writes, skipped=skipped + refused)
+
+
+def preview(rt: Any, backup_id: int, *, client: CloudflareClient | None = None) -> Prepared:
+    """Return what a restore of the backup would do now (reads the zone, writes nothing)."""
+    return _prepare(rt, backup_id, client)
+
+
 def restore(rt: Any, backup_id: int, *, client: CloudflareClient | None = None, force: bool = False,
             actor: str = "operator", log_line: Callable[[str], None] = log.info) -> R.RunResult:  # fmt: skip
     """Restore the StackHull records of one backup; ``refused`` over the write cap without ``force``."""
@@ -125,30 +203,12 @@ def restore(rt: Any, backup_id: int, *, client: CloudflareClient | None = None, 
 
 def _locked(rt: Any, backup_id: int, client: Any, force: bool, actor: str,
             log_line: Callable[[str], None]) -> R.RunResult:  # fmt: skip
-    try:
-        zone, client = R._open(rt, client)
-    except R._Skip as skip:
-        return R.RunResult("skipped", skip.reason)
-    if why := machine.held(rt):
-        return R.RunResult("skipped", f"on hold: {why}. {machine.WAY_OUT}")
-    got = store.get_backup(rt.db, backup_id)  # read before the pre-restore backup can prune it
-    if got is None:
-        return R.RunResult("failed", "no such backup")
-    try:
-        payload = json.loads(got.payload)
-        if not isinstance(payload, list):
-            raise ValueError
-    except ValueError:
-        return R._finish(rt, R.RunResult("failed", "the backup is unreadable"), actor, RESTORED, log_line)
-    try:
-        zid, live = R._list(rt, client, zone)
-        by_id = {lv.id: lv for lv in live}
-        writes, skipped = plan_restore(payload, live, zone)
-        writes, refused = refuse_deletes(rt, writes, live, zone)
-        skipped += refused
-    except Exception as exc:  # nothing was written
-        reason = exc.reason if isinstance(exc, R._Skip) else R._why(exc)
-        return R._finish(rt, R.RunResult("failed", reason), actor, RESTORED, log_line)
+    got = _prepare(rt, backup_id, client)
+    if got.status != "ok":
+        res = R.RunResult(got.status, got.reason)
+        return R._finish(rt, res, actor, RESTORED, log_line) if got.recorded else res
+    zone, zid, client, live, writes, skipped = got.zone, got.zid, got.client, got.live, got.writes, got.skipped
+    by_id = {lv.id: lv for lv in live}
     res = R.RunResult("ok", skipped=len(skipped))
     for why in skipped:
         log_line(f"dns restore: skipped {why}")
@@ -159,7 +219,7 @@ def _locked(rt: Any, backup_id: int, client: Any, force: bool, actor: str,
         return R._finish(rt, res, actor, RESTORED, log_line)
     if writes:
         try:
-            res.backup_id = R._backup(rt, live, reason="pre-restore")
+            res.backup_id = R._backup(rt, live, zone, reason="pre-restore")
         except Exception as exc:  # no backup, no write
             return R._finish(rt, R.RunResult("failed", f"backup: {R._why(exc)}"), actor, RESTORED, log_line)
     for action, rec, live_id in writes:

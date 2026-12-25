@@ -30,6 +30,7 @@ IMPORT = {"adopt": [], "queued": 0, "notes": [], "records": [{"id": "a1", **REC,
           "suggestions": [{"id": "0123456789ab", "name": "@", "kind": "host", "v6_suffix": "::1", "v4_mode": "nat",
                            "v4_fixed": None, "value": None, "priority": None, "note": None, "live_ids": ["a1"]}]}  # fmt: skip
 BACKUPS = [{"id": 7, "taken_at": "2026-11-20T00:00:00Z", "reason": "pre-apply", "record_count": 2}]
+RPLAN = {"create": 1, "change": 2, "delete": 1, "deletes": ["A new.example.com"], "skipped": [], "over_cap": False}
 
 
 def bodies(fake, method, path):
@@ -136,14 +137,14 @@ def test_manual_ls_add_set_rm(cli, capsys):
 
 def test_import_backups_restore_run_verify(cli, capsys):
     fake = Fake({("POST", f"{P}/import"): [jdoc(IMPORT)], ("GET", f"{P}/backups"): [jdoc(BACKUPS)],
-                 ("POST", f"{P}/backups/7/restore"): [jdoc(RUN)], ("POST", f"{P}/run"): [jdoc({"job_id": 42}, 202)],
+                 ("GET", f"{P}/backups/7/plan"): [jdoc(RPLAN)], ("POST", f"{P}/backups/7/restore"): [jdoc(RUN)], ("POST", f"{P}/run"): [jdoc({"job_id": 42}, 202)],
                  ("GET", f"{P}/token/verify"): [jdoc({"valid": True, "zone_found": False})]})  # fmt: skip
     assert run_with(cli, fake, "dns", "import") == 0
     out = capsys.readouterr().out
     assert "1 live records (foreign 1)" in out and "0123456789ab @ host v6 ::1 v4 nat" in out
     assert run_with(cli, fake, "dns", "backups") == 0
     assert "pre-apply" in capsys.readouterr().out
-    assert run_with(cli, fake, "dns", "restore", "7", "--force") == 0
+    assert run_with(cli, fake, "dns", "restore", "7", "--force", "--yes") == 0
     assert bodies(fake, "POST", f"{P}/backups/7/restore") == [{"force": True}]
     assert run_with(cli, fake, "dns", "run") == 0
     assert "job 42" in capsys.readouterr().out
@@ -173,9 +174,9 @@ def test_dns_off_names_the_switch_to_review(cli, capsys):
 
 
 def test_an_api_error_is_reported_not_raised(cli, capsys):
-    fake = Fake({("POST", f"{P}/backups/7/restore"): [jdoc({"code": "conflict", "message": "dns: over the cap",
+    fake = Fake({("GET", f"{P}/backups/7/plan"): [jdoc(RPLAN)], ("POST", f"{P}/backups/7/restore"): [jdoc({"code": "conflict", "message": "dns: over the cap",
                                                              "detail": {}}, 409)]})  # fmt: skip
-    assert run_with(cli, fake, "dns", "restore", "7") != 0
+    assert run_with(cli, fake, "dns", "restore", "7", "--yes") != 0
     assert "over the cap" in capsys.readouterr().err
 
 
@@ -193,21 +194,22 @@ def test_apply_scales_the_timeout_with_the_ids_and_caps_it(cli):
 
 
 def test_restore_waits_300_seconds(cli):
-    fake = Fake({("POST", f"{P}/backups/7/restore"): [jdoc(RUN)]})
-    assert run_with(cli, fake, "dns", "restore", "7") == 0
+    fake = Fake({("GET", f"{P}/backups/7/plan"): [jdoc(RPLAN)], ("POST", f"{P}/backups/7/restore"): [jdoc(RUN)]})
+    assert run_with(cli, fake, "dns", "restore", "7", "--yes") == 0
     assert _timeouts(fake, "POST", f"{P}/backups/7/restore") == [300.0]
 
 
 @pytest.mark.parametrize("argv, path", [(("apply", "3"), f"{P}/pending/apply"),
-                                        (("restore", "7"), f"{P}/backups/7/restore")])
+                                        (("restore", "7", "--yes"), f"{P}/backups/7/restore")])
 def test_a_client_timeout_is_honest_reads_status_and_exits_3(cli, capsys, argv, path):
-    fake = Fake({("POST", path): [(TimeoutError("timed out"), [])], ("GET", f"{P}/status"): [jdoc(STATUS)]})
+    fake = Fake({("POST", path): [(TimeoutError("timed out"), [])], ("GET", f"{P}/status"): [jdoc(STATUS)],
+                 ("GET", f"{P}/backups/7/plan"): [jdoc(RPLAN)]})  # fmt: skip
     assert run_with(cli, fake, "dns", *argv) == 3
     cap = capsys.readouterr()
     assert "may still be applying" in cap.err and "hull dns status" in cap.err
     assert "internal error" not in cap.err
     assert "last run: ok at 2026-11-20" in cap.out
-    assert fake.paths("GET") == [f"{P}/status"]
+    assert [p for p in fake.paths("GET") if p != f"{P}/backups/7/plan"] == [f"{P}/status"]
 
 
 @pytest.mark.parametrize("verb", ["apply", "reject"])
@@ -307,3 +309,28 @@ def test_restamp_apply_prints_each_row_not_applied_and_exits_one_when_partly_don
     assert "ok: 1 applied, 0 failed, 1 skipped" in out
     assert "  skipped AAAA   www.<zone>: no longer queued" in out and "  applied" not in out
     assert "example.com" not in out
+
+
+def test_restore_says_what_it_does_and_asks_first(cli, capsys, monkeypatch):
+    fake = Fake({("GET", f"{P}/backups/7/plan"): [jdoc(RPLAN)], ("POST", f"{P}/backups/7/restore"): [jdoc(RUN)]})
+    sent = lambda: len(bodies(fake, "POST", f"{P}/backups/7/restore"))  # noqa: E731
+    monkeypatch.setattr("stackhull.cli.commands._common.interactive", lambda: False)
+    assert run_with(cli, fake, "dns", "restore", "7") == 2
+    got = capsys.readouterr()
+    assert "creates 1, changes 2 and deletes 1" in got.out and "delete A new.example.com" in got.out
+    assert "--yes" in got.err and sent() == 0
+    assert run_with(cli, fake, "dns", "restore", "7", "--dry-run") == 0 and sent() == 0
+    monkeypatch.setattr("stackhull.cli.commands._common.interactive", lambda: True)
+    for answer, code in ((False, 2), (True, 0)):
+        monkeypatch.setattr("stackhull.cli.commands.dns.ask", lambda q, a=answer: a)
+        assert run_with(cli, fake, "dns", "restore", "7") == code
+    assert sent() == 1
+
+
+def test_restore_over_the_cap_or_with_nothing_to_do_sends_nothing(cli, capsys):
+    for plan, code, text in (({**RPLAN, "over_cap": True}, 1, "--force"),
+                             ({**RPLAN, "create": 0, "change": 0, "delete": 0, "deletes": []}, 0, "nothing to restore")):
+        fake = Fake({("GET", f"{P}/backups/7/plan"): [jdoc(plan)]})
+        assert run_with(cli, fake, "dns", "restore", "7", "--yes") == code
+        got = capsys.readouterr()
+        assert text in got.out + got.err

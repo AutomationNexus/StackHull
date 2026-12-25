@@ -111,6 +111,7 @@ hull.dns.accept.txt
 hull.dns.backups.txt
 hull.dns.restore.txt
 hull.dns.run.txt
+hull.dns.release.txt
 hull.dns.verify.txt
 hull.dns.old-zone.txt
 hull.dns.restamp.txt

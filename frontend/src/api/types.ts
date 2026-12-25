@@ -1686,6 +1686,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dns/backups/{backup_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dns Restore Plan
+         * @description Say what a restore of the backup would do now: reads the zone, writes nothing. 409 when it cannot be restored.
+         */
+        get: operations["dns_restore_plan_api_dns_backups__backup_id__plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dns/backups/{backup_id}/restore": {
         parameters: {
             query?: never;
@@ -6732,6 +6752,24 @@ export interface components {
              * @default false
              */
             force: boolean;
+        };
+        /**
+         * DnsRestorePlan
+         * @description What a restore of one backup would write now; ``deletes`` names each record it removes.
+         */
+        DnsRestorePlan: {
+            /** Change */
+            change: number;
+            /** Create */
+            create: number;
+            /** Delete */
+            delete: number;
+            /** Deletes */
+            deletes: string[];
+            /** Over Cap */
+            over_cap: boolean;
+            /** Skipped */
+            skipped: string[];
         };
         /**
          * DnsRowOut
@@ -14415,6 +14453,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DnsBackupOut"][];
+                };
+            };
+        };
+    };
+    dns_restore_plan_api_dns_backups__backup_id__plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                backup_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsRestorePlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

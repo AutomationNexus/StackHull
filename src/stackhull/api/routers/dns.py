@@ -296,6 +296,17 @@ class DnsRestoreBody(BaseModel):
     force: bool = False
 
 
+class DnsRestorePlan(BaseModel):
+    """What a restore of one backup would write now; ``deletes`` names each record it removes."""
+
+    create: int
+    change: int
+    delete: int
+    deletes: list[str]
+    skipped: list[str]
+    over_cap: bool  # more writes than ``dns.write_cap``: the restore needs ``force``
+
+
 class DnsTokenCheck(BaseModel):
     """The token check: never the token, never Cloudflare's message."""
 
@@ -543,6 +554,19 @@ def dns_backups(rt: Runtime) -> list[dict[str, Any]]:
     """Zone backups, newest first, without their payload."""
     return [{"id": b.id, "taken_at": b.taken_at, "reason": b.reason, "record_count": b.record_count}
             for b in store.list_backups(rt.db)]  # fmt: skip
+
+
+@router.get("/backups/{backup_id}/plan", response_model=DnsRestorePlan)
+def dns_restore_plan(backup_id: int, rt: Runtime) -> dict[str, Any]:
+    """Say what a restore of the backup would do now: reads the zone, writes nothing. 409 when it cannot be restored."""
+    if store.get_backup(rt.db, backup_id) is None:
+        raise ApiError(ErrorCode.NOT_FOUND, "no such DNS backup")
+    got = restore.preview(rt, backup_id)
+    if got.status != "ok":
+        raise ApiError(ErrorCode.CONFLICT, f"dns: {got.reason}", {"status": got.status})
+    return {"create": got.count("create"), "change": got.count("update"), "delete": got.count("delete"),
+            "deletes": got.deletes, "skipped": got.skipped,
+            "over_cap": len(got.writes) > rt.settings.dns.write_cap}  # fmt: skip
 
 
 @router.post("/backups/{backup_id}/restore", response_model=DnsRunOut, **_SENSITIVE)

@@ -199,9 +199,20 @@ Run `--apply` only when you mean it: it writes your zone.
 ## Backups and restore
 
 Before each apply StackHull stores a snapshot of its own records (the newest 20 are kept). List them with
-`hull dns backups`; restore with `hull dns restore <id>` (re-auth; past the write cap it needs `--force`). A
-restore puts back StackHull-owned records only, and it never deletes a DKIM record or a TLSA pin that an approval could
-not delete either (those are skipped, with the reason in the log).
+`hull dns backups`; restore with `hull dns restore <id>`, or under Settings, DNS, Backups (asks for your password).
+
+A restore makes StackHull's records equal to the backup, so **it deletes every StackHull record that was added after
+the backup was made**: an app published since then loses its name until the next run creates it again (in `review`
+mode only after you approve it). Foreign records are never touched. A DKIM record, or a TLSA pin that an approval
+could not delete either, is kept, with the reason.
+
+- Before it writes, the panel and the command say how many records it creates, changes and deletes, and name each
+  one it deletes. `hull dns restore <id> --dry-run` shows only that. The numbers are computed again when it starts.
+- The command then asks. `--yes` skips the question; without a terminal `--yes` is required (exit 2).
+- More writes than `dns.write_cap` need `--force`.
+- A backup of another zone is refused, and `--force` does not change that. A backup made before StackHull kept the
+  zone is judged by its names: each must be in the present domain. An old backup without any record is refused.
+- While DNS is [on hold](#one-install-per-zone), no backup is restored. Release the hold first.
 
 ## Mail: DKIM, MTA-STS, PTR
 

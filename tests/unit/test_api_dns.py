@@ -19,7 +19,7 @@ ROUTES = [
     ("POST", "/pending/restamp"),
     ("POST", "/pending/reject"), ("GET", "/manual"), ("POST", "/manual"), ("PUT", "/manual/1"),
     ("DELETE", "/manual/1"), ("POST", "/import"), ("POST", "/import/accept"), ("GET", "/backups"),
-    ("POST", "/backups/1/restore"), ("POST", "/run"), ("POST", "/release"), ("GET", "/token/verify"),
+    ("GET", "/backups/1/plan"), ("POST", "/backups/1/restore"), ("POST", "/run"), ("POST", "/release"), ("GET", "/token/verify"),
 ]  # fmt: skip
 
 
@@ -228,6 +228,27 @@ def test_backups_list_and_restore_needs_reauth_and_respects_the_cap(api, zone, m
     r = c.post(f"{P}/backups/{bid}/restore", json={"force": True})
     assert r.status_code == 200 and (r.json()["status"], r.json()["applied"]) == ("ok", 2)
     assert r.json()["backup_id"] is not None
+
+
+def test_the_restore_plan_counts_and_names_the_deletes_and_writes_nothing(api, zone):
+    zone.add("c1", "A", PANEL, V4, tag("panel"))
+    zone.add("c2", "AAAA", PANEL, A6, tag("panel"))
+    bid = reconcile._backup(api.rt, client(zone).list_records("z1"), Z)
+    zone.records.pop("c1")
+    zone.records["c2"]["content"] = "2001:db8::99"
+    zone.add("c3", "A", f"new.{Z}", V4, tag("app:new"))
+    c = api.client()
+    want = {"create": 1, "change": 1, "delete": 1, "deletes": [f"A new.{Z}"], "skipped": [], "over_cap": False}
+    assert c.get(f"{P}/backups/{bid}/plan").json() == want
+    api.rt.store.update("dns", {"write_cap": 1}, actor="operator")
+    assert c.get(f"{P}/backups/{bid}/plan").json() == {**want, "over_cap": True}
+    assert zone.writes() == [] and len(store.list_backups(api.rt.db)) == 1
+    assert c.get(f"{P}/backups/999/plan").status_code == 404
+    other = reconcile._backup(api.rt, [], "example.org")
+    for r in (c.get(f"{P}/backups/{other}/plan"), c.post(f"{P}/backups/{other}/restore", json={"force": True})):
+        assert r.status_code == 409 and "another zone" in r.json()["message"]
+        assert r.json()["detail"]["status"] == "skipped"  # not "refused", which offers force
+    assert zone.writes() == []
 
 
 def test_run_enqueues_a_reconcile_and_refuses_when_off(api):

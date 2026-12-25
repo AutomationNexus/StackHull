@@ -230,8 +230,15 @@ def remove_manual(db: Database, row_id: int) -> bool:
         return conn.execute("DELETE FROM dns_manual WHERE id = ?", (row_id,)).rowcount > 0
 
 
-def add_backup(db: Database, *, reason: str, record_count: int, payload: str) -> int:
-    """Store a pre-apply snapshot (JSON text) and prune to the newest ``BACKUP_KEEP``."""
+BACKUP_ZONE = "backup_zone:"  # dns_state: ``backup_zone:<backup id>``
+
+
+def add_backup(db: Database, *, reason: str, record_count: int, payload: str, zone: str | None = None) -> int:
+    """Store a pre-apply snapshot (JSON text) and prune to the newest ``BACKUP_KEEP``.
+
+    The zone it was taken from is kept beside it, in ``dns_state``: the table and the payload stay what an older
+    version reads.
+    """
     with db.transaction() as conn:
         cur = conn.execute(
             "INSERT INTO dns_backups(taken_at, reason, record_count, payload) VALUES (?,?,?,?)",
@@ -242,7 +249,22 @@ def add_backup(db: Database, *, reason: str, record_count: int, payload: str) ->
             "(SELECT id FROM dns_backups ORDER BY id DESC LIMIT ?)",
             (BACKUP_KEEP,),
         )
-        return int(cur.lastrowid or 0)
+        new = int(cur.lastrowid or 0)
+        conn.execute("DELETE FROM dns_state WHERE key = ?", (f"{BACKUP_ZONE}{new}",))
+        if zone:
+            conn.execute("INSERT INTO dns_state(key, value, updated_at) VALUES (?,?,?)",
+                         (f"{BACKUP_ZONE}{new}", zone, now_iso()))  # fmt: skip
+        conn.execute(
+            "DELETE FROM dns_state WHERE substr(key, 1, ?) = ? AND substr(key, ?) NOT IN "
+            "(SELECT CAST(id AS TEXT) FROM dns_backups)",
+            (len(BACKUP_ZONE), BACKUP_ZONE, len(BACKUP_ZONE) + 1),
+        )
+        return new
+
+
+def backup_zone(db: Database, backup_id: int) -> str | None:
+    """Return the zone a backup was taken from, or ``None`` for one made before that was kept."""
+    return get_state(db, f"{BACKUP_ZONE}{backup_id}")
 
 
 def list_backups(db: Database) -> list[Backup]:
