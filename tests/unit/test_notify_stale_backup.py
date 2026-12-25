@@ -27,7 +27,7 @@ class World:
         self.tries, self.arrived = [], []  # channel ids, one per try and one per delivery
         self.backups = SimpleNamespace(schedule="daily")
         self.rt = SimpleNamespace(db=self.db, secrets=SecretStore(state_dir, self.db), settings=SimpleNamespace(
-            backups=self.backups, edge=SimpleNamespace(domain="", panel_host="cs")))  # fmt: skip
+            backups=self.backups, edge=SimpleNamespace(domain="", panel_host="panel")))  # fmt: skip
         self.now, self.n = START, 0
         monkeypatch.setattr(dispatch, "SENDERS", {"ntfy": self})
         self.start()
