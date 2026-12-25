@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from _lifecycle_helpers import LOGIN, StubCtx, serve
+from _lifecycle_helpers import LOGIN, StubCtx, cut_off_rollback, serve
 
 from stackhull.apps.registry import Registry
 from stackhull.backups import run as backup_run
@@ -19,6 +19,7 @@ from stackhull.lifecycle.install import install_app
 from stackhull.lifecycle.redeploy import LifecycleError, stop_app
 from stackhull.links import reconcile
 from stackhull.net import forward
+from stackhull.updates import apply
 
 EXCL = {"group": "remote-desktop", "exclusive": True}
 CONFIG = [{"kind": "config", "target": "/config"}]
@@ -275,6 +276,30 @@ def test_phase_0_refuses_a_from_that_is_not_installed(env):
                                 actor="operator")  # fmt: skip
     assert rec.status == "failed" and "not installed" in rec.error
     assert row(rt) is None
+
+
+@pytest.mark.parametrize("outcome", ["interrupted", "rolling_back", "rollback_failed"])
+def test_phase_0_refuses_a_from_whose_update_did_not_finish(env, monkeypatch, outcome):
+    """The new app fails its check: the switch would put the old version back on data the newer one changed."""
+    rt = env.rt
+    snap = cut_off_rollback(rt, "olddesk")
+    apply._set_outcome(snap, outcome)
+    dep, stack = records.active_deployment(rt.db, "olddesk"), rt.paths.stacks / "olddesk" / "compose.yml"
+    if outcome == "interrupted":  # the update wrote its own stack before it was cut off
+        stack.write_text("services: {}", encoding="utf-8")
+    text = stack.read_bytes()
+
+    def boom(ctx, run):
+        raise LifecycleError("newdesk is not healthy")
+
+    monkeypatch.setattr(switch, "_verify", boom)
+    rec = go(env)
+    assert rec.status == "failed" and "Roll it back first" in rec.error
+    assert row(rt) is None and env.snaps == [] and stack.read_bytes() == text
+    assert not [c.method for c in rt.docker.calls if c.method.startswith(("compose_", "pull_", "remove_"))]
+    assert switch._running(rt, "olddesk") and records.active_deployment(rt.db, "olddesk") == dep
+    assert (env.cfg / "Olddesk" / "id_ed25519").read_bytes() == KEY and not (env.cfg / "Newdesk").exists()
+    assert apply.interrupted_restore_point(rt, "olddesk")["outcome"] == outcome  # what Needs attention shows
 
 
 def test_phase_0_refuses_without_a_recipe(env, monkeypatch):

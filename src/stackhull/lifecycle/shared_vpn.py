@@ -25,15 +25,15 @@ from stackhull.core import activity, locks, naming
 from stackhull.core.jobs import JobConflict, JobContext, register_kind
 from stackhull.core.redaction import redact
 from stackhull.core.scheduler import Interval
-from stackhull.lifecycle import alloc, records, sidecar_net, stack_net, vpn_listeners
+from stackhull.lifecycle import alloc, records, sidecar_net, stack_net, vpn_hold, vpn_listeners
 from stackhull.apps.manifest import DockerProbe, resolved_port
 from stackhull.lifecycle.health import (POLL_S, _started_key, HealthGateFailed, _fail, _one, container_name, gluetun_name,
                                                health_gate, in_tunnel, namespace_gone, namespace_stale, old_gluetun,
                                                on_old_gluetun, on_shared, running, tunnel_ok)  # fmt: skip
 from stackhull.lifecycle.hookctx import run_phase
 from stackhull.lifecycle.order import cascade_order
-from stackhull.lifecycle.redeploy import (LifecycleError, _compose, _repin_endpoint, require_app_mounts,
-                                                 restart_onto_namespace)  # fmt: skip
+from stackhull.lifecycle.redeploy import (LifecycleError, _compose, _repin_endpoint, refuse_interrupted, refuse_vpn_held,
+                                                 require_app_mounts, restart_onto_namespace)  # fmt: skip
 from stackhull.docker.controller import DockerError, DockerUnavailable, label_value
 from stackhull.net.ports import HostBind, PortError
 from stackhull.net.preflight import supports_gw_priority
@@ -683,7 +683,8 @@ def _wait_healthy(ctx: JobContext, name: str, timeout: float) -> None:
 
 
 def _restart(ctx: JobContext, app_id: str) -> None:
-    """Gate the mounts, then recreate the member onto the namespace it now shares."""
+    """Gate the VPN hold and the mounts, then recreate the member onto the namespace it now shares."""
+    refuse_vpn_held(ctx.runtime, app_id)
     require_app_mounts(ctx, app_id)
     restart_onto_namespace(ctx, app_id)
 
@@ -693,13 +694,15 @@ def cascade(ctx: JobContext, change: Change, skipped: list[str] | None = None) -
 
     Members go one at a time, providers first: crossseed's gate logs into qbittorrent, so
     qbittorrent is restarted and healthy before crossseed starts. A skipped member still orders the rest.
-    ``skipped`` collects the members a mount hold left untouched.
+    ``skipped`` collects the members a mount or VPN hold left untouched.
     """
     rt, failed = ctx.runtime, []
     for a in cascade_order(rt.registry, change.others, ctx.log):
         if not records.wants_running(rt.db, a):  # a stopped member stays stopped; start_app fixes it
             continue
         try:
+            refuse_vpn_held(rt, a)
+            refuse_interrupted(rt, a)  # its rollback makes the container anew, on the tunnel of that moment
             require_app_mounts(ctx, a)
         except LifecycleError as exc:  # held; releasing the hold restarts it onto the tunnel later
             ctx.log(f"{a}: skipped, held: {exc}")
@@ -1013,6 +1016,11 @@ def _boot_check_job(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
                 stopped.append(a)
         ctx.log(f"{vpn.SHARED_CONTAINER} is not healthy ({exc}); stopped: {', '.join(stopped) or 'none'}")
         activity.record(rt.db, actor="system", action=BOOT_DOWN, detail={"stopped": stopped, "reason": str(exc)})
+        # also those that were not running: Docker could not start them without the tunnel
+        if waiting := [a for a in ids if a in stopped or records.wants_running(rt.db, a)]:
+            from stackhull.notify import events  # events imports the job runner
+
+            events.emit("vpn_boot_down", tunnel=vpn.SHARED_CONTAINER, stopped=", ".join(waiting))
         return {"fixed": [], "stopped": stopped}
     todo = [a for a in ids if records.wants_running(rt.db, a) and _needs_fix(rt, a)]
     held: list[str] = []  # a mount-held member is not restarted, so it is not "fixed"
@@ -1049,6 +1057,7 @@ register_kind(BOOT_KIND, _held_set(_boot_check_job), locks=lambda p, rt: [],
 
 HEAL_NAME = "vpn.self_heal"  # the schedule name and the activity action; not a job kind
 HEAL_GAVE_UP = "vpn.self_heal_gave_up"
+OUTSIDE = "vpn.outside"  # activity action: an app ran outside its tunnel and was stopped and held
 HEAL_EVERY_S = 120
 HEAL_GAP_S = 600  # at most one submission per ten minutes
 HEAL_MAX = 3  # unresolved submissions before the watch gives up
@@ -1089,11 +1098,35 @@ def _busy(rt: Any, ids: list[str]) -> set[str] | None:
 
 
 def _mount_held(rt: Any) -> set[str]:
-    """Return the members a mount hold stopped on purpose (by app id and by container name)."""
+    """Return the members a mount hold or a VPN hold stopped on purpose (by app id and by container name)."""
     from stackhull.lifecycle.redeploy import load_holds
 
     holds = load_holds(rt)
-    return set(holds) | {str(e.get("app")) for e in holds.values()}
+    return set(holds) | {str(e.get("app")) for e in holds.values()} | vpn_hold.held(rt)
+
+
+def _stop_outside(rt: Any, ids: list[str]) -> None:
+    """Stop and hold every member of ``ids`` that runs outside its tunnel, with one message each.
+
+    Each is looked at again under its own lock, so a job that is recreating it is never cut short; a busy one is
+    looked at on the next tick. The hold is written before the stop, so nothing starts the app in between.
+    """
+    from stackhull.notify import events  # events imports the job runner
+
+    for a in ids:
+        if not vpn_hold.outside(rt, a):
+            continue
+        try:
+            with locks.acquire(f"app:{a}", timeout=FORWARD_LOCK_S, owner=HEAL_NAME, paths=rt.paths):
+                if not vpn_hold.outside(rt, a):
+                    continue
+                vpn_hold.add(rt, a)
+                rt.docker.stop_container(container_name(a, "main"))
+        except locks.LockBusy:
+            continue
+        log.error("%s ran outside its VPN: stopped and held until it is redeployed", a)
+        activity.record(rt.db, actor="system", action=OUTSIDE, target=a)
+        events.emit("vpn_outside", app=a)
 
 
 def _stuck(rt: Any, ids: list[str]) -> tuple[list[str], tuple[str, str]] | None:
@@ -1141,6 +1174,8 @@ def _heal_step(rt: Any) -> None:
     free = [i for i in ids if i not in busy]
     if not free:
         return  # every member has a live job: no Docker call
+    vpn_hold.prune(rt)
+    _stop_outside(rt, free)  # whatever the tunnel's state: a leak does not wait for it
     seen_now = _stuck(rt, free)
     if seen_now is None:
         return  # unknown: the backoff state stays as it was

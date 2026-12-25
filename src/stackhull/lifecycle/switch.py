@@ -55,7 +55,7 @@ from stackhull.lifecycle import (
 from stackhull.lifecycle.health import PROJECT_LABEL
 from stackhull.lifecycle.order import install_plan, removal_blockers
 from stackhull.lifecycle.ownership import config_owner
-from stackhull.lifecycle.redeploy import LifecycleError, redeploy_app, start_app, stop_app
+from stackhull.lifecycle.redeploy import LifecycleError, redeploy_app, refuse_interrupted, start_app, stop_app
 from stackhull.lifecycle.remove import remove_app
 from stackhull.lifecycle.route_takeover import close_open, reopen
 from stackhull.lifecycle.transfer import apply_recipe, hash_files
@@ -232,6 +232,7 @@ def _preflight(ctx: JobContext, p: dict[str, Any]) -> _Run:
     installed = records.installed_apps(rt.db)
     if from_id not in installed:
         raise LifecycleError(f"{from_id} is not installed")
+    refuse_interrupted(rt, from_id)  # a failed switch reinstalls it on its recorded images, on data that may be newer
     if to_id in installed:
         raise LifecycleError(f"{to_id} is already installed")
     if from_m.switch is None or to_m.switch is None or from_m.switch.group != to_m.switch.group:

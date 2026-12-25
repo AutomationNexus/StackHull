@@ -44,6 +44,8 @@ def _blockers(rt: Any, app_id: str) -> list[str]:
 
 def remove_preview(rt: Any, app_id: str) -> list[str]:
     """Return what ``remove`` would do and what it keeps, one line each (shown before confirming)."""
+    from stackhull.updates import apply  # updates imports the lifecycle
+
     m = definition(rt, app_id)
     names = sorted(c.name for c in rt.docker.list_containers({PROJECT_LABEL: naming.project(app_id)}))
     lines = [f"containers removed: {', '.join(names) or 'none'}"]
@@ -53,6 +55,9 @@ def remove_preview(rt: Any, app_id: str) -> list[str]:
     if m is None:
         lines.append(f"{app_id} has no definition in this release: its secrets are deleted, its config dir is kept")
     else:
+        if why := apply.interrupted_refusal(rt, app_id):
+            lines.append(f"installing {app_id} again on the kept data can start the older version on data the newer one "
+                         f"changed. {why}")  # fmt: skip
         lines.append(f"config kept: {rt.settings.paths.config_root}/{m.name}")
     return lines
 

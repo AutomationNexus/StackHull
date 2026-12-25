@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _lifecycle_helpers import cut_off_rollback
 
 from stackhull.core import hostmig, naming
 from stackhull.core.db import Database
@@ -827,3 +829,22 @@ def test_a_ready_install_repoints_old_links(tmp_path, monkeypatch):
 
     assert repointed == ["called"]
     assert os.readlink(stale) == str(tmp_path) + naming.INSTALL_TARGET
+
+
+@pytest.mark.parametrize("vpn", [False, True])
+def test_an_app_whose_rollback_was_cut_off_blocks_the_rename_before_anything_stops(paths, db, vpn) -> None:
+    app = "vpn" if vpn else "sonarr"
+    docker = _old_host(paths, db, apps=("radarr", app))
+    db.connection().execute("INSERT INTO deployments(app_id, rev, image_refs_json, render_hash, status, created_at) "
+                            "VALUES (?, 1, '{}', 'h', 'active', 'x')", (app,))  # fmt: skip
+    db.connection().execute("UPDATE apps SET desired_state = 'running'")
+    rt = RT(docker, paths, db, _old_settings())
+    snap = cut_off_rollback(rt, app)
+    (blocked,) = hostmig.plan_host(docker, paths, rt.settings, db).blocked
+    assert f"update of {app} was interrupted" in (blocked.blocked or "")
+    ops = RecordingOps()
+    with pytest.raises(hostmig.HostMigrationBlocked, match=app):
+        hostmig.execute(rt, ops=ops)
+    assert ops.ran == [] and not hostmig.start_host_migration(rt) and rt.runner.submitted == []
+    shutil.rmtree(snap)
+    assert hostmig.start_host_migration(rt) and len(rt.runner.submitted) == 1

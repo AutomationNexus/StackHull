@@ -131,16 +131,55 @@ it.
 hull update <app> --rollback
 ```
 
-This re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
+Everything the app stored since the date of the snapshot is replaced, for example mail, passwords or
+accounts. A path the app's snapshot leaves out (a cache, for example) is not put back; the old version runs
+on the present data there. The preview names the date and those paths.
+
+The replaced folder is not deleted. It is kept beside the app's folder as
+`<folder>.hull-before-rollback-<job>` (inside it as `.hull-before-rollback-<job>` when the app's folder is a
+mount point), so you can take single files out of it. The job log and the activity list show the path. Backups
+leave it out. The next successful update of the app deletes it, a scheduled one too, so copy what you need
+first; you can also delete it by hand. A rollback needs free space for both folders and does not start without it.
+
+A rollback that fails or is cut off leaves such a folder too, and it may hold the only copy of the app's newer
+data. StackHull never deletes that one: the job log names it, and you delete it when you no longer need it.
+
+**A rollback that failed or was cut off has to be run again**, the update's own one too. Until one ends well, the
+version and the data of the app may not fit, so StackHull refuses a redeploy and an update with "The last rollback of `<app>` did not finish. Roll it back
+first.", and Needs attention shows "Rollback of `<app>` did not finish". The next run uses the same snapshot. It finds
+the folder the cut-off one had moved, takes the paths the snapshot leaves out from there, and keeps that folder.
+Nothing is refused when the update's own rollback had put the old data back and only the start of the old version
+failed, or when a redeploy or a rollback of the app has succeeded since. Release 2.4.2 did not record whether the data
+was back: such an app is free when its containers are the old version's.
+
+A rollback is refused, with the reason, when the app's VPN was turned on or off since the snapshot, or when the
+snapshot would bring back a port, a network or a fixed address the present settings no longer have. Nothing is
+stopped then.
+
+When the snapshot is older than 24 hours the command asks you to type `roll back <app>`. `--yes` does not
+replace the phrase; a script passes it: `hull update <app> --rollback --confirm "roll back <app>"`.
+
+The rollback re-applies the newest snapshot of a completed update, or of an update the manager stopped in the
 middle of (a crash or restart while it ran, including while the update's own rollback was putting the old
 version back). An interrupted update is never restored on its own: the stack on disk, the config and the
 containers may be any mix of the old and new version while the app's record still names the old one. Needs
 attention shows "Update of `<app>` was interrupted", and the rollback preview warns about it.
 
+**Do not redeploy an app whose update was interrupted: roll it back first.** The new version may already have
+changed the app's data, and a redeploy would start the old version on it. StackHull therefore refuses a redeploy,
+an update, and a change that needs a redeploy (exposure, closing legacy ports, detaching a network, a new secret,
+the move to the stack network) with "The last update of `<app>` was interrupted. Roll it back first." It also names
+[the section to read](#when-a-rollback-is-not-possible) when the rollback is refused too. A start is refused only when
+it would have to make a container anew. A scheduled update skips the app. When a redeploy was refused, for example one
+for a new certificate, StackHull queues one by itself after the rollback.
+
+If the rollback is refused because you changed a VPN, port or network setting, set it back first; the setting is
+saved even though its redeploy is refused. When no setting helps, see
+[When a rollback is not possible](#when-a-rollback-is-not-possible).
+
 An interrupted update stays the restore point, and the item stays, only while all of these hold:
 
-- the app's active deployment is still the one the update started from. A later update that applies, a
-  redeploy that puts the app on a newer deployment, or a rollback that swaps deployments ends it;
+- the app's active deployment is still the one the update started from;
 - no redeploy or rollback of the app has succeeded since the update stopped (or since a rollback of it
   started). A rollback that does not finish leaves it in place, so you can run it again. A backup restore
   does not end it: a restore puts back the config only, never the stack or the images. A redeploy never
@@ -153,8 +192,46 @@ Once one of these no longer holds, `--rollback` uses the newest completed update
 interrupted update had never run, and its snapshot is removed by the usual cleanup. The item is hidden
 while an update or a rollback of the app is queued or running.
 
+What each end of an update or a rollback means:
+
+| What happened last | Redeploy, update, changes that need a redeploy | Needs attention | What to do |
+|---|---|---|---|
+| The update ended well | Allowed | Nothing | Nothing; `--rollback` goes back |
+| The update was cut off, or its own rollback was | Refused | "Update of `<app>` was interrupted" | Roll back |
+| The update's own rollback ended well | Allowed | Nothing | Nothing; the old version runs |
+| The update's own rollback failed before the old data was back | Refused | "Rollback of `<app>` did not finish" | Roll back |
+| The update's own rollback failed after that | Allowed | Nothing from this list | Start or redeploy the app |
+| A rollback by hand ended well | Allowed | Nothing | Nothing; the replaced folder is kept |
+| A rollback by hand of an update that had ended well failed or was cut off | Refused | "Rollback of `<app>` did not finish" | Roll back again |
+| A rollback by hand of an interrupted update was cut off | Refused | "Update of `<app>` was interrupted" | Roll back again |
+| A rollback by hand of an interrupted update failed | As after the update's own rollback | "Rollback of `<app>` did not finish" while refused | Roll back again, or redeploy when that is allowed |
+
+"Refused" never covers a stop, a start or restart of the containers there are, a backup, or the removal of the app
+(which keeps its config and data and ends the state). Roll back before you remove an app you want to install again: a
+new install may start the older version on data the newer one changed. When the rollback is refused too, the way out is
+[by hand](#when-a-rollback-is-not-possible). StackHull keeps the snapshot as long as the row says "Refused".
+
 Image cleanup keeps the digests of the current and the previous deployment, so a rollback never
 needs a pull. It never runs a blind `docker image prune`.
+
+### When a rollback is not possible
+
+Some refusals cannot be undone by a setting: StackHull itself moved the app to another network since the snapshot,
+a newer app pack no longer has a port, or the snapshot cannot be read. When the update had ended well there is
+nothing to do: the app runs, and a redeploy and an update work. When Needs attention shows the app, a redeploy and an
+update stay refused until you decide by hand which data to keep. Look first whether the item names a folder of an
+earlier try: it may hold the only copy of the app's newer data.
+
+1. Move the folder `snapshots/<app>/<job>` out of StackHull's state folder (the item names the job). Do not delete it:
+   it is the only copy of the data from before the update. A redeploy and an update then work again.
+2. Choose the data:
+   - **Keep the data as it is now.** If the app's folder is missing or mixed, stop the app and put the folder the item
+     named in its place. Then update the app by hand (`hull update <app>`), so that the new version runs on the data it
+     may already have changed. A redeploy would start the old version on it: use it only when no update is offered.
+   - **Go back to the data from before the update.** Stop the app, rename its folder, make an empty one with the same
+     name and owner, and unpack `config.tar.gz` of the moved snapshot into it. Copy the paths the snapshot leaves out
+     from the renamed folder. Then redeploy the app (`hull redeploy <app>`).
+3. Delete the moved snapshot and the renamed folder only when the app has run well for a while.
 
 ## Generation upgrades
 

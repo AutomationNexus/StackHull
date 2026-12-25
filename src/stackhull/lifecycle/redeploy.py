@@ -37,6 +37,7 @@ from stackhull.lifecycle import (
     sidecar_net,
     stack_net,
     stackfiles,
+    vpn_hold,
     vpn_listeners,
 )
 from stackhull.lifecycle.health import (
@@ -494,6 +495,8 @@ def restart_onto_namespace(ctx: JobContext, app_id: str) -> None:
         return (rt.docker.inspect_container(main) or {}).get("State") or {}
 
     before = state().get("StartedAt")
+    if on_shared(rt, app_id) or tunnel_ok(rt, app_id) is False:  # both make the container anew, from the stack on disk
+        refuse_interrupted(rt, app_id)
     if on_shared(rt, app_id):
         _compose(ctx, "recreate", lambda project, stack, on_line: rt.docker.compose_recreate(
             project, stack, [app_id], on_line=on_line), app_id)
@@ -544,9 +547,31 @@ def join_pending(ctx: JobContext, app_id: str, *, timeout: float | None = None) 
             f"{app_id} is set to use the shared VPN but has not joined it yet; "
             f"start it with `hull start {app_id}` or `hull redeploy {app_id}`, which join it first"
         )
+    refuse_interrupted(rt, app_id)
     ctx.log(f"{app_id} is set to use the shared VPN but is not on it yet: joining it (a redeploy), not starting it plain")
     redeploy_app(ctx, app_id, timeout=timeout)
     return True
+
+
+def refuse_interrupted(rt: Any, app_id: str) -> None:
+    """Refuse to put the recorded version of an app back on data an interrupted update may have changed.
+
+    The database still names the old version then, so a redeploy would start the old program on the new version's
+    data, and its success would end the restore point. Only the rollback puts program and data back together.
+    The stack on disk can be the old one too (a rollback that was cut off), so nothing makes containers from it
+    either. Containers that exist may start: a start never changes the version they run. The rollback itself calls
+    Compose on its own and never comes here.
+    """
+    from stackhull.updates import apply  # updates imports the lifecycle
+
+    if why := apply.interrupted_refusal(rt, app_id):
+        raise LifecycleError(why)
+
+
+def refuse_vpn_held(rt: Any, app_id: str) -> None:
+    """Refuse to start an app that is held because it ran outside its VPN; only a redeploy may (``vpn_hold``)."""
+    if app_id in vpn_hold.held(rt):
+        raise LifecycleError(vpn_hold.why(app_id))
 
 
 def restart_app(ctx: JobContext, app_id: str, *, timeout: float | None = None
@@ -566,6 +591,7 @@ def restart_app(ctx: JobContext, app_id: str, *, timeout: float | None = None
             if started := ((rt.docker.inspect_container(n) or {}).get("State") or {}).get("StartedAt"):
                 stamps[n] = (None, started)
         return stamps
+    refuse_vpn_held(ctx.runtime, app_id)
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose restart`, and before any step
     ctx.step("restart")
     recreate_if_gone(ctx, app_id)  # a stopped member on a replaced tunnel cannot be restarted
@@ -582,7 +608,10 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
     records.set_desired_state(ctx.runtime.db, app_id, "running")  # intent first: a crash still wants a start
     if join_pending(ctx, app_id, timeout=timeout):  # no tunnel of its own to start in: join the shared one
         return
+    refuse_vpn_held(ctx.runtime, app_id)
     missing, _ = _absent(ctx.runtime, app_id)
+    if missing or namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False:
+        refuse_interrupted(ctx.runtime, app_id)  # it would make containers, not only start them
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose start` / `compose up`
     ctx.step("start")
     if missing:  # `compose start` has no container to start: create it from the active render
@@ -1022,6 +1051,8 @@ def redeploy_app(
     app = records.get_app(rt.db, app_id)
     if app is None or not (app.installed or installing):
         raise LifecycleError(f"{app_id} is not installed")
+    if not images:  # a caller that names the images puts back a state of its own; all others render the recorded one
+        refuse_interrupted(rt, app_id)
     # a fresh install takes the newest generation the settings unlock; a failed one gives the pick back
     pinned = pin_fresh_generation(rt, app_id) if installing else False
     m = manifest_for(rt, app_id)
@@ -1214,6 +1245,7 @@ def create_stopped(ctx: JobContext, app_id: str, *, network_override: str | None
     app = records.get_app(rt.db, app_id)
     if app is None or not app.installed:
         raise LifecycleError(f"{app_id} is not installed")
+    refuse_interrupted(rt, app_id)
     m = manifest_for(rt, app_id)
     require_app_mounts(ctx, app_id, m=m, app=app)
     active = records.active_deployment(rt.db, app_id)
@@ -1253,13 +1285,13 @@ def _alloc_lock(params: dict[str, Any], runtime: Any) -> list[str]:
     return ["network", f"app:{params['app']}", *shared_vpn.lock_names(runtime, [params["app"]])]
 
 
-register_kind(
-    "app.redeploy",
-    lambda ctx, p: redeploy_app(
-        ctx, p["app"], attach_cert=bool(p.get("attach_cert")), create_only=bool(p.get("create_only"))
-    ),
-    locks=_alloc_lock,
-)
+def _redeploy_job(ctx: JobContext, p: dict[str, Any]) -> None:
+    redeploy_app(ctx, p["app"], attach_cert=bool(p.get("attach_cert")), create_only=bool(p.get("create_only")))
+
+
+register_kind("app.redeploy", _redeploy_job, locks=_alloc_lock)
+
+
 def _start_lock(params: dict[str, Any], runtime: Any) -> list[str]:
     # a pending joiner's start is its join: it needs what a redeploy holds
     db = getattr(runtime, "db", None)

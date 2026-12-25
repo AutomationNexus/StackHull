@@ -16,7 +16,7 @@ from typing import Any
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.settings import ExtraNetwork
 from stackhull.lifecycle import records
-from stackhull.lifecycle.redeploy import redeploy_app
+from stackhull.lifecycle.redeploy import redeploy_app, refuse_interrupted
 from stackhull.net import extra
 
 
@@ -151,6 +151,8 @@ def delete_extra(ctx: JobContext, name: str, detach: bool, locked: list[str] | N
         raise ExtraNetworkError(f"{', '.join(new)} attached to {name} after the delete was queued; queue it again")
     if apps and not detach:
         raise ExtraNetworkError(f"{name} is attached to {', '.join(apps)}; detach first")
+    for app_id in apps:  # before the first one is detached
+        refuse_interrupted(rt, app_id)
     for app_id in apps:
         ctx.step(f"detach {name} from {app_id}")  # the only cancellation points
         rec = records.get_app(rt.db, app_id)

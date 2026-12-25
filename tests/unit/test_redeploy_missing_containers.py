@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from _lifecycle_helpers import StubCtx, serve
+from _lifecycle_helpers import StubCtx, cut_off_rollback, serve
 
 from stackhull.core.mountinfo import MountIdentity, MountRequirement
 from stackhull.docker.controller import ProjectName
@@ -181,3 +181,30 @@ def test_a_start_that_would_recreate_refuses_on_an_absent_mount(box):
     assert compose(box.rt) == []
     assert ctx.steps == []
     assert status(box.rt) is None
+
+
+ASKS = "Roll it back first"
+
+
+@pytest.mark.parametrize("again", [
+    lambda ctx: redeploy_app(ctx, "web"), lambda ctx: redeploy_app(ctx, "web", force_recreate=True),
+    lambda ctx: redeploy_app(ctx, "web", create_only=True), lambda ctx: redeploy.create_stopped(ctx, "web")])  # fmt: skip
+def test_no_path_renders_an_app_whose_rollback_was_cut_off(rt, again):
+    """Every caller of the redeploy is covered, also a job that calls it for an app among others."""
+    cut_off_rollback(rt, "web")
+    before = (rt.paths.stacks / "web" / "compose.yml").read_bytes()
+    with pytest.raises(LifecycleError, match=ASKS):
+        again(StubCtx(rt))
+    assert (compose(rt), (rt.paths.stacks / "web" / "compose.yml").read_bytes()) == ([], before)
+
+
+def test_a_start_never_creates_containers_of_an_app_whose_rollback_was_cut_off(rt):
+    """The stack on disk can be the old version while the data is the new one's; existing containers may start."""
+    cut_off_rollback(rt, "web")
+    stop_app(StubCtx(rt), "web")
+    start_app(StubCtx(rt), "web")
+    rt.docker.remove_container("hull-web", force=True)
+    rt.docker.calls.clear()
+    with pytest.raises(LifecycleError, match=ASKS):
+        start_app(StubCtx(rt), "web")
+    assert compose(rt) == []

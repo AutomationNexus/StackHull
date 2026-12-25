@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import shutil
 from types import SimpleNamespace
 
 import pytest
-from _lifecycle_helpers import StubCtx, hold
+from _lifecycle_helpers import StubCtx, cut_off_rollback, hold
 
 from stackhull.core import activity
 from stackhull.core.jobs import JobCancelled, JobConflict
@@ -1235,3 +1236,17 @@ def test_the_stack_reconcile_stands_down_while_the_host_rename_is_unfinished(srt
     journal.remove()
     stack_net._job(Ctx(srt), {})
     assert calls == [1]
+
+
+def test_an_app_whose_rollback_was_cut_off_stops_the_migration_before_it_starts(srt):
+    """Moved, it would run the old version on the new version's data; the others must not end half moved."""
+    snap = cut_off_rollback(srt, "plex")
+    before = len(srt.docker.calls)
+    with pytest.raises(segment.SegmentRefused, match="update of plex was interrupted"):
+        run_job(Ctx(srt), {})
+    assert stack_net.phase(srt.db) == "pending" and stack_net.rows(srt.db.connection()) == []
+    assert not [c for c in srt.docker.calls[before:] if c.method.startswith("compose_")]
+    assert nets(srt, "plex") == nets(srt, "sonarr") == {CORE}
+    shutil.rmtree(snap)
+    run_job(Ctx(srt), {})
+    assert stack_net.phase(srt.db) == "done"
