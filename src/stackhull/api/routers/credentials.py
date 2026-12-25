@@ -22,6 +22,7 @@ from stackhull.apps import custom, vpn
 from stackhull.apps.manifest import ID_RE, secret_label
 from stackhull.apps.registry import RegistryError
 from stackhull.core import activity, naming
+from stackhull.core.limitedread import read_regular
 from stackhull.core.locks import LockBusy, acquire
 from stackhull.core.secrets import SYSTEM_NAMESPACES
 from stackhull.lifecycle import credentials_verify, options, records, rotate, switch_state
@@ -309,7 +310,7 @@ def _verify_current(rt: Any, m: Any, name: str, value: str, v1: dict[str, Any] |
     else:
         cfg = config_dir(m, rt.settings.paths.config_root, records.get_app(rt.db, m.id).options)
         try:
-            text = (Path(cfg) / QBIT_CONF).read_text(encoding="utf-8", errors="replace")
+            text = read_regular(Path(cfg) / QBIT_CONF, 16 << 20).decode("utf-8", "replace")
         except (OSError, TypeError):
             text = None
     if text is None:

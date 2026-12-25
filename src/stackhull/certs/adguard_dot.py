@@ -50,6 +50,7 @@ from stackhull.certs.store import DEFAULT, CertStore
 from stackhull.core import activity
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.jobs import JobConflict, JobContext, JobEvent, register_kind
+from stackhull.core.limitedread import read_regular
 from stackhull.lifecycle import edge, options, records
 from stackhull.links.formats import yaml_load
 from stackhull.render.compose import config_dir
@@ -148,10 +149,9 @@ def _allowed_entries(rt: Any, rec: Any = None) -> list[Any] | None:
     rec = rec or records.get_app(rt.db, APP)
     try:
         where = config_dir(rt.registry.get(APP), rt.settings.paths.config_root, rec.options if rec else {})
-        path = Path(where or "") / CONF
-        if not where or not path.is_file() or path.stat().st_size > CONF_MAX:
+        if not where:
             return None
-        conf = yaml_load(path.read_bytes().decode("utf-8", "replace"))
+        conf = yaml_load(read_regular(Path(where) / CONF, CONF_MAX).decode("utf-8", "replace"))
     except Exception:  # unreadable or malformed: not a count (the message could quote the yaml)
         return None
     dns = conf.get("dns") if isinstance(conf, dict) else None

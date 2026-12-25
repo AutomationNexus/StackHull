@@ -123,7 +123,8 @@ returned `True` runs once more with it (see `docs/app-packs.md`).
 - `ctx.docker`: the app's own containers only (`containers`, `inspect`, `stop`, `start`, `restart`).
   `restart` is a real restart and raises if `StartedAt` did not move.
 - `ctx.files`: roots `"stack"` and `"config"`; `read`, `exists`, `write`, `render` (the app's own
-  `files/*.j2`, sandboxed), `sqlite_query` (one `SELECT` on a private copy). Absolute paths, `..`, NUL and
+  `files/*.j2`, sandboxed), `sqlite_query` (one `SELECT` on a private copy). `read` refuses a file over
+  16 MiB; pass `max_bytes=` for a file that may be larger. Absolute paths, `..`, NUL and
   symlinks are refused. A stack file a hook writes is listed in `stacks/<id>/.hook-files`, so the next
   render keeps it; render output the app no longer lists is still pruned.
 - `ctx.http`: paths only, on the app's own bridge address; no redirects; a per-run cookie jar and
