@@ -802,7 +802,12 @@ class _Update:
                 self.kept = pre
             raise
         if not keep:
-            shutil.rmtree(pre, ignore_errors=True)
+            try:  # the restored files first: a power cut must not find both copies incomplete
+                cut_off.sync_all(live, where)
+                shutil.rmtree(pre, ignore_errors=True)
+            except cut_off.DiskWriteError as exc:
+                self.ctx.log(f"the disk reports a write error ({exc.strerror}), so the restored files may not be whole; "
+                             f"the replaced folder is kept in {pre}: check the disk and the app, then delete it")
         elif os.path.lexists(pre):
             self.kept = pre
 
