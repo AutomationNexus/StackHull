@@ -253,6 +253,7 @@ def test_a_server_restart_in_the_rollback_closes_the_record(host, step):
     doc = host.rollback(cut=f"{step} HOLD", reboot=True)
     switched = step == "_swap:1"
     assert (doc["state"], doc["reason"]) == ("ok" if switched else "failed", "interrupted")
+    assert ("changes_in" in doc) == (step == "_restore_db:1")  # the newer version runs on the database of before
     host.on(host.old if switched else host.new)
     if not switched:
         host.back_to_old()  # the rollback can be started again

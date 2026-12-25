@@ -14,6 +14,8 @@ from stackhull import notify
 from stackhull.core import activity
 from stackhull.core.db import Database
 from stackhull.core.paths import StatePaths, ensure_state_tree
+from stackhull.lifecycle import attention
+from stackhull.notify import events
 from stackhull.updates import self_auto, self_interrupted, selfrollback
 from stackhull.updates import selfupdate as su
 
@@ -128,6 +130,9 @@ class Machine:
         self.current, self.running = NEW, None
         self.start("x")
         sql(self.paths.db, "INSERT INTO note VALUES ('after the update')")
+        db = Database(self.paths.db)
+        activity.record(db, actor="operator", action="settings.update", target="after the update")
+        db.close()
         REAL["save_rollback"](self.paths, RTS, **{"from": NEW, "to": OLD, "state": "pending", "collected": False,
                                                   "update_ts": TS, "db_restore": True, "job_id": None})  # fmt: skip
         return RTS
@@ -259,6 +264,8 @@ def test_a_server_restart_at_any_step_leaves_a_running_service_and_a_closed_reco
         doc = m.record(ts)
         if not was_final:
             assert (doc["state"], doc["reason"]) == ("ok" if m.running == to else "failed", "interrupted"), point
+            lost = kind == "rollback" and "after the update" not in m.notes() and m.running == NEW
+            assert bool(doc.get("changes_in")) == lost == bool(doc.get("message")), point
         assert doc["collected"] and len(seen) == (0 if reported or (kind, doc["state"]) == ("rollback", "ok") else 1), point
         seen.clear()
         if kind == "update" and doc["state"] == "ok":
@@ -320,6 +327,31 @@ def test_an_update_cut_off_before_the_switch_does_not_count_against_the_release(
     REAL["_save"](m.paths, ts, state="running", swapped=True, undoing="timeout")  # it ran and was given up
     assert self_interrupted.close_interrupted(rt, Units(), running=OLD) == 1
     assert "after its swap" in self_auto.failed_before(m.paths, NEW)
+
+
+def test_a_rollback_cut_off_after_the_database_was_put_back_says_where_the_changes_are(tmp_path, template, monkeypatch):
+    got = []
+    monkeypatch.setattr(notify, "SINKS", [lambda name, data: got.append((name, data))])
+    for point, m, ts in every_cut(tmp_path, template, monkeypatch, "rollback", ()):
+        if point != "after _restore_db":
+            continue
+        m.running = None
+        m.start("boot")
+        for i in range(5):  # older copies: enough of them for the clean-up to remove some
+            (m.paths.selfupdate / f"2026100{i + 1}T100000Z").mkdir()
+        rt = SimpleNamespace(paths=m.paths, db=Database(m.paths.db))
+        assert self_interrupted.close_interrupted(rt, Units(), running=NEW) == 1
+        su.collect_results(rt)
+        rows = activity.list_recent(rt.db, action="system.self_rollback")
+        rt.db.close()
+        where = f"selfupdate/{ts}/hull.db"
+        assert where in rows[0].detail["message"] and "before the update" in rows[0].detail["message"]
+        assert [name for name, _ in got] == ["job_failed"] and where in events.build(*got[0]).body
+        assert attention._selfupdate_failed(SimpleNamespace(rt=rt))[0].detail == m.record(ts)["message"]
+        assert not (m.paths.selfupdate / "20261001T100000Z").exists()  # the clean-up ran, and kept the only copy:
+        assert sql(m.paths.selfupdate / ts / "hull.db", "SELECT text FROM note")[-1] == ("after the update",)
+        return
+    pytest.fail("the finisher was never cut off after the database was put back")
 
 
 @pytest.mark.parametrize("second", ["running", "ok"])

@@ -351,11 +351,20 @@ result file, `/var/lib/stackhull/selfupdate/<time>.json` (`selfupdate/rollback/<
 | Only the finisher (the helper process that switches the version) was killed | systemd starts it again and it goes on where it stopped. If it dies at every start, systemd gives up after five and starts StackHull, which closes the record as after a server restart. | Nothing, or as in the rows below |
 | The server restarted **before** the switch | The old version runs. The update reads `failed`, reason `interrupted`. | Update again |
 | The server restarted **after** the switch | The new version runs. The update reads `ok`, reason `interrupted`. | Nothing; a [rollback](updates-and-backups.md#rolling-back-an-update) is possible |
-| The server restarted **during a rollback** | Before its switch: the newer version still runs and the rollback reads `failed`, reason `interrupted`. After it: the older version runs. | If the newer version runs, start the rollback again |
+| The server restarted **during a rollback** | Before its switch: the newer version still runs and the rollback reads `failed`, reason `interrupted`. After it: the older version runs. | If the newer version runs, start the rollback again. Read the note below first |
 | The new version does not start | See [the way back by hand](#stackhull-does-not-start-after-an-update). | The steps there |
 
 A record is closed only while StackHull runs, at its start or within 15 minutes. A `failed` one is reported like any
 other failed update. When you updated again before an earlier try was closed, the earlier one is closed as `failed`.
+
+**After a rollback that was cut off, changes can be missing.** When the server restarted between "database put back" and
+"switched", the newer version runs on the database from before the update. Everything changed since the update is then
+missing. The notification, "Needs attention" and the `message` of the record say so and name the only copy that still has
+it: `selfupdate/<rollback time>/hull.db` in the state folder. The clean-up after later updates removes it, so copy it
+elsewhere if you need it. Starting the rollback again does not bring the changes back. To stay on the newer version with
+them, put that copy back: steps 1, 3, 4 and 6 of
+[the way back by hand](#stackhull-does-not-start-after-an-update), with the time of the rollback in step 4. The drill does
+not test this one.
 
 **The first update from 2.5.0 or older** is still done by the old version's finisher, and nothing starts that one
 again. When the panel does not answer some minutes after such an update was cut off, run:

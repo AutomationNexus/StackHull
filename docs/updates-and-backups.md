@@ -354,7 +354,8 @@ step back**: to the version the last successful update replaced, whose venv is k
 - An update that ended `ok` with the reason `interrupted` can be rolled back too. It is refused only when its database
   copy is damaged; restore a [backup](#restore-the-manager) made before the update instead.
 - A rollback that a server restart cut off before its switch ends `failed`, reason `interrupted`, and the newer version
-  runs. Start the rollback again.
+  runs. Start the rollback again. If the old database was put back already, the changes made since the update are only
+  in `selfupdate/<rollback time>/hull.db`; see [troubleshooting](troubleshooting.md#a-stackhull-update-was-cut-off).
 - It is recorded as `system.self_rollback`.
 
 The last three `hull.db` backups under `selfupdate/` are kept, plus the one a rollback needs.

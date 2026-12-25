@@ -77,6 +77,30 @@ def _same(version: Any, running: str) -> bool:
         return False
 
 
+def _changes_missing(paths: StatePaths, ts: str) -> bool:
+    """Return True when the live database lacks the newest row of the copy the rollback ``ts`` made of it.
+
+    Then the cut came after the database of before the update was put back. The rows are compared, not the record: the
+    finisher may have died between a step and the line that says so.
+    """
+    copy = selfupdate.db_backup(paths, ts)
+    if not copy.is_file() or not copy_is_whole(copy):
+        return False
+    try:
+        with (contextlib.closing(sqlite3.connect(copy.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as kept,
+              contextlib.closing(sqlite3.connect(paths.db.resolve().as_uri() + "?mode=ro", uri=True)) as live):  # fmt: skip
+            for last, same in (("SELECT id, ts FROM activity ORDER BY id DESC LIMIT 1",
+                                "SELECT 1 FROM activity WHERE id = ? AND ts = ?"),
+                               ("SELECT id, created_at FROM jobs ORDER BY id DESC LIMIT 1",
+                                "SELECT 1 FROM jobs WHERE id = ? AND created_at = ?")):  # fmt: skip
+                row = kept.execute(last).fetchone()
+                if row and live.execute(same, row).fetchone() is None:
+                    return True
+    except sqlite3.Error as exc:
+        log.warning("the database could not be compared with its copy (%s)", type(exc).__name__)
+    return False
+
+
 def _verdict(paths: StatePaths, doc: dict[str, Any], running: str, newest: bool) -> dict[str, Any]:
     """Return the fields that close ``doc``: the version that runs now tells how the ``newest`` one ended.
 
@@ -94,6 +118,11 @@ def _verdict(paths: StatePaths, doc: dict[str, Any], running: str, newest: bool)
         return {**ended, "state": "ok"}
     if doc["kind"] == "update" and _same(doc.get("from"), running) and not doc.get("undoing"):
         ended["swapped"] = False  # the new version never ran: this says nothing against the release
+    if doc["kind"] == "rollback" and _same(doc.get("from"), running) and _changes_missing(paths, str(doc["ts"])):
+        copy = selfupdate.db_backup(paths, str(doc["ts"]))
+        ended["changes_in"] = f"selfupdate/{doc['ts']}/{copy.name}"
+        ended["message"] = ("The rollback was cut off: the newer version runs on the database from before the update, and "
+                            f"the changes made since then are only in {ended['changes_in']} in the state folder.")
     return {**ended, "state": "failed"}
 
 

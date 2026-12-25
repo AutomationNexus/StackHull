@@ -844,7 +844,7 @@ def collect_results(rt: Any) -> int:
                         detail=rollback_detail(doc))  # fmt: skip
         if doc["state"] != "ok":
             try:
-                emit("job_failed", kind=KIND)
+                emit("job_failed", kind=KIND, **{k: doc[k] for k in ("changes_in",) if doc.get(k)})
             except Exception:
                 log.exception("self_rollback sink failed")
         n += 1
@@ -876,7 +876,8 @@ def _settled(doc: dict[str, Any]) -> dict[str, Any]:
 def rollback_detail(doc: dict[str, Any]) -> dict[str, Any]:
     """Return the activity detail of a rollback result: versions, outcome, the update undone, the restore."""
     return {"from": doc.get("from"), "to": doc.get("to"), "result": doc.get("state"), "reason": doc.get("reason"),
-            "update": doc.get("update_ts"), "db_restore": bool(doc.get("db_restore"))}  # fmt: skip
+            "update": doc.get("update_ts"), "db_restore": bool(doc.get("db_restore")),
+            **({"message": doc["message"]} if doc.get("message") else {})}  # fmt: skip
 
 
 def start_collector(rt: Any) -> None:
