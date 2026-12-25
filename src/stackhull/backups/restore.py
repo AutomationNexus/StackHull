@@ -30,7 +30,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from stackhull.backups import archive, keys, run
+from stackhull.backups import archive, cut_off, cut_off_manager, keys, run
 from stackhull.core import activity, naming, safecopy, state_migration
 from stackhull.core.db import Database, load_migrations
 from stackhull.core.jobs import JobContext, register_kind
@@ -475,6 +475,8 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
     stage = (live if mount else live.parent) / f".{naming.TAG}-restore-{manifest.name}-{set_id}"
     pre = (live if mount else live.parent) / f".{naming.TAG}-pre-restore-{manifest.name}-{stamp}"
     with ctx.locked(*_restore_locks(app_id, deps)):
+        if why := cut_off.refusal(rt, app_id):
+            raise LifecycleError(why)
         try:
             shutil.rmtree(stage, ignore_errors=True)
             ctx.step("extract")
@@ -502,12 +504,18 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             raise
         nc = Committed(ctx)
         swapped = False
+        note = None  # what the next start needs when this process dies between here and the end
         try:
             if running:
                 stop_app(nc, app_id, keep_intent=True)
             nc.step("swap")
+            if live.is_dir():
+                note = cut_off.begin(rt.paths.root, app_id, getattr(ctx, "job_id", None), live, stage, pre, mount,
+                                     OLD_DATA_DIRS)  # fmt: skip
             swap(live, stage, pre, mount)
             swapped = True
+            if note:
+                note.mark("swapped")
             if was_running:
                 start_app(nc, app_id)
             elif held:
@@ -521,6 +529,9 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                 if running:
                     stop_app(nc, app_id, keep_intent=True)
             if swapped:
+                if note:
+                    with contextlib.suppress(OSError):  # without it a cut from here on is only reported
+                        note.mark("back")
                 _swap_back(live, stage, pre, mount)
             elif pre.exists():  # the swap failed half way and could not undo itself: nothing is started
                 ctx.log(f"the previous config could not be put back; it is kept in {pre.name}")
@@ -530,6 +541,8 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                     f"{pre.name} next to it") from exc  # fmt: skip
             else:
                 shutil.rmtree(stage, ignore_errors=True)
+            if note:
+                note.drop()
             if was_running:
                 try:
                     start_app(nc, app_id)
@@ -538,7 +551,12 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
             elif held:
                 vpn_hold.start_rest(rt, app_id, rest, nc.log)
             raise LifecycleError(f"restore of {app_id} failed; the previous config was put back") from exc
+        if note:
+            with contextlib.suppress(OSError):
+                note.mark("done")
         shutil.rmtree(pre, ignore_errors=True)
+        if note and not pre.exists():
+            note.drop()
         nc.log("removed the pre-restore copy")
         restarted: list[str] = []
         for dep in deps:
@@ -764,6 +782,8 @@ def restore_manager(ref: str, *, dry_run: bool, confirm: Callable[[dict[str, Any
     try:
         if not host.is_root():
             raise RestoreError("Run as root (sudo).")
+        if why := cut_off_manager.refusal(host.state):
+            raise RestoreError(why)
         info = manager_preview(ref, host)
         out(f"set {info['set_id']}: integrity ok, schema {info['schema_version']}, age {info['age_days']} day(s)")
         out(f"apps in the set: {', '.join(info['set_apps']) or '-'}; installed now: {', '.join(info['live_apps']) or '-'}")
@@ -811,66 +831,101 @@ def _apply_manager(setdir: Path, host: ManagerHost, out: Callable[[str], None], 
         shutil.rmtree(stage, ignore_errors=True)
         raise RestoreError("could not stop the stackhull unit; nothing was changed")
 
-    saved: list[str] = []  # moved from the live dir into pre
-    placed: list[str] = []  # moved from the stage into the live dir
+    # A live old-name part is always displaced: the restored database is the live name, and leaving
+    # both would put an empty new database beside a real old one (the rule this migration exists for).
+    parts = [n for n in sides if n in old_parts or n not in run.MANAGER_KEEP or (stage / n).exists()]
+    rec = cut_off_manager.ManagerRecord(
+        state, setdir.name, stage.name, pre.name, parts, had=[n for n in parts if os.path.lexists(state / n)],
+        new=[n for n in parts if (stage / n).exists()])  # fmt: skip
+    return _finish_manager(rec, host, out)
 
-    def put_back() -> str:
-        """Undo only the moves that happened (a part the set lacks was never touched)."""
-        stuck = []
-        for name in sides:
-            live = state / name
-            try:
-                if name in placed or name not in run.MANAGER_KEEP:
-                    if live.is_dir() and not live.is_symlink():
-                        shutil.rmtree(live)
-                    elif os.path.lexists(live):
-                        live.unlink()
-                if name in saved:
-                    os.rename(pre / name, live)
-            except OSError:
-                stuck.append(name)
-        if stuck:
-            return f"could not put back {', '.join(stuck)}; the previous copies are in {pre}"
-        try:
-            pre.rmdir()
-        except OSError:
-            pass
-        return "the previous manager state was put back"
+
+def _put_manager_back(rec: cut_off_manager.ManagerRecord) -> tuple[bool, str]:
+    """Put the previous parts back; return whether all are, and the sentence that says so.
+
+    The record stays when one is stuck: the service must not start on mixed parts.
+    """
+    with contextlib.suppress(OSError):  # a full disk must not keep the parts from going back
+        rec.mark("back")
+    if stuck := rec.go_back():
+        return False, (f"could not put back {', '.join(stuck)}; the previous copies are in {rec.old_path}. The service "
+                       "stays stopped. Remove the cause, then run "
+                       f"`{naming.cmd('backup', cut_off_manager.FINISH, '--go-back')}`")  # fmt: skip
+    rec.drop()
+    with contextlib.suppress(OSError):
+        rec.old_path.rmdir()
+    return True, "the previous manager state was put back"
+
+
+def _finish_manager(rec: cut_off_manager.ManagerRecord, host: ManagerHost, out: Callable[[str], None]) -> int:
+    """Move the set's parts in (all of them, or what a cut-off restore left) and start the service on them."""
+    state, pre = rec.state, rec.old_path
+
+    def undo() -> str:
+        whole, text = _put_manager_back(rec)
+        if whole:
+            shutil.rmtree(rec.stage_path, ignore_errors=True)
+            host.systemctl("start")
+        return text
 
     try:
-        for name in sides:
-            # A live old-name part is always displaced: the restored database is the live name, and leaving
-            # both would put an empty new database beside a real old one (the rule this migration exists for).
-            replace = name in old_parts or name not in run.MANAGER_KEEP or (stage / name).exists()
-            if os.path.lexists(state / name) and replace:
-                os.rename(state / name, pre / name)
-                saved.append(name)
-            if (stage / name).exists():
-                os.rename(stage / name, state / name)
-                placed.append(name)
+        rec.mark("move")
+        rec.place()
         os.chmod(state / naming.DB_FILE, 0o600)
-        _regenerate(StatePaths(state), setdir.name)
-    except Exception:  # the previous state goes back whatever failed
-        undone = put_back()
-        host.systemctl("start")
-        out(f"the restore failed part-way; {undone}")
+        _regenerate(StatePaths(state), rec.set_id)
+        rec.drop()  # before the start: the service refuses to start beside an open record
+    except BaseException as exc:  # the previous state goes back whatever failed, Ctrl-C included
+        out(f"the restore failed part-way; {undo()}")
+        if not isinstance(exc, Exception):
+            raise
         return 1
-    finally:
-        shutil.rmtree(stage, ignore_errors=True)
+    shutil.rmtree(rec.stage_path, ignore_errors=True)
     host.systemctl("start")
     if host.healthy is not None and not host.healthy():
         host.systemctl("stop")
-        undone = put_back()
-        host.systemctl("start")
-        out(f"/api/health failed after the restore; {undone}")
+        out(f"/api/health failed after the restore; {undo()}")
         return 1
-    out(f"restored the manager from {setdir.name}; the previous state is in {pre}")
+    out(f"restored the manager from {rec.set_id}; the previous state is in {pre}")
     out("drift report (doctor's apps.drift, recorded as its latest run; apps are not redeployed):")
     for line in _drift(host, StatePaths(state)) or ["no drift"]:
         out(f"  {line}")
     for line in _undefined(host, state):
         out(line)
     return 0
+
+
+def finish_manager(*, go_on: bool, host: ManagerHost, out: Callable[[str], None] = print) -> int:
+    """End a restore of the manager that was cut off, forward or back; return the exit code. Needs no service."""
+    try:
+        if not host.is_root():
+            raise RestoreError("Run as root (sudo).")
+        rec = cut_off_manager.load(host.state)
+        if rec is None:
+            raise RestoreError(f"no cut-off restore of StackHull is recorded in {host.state}; nothing was changed")
+        if not rec.is_cut():
+            rec.drop()
+            out("the restore was cut off before it moved anything; start the service with `systemctl start stackhull`")
+            return 0
+        if go_on and not rec.can_go_on():
+            raise RestoreError("the parts of the set are not complete any more; put the previous ones back with "
+                               f"`{naming.cmd('backup', cut_off_manager.FINISH, '--go-back')}`")  # fmt: skip
+        if host.systemctl("stop") != 0:
+            raise RestoreError("could not stop the stackhull unit; nothing was changed")
+        if go_on:
+            return _finish_manager(rec, host, out)
+        whole, text = _put_manager_back(rec)
+        out(text)
+        if not whole:
+            return 1
+        out(f"what the restore had put in place is in {rec.stage_path}; delete that folder when you do not need it")
+        host.systemctl("start")
+        if host.healthy is not None and not host.healthy():
+            out("/api/health does not answer; see `journalctl -u stackhull`")
+            return 1
+        return 0
+    except BAD_SET as exc:
+        out(f"restore: {exc}")
+        return 1
 
 
 def defined_ids(state: Path, bootstrap: Any = None) -> set[str]:

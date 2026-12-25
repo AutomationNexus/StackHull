@@ -367,6 +367,19 @@ def test_a_scheduled_update_skips_an_app_whose_update_was_interrupted(upd):
     assert job.status == "succeeded"
 
 
+@pytest.mark.parametrize("manual", [True, False])
+def test_an_update_waits_while_a_cut_off_restore_left_the_config_aside(upd, manual):
+    live = Path(upd.rt.settings.paths.config_root) / upd.rt.registry.get("web").name
+    old = live.with_name(f".hull-pre-restore-{live.name}-20260101T000000Z")
+    live.rename(old)
+    before, actor = (upd.snaps(), upd.deployments()), "operator" if manual else "scheduler"
+    job = upd.rt.runner.run_inline(apply.KIND, {"app": "web", "manual": manual, "actor": actor}, app_id="web", actor=actor)
+    assert job.status == ("failed" if manual else "succeeded") and (upd.snaps(), upd.deployments()) == before
+    assert not live.exists() and (str(old) in job.error if manual else job.error is None)
+    old.rename(live)
+    assert upd.run().status == "succeeded"
+
+
 @pytest.mark.parametrize("params", [{}, {"attach_cert": True}, {"create_only": True}])
 def test_a_redeploy_after_an_interrupted_update_is_refused_and_runs_after_the_rollback(upd, params):
     """The old program never starts on data the new version changed, and the way back stays open."""

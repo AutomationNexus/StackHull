@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from stackhull.apps.generations import manifest_for
-from stackhull.backups import archive, restore, run
+from stackhull.backups import archive, cut_off, restore, run
 from stackhull.core import activity, naming, safecopy
 from stackhull.core.atomic import atomic_write
 from stackhull.core.db import now_iso
@@ -879,7 +879,8 @@ class _Update:
         ctx = self.ctx
         if self.app is None or not self.app.installed or self.active is None:
             raise UpdateFailed(f"{self.id} is not installed")
-        if why := interrupted_refusal(self.rt, self.id):  # its snapshot would keep data the dead update changed
+        # its snapshot would keep data the dead update changed, or miss the folder a cut-off restore left aside
+        if why := interrupted_refusal(self.rt, self.id) or cut_off.refusal(self.rt, self.id):
             if self.manual:
                 raise UpdateFailed(why)
             self.ctx.log(why)  # Needs attention shows it until it is rolled back

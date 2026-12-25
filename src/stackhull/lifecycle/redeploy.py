@@ -19,6 +19,7 @@ from stackhull.apps import custom, vpn
 from stackhull.apps.generations import clear_generation, manifest_for, pin_fresh_generation
 from stackhull.apps.manifest import AppManifest
 from stackhull.apps.registry import RegistryError
+from stackhull.backups import cut_off
 from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
 from stackhull.core.db import now_iso
@@ -553,7 +554,13 @@ def join_pending(ctx: JobContext, app_id: str, *, timeout: float | None = None) 
     return True
 
 
-def refuse_interrupted(rt: Any, app_id: str) -> None:
+def refuse_cut_restore(rt: Any, app_id: str) -> None:
+    """Refuse to run an app whose config folder a cut-off restore left aside: it would start as new, on nothing."""
+    if why := cut_off.refusal(rt, app_id):
+        raise LifecycleError(why)
+
+
+def refuse_interrupted(rt: Any, app_id: str, *, installing: bool = False) -> None:
     """Refuse to put the recorded version of an app back on data an interrupted update may have changed.
 
     The database still names the old version then, so a redeploy would start the old program on the new version's
@@ -561,11 +568,15 @@ def refuse_interrupted(rt: Any, app_id: str) -> None:
     The stack on disk can be the old one too (a rollback that was cut off), so nothing makes containers from it
     either. Containers that exist may start: a start never changes the version they run. The rollback itself calls
     Compose on its own and never comes here.
+
+    A folder a cut-off restore left aside refuses too, except for a fresh install (``installing``).
     """
     from stackhull.updates import apply  # updates imports the lifecycle
 
     if why := apply.interrupted_refusal(rt, app_id):
         raise LifecycleError(why)
+    if not installing:
+        refuse_cut_restore(rt, app_id)
 
 
 def refuse_vpn_held(rt: Any, app_id: str) -> None:
@@ -592,6 +603,7 @@ def restart_app(ctx: JobContext, app_id: str, *, timeout: float | None = None
                 stamps[n] = (None, started)
         return stamps
     refuse_vpn_held(ctx.runtime, app_id)
+    refuse_cut_restore(ctx.runtime, app_id)
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose restart`, and before any step
     ctx.step("restart")
     recreate_if_gone(ctx, app_id)  # a stopped member on a replaced tunnel cannot be restarted
@@ -609,6 +621,7 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
     if join_pending(ctx, app_id, timeout=timeout):  # no tunnel of its own to start in: join the shared one
         return
     refuse_vpn_held(ctx.runtime, app_id)
+    refuse_cut_restore(ctx.runtime, app_id)
     missing, _ = _absent(ctx.runtime, app_id)
     if missing or namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False:
         refuse_interrupted(ctx.runtime, app_id)  # it would make containers, not only start them
@@ -1052,7 +1065,7 @@ def redeploy_app(
     if app is None or not (app.installed or installing):
         raise LifecycleError(f"{app_id} is not installed")
     if not images:  # a caller that names the images puts back a state of its own; all others render the recorded one
-        refuse_interrupted(rt, app_id)
+        refuse_interrupted(rt, app_id, installing=installing)
     # a fresh install takes the newest generation the settings unlock; a failed one gives the pick back
     pinned = pin_fresh_generation(rt, app_id) if installing else False
     m = manifest_for(rt, app_id)

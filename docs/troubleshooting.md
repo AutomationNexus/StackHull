@@ -315,7 +315,8 @@ stopped part way and was not restored since; `hull update <app> --rollback` or t
 clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
 stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `rotation.interrupted`
 (the manager stopped while it changed a password, so StackHull and the app may hold different ones; rotating it
-again clears it, as does a check that the app accepts the stored one), `jobs.interrupted`
+again clears it, as does a check that the app accepts the stored one), `restore.interrupted`
+(a restore of an app was cut off; it names the folder with the data from before it), `jobs.interrupted`
 (a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
 had started and how to repeat it, and clears once the same kind succeeds for that app, or for an interrupted
 update once a rollback of that app succeeds; a started update or
