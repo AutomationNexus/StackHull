@@ -48,6 +48,7 @@ class LinkUse(BaseModel):
 
     consumer: str
     capability: str
+    mode: Literal["auto", "manual", "off"]  # only an ``auto`` link gets a new value by itself
 
 
 class CredentialCheckOut(BaseModel):
@@ -213,7 +214,7 @@ def list_credentials(app_id: str, rt: Runtime) -> dict[str, Any]:
             "source": meta[full].source if full in meta else None,
             "verified_at": meta[full].verified_at if full in meta else None,
             "last_check": _check(checks.get(s.name)) if full in meta else None,
-            "links": [{"consumer": r["consumer"], "capability": r["capability"]}
+            "links": [{"consumer": r["consumer"], "capability": r["capability"], "mode": r["mode"]}
                       for r in rows if r["capability"] in carried],
             "derived_from": s.from_,
         })  # fmt: skip

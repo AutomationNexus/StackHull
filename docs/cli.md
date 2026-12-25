@@ -39,7 +39,7 @@ A secret is never taken as a command-line value. Where a verb takes `--secret NA
 | `hull auth totp status [--json]` | Show the second factor's state and the recovery codes left |
 | `hull auth totp disable [--yes]` | Turn the second factor off (lost device and codes) |
 | `hull selftest [--db-copy FILE]` | Check the install: imports, app definitions, database migrations on a copy, settings |
-| `hull migrate-host [--json]` | Report what a host that ran a release from before the rename needs; changes nothing (the running service applies the plan itself, once, on its first start) |
+| `hull migrate-host [--dry-run]` | Report what a host that ran a release from before the rename needs; changes nothing, with or without `--dry-run` (the running service applies the plan itself, once, on its first start) |
 | `hull self-update [--check] [--version X.Y.Z] [--wheel FILE] [--find-links DIR] [--yes]` | Install exactly the newer release `--check` shows into a new venv and switch to it, rolling back on failure ([updates-and-backups.md](updates-and-backups.md#self-update-the-manager)) |
 | `hull self-update --rollback [--confirm]` | Return to the version the last update replaced; refused after an app install, removal, switch, generation upgrade or v1 migration ([updates-and-backups.md](updates-and-backups.md#rolling-back-an-update)) |
 | `hull self-update --notes` | Show the release notes since the last update and mark them read |

@@ -18,6 +18,8 @@ test('the status is a badge and progress a labelled meter that goes away when th
   render(<JobView jobId={3} />)
   expect(screen.getByText('waiting')).toHaveClass('badge')
   const es = ES.instances[0]
+  const result = screen.getByRole('status') // there before it speaks, or a screen reader misses the result
+  expect(result).toBeEmptyDOMElement()
   act(() => {
     es.emit({ type: 'status', status: 'running' })
     es.emit({ type: 'progress', pct: 40 })
@@ -29,7 +31,7 @@ test('the status is a badge and progress a labelled meter that goes away when th
   act(() => es.emit({ type: 'status', status: 'failed' }))
   expect(screen.queryByRole('meter')).toBeNull()
   expect(screen.getByText('failed')).toHaveAttribute('data-tone', 'fail')
-  expect(screen.getByRole('status')).toHaveTextContent('Job failed.')
+  expect(result).toHaveTextContent('Job failed.')
 })
 
 // the reader giving up is a closed stream, so it is reopened and the job asked about before the

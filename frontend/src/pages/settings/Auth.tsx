@@ -6,6 +6,7 @@ import { useApi } from '../../api/useApi'
 import { TextSetting } from '../../components/settings/TextSetting'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Field, Input, Toggle } from '../../components/ui/Field'
 import { KeyValue } from '../../components/ui/KeyValue'
 import { PageHeader } from '../../components/ui/PageHeader'
@@ -52,6 +53,7 @@ function TwoFactor({ status }: { status: Query<TotpOut> }) {
   >({ kind: 'idle' })
   const [code, setCode] = useState('')
   const [saved, setSaved] = useState(false)
+  const [asking, setAsking] = useState(false) // the question before the factor goes
   const { error, run } = useAction()
   const enabled = status.data?.enabled === true
 
@@ -74,12 +76,13 @@ function TwoFactor({ status }: { status: Query<TotpOut> }) {
       status.reload()
     })
   }
-  const disable = () => void run(async () => {
-    await api('/api/auth/totp', { method: 'DELETE' })
+  const disable = async () => {
+    await api('/api/auth/totp', { method: 'DELETE' }) // a refusal shows in the dialog, which stays open
+    setAsking(false)
     setPhase({ kind: 'idle' })
     setSaved(false)
     status.reload()
-  })
+  }
   const finish = () => {
     setPhase({ kind: 'idle' })
     setSaved(false)
@@ -131,7 +134,7 @@ function TwoFactor({ status }: { status: Query<TotpOut> }) {
           ]} />
           <p className="muted">Every sign-in and sensitive action now needs a code from your authenticator app.</p>
           <div className="actions row">
-            <Button variant="danger" onClick={disable}>Turn off two-factor authentication</Button>
+            <Button variant="danger" onClick={() => setAsking(true)}>Turn off two-factor authentication</Button>
           </div>
         </div>
       ) : (
@@ -142,6 +145,12 @@ function TwoFactor({ status }: { status: Query<TotpOut> }) {
           </div>
         </div>
       ))}
+      {asking && (
+        <ConfirmDialog title="Turn off two-factor authentication?" confirmLabel="Turn off" onConfirm={disable} onCancel={() => setAsking(false)}>
+          From then on the password alone opens this panel. The entry in your authenticator app and the recovery codes
+          stop working; to turn it on again you set it up from the start.
+        </ConfirmDialog>
+      )}
     </Panel>
   )
 }

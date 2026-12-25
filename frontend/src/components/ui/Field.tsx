@@ -69,6 +69,7 @@ export function Input({ id, invalid, unit, reveal, copy, error, 'aria-describedb
 export function Select({ id, invalid, options, 'aria-describedby': describedBy, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & {
   invalid?: boolean
   options: readonly { value: string; label: string; disabled?: boolean }[]
+  ref?: Ref<HTMLSelectElement>
 }) {
   const field = useContext(FieldContext)
   return (

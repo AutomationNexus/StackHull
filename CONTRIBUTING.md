@@ -71,6 +71,40 @@ prepared on `dev` first:
 The matching `vX.Y.Z` tag is pushed on `main` by a maintainer, and `release.yml`
 publishes to PyPI.
 
+### When a release fails or must be taken back
+
+`release.yml` runs four jobs in a row: `verify`, `build`, `publish` (PyPI) and `github-release`. PyPI comes
+first and the GitHub release last, so a run can stop with the version on PyPI and no release on GitHub.
+Up to 2.4.2 every release run passed at the first try: **the steps marked "not tried" come from the workflow
+files and the code, and nobody has used them on a real release yet.** They are a maintainer's to run.
+
+Never move, delete or reuse a `vX.Y.Z` tag, and never upload changed files for a version that is on PyPI: PyPI
+refuses a different file under a name that was used once, even after a deletion.
+
+| What happened | What to do |
+|---|---|
+| The promotion run failed or was cancelled | See whether it left a pull request to `main` first. If not, fix the cause on `dev` and run **Promote dev to main** again; it starts from fresh branches. Nothing is published before the tag. |
+| `verify` or `build` failed | Nothing is published. After a passing fault (network, runner): `gh run rerun <run-id> --failed` (not tried). After a real fault: fix it on `dev` and release the next version; the failed tag stays unused (not tried). |
+| `publish` failed | Look at the version's files on PyPI, then `gh run rerun <run-id> --failed` (not tried). It uploads the files that `build` already made. |
+| `github-release` failed | The version is on PyPI and works. `gh run rerun <run-id> --failed` creates the missing release from the same files (not tried). |
+
+Do not use "Re-run all jobs" once `publish` has started: it builds again, and PyPI refuses the new files if they
+differ in a single byte. The build is meant to be reproducible, but that is not proven for this case.
+
+To take back a version that is already published:
+
+1. **Yank it on PyPI** (the project's page, Manage, Releases; not tried). Yanked means that new installs and
+   StackHull's own update check pass over it. It is not deleted, and an install that names exactly this version
+   still gets it. The automatic self-update skips a release with a yanked file, and never installs one that is
+   less than 24 hours old, so a fast yank reaches most hosts in time. The answer from PyPI is kept for up to an hour.
+2. **Say so on the GitHub release**: edit its text and name the version to use (not tried). The generated text
+   lists pull request titles, not the section of `CHANGELOG.md`.
+3. **Hosts that already updated** go back with `hull self-update --rollback --confirm` (not tried for a withdrawn
+   release). It goes one step back and is refused in some cases; `docs/updates-and-backups.md` lists them under
+   "Rolling back an update".
+4. **Release a new, higher version** with the fix, through the two steps above. Hosts on the yanked version get
+   it like any other update.
+
 ## App definitions
 
 Bundled apps live in `src/stackhull/apps/<id>/app.yml`. A manifest declares

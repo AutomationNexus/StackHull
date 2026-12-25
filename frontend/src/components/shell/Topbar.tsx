@@ -3,6 +3,7 @@
    figure comes from `GET /api/system/info` (polled by `useSystemInfo`). */
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { useAction } from '../../api/useAction'
 import { useAuth } from '../../auth/context'
 import { useSystemInfo } from '../../hooks/useSystemInfo'
 import { unsavedMessage } from '../../lib/unsaved'
@@ -20,6 +21,35 @@ import type { ThemeControl } from './useTheme'
 
 export const MENU_BUTTON = 'menu-button'
 
+/** What the account button opens. It is mounted while it is open, so a failed log-out is not shown again next time. */
+function AccountMenu({ close, onColours, onUnsaved }: {
+  close: () => void
+  onColours: () => void
+  /** Logging out would drop these edits: ask first. */
+  onUnsaved: (message: string) => void
+}) {
+  const { username, hostName, logout } = useAuth()
+  const { error, run } = useAction()
+
+  function leave() {
+    const message = unsavedMessage()
+    if (message) onUnsaved(message)
+    else void run(logout)
+  }
+
+  return (
+    <>
+      <p className="account-who"><strong>{username}</strong>{hostName && <span className="muted">Signed in on {hostName}</span>}</p>
+      {error && <p role="alert">{error}</p>}
+      <ul className="account-menu">
+        <li><button type="button" onClick={onColours}><Palette />Colours</button></li>
+        <li><Link to="/settings/auth" onClick={close}><Key />Password and sign-in</Link></li>
+        <li><button type="button" onClick={leave}><LogOut />Log out</button></li>
+      </ul>
+    </>
+  )
+}
+
 export function Topbar({ look, fleet, menuOpen, onOpenMenu, onOpenPalette }: {
   look: ThemeControl
   /** This host is a fleet hub: Fleet is in the main menu. */
@@ -28,7 +58,7 @@ export function Topbar({ look, fleet, menuOpen, onOpenMenu, onOpenPalette }: {
   onOpenMenu: () => void
   onOpenPalette: () => void
 }) {
-  const { username, hostName, logout } = useAuth()
+  const { username, logout } = useAuth()
   const { data } = useSystemInfo()
   const [colours, setColours] = useState(false)
   const [losing, setLosing] = useState<string>() // the question before a log-out that would drop edits
@@ -38,13 +68,6 @@ export function Topbar({ look, fleet, menuOpen, onOpenMenu, onOpenPalette }: {
   const interrupted = data?.jobs_interrupted ?? 0
 
   const jobs = `Jobs: ${running} running${interrupted ? `, ${interrupted} interrupted` : ''}`
-
-  function leave(close: () => void) {
-    const message = unsavedMessage()
-    if (!message) return void logout()
-    close()
-    setLosing(message)
-  }
 
   return (
     <header className="deck">
@@ -74,14 +97,8 @@ export function Topbar({ look, fleet, menuOpen, onOpenMenu, onOpenPalette }: {
         <Popover id="account" label="Account" name={username ? `Account: ${username}` : 'Account'}
           icon={<span className="avatar" aria-hidden="true">{username?.[0] ?? '?'}</span>}>
           {(close) => (
-            <>
-              <p className="account-who"><strong>{username}</strong>{hostName && <span className="muted">Signed in on {hostName}</span>}</p>
-              <ul className="account-menu">
-                <li><button type="button" onClick={() => { close(); setColours(true) }}><Palette />Colours</button></li>
-                <li><Link to="/settings/auth" onClick={close}><Key />Password and sign-in</Link></li>
-                <li><button type="button" onClick={() => leave(close)}><LogOut />Log out</button></li>
-              </ul>
-            </>
+            <AccountMenu close={close} onColours={() => { close(); setColours(true) }}
+              onUnsaved={(message) => { close(); setLosing(message) }} />
           )}
         </Popover>
       </div>

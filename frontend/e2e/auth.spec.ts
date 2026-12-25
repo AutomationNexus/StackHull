@@ -1,4 +1,4 @@
-import { ADMIN_USER, adminPassword, confirmReauth, expect, openApp, reauthIfAsked, test, logOut, signedIn } from './fixtures'
+import { ADMIN_USER, adminPassword, confirmReauth, expect, openApp, reauthIfAsked, reauthWindowOver, test, logOut, signedIn } from './fixtures'
 
 const vmMode = !!process.env.HULL_E2E_BASE_URL // the VM's re-auth window is the default 300 s, so no dialog is due
 
@@ -22,7 +22,7 @@ test('log out, one wrong password, log in, reveal a secret behind re-auth', asyn
   await page.getByRole('button', { name: 'Sign in' }).click()
   await signedIn(page)
 
-  if (!vmMode) await page.waitForTimeout(3500) // the login stamped a 3 s re-auth window; let it lapse
+  if (!vmMode) await reauthWindowOver(page) // the login opened a short one
   await page.clock.install()
   await openApp(page, 'qbittorrent', 'Credentials')
   await page.getByRole('button', { name: 'Reveal' }).first().click()
