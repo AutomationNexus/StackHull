@@ -170,9 +170,12 @@ def test_unknown_a_keeps_the_live_a():
     assert p.items == [] and p.kept == 1
 
 
-def test_a_false_deletes_the_cs_a_in_review():
-    p = plan([want("AAAA", PANEL, A6)], [live("r1", "A", PANEL, V4, "panel")], v6_only=[PANEL])
-    [i] = [i for i in p.items if i.record.type == "A"]
+def test_a_false_deletes_the_cs_a_in_review_only_while_another_address_is_live():
+    lives = [live("r1", "A", PANEL, V4, "panel")]
+    p = plan([want("AAAA", PANEL, A6)], lives, v6_only=[PANEL])  # the AAAA is wanted, but not in the zone yet
+    assert acts(p) == [("auto", "create", "AAAA", A6)] and p.kept == 1
+    p = plan([want("AAAA", PANEL, A6)], [*lives, live("r2", "AAAA", PANEL, A6, "panel")], v6_only=[PANEL])
+    [i] = p.items
     assert (i.cls, i.action, i.live_id) == ("review", "delete", "r1") and "v6 only" in i.reason
 
 
@@ -450,12 +453,58 @@ def test_an_unproven_new_address_is_an_update_in_review_never_a_lone_delete(fail
     assert "of no use" in i.reason and V4 not in i.reason
 
 
-def test_a_failed_proof_offers_the_delete_only_while_the_name_keeps_an_address():
-    lives = [live("r1", "A", PANEL, V4B, "panel")]
-    p = moved(lives, failed=True)
-    assert p.items == [] and p.kept == 1
-    p = moved([*lives, live("r2", "AAAA", PANEL, A6, "panel")], failed=True, records=[want("AAAA", PANEL, A6)])
-    assert acts(p) == [("review", "delete", "A", V4B)]
+def test_an_a_with_the_present_address_is_never_offered_for_deletion_and_an_old_one_beside_it_is():
+    right, six = live("r1", "A", PANEL, V4B, "panel"), live("r2", "AAAA", PANEL, A6, "panel")
+    for lives, records in (([right], []), ([right, six], [want("AAAA", PANEL, A6)])):
+        p = moved(lives, failed=True, records=records)
+        assert p.items == [] and p.kept == 1
+        [i] = moved([*lives, live("r0", "A", PANEL, V4, "panel")], failed=True, records=records, dead={V4}).items
+        assert (i.cls, i.action, i.live_id) == (REVIEW, "delete", "r0") and "old address" in i.reason
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_leftover_manual_a_with_the_present_address_stays_while_the_name_is_wanted(failed):
+    old, left = live("r1", "A", PANEL, V4, "panel"), live("r2", "A", PANEL, V4B, "manual:1")
+    p = moved([old, left], failed=failed)  # IPv4 only: the old record may go, the right one may not
+    assert acts(p) == ([(REVIEW, "delete", "A", V4)] if failed else [])
+    other = live("r3", "A", PANEL, "192.0.2.77", "manual:1")
+    [i] = moved([left, other], failed=failed).items  # the present address is there: the other one may go
+    assert (i.action, i.live_id) == ("delete", "r3") and "old address" in i.reason
+    gone = live("r4", "A", f"gone.{Z}", V4B, "manual:2"), live("r5", "A", f"app.{Z}", V4B, "app:gone")
+    assert {i.live_id for i in moved(gone, failed=failed).items} == {"r4", "r5"}  # names nobody wants any more
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_leftover_manual_a_with_an_old_address_is_offered_the_present_one_once(failed):
+    left, more = live("r2", "A", PANEL, V4, "manual:1"), live("r3", "A", PANEL, "192.0.2.77", "manual:2")
+    p = moved([left, more], failed=failed, dead={V4})
+    [i] = p.items
+    assert (i.cls, i.action, i.live_id, i.record.content) == (REVIEW, "update", "r2", V4B) and p.kept == 2
+    assert i.record.source == "panel" and "Not done by itself" in i.reason and "of no use" in i.reason
+    p = moved([left, live("r9", "A", PANEL, V4, "panel")], failed=failed)  # the wanted record's own update goes first
+    assert [(i.action, i.live_id) for i in p.items] == [("update", "r9")] and p.kept == 2
+
+
+def test_a_leftover_manual_a_waits_while_the_public_address_is_unknown():
+    left = live("r2", "A", PANEL, V4B, "manual:1")
+    assert plan([], [left], unknown=[PANEL]).items == []
+
+
+def test_a_delete_says_to_approve_the_new_record_first_while_no_wanted_address_is_live():
+    new, old = want("A", PANEL, V4B, "manual:1", "manual"), live("r1", "A", PANEL, V4, "panel")
+
+    def reason(records, *lives):
+        [i] = [i for i in plan(records, [old, *lives]).items if i.action == "delete" and i.live_id == "r1"]
+        return i.id, i.reason
+
+    first, why = reason([new])
+    assert "approve the new record first" in why
+    second, why = reason([new], live("r2", "A", PANEL, V4B, "manual:1"))
+    assert "approve" not in why and second == first  # the reason is not part of the id
+    assert "approve" not in reason([])[1]  # nothing new to approve
+    same_ = reason([want("A", PANEL, V4, "manual:1", "manual")])[1]  # an identical record cannot be created beside it
+    assert "together with the new record if that waits too" in same_ and "the DNS run right after it" in same_
+    assert "first" not in same_
 
 
 def test_the_machine_hold_is_named_on_an_update_that_waits_anyway():

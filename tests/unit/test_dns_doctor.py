@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, go, setup, tag
+from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, contents, go, setup, tag
 from _forward_helpers import A6, widen
 from _panel_helpers import install
 
@@ -211,6 +211,47 @@ def test_v4_unproven_tells_an_old_address_from_ipv6_only_and_names_both_ways_out
     res = doctor.check_v4_unproven(ctx(rt))
     assert res.status == "fail" and "unreachable" in res.summary and "still points to an old address" in res.summary
     assert "hull dns apply" in res.hint
+
+
+def test_v4_unproven_warns_while_an_old_a_stands_beside_the_one_of_a_manual_row(rt, monkeypatch):
+    monkeypatch.setattr(machine, "held", lambda c: None)
+    zone, new = Zone(), "198.51.100.60"
+    go(rt, zone)
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+    go(rt, zone, ok=False, v4=new)
+    go(rt, zone, ok=False, v4=new)
+    assert [c for t, c in contents(zone) if t == "A"] == [V4, new]
+    res = doctor.check_v4_unproven(ctx(rt))
+    assert res.status == "warn" and "an old A record still stands beside the new one: stackhull.<zone>" in res.summary
+    assert "approve the delete" in res.hint and "approve the delete" in doctor.OLD_A_FIX
+    rows = [p.id for p in store.list_pending(rt.db) if p.action == "delete" and V4 in p.record_json]
+    assert reconcile.apply_pending(rt, rows, client=client(zone)).applied == 1
+    go(rt, zone, ok=False, v4=new)
+    assert [c for t, c in contents(zone) if t == "A"] == [new]
+    assert doctor.check_v4_unproven(ctx(rt)).status == "ok"
+
+
+def test_v4_unproven_names_an_old_a_beside_a_new_one_only_while_the_new_one_is_live(rt, monkeypatch):
+    monkeypatch.setattr(machine, "held", lambda c: None)
+    zone, new = Zone(), "198.51.100.60"
+    go(rt, zone)
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+
+    def waiting(action, content):
+        go(rt, zone, ok=False, v4=new)
+        return [p.id for p in store.list_pending(rt.db) if p.action == action and content in p.record_json]
+
+    create = waiting("create", new)
+    res = doctor.check_v4_unproven(ctx(rt))  # the new record waits too: no advice to delete the only address
+    assert "beside" not in res.summary and "approve the delete" not in (res.hint or "")
+    assert "approve the new A record first" in doctor.OLD_A_FIX
+    assert reconcile.apply_pending(rt, create, client=client(zone)).applied == 1
+    delete = waiting("delete", V4)
+    assert "beside the new one" in doctor.check_v4_unproven(ctx(rt)).summary
+    assert reconcile.reject_pending(rt, delete) == 1
+    assert waiting("delete", V4) == []  # the user keeps the old record: nothing is left to approve
+    assert "beside" not in doctor.check_v4_unproven(ctx(rt)).summary
 
 
 def test_v4_unproven_says_that_a_right_but_untested_a_stays(rt):

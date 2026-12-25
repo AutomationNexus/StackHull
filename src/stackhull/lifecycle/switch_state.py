@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -127,6 +128,20 @@ def set_state(db: Any, switch_id: int, state: str, **cols: Any) -> None:
 def set_report(db: Any, switch_id: int, report: dict[str, Any]) -> None:
     """Replace the JSON report."""
     _update(db, switch_id, {"report_json": json.dumps(report, sort_keys=True)})
+
+
+def rewrite_options(db: Any, app_id: str, fix: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+    """Pass the options a switch recorded for its ``from`` app ``app_id`` through ``fix``.
+
+    A row a job still owns is left alone: the job writes its own copy of the report back.
+    """
+    with db.transaction():
+        for s in list_(db):
+            options = s.report.get("options") if isinstance(s.report, dict) else None
+            if s.from_app != app_id or s.state in NON_TERMINAL or not isinstance(options, dict):
+                continue
+            if (fixed := fix(options)) != options:
+                set_report(db, s.id, {**s.report, "options": fixed})
 
 
 def clear_degraded(db: Any, apps: set[str] | None, *, keep: set[str] | frozenset[str] = frozenset()) -> None:

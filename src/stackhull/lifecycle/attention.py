@@ -546,7 +546,7 @@ def _selfupdate_failed(ctx: Ctx) -> list[Item]:
         return []
     doc = rows[-1]
     return [Item("selfupdate.failed", "selfupdate.failed", "warning", "The last self-update did not finish",
-                 f"The last self-update ended {doc['state']}.", None, _iso_ts(doc["ts"]),
+                 str(doc.get("message") or f"The last self-update ended {doc['state']}."), None, _iso_ts(doc["ts"]),
                  ("Open StackHull updates", "/system/self-update"))]  # fmt: skip
 
 

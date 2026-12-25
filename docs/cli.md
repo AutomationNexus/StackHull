@@ -153,7 +153,7 @@ See [certificates.md](certificates.md).
 | Command | What it does |
 |---|---|
 | `hull app settings <app> [--json]` | List the app's editable settings: key, env, type and value (a default is marked) |
-| `hull app settings <app> --set KEY=VALUE [--reset KEY] [--env NAME=VALUE [--secret]] [--unset-env NAME]` | Change settings or extra environment variables; follows the redeploy job (`--no-wait` to skip). `NAME=-` reads the value from stdin |
+| `hull app settings <app> --set KEY=VALUE [--reset KEY] [--env NAME=VALUE [--secret]] [--unset-env NAME]` | Change settings or extra environment variables; follows the redeploy job (`--no-wait` to skip). `NAME=-` reads the value from stdin. A name the app declares as a secret is stored as one without `--secret` |
 | `hull app settings <app> --exposure internal\|lan\|domain [--yes-risk]` | Move the app between internal, a LAN port and its domain ([apps.md](apps.md#moving-an-installed-app)); asks before a risky landing, `--yes-risk` off a terminal; follows the job |
 | `hull app upgrade <app> [--json]` | Print the cheap state: the generation, the offered hop (keeps, loses, notes, release-notes link), the newest run and its rollback window. Changes nothing |
 | `hull app upgrade <app> --dry-run [--json]` | Run the full preflight; every refusal with its fix. Exit 2 when it refuses |

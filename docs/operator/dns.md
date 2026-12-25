@@ -50,10 +50,16 @@ says when the old address does not answer for this server either.
    `hull dns pending`, then `hull dns apply <id>`. This is needed again after every change of the address.
 3. If the address changes often and the router has no hairpin NAT, add a manual row for the name:
    `hull dns manual add <name> --v4 nat`. Its A follows the public IPv4 without a test. The row takes over the whole
-   name, so add `--v6-suffix` to keep an IPv6 address there. Then approve the delete of the old record.
+   name, so add `--v6-suffix` to keep an IPv6 address there. Then approve the delete of the old record: until
+   then both A records stay in the zone, and doctor `dns.v4_unproven` warns. In `review` mode the new record waits
+   too: approve it first, or the name has no address in between. The reason of the delete says so.
 
-After several failed tests at an address the record already has, StackHull offers to delete the A record, but only
-while the name keeps another address. It never offers to remove the last one for this reason.
+An A record that carries the present public IPv4 is never offered for deletion because a test failed, however often
+that happens, so an approved change stays. The same holds for the record of a manual row you removed, while an app
+or StackHull itself still uses the name; when the public IPv4 changes later, that record gets the same change in
+the review queue. An A record with another address can be offered for deletion after
+several failed tests, but only while another address of the name is live at Cloudflare (one that waits
+in the review queue does not count).
 
 ## Modes
 
@@ -184,7 +190,8 @@ the apex):
 Everything StackHull will not do by itself waits in the queue (Settings, DNS, Review; `hull dns pending`): deletes,
 adopts, changes that touch a foreign record, and the move of an A record to a public IPv4 that is not proven yet. A queued item is tied to the exact live record, so an approval
 never moves to a record that changed since. Approving in the panel needs a recent re-auth; the CLI on the host does not ask for one. Doctor `dns.pending_review`
-counts the waiting items.
+counts the waiting items. After an approval that deleted an A or AAAA record a DNS run starts at once. In `auto` mode it
+writes the record that takes its place, in `review` mode it only refreshes the queue.
 
 ### Records a previous owner's note marks
 

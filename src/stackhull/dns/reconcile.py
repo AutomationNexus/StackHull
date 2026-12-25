@@ -69,6 +69,7 @@ class RunResult:
     plan: Plan | None = None
     survey: Survey | None = None  # the zone run's survey, for the LAN rewrites
     lan: Any = None  # the ``lan.LanResult`` of the run's LAN step
+    freed: bool = False  # a queue apply deleted an A or AAAA record: a run follows
     fresh: set[str] = field(default_factory=set)  # names whose address record this run settled (``_note_addressed``)
     rows: list[dict[str, str]] = field(default_factory=list)  # a queue apply: per item, its outcome and why
 
@@ -361,11 +362,12 @@ def _survey(rt: Any, client: CloudflareClient, zone: str, fetch: Callable[[str],
     return Survey(zone, zid, facts, want, live, plan, dkim, hold)
 
 
-def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int) -> dict[str, Any]:
+def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int, created: Iterable[Record] = ()) -> dict[str, Any]:
     """Return what the doctor reads of this run: counts and masked labels, never an address.
 
     ``old_a``: names without a proven IPv4 whose A record carries another address than the public one; ``kept_a``: the
-    others that have an A record. ``unreachable``: a name with no AAAA this run and no proven A (neither family). ``held``: auto items a
+    others that have an A record. ``beside_a``: names with a wanted A that is live (``created``: written by this
+    run) where the delete of an A with another address waits; not one the operator rejected. ``unreachable``: a name with no AAAA this run and no proven A (neither family). ``held``: auto items a
     rail moved to review (stale facts, family wipe, the write cap), by type; the mode's own hold and the machine hold are not drift.
     ``foreign_mx``: live MX records at the apex that do not point at ``mail.<zone>`` (foreign or manual).
     """
@@ -381,6 +383,11 @@ def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int) -> dict[
         if lv.record.type == "A" and lv.record.owner != "foreign" and lv.record.name in s.want.unknown_a | s.want.v6_only:
             has_a.setdefault(lv.record.name, set()).add(lv.record.content)
     old_a = {n for n, got in has_a.items() if (new := s.want.unproven.get(n)) is not None and new.content not in got}
+    want_a = {(r.name, r.content) for r in s.want.records if r.type == "A"}
+    live_a = {(r.name, r.content) for r in (*(lv.record for lv in s.live), *created) if r.type == "A"}
+    names_a, no = {n for n, _ in want_a & live_a}, set(rejected(rt))
+    beside = {i.record.name for i in s.plan.items if (i.action, i.record.type) == ("delete", "A")
+              and i.id not in no and i.record.name in names_a and (i.record.name, i.record.content) not in want_a}  # fmt: skip
     mx = f"mail.{zone}"
     foreign_mx = sum(lv.record.type == "MX" and lv.record.name == zone
                      and normalize_content("MX", lv.record.content).rstrip(".").lower() != mx for lv in s.live)  # fmt: skip
@@ -389,6 +396,7 @@ def _health(rt: Any, s: Survey, failed: dict[str, int], forbidden: int) -> dict[
         "v6_only": sorted(mask(n, zone) for n in s.want.v6_only),
         "old_a": sorted(mask(n, zone) for n in old_a),
         "kept_a": sorted(mask(n, zone) for n in has_a.keys() - old_a),
+        "beside_a": sorted(mask(n, zone) for n in beside),
         "unreachable": sorted(mask(n, zone) for n in (s.want.unknown_a | s.want.v6_only) if n not in v6_at),
         "held": held, "failed": failed, "forbidden": forbidden, "foreign_mx": foreign_mx,
         "dkim": None if s.dkim is None else {"status": s.dkim.status, "reason": s.dkim.reason},
@@ -624,7 +632,7 @@ def _run_zone(rt: Any, client: CloudflareClient | None, prober: Any, fetch: Call
     if any(i.record.type == "TLSA" for i in auto):
         _relist_pins(rt, client, zone, zid)
     try:
-        store.set_state(rt.db, HEALTH, json.dumps({"at": now_iso(), **_health(rt, s, failed, forbidden)},
+        store.set_state(rt.db, HEALTH, json.dumps({"at": now_iso(), **_health(rt, s, failed, forbidden, created)},
                                                   sort_keys=True))  # fmt: skip
         store.set_state(rt.db, HOST_V6, None if s.facts.host_v6 is None else str(s.facts.host_v6))
     except Exception as exc:  # the doctor's view only; the run itself stands
@@ -655,7 +663,18 @@ def apply_pending(
     finally:
         _LOCK.release()
     _tell_certs(rt, res)
+    if res.freed:  # what was deleted may have blocked its replacement: the name is not left waiting for the schedule
+        _submit_run(rt, {"source": "trigger"}, "system")
     return res
+
+
+def _submit_run(rt: Any, params: dict[str, Any], actor: str) -> None:
+    """Queue a DNS run unless the mode is ``off``; it keeps to the mode and the hold like any other run."""
+    if rt.settings.dns.mode != "off":
+        try:
+            rt.runner.submit(KIND, params, actor=actor)
+        except JobConflict:
+            pass  # a queued run reads the new state; one that just ended is followed by the schedule
 
 
 def release_hold(rt: Any, *, actor: str = "operator") -> bool | None:
@@ -666,11 +685,8 @@ def release_hold(rt: Any, *, actor: str = "operator") -> bool | None:
         done = machine.release(rt, actor=actor)
     finally:
         _LOCK.release()
-    if done and rt.settings.dns.mode != "off":
-        try:
-            rt.runner.submit(KIND, {}, actor=actor)
-        except JobConflict:
-            pass  # a queued run reads the released state; one that just ended is followed by the schedule
+    if done:
+        _submit_run(rt, {}, actor)
     return done
 
 
@@ -728,11 +744,16 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
         res.rows.append({"item": _pending_item(p) or "", "status": status, "reason": reason})
 
     gone = {str(p.live_id) for p in chosen if p.action == "delete"}
+    def twins(rec: Record) -> set[str]:
+        """Return the ids of the live records identical to ``rec``; Cloudflare refuses a second one."""
+        return {str(lv.id) for lv in live if (lv.record.type, lv.record.name) == (rec.type, rec.name)
+                and lv.record.content == normalize_content(rec.type, rec.content)}  # fmt: skip
+
     pin_ids = {lv.id for lv in live if lv.record.type == "TLSA" and lv.record.owner != "foreign"
                and lv.record.name == X.tlsa_name(zone)}  # fmt: skip
     all_pins = bool(pin_ids) and pin_ids <= gone  # the approval removes every StackHull pin at once
     ready: list[tuple[store.Pending, Record, bool]] = []  # the row, its record, whether it is a re-stamp
-    for p in chosen:
+    for p in sorted(chosen, key=lambda p: p.action != "delete"):  # a create looks at the deletes approved with it
         if p.action not in store.PENDING_ACTIONS:  # a legacy row (``update_foreign``) no handler writes any more
             store.drop_pending(rt.db, p.id)  # settled once: it would fail every apply; the next run re-plans it
             res.skipped += 1  # nothing was written; the approval counts show it beside its row
@@ -766,9 +787,8 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             log_line(f"dns apply: delete {rec.type} at {mask(rec.name, zone)} refused: {why}")
             row(p, "skipped", f"refused: {why}")
             continue
-        if p.action == "create":
-            stale = any(lv.record.type == rec.type and lv.record.name == rec.name
-                        and lv.record.content == normalize_content(rec.type, rec.content) for lv in live)  # fmt: skip
+        if p.action == "create":  # an identical record goes first when its delete is approved too
+            stale = bool(twins(rec) - {str(q.live_id) for q, _, _ in ready if q.action == "delete"})
         else:
             got = by_id.get(str(p.live_id))
             stale = got is None or _snapshot(_live_dict(got)) != _snapshot(body.get("live"))
@@ -779,6 +799,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             continue
         ready.append((p, rec, is_restamp(p, body)))
     ready.sort(key=lambda pr: pr[0].action != "delete")  # a delete frees the name a create needs (CNAME)
+    deleted: set[str] = set()
     if ready:
         try:
             res.backup_id = _backup(rt, live, zone)
@@ -786,7 +807,12 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             return _finish(rt, RunResult("failed", f"backup: {_why(exc)}"), actor, PENDING_APPLIED, log_line)
     for p, rec, restamp in ready:
         try:
+            if p.action == "create" and twins(rec) - deleted:
+                raise WriteRefused("the identical record it replaces was not deleted")
             _write(client, zid, p.action, rec, p.live_id, by_id.get(str(p.live_id)), restamp=restamp)
+            if p.action == "delete":
+                deleted.add(str(p.live_id))
+                res.freed |= rec.type in ADDRESS_TYPES
             store.drop_pending(rt.db, p.id)
             res.applied += 1
             row(p, "applied")

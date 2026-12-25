@@ -80,11 +80,26 @@ def test_systemd_wrapper_uses_absolute_argv_lists():
     sd.start("a.service")
     sd.stop("a.service")
     sd.restart("a.service")
-    sd.run_transient("hull-update", ["/opt/stackhull/current/bin/cs", "_selfupdate-finish", "1"])
+    sd.run_transient("hull-update", ["/opt/stackhull/current/bin/stackhull", "_selfupdate-finish", "1"])
     assert rec.calls[0] == ["/usr/bin/systemctl", "daemon-reload"]
     assert rec.calls[1] == ["/usr/bin/systemctl", "enable", "--now", "a.service"]
     assert rec.calls[-1][:4] == ["/usr/bin/systemd-run", "--unit", "hull-update", "--collect"]
+    assert "--property=Restart=on-failure" in rec.calls[-1] and "--property=OnFailure=stackhull.service" in rec.calls[-1]
+    assert rec.calls[-1][-3:] == ["/opt/stackhull/current/bin/stackhull", "_selfupdate-finish", "1"]
     assert all(isinstance(c, list) and c[0].startswith("/usr/bin/") for c in rec.calls)
+
+
+def test_a_systemd_without_the_restart_rules_still_starts_the_transient_unit():
+    calls = []
+
+    def run(argv):
+        calls.append(argv)
+        old = any(a.startswith("--property=") for a in argv)
+        return subprocess.CompletedProcess(argv, 1 if old else 0, "", "Unknown assignment")
+
+    Systemd(run=run).run_transient("hull-update", ["/x", "1"])
+    assert calls[-1] == ["/usr/bin/systemd-run", "--unit", "hull-update", "--collect", "/x", "1"]
+    assert len(calls) == 2
 
 
 def test_systemd_failure_and_hostile_names():

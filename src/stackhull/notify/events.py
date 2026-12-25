@@ -150,7 +150,10 @@ EVENTS: dict[str, EventSpec] = {s.name: s for s in (
            ("app port proto", "The port forward for {app} ({port}/{proto}) stopped working."),
            ("", "A port forward stopped working."),
        ), omit="break_id"),  # fmt: skip
-    _e("job_failed", "error", True, "Job failed: {kind}", "kind app job_id", leads=(
+    _e("job_failed", "error", True, "Job failed: {kind}", "kind app job_id changes_in", leads=(
+        ("kind changes_in", "The {kind} job did not finish: the rollback was cut off, and the newer version runs on the "
+         "database from before the update. The changes made since then are only in {changes_in} in StackHull's state "
+         "folder."),
         ("kind app", "The {kind} job for {app} failed."),
         ("kind", "The {kind} job failed."),
         ("", "A background job failed."),

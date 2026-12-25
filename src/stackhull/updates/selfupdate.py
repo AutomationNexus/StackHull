@@ -16,6 +16,7 @@ notified/seen record and the retention of the database backups (the newest three
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import logging
 import os
@@ -272,6 +273,7 @@ def _swap(opt: Path, name: str) -> None:
         tmp.unlink()
     os.symlink(name, tmp)
     os.replace(tmp, opt / "current")
+    _fsync(opt)
 
 
 def _path(paths: StatePaths, ts: str, suffix: str = ".json") -> Path:
@@ -516,12 +518,70 @@ def db_backup(paths: StatePaths, ts: str) -> Path:
     return members[0] if len(members) == 1 else d / paths.db.name
 
 
-def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
-    """Replace the live database with the pre-swap backup (or drop one the new version created); no side files."""
+def _fsync(path: Path) -> None:
+    """Force a file (or, on POSIX, a directory's entries) to disk."""
+    if path.is_dir():
+        if os.name != "posix":  # Windows test hosts cannot open a directory
+            return
+        fd = os.open(path, os.O_RDONLY)
+    else:
+        fd = os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _flush(path: Path) -> None:
+    """Write everything pending on the file system of ``path`` to disk (Linux ``syncfs``); best effort.
+
+    Not ``os.sync``: that waits for every mounted file system, so one dead network share would block the update.
+    """
+    if os.name != "posix":
+        return
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            ctypes.CDLL(None).syncfs(fd)
+        finally:
+            os.close(fd)
+    except (OSError, AttributeError):  # no syncfs on this system
+        log.debug("syncfs is not available")
+
+
+def _drop_side_files(db: Path) -> None:
     for suffix in naming.DB_SIDE:
         with contextlib.suppress(FileNotFoundError):
-            Path(f"{paths.db}{suffix}").unlink()
+            Path(f"{db}{suffix}").unlink()
+
+
+def copy_live_db(paths: StatePaths, ts: str) -> Path:
+    """Copy the live database to ``selfupdate/<ts>/`` and return the copy.
+
+    It is written under another name and renamed once it is on disk: a copy with the final name is always whole.
+    """
+    ensure_dir(paths.selfupdate)
+    dest = paths.selfupdate / ts / paths.db.name  # the live database's name, read back by db_backup
+    ensure_dir(dest.parent)
+    part = dest.with_name(f"{dest.name}.part")
+    _drop_side_files(part)  # a journal an interrupted copy left would be played into the new one
+    os.close(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+    selftest.copy_db(paths.db, part)
+    _fsync(part)
+    os.replace(part, dest)
+    _fsync(dest.parent)
+    return dest
+
+
+def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
+    """Replace the live database with the pre-swap backup (or drop one the new version created); no side files.
+
+    The copy is on disk before anything of the live database is touched, and the side files go right before the
+    move: they belong to the database that is replaced and must never be read beside the restored one. A cut
+    before the move leaves the live database in place, and running this again gives the same result.
+    """
     if not had_db:
+        _drop_side_files(paths.db)
         with contextlib.suppress(FileNotFoundError):
             paths.db.unlink()
         return
@@ -529,7 +589,19 @@ def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb") as out:
         with open(db_backup(paths, ts), "rb") as src:
             shutil.copyfileobj(src, out)
+        out.flush()
+        os.fsync(out.fileno())
+    _drop_side_files(paths.db)
     os.replace(tmp, paths.db)
+    _fsync(paths.db.parent)
+
+
+def _same_migrations(paths: StatePaths, ts: str) -> bool:
+    """Return True when the live database has no migration the pre-swap backup lacks: the old version opens it."""
+    from stackhull.updates import selfrollback  # selfrollback imports this module
+
+    live, copy = selfrollback.live_ids(paths.db), selfrollback.backup_ids(db_backup(paths, ts))
+    return live is not None and copy is not None and not live - copy
 
 
 def _prune(opt: Path, keep: set[str]) -> None:
@@ -548,13 +620,15 @@ def prune_backups(paths: StatePaths, keep: int = KEEP_DB_BACKUPS, protect: set[s
     """Remove the ``selfupdate/<ts>/`` database backups but the newest ``keep`` and ``protect``; return the removed.
 
     The newest successful update's backup (the rollback point's) is always kept, so a rollback can restore
-    it however many failed tries or rollbacks came after it.
+    it however many failed tries or rollbacks came after it. So is the newest copy that alone holds the changes a
+    cut-off rollback lost (``changes_in``): the names sort by the clock, which may have been set back.
     """
     if not paths.selfupdate.is_dir():
         return []
     protect = set(protect or ())
     if (point := last_ok_update(paths)) is not None:
         protect.add(str(point["ts"]))
+    protect.update([str(d["ts"]) for d in results(paths, rollback=True) if d.get("changes_in")][-1:])
     dirs = sorted(d.name for d in paths.selfupdate.iterdir() if d.is_dir() and _TS.fullmatch(d.name))
     old = dirs[:-keep] if keep > 0 else dirs
     gone = [name for name in old if name not in protect]
@@ -571,6 +645,10 @@ def finish(
     """Run the swap for the plan ``ts`` and return its final state: ``ok``, ``rolled_back`` or ``failed``.
 
     A plan in ``selfupdate/rollback/`` is a manual rollback: ``selfrollback.finish_rollback`` runs it.
+
+    Running it again is safe: systemd does that when the finisher died. A final record is left alone, and a
+    ``running`` one is continued where the first run stopped. ``running`` is returned, and nothing touched, when
+    the lock of such a record is taken: the next start tries again.
     """
     systemd = systemd or Systemd()
     rollback = result_file(paths, ts, rollback=True).is_file()
@@ -599,41 +677,58 @@ def finish(
                 return selfrollback.finish_rollback(ts, paths, opt, health, systemd, sleep, clock, wait, settle)
             return _finish(ts, paths, opt, health, systemd, sleep, clock, wait, settle)
     except LockBusy:
+        if save(paths, ts).get("state") == "running":
+            return "running"  # an earlier run stopped the service already: "busy, nothing done" would be wrong
         return str(save(paths, ts, state="failed", reason="busy")["state"])
 
 
 def _finish(ts: str, paths: StatePaths, opt: Path, health: Health, systemd: Systemd,
             sleep: Callable[[float], None], clock: Callable[[], float], wait: float, settle: float) -> str:  # fmt: skip
+    """Switch to the new version, or go on where a run that died stopped.
+
+    What ``current`` points at tells whether the switch happened. Before it the new version never ran, so stopping
+    and copying the database again is right. After it the live database may be migrated, so it is never copied
+    again. ``undoing`` in the record means the new version was given up: only the way back is left.
+    """
     doc = _save(paths, ts)
     old, new, had_db = doc["from"], doc["to"], bool(doc.get("had_db"))
     sleep(settle)
     _save(paths, ts, state="running")
-    reason, backed_up = None, False
-    try:
-        systemd.stop(UNIT_NAME)
-        if had_db:
-            ensure_dir(paths.selfupdate / ts)
-            dest = paths.selfupdate / ts / paths.db.name  # the live database's name, read back by db_backup
-            os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-            selftest.copy_db(paths.db, dest)
-            backed_up = True
-        _save(paths, ts, swapped=True)  # from here a failure counts against this release (self_auto)
-        _swap(opt, f"venv-{new}")
-        systemd.start(UNIT_NAME)
-        reason = _wait_healthy(new, health, systemd, sleep, clock, wait)
-    except (SystemdError, OSError, SelfUpdateError, sqlite3.Error) as exc:
-        log.warning("self-update %s: %s", ts, type(exc).__name__)
-        reason = "unit_failed" if isinstance(exc, SystemdError) else "error"
+    reason: str | None = doc.get("undoing")
+    if reason is None:
+        try:
+            if doc.get("state") != "running" or installed_version(opt) != new:
+                _flush(opt)  # the new venv is minutes old: have it on disk before anything depends on it
+                systemd.stop(UNIT_NAME)
+                if had_db:
+                    copy_live_db(paths, ts)
+                _save(paths, ts, swapped=True)  # from here a failure counts against this release (self_auto)
+                _swap(opt, f"venv-{new}")
+            systemd.start(UNIT_NAME)  # does nothing when it runs already
+            reason = _wait_healthy(new, health, systemd, sleep, clock, wait)
+        except (SystemdError, OSError, SelfUpdateError, sqlite3.Error) as exc:
+            log.warning("self-update %s: %s", ts, type(exc).__name__)
+            reason = "unit_failed" if isinstance(exc, SystemdError) else "error"
     if reason is None:
         _prune(opt, {f"venv-{old}", f"venv-{new}"})  # one step back stays: the manual rollback's target
         _save(paths, ts, state="ok", finished=time.time())
         prune_backups(paths, protect={ts})
         return "ok"
 
+    with contextlib.suppress(OSError):  # a full disk must not keep the old version away
+        _save(paths, ts, undoing=reason)
+
     def put_back() -> None:
-        _swap(opt, f"venv-{old}")
-        if backed_up or not had_db:
+        """Put the database back first, then the program: the new version opens either database, the old only its own."""
+        if installed_version(opt) != new:
+            return  # never switched, or put back already: the database is the old version's
+        try:
             _restore_db(paths, ts, had_db)
+        except Exception:
+            if had_db and _same_migrations(paths, ts):  # the old version can run on the live database as it is
+                _swap(opt, f"venv-{old}")
+            raise
+        _swap(opt, f"venv-{old}")
 
     back = undo(systemd, put_back, lambda: _wait_healthy(old, health, systemd, sleep, clock, wait))
     if back is not None:  # the old version fails too: keep both venvs and the backup for debugging
@@ -743,21 +838,24 @@ def collect_results(rt: Any) -> int:
     version it starts may predate rollbacks), so only the others reach this. Then the backups are pruned.
     """
     n = 0
+    fresh: set[str] = set()  # by name they need not be the newest: the clock may have been set back
     for doc in results(rt.paths, rollback=True):
         if doc.get("state") not in TERMINAL or doc.get("collected"):
             continue
+        fresh.add(str(doc["ts"]))
         save_rollback(rt.paths, doc["ts"], collected=True, **_settled(doc))
         activity.record(rt.db, actor="system", action="system.self_rollback", target=str(doc.get("to")),
                         detail=rollback_detail(doc))  # fmt: skip
         if doc["state"] != "ok":
             try:
-                emit("job_failed", kind=KIND)
+                emit("job_failed", kind=KIND, **{k: doc[k] for k in ("changes_in",) if doc.get(k)})
             except Exception:
                 log.exception("self_rollback sink failed")
         n += 1
     for doc in results(rt.paths):
         if doc.get("state") not in TERMINAL or doc.get("collected"):
             continue
+        fresh.add(str(doc["ts"]))
         _save(rt.paths, doc["ts"], collected=True, **_settled(doc))  # first, so a crash never reports twice
         detail = {"from": doc.get("from"), "to": doc.get("to"), "result": doc["state"], "reason": doc.get("reason"),
                   "auto": bool(doc.get("auto"))}  # fmt: skip
@@ -771,7 +869,7 @@ def collect_results(rt: Any) -> int:
             log.exception("self_update sink failed")
         n += 1
     if not in_progress(rt.paths):
-        prune_backups(rt.paths)
+        prune_backups(rt.paths, protect=fresh)
     return n
 
 
@@ -783,17 +881,25 @@ def _settled(doc: dict[str, Any]) -> dict[str, Any]:
 def rollback_detail(doc: dict[str, Any]) -> dict[str, Any]:
     """Return the activity detail of a rollback result: versions, outcome, the update undone, the restore."""
     return {"from": doc.get("from"), "to": doc.get("to"), "result": doc.get("state"), "reason": doc.get("reason"),
-            "update": doc.get("update_ts"), "db_restore": bool(doc.get("db_restore"))}  # fmt: skip
+            "update": doc.get("update_ts"), "db_restore": bool(doc.get("db_restore")),
+            **({"message": doc["message"]} if doc.get("message") else {})}  # fmt: skip
 
 
 def start_collector(rt: Any) -> None:
-    """Startup hook: collect now, and keep collecting while a finisher is still running (up to 10 minutes)."""
+    """Startup hook: collect now, and keep collecting while a finisher is still running (up to 10 minutes).
+
+    A record whose finisher is gone is closed on the way, the first time after this version ran for 5 seconds: one
+    that crashes at every start never claims that the update went well.
+    """
+    from stackhull.updates import self_interrupted  # it imports this module
+
     collect_results(rt)
 
     def watch() -> None:
         deadline = time.monotonic() + 600
         while time.monotonic() < deadline and any(d.get("state") not in TERMINAL for d in all_results(rt.paths)):
             time.sleep(5)
+            self_interrupted.close_interrupted(rt)
             collect_results(rt)
         collect_results(rt)
 

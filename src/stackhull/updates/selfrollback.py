@@ -33,6 +33,7 @@ its run leaves apps on the ``cs-<stack>`` networks a 1.6.x host cannot see, so t
 from __future__ import annotations
 
 import hashlib
+import contextlib
 import json
 import logging
 import os
@@ -50,10 +51,10 @@ from stackhull.core import activity, naming
 from stackhull.core import paths as state_paths
 from stackhull.core.db import Database
 from stackhull.core.jobs import JobContext
-from stackhull.core.paths import StatePaths, ensure_dir
+from stackhull.core.paths import StatePaths
 from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core.unit import UNIT_NAME
-from stackhull.updates import selftest, selfupdate
+from stackhull.updates import selfupdate
 
 log = logging.getLogger(__name__)
 
@@ -369,6 +370,18 @@ def backup_ids(path: Path) -> set[int] | None:
         return None
 
 
+def live_ids(path: Path) -> set[int] | None:
+    """Return the migration ids of the live database at ``path``, its WAL included; ``None``: unreadable."""
+    try:
+        conn = _ro(path, immutable=False)
+        try:
+            return schema_ids(conn)
+        finally:
+            conn.close()
+    except (sqlite3.Error, ValueError, OSError):
+        return None
+
+
 def _ro(path: Path, immutable: bool) -> sqlite3.Connection:
     uri = path.resolve().as_uri() + ("?mode=ro&immutable=1" if immutable else "?mode=ro")
     return sqlite3.connect(uri, uri=True)
@@ -504,6 +517,10 @@ def preview(rt: Any, opt: Path, *, running: str | None = None, exclude_job: int 
     conn = rt.db.connection()
     backup = selfupdate.db_backup(paths, uts)
     old_ids = backup_ids(backup)
+    if point.get("copy_damaged") or old_ids == set():  # cut off before its copy was on disk; an empty file has no ids
+        p.refused_reason = ("the pre-update database copy is damaged (the update was interrupted while it was written); "
+                            "restore a backup made before the update instead")
+        return p
     if old_ids is None:
         p.refused_reason = "the pre-update database backup is gone; a rollback could not undo the update's migrations"
         return p
@@ -664,10 +681,7 @@ def run_job(ctx: JobContext, params: dict[str, Any], opt: Path) -> None:
 def _backup_live(paths: StatePaths, rts: str) -> bool:
     if not paths.db.is_file():
         return False
-    ensure_dir(paths.selfupdate / rts)
-    dest = paths.selfupdate / rts / paths.db.name
-    os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-    selftest.copy_db(paths.db, dest)
+    selfupdate.copy_live_db(paths, rts)
     return True
 
 
@@ -723,14 +737,21 @@ def finish_rollback(
     """Run the rollback ``rts`` (under the self-update lock) and return ``ok``, ``rolled_back`` or ``failed``.
 
     ``rolled_back`` here means the rollback itself was undone: the newer version runs again on its own database.
+    A second run (the first one died) goes on from the record: ``live_saved`` says the live database was copied, so it
+    is not copied again (the live one may be the restored one by then), and ``undoing`` that only the way back is left.
     """
     doc = selfupdate.save_rollback(paths, rts)
     cur, prev, uts, restore = str(doc["from"]), str(doc["to"]), str(doc["update_ts"]), bool(doc.get("db_restore"))
     sleep(settle)
-    try:
-        held = finisher_refusal(paths, opt, doc)
-    except (sqlite3.Error, OSError, ValueError, KeyError) as exc:
-        held = ("state_changed", f"state_changed: could not check again ({type(exc).__name__})")
+    again = doc.get("state") == "running"
+    switched = again and selfupdate.installed_version(opt) == prev
+    live_saved, reason = again and bool(doc.get("live_saved")), doc.get("undoing") if again else None
+    held = None
+    if not (switched or live_saved or reason):
+        try:
+            held = finisher_refusal(paths, opt, doc)
+        except (sqlite3.Error, OSError, ValueError, KeyError) as exc:
+            held = ("state_changed", f"state_changed: could not check again ({type(exc).__name__})")
     if held is not None:  # nothing was stopped, swapped or restored
         done = selfupdate.save_rollback(paths, rts, state="failed", reason=held[0], refused_reason=held[1],
                                         finished=time.time(), collected=True)  # fmt: skip
@@ -738,20 +759,26 @@ def finish_rollback(
             _record_ok(paths, done)  # the daemon still runs and collects only at startup: record it now
         except (sqlite3.Error, OSError):
             log.warning("self-update rollback %s: the activity row was not recorded", rts)
+        if again:  # the run that died may have stopped the service
+            with contextlib.suppress(SystemdError):
+                systemd.start(UNIT_NAME)
         return "failed"
     selfupdate.save_rollback(paths, rts, state="running")
-    reason, backed_up = None, False
-    try:
-        systemd.stop(UNIT_NAME)
-        backed_up = _backup_live(paths, rts)
-        if restore:
-            selfupdate._restore_db(paths, uts, True)
-        selfupdate._swap(opt, f"venv-{prev}")
-        systemd.start(UNIT_NAME)
-        reason = selfupdate._wait_healthy(prev, health, systemd, sleep, clock, wait)
-    except (SystemdError, OSError, selfupdate.SelfUpdateError, sqlite3.Error) as exc:
-        log.warning("self-update rollback %s: %s", rts, type(exc).__name__)
-        reason = "unit_failed" if isinstance(exc, SystemdError) else "error"
+    if reason is None:
+        try:
+            if not switched:
+                systemd.stop(UNIT_NAME)
+                if not live_saved:
+                    live_saved = _backup_live(paths, rts)
+                    selfupdate.save_rollback(paths, rts, live_saved=live_saved)
+                if restore:
+                    selfupdate._restore_db(paths, uts, True)
+                selfupdate._swap(opt, f"venv-{prev}")
+            systemd.start(UNIT_NAME)
+            reason = selfupdate._wait_healthy(prev, health, systemd, sleep, clock, wait)
+        except (SystemdError, OSError, selfupdate.SelfUpdateError, sqlite3.Error) as exc:
+            log.warning("self-update rollback %s: %s", rts, type(exc).__name__)
+            reason = "unit_failed" if isinstance(exc, SystemdError) else "error"
     if reason is None:
         selfupdate._save(paths, uts, reverted=rts)
         done = selfupdate.save_rollback(paths, rts, state="ok", finished=time.time(), collected=True)
@@ -762,9 +789,17 @@ def finish_rollback(
         selfupdate.prune_backups(paths, protect={rts})
         return "ok"
 
+    with contextlib.suppress(OSError):  # a full disk must not keep the newer version away
+        selfupdate.save_rollback(paths, rts, undoing=reason)
+
     def put_back() -> None:
+        """Put the program back first, then its database (an update's undo does it the other way round).
+
+        The newer version opens either database, the older one only its own: a cut between the two steps, or a
+        restore that fails, must leave the newer one in place.
+        """
         selfupdate._swap(opt, f"venv-{cur}")
-        if backed_up:
+        if live_saved:
             selfupdate._restore_db(paths, rts, True)
 
     back = selfupdate.undo(systemd, put_back, lambda: selfupdate._wait_healthy(cur, health, systemd, sleep, clock, wait))
