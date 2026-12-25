@@ -396,6 +396,17 @@ def test_prune_backups_keeps_the_newest_three_and_the_rollback_point(state_dir):
     assert sorted(d.name for d in state_dir.selfupdate.iterdir() if d.is_dir()) == [names[0], *names[4:]]
 
 
+def test_prune_backups_keeps_the_newest_copy_with_missing_changes_and_no_other_rollback(state_dir):
+    """A normal rollback's copy is cleaned up as before; of the ones that hold missing changes, one is kept."""
+    names = [f"2026102{i}T100000Z" for i in range(7)]
+    for n in names:
+        (state_dir.selfupdate / n).mkdir(parents=True)
+    for i, n in enumerate(names[:4]):
+        changes = {"changes_in": f"selfupdate/{n}/hull.db"} if i in (0, 1) else {}
+        su.save_rollback(state_dir, n, **{"from": "1.1.0", "to": "1.0.0", "state": "failed", **changes})
+    assert su.prune_backups(state_dir) == [names[0], names[2], names[3]]
+
+
 @pytest.fixture
 def seen(monkeypatch):
     got: list[tuple[str, dict]] = []

@@ -108,6 +108,11 @@ def _verdict(paths: StatePaths, doc: dict[str, Any], running: str, newest: bool)
     counts against its release only when the new version was given up (``undoing``).
     """
     ended = {"reason": REASON, "finished": time.time()}
+    if doc["kind"] == "rollback" and _same(doc.get("from"), running) and _changes_missing(paths, str(doc["ts"])):
+        copy = selfupdate.db_backup(paths, str(doc["ts"]))
+        ended["changes_in"] = f"selfupdate/{doc['ts']}/{copy.name}"
+        ended["message"] = ("The rollback was cut off: the newer version runs on the database from before the update, and "
+                            f"the changes made since then are only in {ended['changes_in']} in the state folder.")
     if not newest:
         return {**ended, "state": "failed", **({} if doc.get("undoing") else {"swapped": False})}
     if _same(doc.get("to"), running):
@@ -118,11 +123,6 @@ def _verdict(paths: StatePaths, doc: dict[str, Any], running: str, newest: bool)
         return {**ended, "state": "ok"}
     if doc["kind"] == "update" and _same(doc.get("from"), running) and not doc.get("undoing"):
         ended["swapped"] = False  # the new version never ran: this says nothing against the release
-    if doc["kind"] == "rollback" and _same(doc.get("from"), running) and _changes_missing(paths, str(doc["ts"])):
-        copy = selfupdate.db_backup(paths, str(doc["ts"]))
-        ended["changes_in"] = f"selfupdate/{doc['ts']}/{copy.name}"
-        ended["message"] = ("The rollback was cut off: the newer version runs on the database from before the update, and "
-                            f"the changes made since then are only in {ended['changes_in']} in the state folder.")
     return {**ended, "state": "failed"}
 
 

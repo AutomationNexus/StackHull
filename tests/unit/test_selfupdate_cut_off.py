@@ -354,6 +354,28 @@ def test_a_rollback_cut_off_after_the_database_was_put_back_says_where_the_chang
     pytest.fail("the finisher was never cut off after the database was put back")
 
 
+def test_the_only_copy_of_the_changes_survives_a_clock_that_was_set_back(tmp_path, template, monkeypatch):
+    """Three folders look newer than the rollback's, and one record too. Later starts clean up again."""
+    got = []
+    monkeypatch.setattr(notify, "SINKS", [lambda name, data: got.append((name, data))])
+    for point, m, ts in every_cut(tmp_path, template, monkeypatch, "rollback", ()):
+        if point != "after _restore_db":
+            continue
+        m.running = None
+        m.start("boot")
+        for i in range(3):
+            (m.paths.selfupdate / f"2027010{i + 1}T100000Z").mkdir()
+        REAL["_save"](m.paths, "20270103T100000Z", **{"from": "0.9.0", "to": OLD, "state": "failed", "collected": True})
+        rt = SimpleNamespace(paths=m.paths, db=Database(m.paths.db))
+        assert self_interrupted.close_interrupted(rt, Units(), running=NEW) == 1
+        assert [su.collect_results(rt) for _ in range(3)] == [1, 0, 0]
+        rt.db.close()
+        assert sql(m.paths.selfupdate / ts / "hull.db", "SELECT text FROM note")[-1] == ("after the update",)
+        assert f"selfupdate/{ts}/hull.db" in events.build(*got[0]).body
+        return
+    pytest.fail("the finisher was never cut off after the database was put back")
+
+
 @pytest.mark.parametrize("second", ["running", "ok"])
 def test_only_the_newest_record_is_judged_by_the_version_that_runs(tmp_path, template, monkeypatch, seen, second):
     """The first try was cut off before its switch and its old version could not close it; the second one worked."""

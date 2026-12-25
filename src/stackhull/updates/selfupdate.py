@@ -620,13 +620,15 @@ def prune_backups(paths: StatePaths, keep: int = KEEP_DB_BACKUPS, protect: set[s
     """Remove the ``selfupdate/<ts>/`` database backups but the newest ``keep`` and ``protect``; return the removed.
 
     The newest successful update's backup (the rollback point's) is always kept, so a rollback can restore
-    it however many failed tries or rollbacks came after it.
+    it however many failed tries or rollbacks came after it. So is the newest copy that alone holds the changes a
+    cut-off rollback lost (``changes_in``): the names sort by the clock, which may have been set back.
     """
     if not paths.selfupdate.is_dir():
         return []
     protect = set(protect or ())
     if (point := last_ok_update(paths)) is not None:
         protect.add(str(point["ts"]))
+    protect.update([str(d["ts"]) for d in results(paths, rollback=True) if d.get("changes_in")][-1:])
     dirs = sorted(d.name for d in paths.selfupdate.iterdir() if d.is_dir() and _TS.fullmatch(d.name))
     old = dirs[:-keep] if keep > 0 else dirs
     gone = [name for name in old if name not in protect]
@@ -836,9 +838,11 @@ def collect_results(rt: Any) -> int:
     version it starts may predate rollbacks), so only the others reach this. Then the backups are pruned.
     """
     n = 0
+    fresh: set[str] = set()  # by name they need not be the newest: the clock may have been set back
     for doc in results(rt.paths, rollback=True):
         if doc.get("state") not in TERMINAL or doc.get("collected"):
             continue
+        fresh.add(str(doc["ts"]))
         save_rollback(rt.paths, doc["ts"], collected=True, **_settled(doc))
         activity.record(rt.db, actor="system", action="system.self_rollback", target=str(doc.get("to")),
                         detail=rollback_detail(doc))  # fmt: skip
@@ -851,6 +855,7 @@ def collect_results(rt: Any) -> int:
     for doc in results(rt.paths):
         if doc.get("state") not in TERMINAL or doc.get("collected"):
             continue
+        fresh.add(str(doc["ts"]))
         _save(rt.paths, doc["ts"], collected=True, **_settled(doc))  # first, so a crash never reports twice
         detail = {"from": doc.get("from"), "to": doc.get("to"), "result": doc["state"], "reason": doc.get("reason"),
                   "auto": bool(doc.get("auto"))}  # fmt: skip
@@ -864,7 +869,7 @@ def collect_results(rt: Any) -> int:
             log.exception("self_update sink failed")
         n += 1
     if not in_progress(rt.paths):
-        prune_backups(rt.paths)
+        prune_backups(rt.paths, protect=fresh)
     return n
 
 
