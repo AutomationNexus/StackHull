@@ -160,6 +160,9 @@ def validate(rt: Any, body: Any) -> dict[str, list[str]]:
 
     for path, msg in vpn.shared_problems(vpn.merge(stored, body), have):
         bad(path, msg)
+    msg = vpn.ipv6_off_problem(vpn.merge(stored, body), rt.settings.network.v6_mode)
+    if msg and "vpn.wireguard_addresses" not in errs:
+        bad("vpn.wireguard_addresses", msg)
     return errs
 
 
@@ -559,6 +562,10 @@ def reconcile(ctx: JobContext, app_id: str | None, *, leaving: bool = False) -> 
         sw = write_stack(result, SimpleNamespace(id=ID, secrets=()), rt.secrets, rt.paths,
                          files_gid=rt.settings.media.pgid)  # fmt: skip
         same = want == was and not sw.changed and _running_hash(rt) == result.render_hash
+        if not same and (problem := vpn.ipv6_off_problem(group(rt), rt.settings.network.v6_mode)):
+            if (change.dirty or not was) and not leaving:  # a tunnel that never ran like this: say why it cannot
+                raise LifecycleError(f"{vpn.SHARED_CONTAINER}: {problem}")
+            ctx.log(f"warning: {vpn.SHARED_CONTAINER}: {problem}")
         # hull-vpn joins them as external: they exist before its pull/up, on the unchanged path too
         made = ensure_sidecar_networks(ctx, want)
         if same and not made:

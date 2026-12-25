@@ -1456,10 +1456,15 @@ def check_vpn_ipv6(ctx: CheckContext) -> CheckResult | None:
     """``vpn.ipv6``: a running tunnel with an IPv6 address where IPv4 connects and IPv6 does not.
 
     Members then try IPv6 first and stall. A tunnel down on both families is left to ``vpn.shared`` and the gate.
+    Saved settings with an IPv6 address on a host with IPv6 off warn too: the next tunnel from them does not start.
     """
     tunnels = _tunnels(ctx)
     if not tunnels:
         return None
+    if any(vpn.ipv6_off_problem(group, ctx.settings.network.v6_mode) for _, group in tunnels.values()):
+        return CheckResult("vpn.ipv6", "warn", "the saved VPN settings have an IPv6 address and this host has IPv6 off",
+                           f"{vpn.IPV6_OFF} Save the shared VPN settings without it, then redeploy the tunnel",
+                           {"ipv6_off": True})  # fmt: skip
     v6 = _v6_running(ctx, tunnels)
     if not v6:
         return CheckResult("vpn.ipv6", "ok", "no running tunnel has an IPv6 address; check skipped",

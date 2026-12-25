@@ -566,6 +566,9 @@ adguard, betterdesk); the panel shows why.
 - A WireGuard tunnel needs an IPv4 address. A list of WireGuard addresses with only IPv6 ones is refused
   on save (`vpn.wireguard_addresses`), because gluetun's health check dials over IPv4 and such a tunnel
   never turns healthy. IPv4-only and dual-stack lists are fine.
+- On a host with IPv6 off (`network.v6_mode: off`) a WireGuard list with an IPv6 address is refused on save:
+  remove the IPv6 address, and the tunnel blocks IPv6. Settings saved before IPv6 was turned off stay readable;
+  a redeploy with new settings refuses them, and the doctor names them (`vpn.ipv6`).
 - When you change the tunnel's settings and redeploy it (Settings, Shared VPN) but the new tunnel does not turn
   healthy, the redeploy fails and the previous settings run again. Its log says so, and the new settings
   stay saved but not running (pending). The doctor warns (`vpn.pending`) until a redeploy with corrected
