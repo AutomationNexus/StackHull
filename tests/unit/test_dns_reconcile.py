@@ -120,9 +120,11 @@ def test_a_new_address_that_never_answers_waits_for_review_and_can_be_approved(r
         assert row.id == first  # one row for the whole time, with the text of the last run
     assert PANEL in res.survey.want.v6_only
     assert reconcile.apply_pending(rt, [first], client=client(zone)).applied == 1
-    assert contents(zone) == [("A", NEW), *rest]
-    moved_run(rt, zone, NEW)
-    assert [p.action for p in store.list_pending(rt.db)] == (["delete"] if v6 else [])
+    for _ in range(3):  # the test goes on failing: what was approved is not offered for deletion
+        moved_run(rt, zone, NEW)
+        assert store.list_pending(rt.db) == [] and contents(zone) == [("A", NEW), *rest]
+    moved_run(rt, zone, "198.51.100.61")  # and the next change of the address is offered as before
+    assert [p.action for p in store.list_pending(rt.db)] == ["update"]
 
 
 def test_a_new_address_that_answers_later_moves_by_itself_and_one_that_changes_back_leaves_nothing(rt):

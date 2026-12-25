@@ -206,8 +206,8 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
     otherwise missing contents are creates and surplus live records are deletes. Every delete and every adopt
     is review. At a name whose IPv4 is not proven (``desired.unknown_a``, ``desired.v6_only``) no A is written by
     itself: one with another address than the public IPv4 is an update in review (``dead``: the addresses this server
-    no longer answers at), and any other is kept. Only after a failed proof is its delete offered, and only while
-    the name keeps another address record. A group whose source starts with a ``desired.keep_sources`` prefix is left alone the same way.
+    no longer answers at), and one that carries the public IPv4 is kept, however often the proof failed. Only after a
+    failed proof is the delete of any other offered, and only while the name keeps another address record. A group whose source starts with a ``desired.keep_sources`` prefix is left alone the same way.
     ``facts`` is not read here: the guard (``dns.guard.apply``) uses it for the safety rails afterwards.
     """
     plan = Plan()
@@ -270,18 +270,22 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
         wants, lives = want_groups.get(k, []), live_groups.get(k, [])
         if any(_kept(_source, p) for p in desired.keep_sources):
             continue  # e.g. the DKIM read is unknown: a live StackHull DKIM TXT is neither created nor deleted
-        label = f"{type_} at {mask(name, zone)}"
+        label, beside = f"{type_} at {mask(name, zone)}", False
         if type_ == "A" and not _source.startswith("manual:") and (
                 name in desired.unknown_a or (name in desired.v6_only and not wants)):  # fmt: skip
             new = desired.unproven.get(name)
-            if lives and new is not None and _group(new) == k and not any(same(new, lv.record) for lv in lives):
+            right = {lv.id for lv in live if new is not None and key(lv.record)[:2] == (type_, name) and same(new, lv.record)}
+            if lives and new is not None and _group(new) == k and not right:
                 why = UNPROVEN.format(label) + (USELESS if lives[0].record.content in dead else "")
                 add(REVIEW, "update", new, why, lives[0])
                 plan.kept += len(lives)
                 continue
-            if name in desired.unknown_a or name not in addressed:
+            if name in desired.unknown_a or not (right or name in addressed):
                 plan.kept += len(lives)  # a live StackHull A stays exactly as it is
                 continue
+            plan.kept += sum(lv.id in right for lv in lives)  # the present address, maybe just approved: never offered
+            lives = [lv for lv in lives if lv.id not in right]
+            beside = bool(right)
         pool = _source == TLSA_PREFIX
         if not pool and len(wants) == 1 and len(lives) == 1 and not same(wants[0], lives[0].record):
             add(AUTO, "update", wants[0], f"update {label}: content", lives[0])
@@ -304,6 +308,8 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
                 continue
             if pool:
                 why = TLSA_GONE.format(label)
+            elif beside:
+                why = f"delete {label}: an old address, the present public IPv4 is there already"
             elif type_ == "A" and name in desired.v6_only:
                 why = f"delete {label}: the IPv4 forward is not proven (v6 only)"
             else:

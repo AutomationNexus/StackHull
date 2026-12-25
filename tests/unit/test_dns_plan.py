@@ -450,12 +450,13 @@ def test_an_unproven_new_address_is_an_update_in_review_never_a_lone_delete(fail
     assert "of no use" in i.reason and V4 not in i.reason
 
 
-def test_a_failed_proof_offers_the_delete_only_while_the_name_keeps_an_address():
-    lives = [live("r1", "A", PANEL, V4B, "panel")]
-    p = moved(lives, failed=True)
-    assert p.items == [] and p.kept == 1
-    p = moved([*lives, live("r2", "AAAA", PANEL, A6, "panel")], failed=True, records=[want("AAAA", PANEL, A6)])
-    assert acts(p) == [("review", "delete", "A", V4B)]
+def test_an_a_with_the_present_address_is_never_offered_for_deletion_and_an_old_one_beside_it_is():
+    right, six = live("r1", "A", PANEL, V4B, "panel"), live("r2", "AAAA", PANEL, A6, "panel")
+    for lives, records in (([right], []), ([right, six], [want("AAAA", PANEL, A6)])):
+        p = moved(lives, failed=True, records=records)
+        assert p.items == [] and p.kept == 1
+        [i] = moved([*lives, live("r0", "A", PANEL, V4, "panel")], failed=True, records=records, dead={V4}).items
+        assert (i.cls, i.action, i.live_id) == (REVIEW, "delete", "r0") and "old address" in i.reason
 
 
 def test_the_machine_hold_is_named_on_an_update_that_waits_anyway():
