@@ -70,7 +70,7 @@ jobs:
           cache: pip
       - run: python -m pip install -e ".[dev]"
       # Coverage is enforced here via [tool.coverage.report] fail_under in pyproject.toml.
-      - run: python -m pytest tests/unit tests/contract tests/golden -q -p no:randomly
+      - run: python -m pytest tests/unit tests/contract tests/golden -q -p no:randomly -n auto
 
   integration:
     name: integration (docker)
