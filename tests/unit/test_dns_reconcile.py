@@ -13,7 +13,7 @@ from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, contents, go, proven
 from _forward_helpers import A6, Host, widen
 
 from stackhull.core import naming
-from stackhull.core.jobs import JobEvent
+from stackhull.core.jobs import JobConflict, JobEvent
 from stackhull.core.scheduler import Interval
 from stackhull.dns import facts as F
 from stackhull.dns import reconcile, store
@@ -227,6 +227,39 @@ def test_an_identical_record_is_replaced_when_its_delete_and_the_create_are_appr
     assert "[manual:" in rec["comment"]
     moved_run(rt, zone, V4, V4)
     assert store.list_pending(rt.db) == []
+
+
+def test_in_auto_mode_a_run_follows_the_approved_delete_and_writes_the_new_record(rt, monkeypatch):
+    submitted = []
+    monkeypatch.setattr(rt.runner, "submit", lambda kind, params, *, actor: submitted.append((kind, params, actor)))
+    zone, rows = identical(rt, mode="auto")
+    assert list(rows) == ["delete"]  # the create was tried and refused: it does not wait in the queue
+    assert reconcile.apply_pending(rt, [rows["delete"].id], client=client(zone)).applied == 1
+    assert submitted == [(reconcile.KIND, {"source": "trigger"}, "system")] and contents(zone) == []
+    moved_run(rt, zone, V4, V4)
+    assert contents(zone) == [("A", V4)] and store.list_pending(rt.db) == []
+
+
+def test_only_a_deleted_address_record_starts_a_run(rt, monkeypatch):
+    submitted = []
+
+    def busy(kind, params, *, actor):
+        submitted.append(kind)
+        raise JobConflict("a run is queued", 1)
+
+    monkeypatch.setattr(rt.runner, "submit", busy)
+    zone, rows = identical(rt)
+    [old] = zone.records
+    zone.keep = (old,)
+    assert reconcile.apply_pending(rt, [rows["delete"].id], client=client(zone)).failed == 1 and submitted == []
+    zone.keep = ()
+    zone.add("t1", "TXT", f"old.{Z}", "x", tag("panel"))
+    moved_run(rt, zone, V4, V4)
+    [txt] = [p for p in store.list_pending(rt.db) if p.live_id == "t1"]
+    assert reconcile.apply_pending(rt, [txt.id], client=client(zone)).applied == 1 and submitted == []
+    [gone] = [p for p in store.list_pending(rt.db) if p.action == "delete"]
+    assert reconcile.apply_pending(rt, [gone.id], client=client(zone)).applied == 1  # a queued run is no failure
+    assert submitted == [reconcile.KIND]
 
 
 @pytest.mark.parametrize("how", ["fails", "skipped"])

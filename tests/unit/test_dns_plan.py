@@ -503,7 +503,8 @@ def test_a_delete_says_to_approve_the_new_record_first_while_no_wanted_address_i
     assert "approve" not in why and second == first  # the reason is not part of the id
     assert "approve" not in reason([])[1]  # nothing new to approve
     same_ = reason([want("A", PANEL, V4, "manual:1", "manual")])[1]  # an identical record cannot be created beside it
-    assert "together with the new record" in same_ and "first" not in same_
+    assert "together with the new record if that waits too" in same_ and "the DNS run right after it" in same_
+    assert "first" not in same_
 
 
 def test_the_machine_hold_is_named_on_an_update_that_waits_anyway():

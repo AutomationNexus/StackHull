@@ -275,7 +275,8 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
                 lv is not old and key(lv.record)[:2] == key(r)[:2] and same(r, lv.record) for r in new for lv in live):  # fmt: skip
             return ""
         if any(r.type == old.record.type and same(r, old.record) for r in new):
-            return "; approve it together with the new record"  # an identical one cannot be created beside it
+            return ("; approve it together with the new record if that waits too, "  # no identical one beside it
+                    "otherwise the DNS run right after it writes the new one")
         return "; approve the new record first, if it still waits"
 
     for k in sorted(set(want_groups) | set(live_groups)):

@@ -69,6 +69,7 @@ class RunResult:
     plan: Plan | None = None
     survey: Survey | None = None  # the zone run's survey, for the LAN rewrites
     lan: Any = None  # the ``lan.LanResult`` of the run's LAN step
+    freed: bool = False  # a queue apply deleted an A or AAAA record: a run follows
     fresh: set[str] = field(default_factory=set)  # names whose address record this run settled (``_note_addressed``)
     rows: list[dict[str, str]] = field(default_factory=list)  # a queue apply: per item, its outcome and why
 
@@ -662,7 +663,18 @@ def apply_pending(
     finally:
         _LOCK.release()
     _tell_certs(rt, res)
+    if res.freed:  # what was deleted may have blocked its replacement: the name is not left waiting for the schedule
+        _submit_run(rt, {"source": "trigger"}, "system")
     return res
+
+
+def _submit_run(rt: Any, params: dict[str, Any], actor: str) -> None:
+    """Queue a DNS run unless the mode is ``off``; it keeps to the mode and the hold like any other run."""
+    if rt.settings.dns.mode != "off":
+        try:
+            rt.runner.submit(KIND, params, actor=actor)
+        except JobConflict:
+            pass  # a queued run reads the new state; one that just ended is followed by the schedule
 
 
 def release_hold(rt: Any, *, actor: str = "operator") -> bool | None:
@@ -673,11 +685,8 @@ def release_hold(rt: Any, *, actor: str = "operator") -> bool | None:
         done = machine.release(rt, actor=actor)
     finally:
         _LOCK.release()
-    if done and rt.settings.dns.mode != "off":
-        try:
-            rt.runner.submit(KIND, {}, actor=actor)
-        except JobConflict:
-            pass  # a queued run reads the released state; one that just ended is followed by the schedule
+    if done:
+        _submit_run(rt, {}, actor)
     return done
 
 
@@ -803,6 +812,7 @@ def _apply_locked(rt: Any, wanted: set[str], client: Any, actor: str, log_line: 
             _write(client, zid, p.action, rec, p.live_id, by_id.get(str(p.live_id)), restamp=restamp)
             if p.action == "delete":
                 deleted.add(str(p.live_id))
+                res.freed |= rec.type in ADDRESS_TYPES
             store.drop_pending(rt.db, p.id)
             res.applied += 1
             row(p, "applied")

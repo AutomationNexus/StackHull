@@ -186,7 +186,8 @@ the apex):
 Everything StackHull will not do by itself waits in the queue (Settings, DNS, Review; `hull dns pending`): deletes,
 adopts, changes that touch a foreign record, and the move of an A record to a public IPv4 that is not proven yet. A queued item is tied to the exact live record, so an approval
 never moves to a record that changed since. Approving in the panel needs a recent re-auth; the CLI on the host does not ask for one. Doctor `dns.pending_review`
-counts the waiting items.
+counts the waiting items. After an approval that deleted an A or AAAA record a DNS run starts at once. In `auto` mode it
+writes the record that takes its place, in `review` mode it only refreshes the queue.
 
 ### Records a previous owner's note marks
 
