@@ -468,9 +468,21 @@ def test_a_leftover_manual_a_with_the_present_address_stays_while_the_name_is_wa
     p = moved([old, left], failed=failed)  # IPv4 only: the old record may go, the right one may not
     assert acts(p) == ([(REVIEW, "delete", "A", V4)] if failed else [])
     other = live("r3", "A", PANEL, "192.0.2.77", "manual:1")
-    assert [i.live_id for i in moved([other], failed=failed).items] == ["r3"]  # another address: offered as before
+    [i] = moved([left, other], failed=failed).items  # the present address is there: the other one may go
+    assert (i.action, i.live_id) == ("delete", "r3") and "old address" in i.reason
     gone = live("r4", "A", f"gone.{Z}", V4B, "manual:2"), live("r5", "A", f"app.{Z}", V4B, "app:gone")
     assert {i.live_id for i in moved(gone, failed=failed).items} == {"r4", "r5"}  # names nobody wants any more
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_leftover_manual_a_with_an_old_address_is_offered_the_present_one_once(failed):
+    left, more = live("r2", "A", PANEL, V4, "manual:1"), live("r3", "A", PANEL, "192.0.2.77", "manual:2")
+    p = moved([left, more], failed=failed, dead={V4})
+    [i] = p.items
+    assert (i.cls, i.action, i.live_id, i.record.content) == (REVIEW, "update", "r2", V4B) and p.kept == 2
+    assert i.record.source == "panel" and "Not done by itself" in i.reason and "of no use" in i.reason
+    p = moved([left, live("r9", "A", PANEL, V4, "panel")], failed=failed)  # the wanted record's own update goes first
+    assert [(i.action, i.live_id) for i in p.items] == [("update", "r9")] and p.kept == 2
 
 
 def test_a_leftover_manual_a_waits_while_the_public_address_is_unknown():

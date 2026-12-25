@@ -229,6 +229,7 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
     seen: set[str] = set()
     paired: set[str] = set()  # foreign ids an adopt already targets
     flagged: dict[str, str] = {}  # foreign id -> why it is listed as a conflict
+    moving: set[str] = set()  # names whose leftover manual A is offered the present address (one per name)
 
     def add(cls: str, action: str, rec: Record, reason: str, lv: LiveRecord | None = None,
             restamp: bool = False) -> None:  # fmt: skip
@@ -299,11 +300,20 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
             lives = [lv for lv in lives if lv.id not in right]
             beside = bool(right)
         elif type_ == "A" and not wants and name in desired.unknown_a | desired.v6_only:
-            # left over from a removed manual row at a name an app or the panel still wants: the present address stays
+            # left over from a removed manual row at a name an app or the panel still wants: the present address stays,
+            # and where it is not live yet the leftover may be the only A, so it is offered a move, never a delete
             new = desired.unproven.get(name)
-            stay = [lv for lv in lives if new is None or same(new, lv.record)]  # None: the address is not known now
-            plan.kept += len(stay)
-            lives = [lv for lv in lives if lv not in stay]
+            right = {lv.id for lv in live if new is not None and key(lv.record)[:2] == (type_, name) and same(new, lv.record)}
+            if not right:  # new None: the address is not known now
+                if new is not None and name not in moving and not live_groups.get(_group(new)):
+                    moving.add(name)
+                    why = UNPROVEN.format(label) + (USELESS if lives[0].record.content in dead else "")
+                    add(REVIEW, "update", new, why, lives[0])
+                plan.kept += len(lives)
+                continue
+            plan.kept += sum(lv.id in right for lv in lives)
+            lives = [lv for lv in lives if lv.id not in right]
+            beside = True
         pool = _source == TLSA_PREFIX
         if not pool and len(wants) == 1 and len(lives) == 1 and not same(wants[0], lives[0].record):
             add(AUTO, "update", wants[0], f"update {label}: content", lives[0])

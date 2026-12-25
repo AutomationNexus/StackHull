@@ -263,6 +263,24 @@ def test_a_removed_nat_row_never_costs_an_ipv4_only_name_its_last_address(rt, mo
     assert contents(zone) == [("A", NEW)]
 
 
+def test_the_record_of_a_removed_nat_row_moves_with_the_public_address_after_an_approval(rt, monkeypatch):
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    zone, last = Zone(), "198.51.100.61"
+    zone.add("m1", "A", PANEL, NEW, tag("manual:1"))  # the row is gone, its record is the only one
+    for _ in range(5):  # unknown at first, then a failed proof
+        res = moved_run(rt, zone, last)
+        [row] = store.list_pending(rt.db)
+        assert (row.action, row.live_id) == ("update", "m1") and contents(zone) == [("A", NEW)]
+    assert PANEL in res.survey.want.v6_only
+    assert reconcile.apply_pending(rt, [row.id], client=client(zone)).applied == 1
+    assert contents(zone) == [("A", last)] and "[panel]" in zone.records["m1"]["comment"]
+    for good in ((), (), (last,)):  # quiet while the test fails, and once it succeeds
+        writes = len(zone.writes())
+        moved_run(rt, zone, last, *good)
+        assert store.list_pending(rt.db) == [] and contents(zone) == [("A", last)] and len(zone.writes()) == writes
+
+
 def test_an_srv_row_does_not_replan_forever_against_cloudflares_readonly_content(rt):
     store.add_manual(rt.db, name="_sip._tcp", kind="srv", value="5 5060 sip.example.com", priority=10)
     zone = Zone()
