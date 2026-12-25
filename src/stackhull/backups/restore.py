@@ -922,9 +922,15 @@ def finish_manager(*, go_on: bool, host: ManagerHost, out: Callable[[str], None]
                 rec.drop()
             out("the restore was cut off before it moved anything; start the service with `systemctl start stackhull`")
             return 0
-        if go_on and (why := rec.fault()):
-            raise RestoreError(f"{why}; nothing was changed. Put the previous parts back with "
-                               f"`{naming.cmd('backup', cut_off_manager.FINISH, '--go-back')}`")  # fmt: skip
+        back = f"`{naming.cmd('backup', cut_off_manager.FINISH, '--go-back')}`"
+        try:
+            why = rec.fault() if go_on else None
+        except cut_off_manager.NoRoom as exc:
+            again = naming.cmd("backup", cut_off_manager.FINISH, "--go-on")
+            raise RestoreError(f"{exc}; nothing was changed. Free some space and run `{again}` again, or put the "
+                               f"previous parts back with {back}") from None  # fmt: skip
+        if why:
+            raise RestoreError(f"{why}; nothing was changed. Put the previous parts back with {back}")
         if host.systemctl("stop") != 0:
             raise RestoreError("could not stop the stackhull unit; nothing was changed")
         if go_on:

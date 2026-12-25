@@ -273,6 +273,35 @@ def test_going_on_refuses_a_set_whose_database_did_not_reach_the_disk(runs, monk
     assert runs.finish(go_on=False) == 0 and runs.is_old()
 
 
+def _sqlite_full(*a, **k):
+    exc = sqlite3.OperationalError("database or disk is full")
+    exc.sqlite_errorcode = sqlite3.SQLITE_FULL
+    raise exc
+
+
+def _os_full(code):
+    def fail(*a, **k):
+        raise OSError(code, os.strerror(code))
+
+    return fail
+
+
+@pytest.mark.parametrize(("module", "name", "fail"), [
+    (shutil, "copyfile", _os_full(errno.ENOSPC)), (shutil, "copyfile", _os_full(errno.EDQUOT)),
+    (sqlite3, "connect", _sqlite_full)], ids=["disk", "quota", "sqlite"])  # fmt: skip
+def test_a_full_disk_during_the_check_is_not_taken_for_a_damaged_set(runs, monkeypatch, module, name, fail):
+    half(runs, monkeypatch)
+    before = cut_off_manager.refusal(runs.state)
+    with monkeypatch.context() as mp:
+        mp.setattr(module, name, fail)
+        assert runs.finish(go_on=True) == 1
+    said = runs.out[-1]
+    assert "not enough free space" in said and str(runs.state) in said and "cannot be read" not in said
+    assert "nothing was changed" in said and "finish-restore --go-on" in said and "finish-restore --go-back" in said
+    assert runs.calls == [] and cut_off_manager.refusal(runs.state) == before
+    assert runs.finish(go_on=True) == 0 and runs.is_new()  # once there is space
+
+
 def test_going_on_refuses_a_set_whose_key_is_empty(runs, monkeypatch):
     stage = half(runs, monkeypatch)
     (stage / "secrets" / keys.NAME).write_bytes(b"")

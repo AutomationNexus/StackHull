@@ -8,6 +8,7 @@ Where each part is can be read from the disk, so both directions can be cut off 
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -32,6 +33,10 @@ _STAGE = re.compile(r"\.restore-\d{8}T\d{6}Z")
 _OLD = re.compile(r"\.pre-restore-\d{8}T\d{6}Z")
 _PART = re.compile(r"[A-Za-z0-9][\w.-]*")
 _TABLES = {"schema_version", "settings", "secrets_index", "apps"}  # in every release's database that can be restored
+
+
+class NoRoom(Exception):
+    """The disk has no space for the check of a set, which says nothing about the set itself."""
 
 
 def _is_side(name: str) -> bool:
@@ -108,7 +113,7 @@ class ManagerRecord:
         """Return why the restore cannot be finished with the parts of the set, or ``None``. Changes no part.
 
         A power cut can leave files that are there and empty, so the database is opened (a copy of it: opening may
-        write beside it) and the files it needs are looked at.
+        write beside it) and the files it needs are looked at. Raises ``NoRoom`` when there is no space for the copy.
         """
         if not self.can_go_on():
             return "the parts of the set are not complete any more"
@@ -127,6 +132,10 @@ class ManagerRecord:
                         return "the database of the set is not complete"
                     names = [str(r[0]) for r in conn.execute("SELECT name FROM secrets_index")]
         except (OSError, sqlite3.Error) as exc:
+            if (getattr(exc, "errno", None) in (errno.ENOSPC, errno.EDQUOT)
+                    or getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL):  # fmt: skip
+                raise NoRoom(f"there is not enough free space in {self.state} to check the database of the set "
+                             "(the check needs room for a copy of it)") from exc  # fmt: skip
             return f"the database of the set cannot be read ({type(exc).__name__})"
         return self._secrets_fault(names)
 
