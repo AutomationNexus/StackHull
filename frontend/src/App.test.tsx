@@ -1,13 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { Link, MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App'
 import { AuthProvider } from './auth/AuthContext'
 import { SystemInfoProvider } from './hooks/useSystemInfo'
 import { attentionDoc, manyItems } from './test/attention'
 import { mapDoc } from './test/networkMap'
-import { res, sent, stubFetch } from './test/helpers'
+import { res, sent, stubEventSource, stubFetch } from './test/helpers'
 
 // The Storage page's chunk is held back until a test opens the gate, so the test that looks for the fallback sees it
 // whatever the order the tests run in, however fast the machine is, and whether or not another test loaded the page.
@@ -129,6 +129,35 @@ test('/attention is a routed page inside the shell and shares the count in the m
   expect(screen.getByText('critical item 2')).toBeInTheDocument()
   // the page, the badge and the (absent) panel are one reader: one request
   expect(f.mock.calls.filter((c) => c[0] === '/api/system/attention')).toHaveLength(1)
+})
+
+// Both pages have the same route, so what one app's page holds must not be carried over to the next one's.
+test('the job of one app does not stay on the page of the next app', async () => {
+  document.cookie = 'hull_csrf=tok'
+  stubEventSource()
+  const app = (id: string, name: string) => res({
+    id, name, group: 'manage', requires: [], installed: true, has_icon: false, manifest_version: 1, last_job: null,
+    deployment: { rev: 1, status: 'active', images: {}, created_at: null }, containers: [],
+  })
+  stubFetch({
+    'GET /api/auth/setup': res({ setup_required: false }),
+    'GET /api/auth/session': res({ username: 'admin', reauth_valid_until: null }),
+    'GET /api/apps/first': app('first', 'First'), 'GET /api/apps/second': app('second', 'Second'),
+    'POST /api/apps/first/start': res({ job_id: 4 }, 202),
+  })
+  render(
+    <MemoryRouter initialEntries={['/apps/first']}>
+      <AuthProvider><SystemInfoProvider><App /><Link to="/apps/second">To the second app</Link></SystemInfoProvider></AuthProvider>
+    </MemoryRouter>,
+  )
+  await userEvent.click(await screen.findByRole('tab', { name: 'Actions' }, { timeout: 10_000 }))
+  await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+  expect(await screen.findByRole('region', { name: 'Job 4' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('link', { name: 'To the second app' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Second' })).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Job 4' })).toBeNull()
+  await userEvent.click(screen.getByRole('tab', { name: 'Actions' }))
+  expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
 })
 
 // the network map is a routed page under Networking, inside the shell.
