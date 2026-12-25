@@ -128,8 +128,8 @@ def proven(rt, ok=True):
     return type("P", (forward.Prober,), {"inside": lambda self, *a: ok or None})(rt, rt.host)
 
 
-def go(rt, zone, *, ok=True, fetch=None, **kw):
-    return reconcile.run(rt, client=client(zone), prober=proven(rt, ok), fetch=fetch or (lambda url: f"ip={V4}\n"),
+def go(rt, zone, *, ok=True, fetch=None, v4=V4, **kw):
+    return reconcile.run(rt, client=client(zone), prober=proven(rt, ok), fetch=fetch or (lambda url: f"ip={v4}\n"),
                          **kw)  # fmt: skip
 
 

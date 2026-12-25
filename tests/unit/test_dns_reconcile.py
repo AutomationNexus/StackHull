@@ -76,6 +76,15 @@ def test_second_run_is_a_no_op(rt):
     assert len(zone.writes()) == before and res.applied == 0 and res.backup_id is None and res.queued == 0
 
 
+def test_the_same_machine_moves_its_records_only_after_a_good_test_at_the_new_address(rt):
+    zone, new = Zone(), "198.51.100.60"
+    go(rt, zone)
+    go(rt, zone, v4=new, ok=False)  # the test at the new address gives no answer
+    assert ("A", V4) in contents(zone) and ("A", new) not in contents(zone)
+    go(rt, zone, v4=new)
+    assert contents(zone) == [("A", new), ("AAAA", A6)]
+
+
 def test_an_srv_row_does_not_replan_forever_against_cloudflares_readonly_content(rt):
     store.add_manual(rt.db, name="_sip._tcp", kind="srv", value="5 5060 sip.example.com", priority=10)
     zone = Zone()

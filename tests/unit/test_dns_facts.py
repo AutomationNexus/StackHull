@@ -8,11 +8,12 @@ import pytest
 from _forward_helpers import A6, Host, Scripted, bind, widen, with_domain
 from _panel_helpers import install
 
+from stackhull.core.db import now_iso
 from stackhull.dns import facts as F
 from stackhull.dns import store
 from stackhull.net import preflight
 
-V4 = "192.0.2.50"
+V4, OTHER = "192.0.2.50", "198.51.100.60"
 
 
 @pytest.fixture(autouse=True)
@@ -101,6 +102,34 @@ def test_ok_is_stored_and_stays_valid_after_a_later_miss(bundled):
     assert F.nat4_proof(bundled, [key], v4, Scripted(bundled, inside=[True])) == {key: "ok"}
     assert store.get_state(bundled.db, "nat4:443/tcp").startswith("ok|")
     assert F.nat4_proof(bundled, [key], v4, Scripted(bundled, inside=[None])) == {key: "ok"}
+
+
+def test_a_proof_counts_only_for_the_address_it_was_made_for(bundled):
+    key = serve(bundled)
+    assert F.nat4_proof(bundled, [key], F.Fact(V4), Scripted(bundled, inside=[True])) == {key: "ok"}
+    assert store.get_state(bundled.db, "nat4:443/tcp").endswith(f"|{V4}")
+    assert F.nat4_proof(bundled, [key], F.Fact(OTHER), Scripted(bundled, inside=[None])) == {key: "unknown"}
+    assert F.nat4_proof(bundled, [key], F.Fact(V4), Scripted(bundled, inside=[None])) == {key: "ok"}
+
+
+def test_a_proof_without_an_address_is_no_proof_until_the_next_good_test(bundled):
+    key = serve(bundled)
+    store.set_state(bundled.db, "nat4:443/tcp", f"ok|{now_iso()}")  # the form older versions wrote
+    assert F.nat4_proof(bundled, [key], F.Fact(V4), Scripted(bundled, inside=[None])) == {key: "unknown"}
+    assert F.nat4_proof(bundled, [key], F.Fact(V4), Scripted(bundled, inside=[True])) == {key: "ok"}
+    assert F.nat4_proof(bundled, [key], F.Fact(V4), Scripted(bundled, inside=[None])) == {key: "ok"}
+
+
+def test_the_count_of_misses_starts_again_with_a_new_address(bundled, monkeypatch):
+    key = serve(bundled)
+
+    def miss(addr, **kw):
+        return F.nat4_proof(bundled, [key], F.Fact(addr), Scripted(bundled, inside=[None]), **kw)[key]
+
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    assert [miss(V4) for _ in range(3)][-1] == "no"
+    assert miss(OTHER, count=False) == "unknown"
+    assert [miss(OTHER) for _ in range(3)] == ["unknown", "unknown", "no"]
 
 
 def test_three_counted_misses_read_no_and_a_success_resets(bundled, monkeypatch):

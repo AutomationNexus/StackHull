@@ -138,21 +138,42 @@ def _age_s(stamp: str | None) -> float | None:
         return None
 
 
-def _count_miss(rt: Any, name: str) -> int:
-    """Count one run without a success (spaced ``FAIL_GAP_S`` apart); return the streak."""
-    n = int(store.get_state(rt.db, f"nat4_fails:{name}") or 0)
+def _misses(rt: Any, name: str, v4: str | None) -> int:
+    """Return the streak of runs without a success for this address; one of another address counts for nothing."""
+    if v4 is None or store.get_state(rt.db, f"nat4_fails_v4:{name}") != v4:
+        return 0
+    return int(store.get_state(rt.db, f"nat4_fails:{name}") or 0)
+
+
+def _count_miss(rt: Any, name: str, v4: str) -> int:
+    """Count one run without a success (spaced ``FAIL_GAP_S`` apart); return the streak for this address."""
+    n, new = _misses(rt, name, v4), store.get_state(rt.db, f"nat4_fails_v4:{name}") != v4
     age = _age_s(store.get_state(rt.db, f"nat4_fail_at:{name}"))
-    if age is None or age >= FAIL_GAP_S:
+    if new or age is None or age >= FAIL_GAP_S:
         n += 1
-        store.set_state(rt.db, f"nat4_fails:{name}", str(n))
-        store.set_state(rt.db, f"nat4_fail_at:{name}", now_iso())
+        store.set_states(rt.db, {f"nat4_fails:{name}": str(n), f"nat4_fails_v4:{name}": v4,
+                                 f"nat4_fail_at:{name}": now_iso()})  # fmt: skip
     return n
 
 
-def _valid(raw: str | None) -> bool:
-    state, _, at = (raw or "").partition("|")
-    age = _age_s(at)
-    return state == "ok" and age is not None and age < PROOF_VALID_S
+def _proven(rt: Any, name: str, v4: str | None) -> bool:
+    """Whether a proof younger than ``PROOF_VALID_S`` was made for this very address (``ok|<time>|<address>``).
+
+    An entry without an address (written before the address was kept) proves nothing: a live A stays as it is
+    until the next good test writes the full form.
+    """
+    parts = (store.get_state(rt.db, f"nat4:{name}") or "").split("|")
+    if v4 is None or len(parts) != 3 or parts[0] != "ok" or parts[2] != v4:
+        return False
+    age = _age_s(parts[1])
+    return age is not None and age < PROOF_VALID_S
+
+
+def port_state(rt: Any, name: str, v4: str | None) -> str:
+    """Return the stored state of one port (``443/tcp``) for an address: ok | no | unknown (nothing is tested)."""
+    if _proven(rt, name, v4):
+        return "ok"
+    return "no" if _misses(rt, name, v4) >= STREAK else "unknown"
 
 
 def nat4_proof(
@@ -160,7 +181,8 @@ def nat4_proof(
 ) -> dict[PortKey, str]:
     """Prove, per port, that the NAT's public IPv4 reaches this host (hairpin with an identity proof).
 
-    ``ok`` stays valid 24 h. One inconclusive run is ``unknown``; ``no`` only after ``STREAK`` counted runs
+    ``ok`` stays valid 24 h, for the address it was made for and no other; the count of misses starts again
+    with a new address. One inconclusive run is ``unknown``; ``no`` only after ``STREAK`` counted runs
     without a success while the public v4 is known and fresh. Without a fresh v4 everything is ``unknown``.
     ``count=False`` (a run triggered by an install, a redeploy or an edge apply) may record a success but never
     counts a miss toward the streak (the ``may_break=False`` rule of ``net.forward``).
@@ -182,19 +204,16 @@ def nat4_proof(
         try:
             ok = bool(prober.inside(t, [v4.value], mine, leaves))
         except Exception:  # a probe error says nothing about the NAT
-            if _valid(store.get_state(rt.db, f"nat4:{name}")):
+            if _proven(rt, name, v4.value):
                 out[key] = "ok"
             continue
         if ok:
-            store.set_state(rt.db, f"nat4:{name}", f"ok|{now_iso()}")
-            store.set_state(rt.db, f"nat4_fails:{name}", "0")
+            store.set_states(rt.db, {f"nat4:{name}": f"ok|{now_iso()}|{v4.value}", f"nat4_fails:{name}": "0"})
             out[key] = "ok"
             continue
-        streak = _count_miss(rt, name) if count else int(store.get_state(rt.db, f"nat4_fails:{name}") or 0)
-        if _valid(store.get_state(rt.db, f"nat4:{name}")):
-            out[key] = "ok"  # a proof younger than 24 h still stands
-        elif streak >= STREAK:
-            out[key] = "no"
+        if count:
+            _count_miss(rt, name, str(v4.value))
+        out[key] = port_state(rt, name, v4.value)  # a proof of this address younger than 24 h still stands
     return out
 
 

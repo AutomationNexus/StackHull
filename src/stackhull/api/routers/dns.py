@@ -323,17 +323,9 @@ def _run_out(res: reconcile.RunResult) -> dict[str, Any]:
 
 
 def _nat4(rt: Any) -> list[dict[str, Any]]:
-    out = []
-    for port, proto in sorted(D.all_ports(rt)):
-        name = f"{port}/{proto}"
-        if F._valid(store.get_state(rt.db, f"nat4:{name}")):
-            state = "ok"
-        elif int(store.get_state(rt.db, f"nat4_fails:{name}") or 0) >= F.STREAK:
-            state = "no"
-        else:
-            state = "unknown"
-        out.append({"port": port, "proto": proto, "state": state})
-    return out
+    v4 = store.get_state(rt.db, "public_v4")
+    return [{"port": port, "proto": proto, "state": F.port_state(rt, f"{port}/{proto}", v4)}
+            for port, proto in sorted(D.all_ports(rt))]  # fmt: skip
 
 
 def _dnssec_state(rt: Any) -> str:

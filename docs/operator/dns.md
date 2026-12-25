@@ -29,8 +29,11 @@ The tag is read with the product name spelled either `Stackhull` or `StackHull` 
   The public IPv4 is learned from outside; it is cached and marked stale when the last fetch failed. With no
   proof, a live StackHull A is kept as it is and nothing is created or deleted. `hull dns status` and Settings, DNS show
   the proof per port: `ok`, `no` or `unknown`.
-- A stale or wrong IPv4 is guarded: an A is never moved to an address the proof does not support
-  (doctor `dns.v4_unproven`).
+- A proof counts only for the address it was made for, for 24 hours. When the public IPv4 changes, the A records
+  of the panel, the apps and the mail host keep the old address until the ports answer at the new one (doctor
+  `dns.v4_unproven`). An address that could not be learned in this run is never written without your review.
+- A manual row set to `nat` is the exception: its A follows the public IPv4 without a proof, because StackHull
+  cannot test the ports of another host.
 
 ## Modes
 
@@ -106,7 +109,7 @@ A manual row (`hull dns manual add`, or Settings, DNS, Manual) is named relative
 the apex):
 
 - **host**: an IPv6 *suffix* such as `::20`. StackHull joins it to the host's current /64, so a prefix change moves
-  the record with it. The A is `nat` (the public IPv4, only while proven), `none`, or a fixed IPv4. An optional
+  the record with it. The A is `nat` (the public IPv4; it follows a new address at once, without a port proof), `none`, or a fixed IPv4. An optional
   **LAN address** (for example `192.168.1.20`) feeds the LAN rewrites below.
 - **cname, txt, mx, srv, caa**: a fixed value (`srv`: `<weight> <port> <target>` plus a priority; `caa`:
   `<flags> <tag> "<value>"`).
