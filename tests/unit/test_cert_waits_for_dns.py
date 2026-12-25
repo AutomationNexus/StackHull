@@ -266,3 +266,11 @@ def test_during_a_machine_hold_no_certificate_waits_for_a_record_the_run_will_no
     assert reconcile.awaits_record(rt, [APP])
     dns_store.set_state(rt.db, machine.HOLD, "restored")
     assert not reconcile.awaits_record(rt, [APP])
+
+
+def test_a_renewal_with_the_dns_challenge_goes_on_during_a_machine_hold(rt):
+    dns_store.set_state(rt.db, machine.HOLD, "restored")
+    before, runs = CertStore(rt).active(PANEL), len(rt.docker.lego_runs)
+    got = rt.runner.run_inline("cert.issue", {"name": PANEL}, actor="operator")
+    assert got.status == "succeeded" and len(rt.docker.lego_runs) == runs + 1
+    assert CertStore(rt).active(PANEL) != before and machine.held(rt)
