@@ -28,6 +28,7 @@ from stackhull.certs import swap, tlsa_keys
 from stackhull.certs.store import (
     DEFAULT, BundleInfo, CertError, CertStore, StagedBundle, all_names, covers, parse_bundle, repair_status, serving,
 )  # fmt: skip
+from stackhull.core import runtime_state
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobCancelled, JobContext, register_kind
 from stackhull.core.locks import acquire
@@ -42,6 +43,12 @@ log = logging.getLogger(__name__)
 RENEW_DAYS = 30
 BACKOFF = timedelta(hours=24)
 LOCK_WAIT = 300
+# No order was placed when a name had no address record, so that failure is tried again soon: a DNS server can
+# remember "no such name" for some minutes. After RECORD_TRIES short waits the normal BACKOFF applies.
+RECORD_WAIT = timedelta(minutes=10)
+RECORD_TRIES = 5
+RECORD_EVERY_S = 120  # how often the schedule looks for a short wait that is over
+RECORD_KEY = "certs.record_tries"  # {certificate: failures for want of a record since the count was reset}
 LAST_CHECK: dict[str, str] = {}  # in memory: the status route shows when the daily check last ran
 # Written before lego runs; a failure record, a successful activation or a due-only issue that finds nothing
 # due replaces it, so it survives only an issue that never finished (a manager death inside lego) and then
@@ -49,10 +56,15 @@ LAST_CHECK: dict[str, str] = {}  # in memory: the status route shows when the da
 UNFINISHED = "an issue was started and has not finished"
 SWAP_TRIES = 2  # a staged bundle whose swap failed this often is discarded (it never loops)
 _QUEUE = threading.Lock()
+_TRIES = threading.Lock()
 
 
 class CertJobError(RuntimeError):
     """The issue job cannot continue; the message is short and safe to store."""
+
+
+class MissingRecord(CertJobError):
+    """A name has no address record yet: nothing was ordered (its type name in ``last_error`` marks the row)."""
 
 
 def required_names(rt: Any, name: str = DEFAULT) -> tuple[str, ...]:
@@ -90,8 +102,62 @@ def needs_issue(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> st
     return None
 
 
+def _uncovered(rt: Any, row: dict[str, Any]) -> bool:
+    """Return whether the certificate of ``row`` misses a name it must cover."""
+    have = json.loads(row["domains_json"])
+    return any(not covers(have, n) for n in required_names(rt, row["name"]))
+
+
+def _lacks_record(row: dict[str, Any]) -> bool:
+    """Return whether the last attempt failed for want of an address record alone."""
+    return str(row["last_error"] or "").startswith(f"{MissingRecord.__name__}:")
+
+
+def _record_tries(rt: Any) -> dict[str, int]:
+    got = runtime_state.get(rt.db, RECORD_KEY)
+    return {k: v for k, v in got.items() if isinstance(v, int)} if isinstance(got, dict) else {}
+
+
+def _set_record_tries(rt: Any, name: str, n: int | None) -> None:
+    """Store the count of ``name`` (None forgets it); certificates without a row are dropped with it."""
+    with _TRIES, rt.db.transaction() as conn:
+        old = _record_tries(rt)
+        rows = {r["name"] for r in conn.execute("SELECT name FROM certs")}
+        new = {k: v for k, v in old.items() if k != name and k in rows}
+        if n is not None:
+            new[name] = n
+        if new != old:
+            runtime_state.put(rt.db, RECORD_KEY, new)
+
+
+def _short_wait(rt: Any, row: dict[str, Any]) -> bool:
+    """Return whether the failed attempt of ``row`` is tried again after ``RECORD_WAIT``.
+
+    Only a failure ``_count_missing`` counted, so never with DNS off, and at most ``RECORD_TRIES`` times.
+    """
+    return (_lacks_record(row) and rt.settings.dns.mode != "off"
+            and 0 < _record_tries(rt).get(row["name"], 0) <= RECORD_TRIES)  # fmt: skip
+
+
+def _count_missing(rt: Any, name: str) -> int:
+    """Count one failure for want of a record and return the count; 0 when this one keeps the 24 h.
+
+    Counted while StackHull writes the records itself (``auto``), or after it wrote one of this certificate's
+    records on an approval (``on_records_written`` starts the count).
+    """
+    tries = _record_tries(rt)
+    mode = rt.settings.dns.mode
+    if mode == "off" or (mode != "auto" and name not in tries):
+        return 0
+    n = min(tries.get(name, 0) + 1, RECORD_TRIES + 1)  # it stays over the limit until a success or a new record
+    _set_record_tries(rt, name, n)
+    return n
+
+
 def in_backoff(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> bool:
     """Return True within 24 h of a failed attempt (a manual issue ignores this).
+
+    Within ``RECORD_WAIT`` instead while the failure was only a missing address record (``_short_wait``).
 
     A failed attempt is a ``failed`` row, or an ``active`` one that kept serving its valid
     version and carries the attempt's ``last_error``; a successful issue clears ``last_error``. A staged
@@ -107,7 +173,7 @@ def in_backoff(rt: Any, name: str = DEFAULT, now: datetime | None = None) -> boo
     if row["last_error"] == UNFINISHED and issue_running(rt, name):
         return False  # the marker of the issue in flight, not a failure: a manager death leaves no running job
     at =datetime.fromisoformat(row["last_attempt_at"].replace("Z", "+00:00"))
-    return (now or datetime.now(UTC)) - at < BACKOFF
+    return (now or datetime.now(UTC)) - at < (RECORD_WAIT if _short_wait(rt, row) else BACKOFF)
 
 
 def issue_running(rt: Any, name: str) -> bool:
@@ -183,8 +249,62 @@ def start_staged_issues(rt: Any) -> None:
             log.exception("queueing the staged certificate %s failed", name)
 
 
+def _awaits_record(rt: Any, name: str) -> bool:
+    """Return whether the next DNS run still has to write a record of ``name`` (from StackHull's own list)."""
+    from stackhull.dns import reconcile  # the DNS side imports this module too
+
+    try:
+        return reconcile.awaits_record(rt, required_names(rt, name))
+    except Exception:  # when unsure, queue it as before: the preflight decides
+        log.debug("the DNS record list could not be read", exc_info=True)
+        return False
+
+
+def on_records_written(rt: Any, names: set[str]) -> None:
+    """DNS hook (daemon only): queue the certificates that were waiting for the address records ``names``.
+
+    Called once per new record, so a DNS run that writes nothing queues nothing: the run a finished issue starts
+    never leads back here. A failure for want of a record no longer holds the certificate back; any other
+    failure keeps its backoff, because it may have spent an order.
+    """
+    runner = getattr(rt, "runner", None)
+    if not names or runner is None or not runner.accepting or not rt.settings.certs.challenge:
+        return
+    store = CertStore(rt)
+    started = bool(store.active_all()) or store.ever_issued()
+    for name in sorted(r["name"] for r in store.rows()):
+        row = store.row(name)
+        if not row or names.isdisjoint(n.lower() for n in required_names(rt, name)):
+            continue
+        lacked = _lacks_record(row)
+        if not lacked and (not started or (row["kind"] == "named" and row["version"] <= 0)):
+            continue  # its first issue is the operator's choice, as in on_edge_applied
+        if row["last_error"] == UNFINISHED or (not lacked and in_backoff(rt, name)):
+            continue
+        if not _uncovered(rt, row) or _awaits_record(rt, name):
+            continue
+        _set_record_tries(rt, name, 0)
+        queue_issue(rt, name, "system", when_due=True)
+
+
+def retry_missing_records(rt: Any) -> int | None:
+    """Schedule: queue each certificate whose short wait for an address record is over."""
+    queued = None
+    store = CertStore(rt)
+    for name in sorted(_record_tries(rt)):
+        row = store.row(name)
+        if not row or not _short_wait(rt, row) or in_backoff(rt, name) or issue_running(rt, name):
+            continue
+        if required_names(rt, name) and needs_issue(rt, name) is not None:
+            queued = queue_issue(rt, name, "scheduler", when_due=True)
+    return queued
+
+
 def on_edge_applied(rt: Any) -> None:
-    """Post-apply hook (daemon only): every certificate that misses an installed host queues an issue."""
+    """Post-apply hook (daemon only): every certificate that misses an installed host queues an issue.
+
+    One whose address record StackHull is about to write waits for that: ``on_records_written`` queues it.
+    """
     runner = getattr(rt, "runner", None)
     if runner is None or not runner.accepting:
         return
@@ -208,7 +328,7 @@ def on_edge_applied(rt: Any) -> None:
             continue
         if row["kind"] == "named" and row["version"] <= 0:
             continue  # operator-created named certs: no auto issue
-        if any(not covers(json.loads(row["domains_json"]), n) for n in required_names(rt, name)):
+        if _uncovered(rt, row) and not _awaits_record(rt, name):
             queue_issue(rt, name, "system", when_due=True)
 
 
@@ -268,7 +388,8 @@ def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
 
     Any earlier version stays referenced either way. Only a row with no valid version becomes ``failed``;
     ``last_error`` and ``last_attempt_at`` are written in both cases, so the status route, ``hull cert
-    status`` and the backoff (``in_backoff``) see the failure.
+    status`` and the backoff (``in_backoff``) see the failure. While a missing address record is tried again
+    soon, no message is sent; the last of those tries sends it.
     """
     if not _wanted(ctx.runtime, name):
         ctx.log(f"{name} is no longer wanted: the failure is not recorded and no row is written")
@@ -285,6 +406,14 @@ def _record_failure(ctx: JobContext, name: str, exc: Exception) -> None:
             (name, _row_kind(name), status, error, now_iso(), now_iso()),
         )  # fmt: skip
     ctx.emitted.add("cert_failed")  # this event replaces the generic job_failed
+    if isinstance(exc, MissingRecord):
+        n = _count_missing(ctx.runtime, name)
+        if 0 < n <= RECORD_TRIES:
+            ctx.log(f"no certificate was ordered; next try in about {RECORD_WAIT.seconds // 60} minutes"
+                    f" ({n} of {RECORD_TRIES})")  # fmt: skip
+            return
+    else:
+        _set_record_tries(ctx.runtime, name, None)
     try:
         emit("cert_failed", job_id=ctx.job_id, name=name)  # the notify seam
     except Exception:
@@ -441,6 +570,7 @@ def issue(ctx: JobContext, params: dict[str, Any]) -> None:
         _note_staged_failure(ctx, name)
         _record_failure(ctx, name, exc)
         raise
+    _set_record_tries(ctx.runtime, name, None)
 
 
 def _issue(ctx: JobContext, name: str, staged: tuple[StagedBundle, BundleInfo] | None = None) -> None:
@@ -502,8 +632,9 @@ def _order(ctx: JobContext, name: str, names: tuple[str, ...]) -> tuple[bytes, b
     results = dns_preflight(rt, names, challenge=spec.challenge, provider_ref=spec.provider_ref)
     for r in results:
         ctx.log(f"{r.status}: {r.summary}")
-    if failed := [r.summary for r in results if r.status == "fail"]:
-        raise CertJobError("DNS preflight failed: " + " ".join(failed))
+    if failed := [r for r in results if r.status == "fail"]:
+        kind = MissingRecord if all(r.id == "certs.dns" for r in failed) else CertJobError
+        raise kind("DNS preflight failed: " + " ".join(r.summary for r in failed))
     ctx.step("request the certificate")
     try:  # None is lego's own fresh key (no TLSA in play); a hold fails before any ACME order
         choice = tlsa_keys.issue_key(rt, name)
@@ -540,10 +671,11 @@ def _order(ctx: JobContext, name: str, names: tuple[str, ...]) -> tuple[bytes, b
 
 
 def register_schedule(scheduler: Any) -> None:
-    """Schedule the daily check (a few minutes of jitter)."""
-    from stackhull.core.scheduler import Daily
+    """Schedule the daily check (a few minutes of jitter) and the short retries for a missing record."""
+    from stackhull.core.scheduler import Daily, Interval
 
     scheduler.register("certs.check", Daily("05:10", jitter=600), daily_check)
+    scheduler.register("certs.record_retry", Interval(RECORD_EVERY_S), retry_missing_records)
 
 
 edge.POST_APPLY.append(on_edge_applied)

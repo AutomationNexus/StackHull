@@ -359,10 +359,10 @@ def test_the_hook_is_registered_and_queues_nothing_without_a_daemon(rt):
     assert queued(rt) == []
 
 
-def test_the_schedule_registers_the_daily_check(rt):
+def test_the_schedule_registers_the_daily_check_and_the_record_retry(rt):
     seen = []
     jobs.register_schedule(SimpleNamespace(register=lambda n, t, fn: seen.append((n, fn))))
-    assert seen == [("certs.check", daily_check)]
+    assert seen == [("certs.check", daily_check), ("certs.record_retry", jobs.retry_missing_records)]
 
 
 def test_the_renewal_threshold_is_30_days(rt):

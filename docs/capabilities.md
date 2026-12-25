@@ -427,6 +427,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `jobs.prune` | 04:15 daily | Prune old job rows |
 | `system.drift_check` | 04:45 daily | Container drift (labels, digests) and stack-file drift (`compose.yml`, `.env`, `files/`) |
 | `certs.check` | 05:10 daily | Renew certificates inside 30 days |
+| `certs.record_retry` | every 2 min | Tries a certificate again whose DNS record was missing: about every 10 min, at most 5 times; does nothing otherwise |
 | `credentials.verify` | 05:20 daily | Verify stored app logins |
 | `switch.expiry` | 05:25 daily | Mark expired switch rollbacks |
 | `certs.safety_net` | 05:40 daily | Certificate swap safety net |
