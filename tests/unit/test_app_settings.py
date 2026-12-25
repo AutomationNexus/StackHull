@@ -10,9 +10,10 @@ from _panel_helpers import install
 from test_cli_client import Fake, data, jdoc, run_with
 from test_manifest_part_b_fields import bad, make
 
+from stackhull.api.routers import network
 from stackhull.apps.manifest import parse_manifest
 from stackhull.cli.commands import app_settings
-from stackhull.lifecycle import options
+from stackhull.lifecycle import options, records
 
 SETTING = {"key": "level", "env": "LOG_LEVEL", "type": "enum", "choices": ["info", "debug"], "default": "info",
            "label": "Level"}
@@ -419,6 +420,112 @@ def test_an_unrelated_save_never_puts_the_old_plain_value_over_a_new_one(pack, m
     assert not other[0].is_alive()
     assert rt.secrets.get("declared.extra_env_trakt_secret").reveal() == "a-new-value"
     assert stored(rt, "declared") == {"settings": {"retries": 3}, "extra_env": [{"name": "TRAKT_SECRET", "secret": True}]}
+
+
+def newer(rt, value="a-new-value"):
+    """Another save enters a new value for the declared secret."""
+    options.store(rt, rt.registry.get("declared"), {"extra_env": [{"name": "TRAKT_SECRET", "secret": True, "value": value}]})
+
+
+def kept_newer(rt):
+    """The next unrelated save keeps the new value, drops the old plain one and asks for a redeploy."""
+    saved = options.store(rt, rt.registry.get("declared"), {"settings": {"retries": 3}})
+    assert rt.secrets.get("declared.extra_env_trakt_secret").reveal() == "a-new-value"
+    assert stored(rt, "declared")["extra_env"] == [{"name": "TRAKT_SECRET", "secret": True}] and VALUE not in dump(rt)
+    return saved
+
+
+def test_a_network_change_never_undoes_a_secret_saved_meanwhile(pack, monkeypatch):
+    import threading
+
+    from stackhull.lifecycle import alloc
+
+    rt, other, real = pack.rt, [], records.get_app
+    old_plain(rt)
+    checked = alloc.validate_network_options
+
+    def armed(*a):  # the route's checks are over: the next read of the row is the one it writes back
+        out = checked(*a)
+        monkeypatch.setattr(network, "require_no_update", lambda *a: monkeypatch.setattr(network.records, "get_app", read))
+        return out
+
+    def read(db, app_id):
+        row = real(db, app_id)
+        if not other:
+            other.append(threading.Thread(target=newer, args=(rt,)))
+            other[0].start()
+            other[0].join(0.5)  # it ends in time only when nothing makes it wait
+        return row
+
+    monkeypatch.setattr(alloc, "validate_network_options", armed)
+    assert pack.client().put("/api/apps/declared/options/network", json={"static_v4": "auto"}).status_code == 202
+    other[0].join(10)
+    assert not other[0].is_alive()
+    assert stored(rt, "declared") == {"network": {"static_v4": "auto"}, "extra_env": [{"name": "TRAKT_SECRET", "secret": True}]}
+    kept_newer(rt)
+
+
+def test_a_network_change_answers_409_while_a_save_runs(pack, monkeypatch):
+    from stackhull.core import locks
+
+    monkeypatch.setattr(options, "LOCK_WAIT_S", 0)
+    before = stored(pack.rt, "declared")
+    with locks.acquire("secrets:declared", timeout=1, paths=pack.rt.paths):
+        r = pack.client().put("/api/apps/declared/options/network", json={"static_v4": "auto"})
+    assert r.status_code == 409 and "retry shortly" in r.json()["message"] and stored(pack.rt, "declared") == before
+
+
+def test_a_save_gives_up_before_the_command_line_does():
+    from stackhull.cli import client
+
+    assert options.LOCK_WAIT_S <= client.CALL_TIMEOUT / 2
+
+
+def test_a_failed_login_change_never_brings_an_old_plain_value_back_over_a_new_one(pack, monkeypatch):
+    from _lifecycle_helpers import StubCtx
+
+    from stackhull.lifecycle import edge
+
+    rt, calls = pack.rt, []
+    old_plain(rt)
+
+    def apply_edge(ctx, *a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            newer(rt)  # entered in the panel while the change runs
+            raise RuntimeError("the edge refused it")
+
+    monkeypatch.setattr(edge, "apply_edge", apply_edge)
+    with pytest.raises(Exception, match="the edge refused it"):
+        edge.set_app_edge(StubCtx(rt), "declared", auth="sso")
+    assert len(calls) == 2 and stored(rt, "declared")["extra_env"][0]["value"] == VALUE  # the older row is back
+    assert "extra_env.TRAKT_SECRET" in kept_newer(rt)["changed"]
+
+
+@pytest.mark.parametrize("then", ["changed", "removed"])
+def test_a_plain_value_changed_or_removed_while_the_pack_did_not_declare_it_wins(pack, then):
+    rt, m = pack.rt, pack.rt.registry.get("declared")
+    before = m.model_copy(update={"settings_extra_env": m.settings_extra_env.model_copy(update={"secrets": ()})})
+    newer(rt)
+    old_plain(rt)  # the older row is back, and the older manifest with it
+    entries = [{"name": "TRAKT_SECRET", "secret": False, "value": "the-newest-value"}] if then == "changed" else []
+    options.store(rt, before, {"extra_env": entries})
+    assert not rt.secrets.exists("declared.extra_env_trakt_secret")
+    options.store(rt, m, {"settings": {"retries": 3}})  # the newer manifest again
+    if then == "changed":
+        assert rt.secrets.get("declared.extra_env_trakt_secret").reveal() == "the-newest-value"
+    else:  # nothing comes back when the name is sent without a value
+        assert "value is required" in errors(put_pack(pack, {"name": "TRAKT_SECRET", "secret": True}))["extra_env.0.value"]
+
+
+def test_a_stored_value_an_older_database_does_not_list_is_listed_again(pack):
+    rt = pack.rt
+    newer(rt)
+    old_plain(rt)
+    with rt.db.transaction() as conn:  # a restored database: the file is there, its index row is not
+        conn.execute("DELETE FROM secrets_index WHERE name = 'declared.extra_env_trakt_secret'")
+    kept_newer(rt)
+    assert rt.secrets.verify().ok
 
 
 def test_a_save_works_under_the_job_lock_and_answers_409_while_another_one_runs(pack, monkeypatch):

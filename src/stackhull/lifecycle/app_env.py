@@ -212,7 +212,14 @@ def apply_extra(rt: Any, m: AppManifest, old: Any, incoming: list[dict[str, Any]
         name = e["name"]
         if e.get("secret", False) or m.settings_extra_env.declares(name):
             value = e.get("value")
-            if value is None and name in plain:
+            if value is None and name in plain and rt.secrets.exists(secret_name(m.id, name)):
+                # An older copy of the row came back (an undone change writes the row it read). The stored value is the
+                # newer one: a save that sets the name as plain text, or leaves it out, deletes the stored secret.
+                if rt.secrets.meta(secret_name(m.id, name)) is None:  # an older database came back: index the file again
+                    value = rt.secrets.get(secret_name(m.id, name)).reveal()
+                else:
+                    touched.append(f"extra_env.{name}")  # the app may still run on the older value
+            elif value is None and name in plain:
                 value = plain[name]
                 if not movable(value):
                     new.append({"name": name, "secret": False, "value": value})
@@ -228,7 +235,7 @@ def apply_extra(rt: Any, m: AppManifest, old: Any, incoming: list[dict[str, Any]
             if rt.secrets.exists(secret_name(m.id, name)) and rt.secrets.delete(secret_name(m.id, name)):
                 touched.append(f"extra_env.{name}")  # it was a secret: the old value goes
     secret = {e["name"] for e in new if e["secret"]}
-    for e in old if isinstance(old, list) else []:
-        if isinstance(e, dict) and e.get("secret") and e["name"] not in secret and rt.secrets.delete(secret_name(m.id, e["name"])):
+    for e in old if isinstance(old, list) else []:  # also behind a plain entry: a stored value may outlive an older row
+        if isinstance(e, dict) and e["name"] not in secret and rt.secrets.delete(secret_name(m.id, e["name"])):
             touched.append(f"extra_env.{e['name']}")
     return new, touched

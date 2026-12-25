@@ -426,13 +426,18 @@ def _require_acknowledged(placed: Any, acknowledge: Any, settings: Any) -> None:
         raise lan_risk_error(exc) from None
 
 
+def save_busy(app_id: str) -> ApiError:
+    """Return the 409 of a save that waited in vain for another one of the same app."""
+    return ApiError(ErrorCode.CONFLICT, f"another change of {app_id}'s settings or credentials is in progress; retry shortly",
+                    {"app": app_id})  # fmt: skip
+
+
 def save_options(rt: Any, m: Any, given: dict[str, Any]) -> dict[str, Any]:
     """Store a validated options body and record it; a 409 while another change of the same app's options holds on."""
     try:
         saved = options.store(rt, m, given)
     except LockBusy:
-        raise ApiError(ErrorCode.CONFLICT, f"another change of {m.id}'s settings or credentials is in progress; retry shortly",
-                       {"app": m.id}) from None  # fmt: skip
+        raise save_busy(m.id) from None
     if saved["changed"]:
         activity.record(rt.db, actor="operator", action="app.options", target=m.id,
                         detail={"changed": saved["changed"]})  # fmt: skip

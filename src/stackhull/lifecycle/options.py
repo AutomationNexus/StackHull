@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from typing import Any
 
 from stackhull.apps import generations, vpn
@@ -26,7 +27,9 @@ from stackhull.updates.policy import install_default
 
 log = logging.getLogger(__name__)
 
-LOCK_WAIT_S = 10.0  # a save waits this long for another one of the same app (its dry renders take most of that)
+# How long a save waits for another one of the same app. Shorter than the CLI's limit for one call (``CALL_TIMEOUT``
+# in ``cli/client.py``, 10 s): at that limit the CLI gives up first and never shows the 409 with its reason.
+LOCK_WAIT_S = 5.0
 # keys the API never accepts: only a migration or a job writes them (``pcd_state``, ``mount_sources``)
 FORBIDDEN = frozenset({*records.PRIVATE_OPTIONS, "mount_sources"})
 # write-only credential fields per option group: kept in the SecretStore as <app>.<group>_<field>
@@ -463,6 +466,11 @@ def effective(old: Mapping[str, Any] | None, incoming: Mapping[str, Any] | None)
     return out
 
 
+def save_lock(rt: Any, app_id: str) -> AbstractContextManager[None]:
+    """Return the lock around a read, change and write of the app's options row (``LockBusy`` after ``LOCK_WAIT_S``)."""
+    return locks.acquire(f"secrets:{app_id}", timeout=LOCK_WAIT_S, owner="app.options", paths=rt.paths)
+
+
 def store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
     """Apply a validated body; return ``{"changed": [...], "pending_redeploy": bool}``. No redeploy.
 
@@ -470,7 +478,7 @@ def store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
     lock of the canonical order and nothing in here takes another, so a caller may hold the app's job lock or not.
     Raises ``locks.LockBusy`` after ``LOCK_WAIT_S``, with nothing written.
     """
-    with locks.acquire(f"secrets:{m.id}", timeout=LOCK_WAIT_S, owner="app.options", paths=rt.paths):
+    with save_lock(rt, m.id):
         return _store(rt, m, incoming)
 
 
