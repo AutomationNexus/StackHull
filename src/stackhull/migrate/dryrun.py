@@ -997,9 +997,10 @@ def _s3(ctx: _Ctx, s: Section) -> None:
             home = next((str(m.get("Source")) for m in ctx.mounts(ctx.row(app)) if m.get("Destination") == "/homeserver"), None)  # type: ignore[arg-type]
             v1_data = f"{home}/data" if home else None
             new, own = _sftpgo_source(ctx, man)
-            resolve = lambda p, _v1=v1_data, _new=new: v1_probes.sftpgo_result(p, _v1, _new)  # noqa: E731
+            same = not (v1_data and new) or mount_policy.same_dir(new, v1_data)  # one may be a link to the other
+            resolve = lambda p, _v1=v1_data, _new=(v1_data if same else new): v1_probes.sftpgo_result(p, _v1, _new)  # noqa: E731
             hint = "Move this SFTPGo user's home (or virtual folder) under /homeserver/data in v1 SFTPGo before migrating"
-            if own and v1_data and Path(new) != Path(v1_data):
+            if own and not same:
                 hint = f"SFTPGo's own data source is {new}, not v1's {v1_data}: correct or remove it under Settings, Storage"
         rows = [{"path": p, "result": resolve(p)} for p in paths]
         for r in rows:

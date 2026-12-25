@@ -20,7 +20,7 @@ import anyio
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from stackhull.api.auth import refresh_peers_forced, trusted_peer
+from stackhull.api.auth import known_peer, refresh_peers_forced, refresh_stale_peers
 from stackhull.api.errors import ErrorCode, error_response
 from stackhull.api.hosts import INGEST_PATHS, is_loopback
 from stackhull.core import bridge_refusals
@@ -71,9 +71,10 @@ class BridgeAllowlist:
             await self.app(scope, receive, send)  # a host-local process, not a container
             return
         # A just-recreated Traefik is an unknown peer until the next refresh: force one, bounded to once per 2 s.
-        if not trusted_peer(conn):
+        await refresh_stale_peers(conn)
+        if not known_peer(conn):
             await anyio.to_thread.run_sync(refresh_peers_forced)  # never a Docker inspect on the loop
-        if trusted_peer(conn):
+        if known_peer(conn):
             await self.app(scope, receive, send)
             return
         peer = (scope.get("client") or ("?", 0))[0]

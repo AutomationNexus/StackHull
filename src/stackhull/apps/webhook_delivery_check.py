@@ -19,13 +19,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import stat
 import time
 from pathlib import Path
 
 from stackhull.apps.qbittorrent.sinks import DELIVERY_DIR, has_fields
 from stackhull.apps.registry import RegistryError
 from stackhull.core.checks import CheckContext, CheckResult, register_check
+from stackhull.core.limitedread import open_regular
 from stackhull.lifecycle import records
 from stackhull.render.compose import config_dir
 
@@ -47,16 +47,12 @@ def _rows(path: Path) -> list[dict]:
 
 def _read_small(path: Path) -> tuple[str, float] | None:
     """Return a regular file's first bytes and mtime; never follows a symlink."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        fd = os.open(path, flags)
+        fd = open_regular(path)
     except OSError:
         return None
     try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            return None
-        return os.read(fd, _MAX).decode("ascii", "replace"), st.st_mtime
+        return os.read(fd, _MAX).decode("ascii", "replace"), os.fstat(fd).st_mtime
     except OSError:
         return None
     finally:

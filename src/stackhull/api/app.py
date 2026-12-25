@@ -119,7 +119,7 @@ class SecurityHeaders:
             if message["type"] == "http.response.start":
                 headers = message.setdefault("headers", [])
                 present = {k.lower() for k, _ in headers}
-                extra = {**SECURITY_HEADERS, **hsts_headers(HTTPConnection(scope))}
+                extra = {**SECURITY_HEADERS, **await hsts_headers(HTTPConnection(scope))}
                 if api:
                     extra["Cache-Control"] = "no-store"
                 for key, value in extra.items():

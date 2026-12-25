@@ -208,3 +208,13 @@ def test_remove_leaves_other_apps_exposure_change_records(life, server):
     runtime_state.put(rt.db, edge.MOVE_PREFIX + "other", {"kind": "move"})
     remove_app(StubCtx(rt), "web")
     assert edge.MOVE_PREFIX + "other" in runtime_state.keys(rt.db, edge.MOVE_PREFIX + "other")
+
+
+def test_remove_keeps_the_mark_of_a_cut_off_rotation_with_the_secrets(life, server):
+    from stackhull.core import runtime_state
+    from stackhull.lifecycle import rotate
+
+    rt = installed(life, server)
+    rotate._mark(StubCtx(rt), "web", "pw")
+    remove_app(StubCtx(rt), "web")
+    assert runtime_state.keys(rt.db, rotate.MARK) == [f"{rotate.MARK}web:pw"]  # a reinstall uses the kept secrets

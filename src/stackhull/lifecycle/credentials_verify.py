@@ -125,6 +125,10 @@ def _record(ctx: JobContext, app_id: str, name: str, state: str, reason: str, cl
     row = {"name": name, "verdict": state, "reason": reason, "status": cls}
     activity.record(ctx.runtime.db, actor="system", action=ACTION, target=app_id, detail={**row, "job_id": ctx.job_id})
     ctx.log(f"{app_id} {name}: {state} ({cls or '-'}, {reason})")
+    if state == "accepted":
+        from stackhull.lifecycle import rotate
+
+        rotate.confirmed(ctx.runtime, app_id, name)
     return row
 
 

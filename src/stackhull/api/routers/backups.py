@@ -61,7 +61,7 @@ def list_backups(rt: Runtime) -> list[dict[str, Any]]:
 
 @router.post("/backups/run", response_model=JobAccepted, status_code=202)
 def run_now(response: Response, rt: Runtime, body: RunBody | None = None) -> dict[str, int]:
-    """Queue a backup, or return the running one's id."""
+    """Queue a backup, or return the running one's id when it makes the same backup (else 409)."""
     b = body or RunBody()
     installed = records.installed_apps(rt.db)
     for a in b.apps or []:

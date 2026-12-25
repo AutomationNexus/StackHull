@@ -25,7 +25,7 @@ from stackhull.apps.guardrails import Guardrail
 from stackhull.apps.manifest import AuthMode, Exposure, LoginCheck
 from stackhull.core import activity
 from stackhull.core.db import now_iso
-from stackhull.lifecycle import records
+from stackhull.lifecycle import records, rotate
 from stackhull.lifecycle.alloc import desired_binds
 from stackhull.lifecycle.stack_net import app_network, app_subnets, extra_nets_by_container, peer_addresses
 from stackhull.render.compose import RenderContext, render_app
@@ -205,6 +205,7 @@ def _commit_locked(rt: Any, app_id: str, values: Any, given: dict[str, str], dro
                 else:
                     rt.secrets.set(name, value, kind="password", owner_app=app_id)
         raise ApiError(ErrorCode.CONFLICT, "could not store the custom app; nothing was changed") from None
+    rotate.forget_marks(rt, app_id, drop)
 
 
 def _secrets(rt: Any, d: custom.CustomAppDefinition) -> tuple[dict[str, str], set[str]]:

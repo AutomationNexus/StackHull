@@ -44,6 +44,7 @@ checklist:
     title: >-
       On an adopted host the v1 admin is kept. If the imported password does not log in, use
       Enter current value (the v1 file held a hash, so the password may be that hash string).
+snapshot: { stop: true }  # its one BoltDB file is only whole while Portainer is down
 auto_update: { default: true }
 v1: { container_names: [Portainer] }
 # heimdall's and snappymail's php-fpm keep 9000 on the shared VPN, so portainer's web server moves: Portainer reads

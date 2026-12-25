@@ -11,8 +11,8 @@ import pytest
 from test_switch_job import SNAP, env, go, installed, row, server  # noqa: F401  (fixtures)
 
 from stackhull.backups import run as backup_run
-from stackhull.core import activity
-from stackhull.lifecycle import remove, switch, switch_checks, switch_state
+from stackhull.core import activity, runtime_state
+from stackhull.lifecycle import remove, rotate, switch, switch_checks, switch_state
 from stackhull.lifecycle.redeploy import LifecycleError
 
 
@@ -40,9 +40,12 @@ def parked(env):
 
 def test_finalize_deletes_only_the_retained_dir_and_keeps_aliases(parked):
     env, rt = parked, parked.rt
+    for app in ("olddesk", "newdesk"):
+        rotate._mark(SimpleNamespace(runtime=rt), app, "admin_password")
     assert switch.finalize_phrase(row(rt)) == "FINALIZE olddesk"
     rec = fin(env, app="olddesk")
     assert rec.status == "succeeded", rec.error
+    assert runtime_state.keys(rt.db, rotate.MARK) == [f"{rotate.MARK}newdesk:admin_password"]
     assert not (env.cfg / "Olddesk").exists()
     assert (env.cfg / "Other" / "keep.txt").exists() and (env.cfg / "Newdesk").exists()
     assert not pinned(rt, SNAP)

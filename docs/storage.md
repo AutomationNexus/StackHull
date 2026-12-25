@@ -92,6 +92,7 @@ a volume or share of its own (a dedicated disk, a second NAS share) without leav
   created beneath the absent path. The check runs in the doctor phase only: one app's absent
   volume never blocks installing another app. An `optional_external` app bind never blocks or
   holds anything — the operator declared the path may be absent.
+- Use the real path, not a link to it: what StackHull checks and what Docker mounts is then the same folder.
 - `path` is for data mounts only. A config mount's source is fixed to `<config_root>/<Name>`;
   a path on a config bind is refused at render time.
 - An app bind may be added or edited in the API while the roots stay locked, but once that app is

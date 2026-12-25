@@ -570,9 +570,9 @@ def test_allowed_clients_that_is_not_a_list_is_no_count_and_no_bind(rt, allowed)
 def test_a_permission_error_on_read_is_no_count_and_no_bind(rt, monkeypatch):
     ready(rt)
 
-    def denied(self):
-        raise PermissionError(13, "Permission denied", str(self))
+    def denied(path, limit):
+        raise PermissionError(13, "Permission denied", str(path))
 
-    monkeypatch.setattr(Path, "read_bytes", denied)
+    monkeypatch.setattr(dot, "read_regular", denied)
     assert dot.allowed_clientids(rt) is None and dot.reconcile(rt) == "count_unknown" and binds(rt) == []
     assert rt.run.jobs == [("edge.apply", {})]

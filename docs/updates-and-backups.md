@@ -431,6 +431,9 @@ hull backup run --pin --label before-change
 hull backup list
 ```
 
+One backup runs at a time. The same request while it runs (same apps, pin and label) follows the running job; a
+different one is refused with "Another backup is running". The nightly backup tries again every five minutes.
+
 **Pinned** sets (`--pin`, and the backup the migration takes) are never pruned.
 
 Retention runs after every run that leaves a set (`ok` or `partial`). It counts full sets (every app

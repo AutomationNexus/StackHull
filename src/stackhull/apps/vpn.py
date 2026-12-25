@@ -242,6 +242,20 @@ IPV6_ONLY = ("an IPv6-only tunnel is not supported: add the tunnel's IPv4 addres
              "(gluetun's health check needs IPv4)")  # fmt: skip
 
 
+IPV6_OFF = "This host has IPv6 off. Remove the IPv6 address; the tunnel then blocks IPv6."
+
+
+def ipv6_off_problem(group: Mapping[str, Any], v6_mode: str) -> str | None:
+    """Return why a stored tunnel cannot start on a host with IPv6 off (it has an IPv6 address), else ``None``."""
+    if v6_mode != "off":
+        return None
+    try:
+        o = VpnOptions.model_validate({**group, "enabled": True})
+    except ValueError:  # the settings check names what is wrong with it
+        return None
+    return None if ipv4_only(o) else IPV6_OFF
+
+
 def ipv6_only(o: VpnOptions) -> bool:
     """Whether a WireGuard tunnel has addresses but no IPv4 one (refused)."""
     return o.type == "wireguard" and bool(o.wireguard_addresses) and not any(

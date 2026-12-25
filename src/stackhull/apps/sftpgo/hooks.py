@@ -38,7 +38,7 @@ def adopt(ctx, v1):
         raise LinkFailed(f"SFTPGo's {DB} cannot be read ({type(exc).__name__}); the stored paths are unchecked") from None
     home = next((m.get("Source") for m in v1.inspect.get("Mounts") or [] if m.get("Destination") == "/homeserver"), None)
     source = ctx.paths.data_dir or ""
-    if home and source.rstrip("/") != f"{home}/data".rstrip("/"):
+    if home and source.rstrip("/") != f"{home}/data".rstrip("/") and not ctx.paths.same_data_dir(f"{home}/data"):
         what = "data_root" if source == ctx.settings.data_root else "sftpgo's own data source"
         raise LinkFailed(f"{what} {source} is not v1's {home}/data: every stored path would stop resolving")
     bad = sorted({f"{name}: {path}" for name, path in rows if path and not _ok(str(path))})

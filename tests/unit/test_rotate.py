@@ -1042,3 +1042,148 @@ def test_a_failed_rotation_with_no_old_value_that_gave_alloy_the_new_value_queue
     with pytest.raises(LifecycleError, match="boom"):
         rotate.rotate_secret(StubCtx(rt), "web", "pw")
     assert len(alloy_given) == 1 and synced == [("web", "pw")]
+
+
+# -- a rotation the manager died in, and a save that fails ---------------------------------------------------------
+
+
+class Killed(BaseException):
+    """The manager's process is gone: nothing after this point runs."""
+
+
+def marks(rt):
+    from datetime import UTC, datetime
+
+    from stackhull.lifecycle import attention
+
+    return [attention._check(i) for i in attention._rotation_interrupted(attention.Ctx(rt, datetime.now(UTC)))]
+
+
+def kill_mid_rotation(rt, monkeypatch):
+    """Rotate ``web.pw`` and die right after the app started with the new value; return that value."""
+    seen = []
+    with monkeypatch.context() as mp:
+        def gate(ctx, m, *, secrets):
+            seen.append(secrets.get("web.pw").reveal())
+            mp.setattr(rotate, "stop_app", lambda *a, **k: (_ for _ in ()).throw(Killed()))  # no restore either
+            raise Killed
+
+        mp.setattr(rotate, "health_gate", gate)
+        ctx = StubCtx(rt)
+        ctx.job_id = 4711
+        with pytest.raises(Killed):
+            rotate.rotate_secret(ctx, "web", "pw")
+    return seen[0]
+
+
+def test_a_rotation_killed_after_the_start_is_one_item_without_a_value_until_it_is_rotated_again(
+    rt, hooks, synced, monkeypatch
+):
+    old, new = value(rt), kill_mid_rotation(rt, monkeypatch)
+    (item,) = marks(rt)
+    assert item["detail"] == ("The rotation of pw of web was interrupted. StackHull and the app may have different "
+                              "passwords now. Rotate it again.")  # fmt: skip
+    assert item["app_id"] == "web" and item["severity"] == "warning"
+    stored = str([tuple(r) for r in rt.db.connection().execute("SELECT * FROM runtime_state").fetchall()])
+    assert "secret.rotating:web:pw" in stored and old not in stored and new not in stored
+    rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert marks(rt) == []
+
+
+def test_a_rotation_that_still_runs_is_no_item_and_an_accepted_check_clears_a_dead_one(rt, hooks, synced, monkeypatch):
+    from stackhull.lifecycle import credentials_verify
+
+    kill_mid_rotation(rt, monkeypatch)
+    conn = rt.db.connection()
+    conn.execute("INSERT INTO jobs(id, kind, status, created_at, actor, log_path)"
+                 " VALUES (4711, 'secret.rotate', 'running', 'x', 'operator', 'l')")  # fmt: skip
+    conn.commit()
+    ctx = StubCtx(rt)
+    ctx.job_id = 1
+    assert marks(rt) == []
+    credentials_verify._record(ctx, "web", "pw", "accepted", "ok", "200")
+    conn.execute("UPDATE jobs SET status = 'interrupted' WHERE id = 4711")
+    conn.commit()
+    assert len(marks(rt)) == 1  # the running rotation kept its mark
+    credentials_verify._record(ctx, "web", "pw", "rejected", "refused", "401")
+    assert len(marks(rt)) == 1
+    credentials_verify._record(ctx, "web", "pw", "accepted", "ok", "200")
+    assert marks(rt) == []
+
+
+def test_a_mark_nobody_could_clear_is_no_item(rt, hooks, synced, monkeypatch):
+    kill_mid_rotation(rt, monkeypatch)
+    assert len(marks(rt)) == 1
+    with monkeypatch.context() as mp:
+        renamed = [m.model_copy(update={"secrets": []}) if m.id == "web" else m for m in rt.registry.all()]
+        mp.setattr(type(rt.registry), "all", lambda self: renamed)
+        assert marks(rt) == []  # an update renamed or dropped the secret
+    with monkeypatch.context() as mp:
+        mp.setattr("stackhull.lifecycle.records.installed_apps", lambda db: [])
+        assert marks(rt) == []  # the app was removed
+    assert len(marks(rt)) == 1
+
+
+def test_a_restored_or_never_started_rotation_leaves_no_item(rt, rot, synced, monkeypatch):
+    rot.plan["gate"] = [True]
+    with pytest.raises(LifecycleError):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert marks(rt) == []
+
+    def stop(*a, **k):
+        raise LifecycleError("cannot stop")
+
+    monkeypatch.setattr(rotate, "stop_app", stop)
+    with pytest.raises(LifecycleError, match="cannot stop"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert marks(rt) == []
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_a_save_that_fails_after_the_app_took_the_value_says_how_to_recover(rt, rot, synced, monkeypatch, kept):
+    old, store, tried = value(rt), type(rt.secrets).set, []
+
+    def full_disk(self, name, new, **kw):
+        tried.append(new)
+        if kw.get("source") == "rotated" or not kept:
+            raise OSError(f"disk full while storing {new}")
+        return store(self, name, new, **kw)
+
+    monkeypatch.setattr(type(rt.secrets), "set", full_disk)
+    ctx = StubCtx(rt)
+    with pytest.raises(LifecycleError) as err:
+        rotate.rotate_secret(ctx, "web", "pw")
+    assert "`hull credentials set web pw --current`" in str(err.value)[:500] and "the app is up" in str(err.value)
+    assert ("`hull credentials reveal web pw`" in str(err.value)) is kept
+    assert tried[0] not in str(err.value) and tried[0] not in " ".join(ctx.lines)
+    assert value(rt) == (tried[0] if kept else old)
+    assert len(marks(rt)) == 1
+
+
+def test_a_rotation_cut_off_by_a_restart_is_one_item_and_one_without_a_mark_is_still_reported(
+    rt, hooks, synced, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    from stackhull.core.db import now_iso
+    from stackhull.lifecycle import attention
+
+    def items():
+        ctx = attention.Ctx(rt, datetime.now(UTC))
+        return sorted(i.id for i in (*attention._jobs_interrupted(ctx), *attention._rotation_interrupted(ctx)))
+
+    def row(job_id, started):
+        with rt.db.transaction() as conn:
+            conn.execute("INSERT INTO jobs(id, kind, app_id, status, created_at, started_at, finished_at, actor, log_path)"
+                         " VALUES (?, 'secret.rotate', 'web', 'interrupted', ?, ?, ?, 'operator', 'l')",
+                         (job_id, now_iso(), started, now_iso()))  # fmt: skip
+
+    kill_mid_rotation(rt, monkeypatch)  # marked with job 4711
+    row(4711, now_iso())
+    assert items() == ["rotation.interrupted:web:pw"]
+    row(4712, now_iso())  # started, but cut off before it touched the app: no mark
+    assert items() == ["jobs.interrupted:secret.rotate:web", "rotation.interrupted:web:pw"]
+    with rt.db.transaction() as conn:
+        conn.execute("DELETE FROM jobs WHERE id = 4712")
+    monkeypatch.setattr("stackhull.lifecycle.records.installed_apps", lambda db: [])
+    assert items() == ["jobs.interrupted:secret.rotate:web"]  # its mark is not shown, so the job is

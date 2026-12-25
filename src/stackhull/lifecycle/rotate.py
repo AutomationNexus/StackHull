@@ -23,7 +23,8 @@ import time
 from typing import Any
 
 from stackhull.apps.registry import RegistryError
-from stackhull.core import redaction
+from stackhull.core import redaction, runtime_state
+from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.secrets import Secret, SecretNotFound, api_key_conforms, generated_value
 from stackhull.lifecycle import alloc, link_net, records, stack_net, stackfiles
@@ -39,6 +40,7 @@ from stackhull.render.files import render_files
 
 log = logging.getLogger(__name__)
 ROTATE = "rotate"  # #31: the optional hook ``rotate(ctx, name)``
+MARK = "secret.rotating:"  # runtime_state key prefix: a rotation that has touched its app and is not settled
 _PENDING: dict[str, tuple[str, float]] = {}  # one-time token -> (an operator's reset value, when held)
 _GUARD = threading.Lock()
 _TTL = 3600.0  # a value whose job never ran (cancelled while queued) is dropped after this long
@@ -103,6 +105,47 @@ class Overlay:
     def set(self, name: str, value: str, *, kind: str, owner_app: str | None = None, **_: Any) -> None:
         """Hold a value (a derived hash) until the commit."""
         self.pending[name] = (value, kind)
+
+
+def interrupted(rt: Any) -> list[dict[str, Any]]:
+    """Return the marks of rotations that ended unsettled (the manager died in one): app, secret, job and time."""
+    conn, out = rt.db.connection(), []
+    for key in runtime_state.keys(rt.db, MARK):
+        mark = runtime_state.get(rt.db, key)
+        if not isinstance(mark, dict) or not mark.get("app") or not mark.get("secret"):
+            continue
+        job = conn.execute("SELECT status FROM jobs WHERE id = ?", (mark.get("job"),)).fetchone()
+        if job is None or job["status"] not in ("queued", "running"):
+            out.append(mark)
+    return out
+
+
+def _mark(ctx: Any, app_id: str, name: str) -> None:
+    """Record that a rotation is about to touch the app; never a value, old or new."""
+    runtime_state.put(ctx.runtime.db, f"{MARK}{app_id}:{name}",
+                      {"app": app_id, "secret": name, "job": getattr(ctx, "job_id", None), "at": now_iso()})  # fmt: skip
+
+
+def _settle(rt: Any, app_id: str, name: str) -> None:
+    """Drop the mark: StackHull and the app hold the same value again (best effort, never fails the caller)."""
+    try:
+        runtime_state.delete(rt.db, f"{MARK}{app_id}:{name}")
+    except Exception as exc:
+        log.warning("the mark of a finished rotation was not removed: %s", type(exc).__name__)
+
+
+def confirmed(rt: Any, app_id: str, name: str) -> None:
+    """Drop an interrupted rotation's mark: the app accepted the stored value. A running rotation keeps its own."""
+    if any(m["app"] == app_id and m["secret"] == name for m in interrupted(rt)):
+        _settle(rt, app_id, name)
+
+
+def forget_marks(rt: Any, app_id: str, secrets: Any = None) -> None:
+    """Drop the marks of ``app_id``'s deleted secrets (``<app>.<name>``; None: all of them): no value is left to check."""
+    prefix = f"{MARK}{app_id}:"  # an app id holds no colon, so this never reaches another app's marks
+    for name in [key.removeprefix(prefix) for key in runtime_state.keys(rt.db, prefix)]:
+        if secrets is None or f"{app_id}.{name}" in secrets:
+            _settle(rt, app_id, name)
 
 
 def spec_of(m: Any, name: str) -> Any:
@@ -354,7 +397,12 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
         plan = alloc.allocate_app(rt, m, rec.options, rec.exposure)
     except alloc.AllocationError as exc:
         raise LifecycleError(str(exc)) from None
-    stop_app(ctx, app_id, keep_intent=True)  # the job starts it again itself: the operator's intent stays as it was
+    _mark(ctx, app_id, name)  # a manager killed from here on leaves it for Needs attention
+    try:
+        stop_app(ctx, app_id, keep_intent=True)  # the job starts it again itself: the operator's intent stays as it was
+    except Exception:
+        _settle(rt, app_id, name)  # nothing was written yet
+        raise
     rot = _progress(stopped=True)
     from stackhull.observe import loki_login  # clients that drop a refused push learn the value before the app does
 
@@ -367,6 +415,8 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
             _resync_links(rt, app_id, name)
         # A job's error is cut to 500 characters: the outcome and its command come first, on a log line of their own.
         if old is None:
+            if not rot["placed"] and not rot["raised"]:
+                _settle(rt, app_id, name)
             said = f"{_outcome(rt, m, app_id, name, new, source, rot)}; {_condition(rot)}"
             ctx.log(said)
             raise LifecycleError(
@@ -382,17 +432,29 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
             # the rotate hook runs again (with the old value) only where it wrote the new one
             _apply(shielded, m, name, old, plan, hook="hook" in rot["placed"], state=back)
         except Exception as fail:
+            if not rot["placed"] - back["placed"] and not rot["raised"]:
+                _settle(rt, app_id, name)
             said = f"{_outcome(rt, m, app_id, name, new, source, rot, back)}; {_condition(back)}"
             ctx.log(said)
             raise LifecycleError(
                 f"{app_id}: the rotation failed and so did putting the old value back: {said}. "
                 f"Rotation: {cause}. Restore: {str(fail) or type(fail).__name__}"
             ) from exc
+        _settle(rt, app_id, name)
         # the old value is back everywhere; a rotate hook that failed still queues a check
         ctx.log(f"{_outcome(rt, m, app_id, name, new, source, rot, back)}; {_condition(back)}")
         raise
-    for sname, (value, kind) in overlay.pending.items():
-        rt.secrets.set(sname, value, kind=kind, owner_app=app_id, source="rotated", in_use=True)
+    try:
+        for sname, (value, kind) in overlay.pending.items():
+            rt.secrets.set(sname, value, kind=kind, owner_app=app_id, source="rotated", in_use=True)
+    except Exception as exc:  # the app runs with the new value: say how to get at it, never what the store said
+        said = f"{_outcome(rt, m, app_id, name, new, source, rot)}; {_condition(rot)}"
+        ctx.log(said)
+        if wrote_new:
+            _resync_links(rt, app_id, name)
+        raise LifecycleError(f"{app_id}: the app took the new value but storing it failed: {said}. "
+                             f"Store: {type(exc).__name__}") from None  # fmt: skip
+    _settle(rt, app_id, name)
     ctx.step("store")
     if dep_id is None:  # the render was reused: the active deployment's baseline now predates the new .env
         active = records.active_deployment(rt.db, app_id)
@@ -465,6 +527,7 @@ def store_current(rt: Any, m: Any, name: str, value: str, audit: Any = None) -> 
     if owned(spec):
         raise LifecycleError(owned_message(m.id, name))
     rt.secrets.set(f"{m.id}.{name}", value, kind=spec.kind, owner_app=m.id, source="operator", in_use=True)
+    confirmed(rt, m.id, name)  # the operator named the value the app uses
     if audit:
         audit()
     from stackhull.links import reconcile

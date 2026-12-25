@@ -109,13 +109,16 @@ def test_list_carries_the_state(store):
     assert got == {"demo.a": ("generated", None), "demo.b": ("operator", True)}
 
 
-def test_store_current_marks_the_value_in_use(store):
+def test_store_current_marks_the_value_in_use(db, store):
+    from stackhull.core import runtime_state
     from stackhull.lifecycle import rotate
 
     store.generate("demo.pw", kind="password", owner_app="demo")
     store.mark("demo.pw", False)
     m = SimpleNamespace(id="demo", secrets=[SecretSpec(name="pw", kind="password", harvest="preseed")])
-    rt = SimpleNamespace(secrets=store)
+    rt = SimpleNamespace(secrets=store, db=db)
+    for name in ("pw", "other"):
+        rotate._mark(SimpleNamespace(runtime=rt), "demo", name)
     import stackhull.links.reconcile as reconcile
 
     orig = reconcile.on_secret_rotated
@@ -124,6 +127,7 @@ def test_store_current_marks_the_value_in_use(store):
         rotate.store_current(rt, m, "pw", FAKE)
     finally:
         reconcile.on_secret_rotated = orig
+    assert runtime_state.keys(db, rotate.MARK) == [f"{rotate.MARK}demo:other"]
     assert (store.meta("demo.pw").source, store.meta("demo.pw").in_use) == ("operator", True)
 
 

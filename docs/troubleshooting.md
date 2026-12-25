@@ -313,7 +313,9 @@ does not stop it, the item clears by itself once the job stops running, and a ca
 job's next step; a job run from the command line is cancelled there, not from the Jobs page), `update.interrupted` (an app update
 stopped part way and was not restored since; `hull update <app> --rollback` or the app's Roll back action
 clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
-stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `jobs.interrupted`
+stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `rotation.interrupted`
+(the manager stopped while it changed a password, so StackHull and the app may hold different ones; rotating it
+again clears it, as does a check that the app accepts the stored one), `jobs.interrupted`
 (a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
 had started and how to repeat it, and clears once the same kind succeeds for that app, or for an interrupted
 update once a rollback of that app succeeds; a started update or

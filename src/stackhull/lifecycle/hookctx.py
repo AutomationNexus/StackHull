@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -30,6 +31,7 @@ from stackhull.apps.generations import manifest_for
 from stackhull.apps.registry import Registry, RegistryError
 from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
+from stackhull.core.limitedread import copy_fd, open_regular, read_fd
 from stackhull.core.secrets import Secret, SecretNotFound
 from stackhull.docker.controller import OneshotMount
 from stackhull.lifecycle.health import PROJECT_LABEL, _address, container_name, on_v1_image, running, v1_cutover
@@ -53,6 +55,9 @@ _LINUX = sys.platform.startswith("linux")  # the dir_fd walk needs O_DIRECTORY a
 # other users read nothing, never setuid/setgid/sticky
 _WRITE_MODES = frozenset({0o600, 0o640, 0o660, 0o700, 0o750, 0o770})
 HELPER_LABEL = "io.stackhull.helper"  # on a hook's throwaway container: the app it works for
+READ_MAX = 16 << 20  # bytes ``files.read`` returns; ``max_bytes=`` is the exception for one file
+SQLITE_MAX = 4 << 30  # bytes per database file ``sqlite_query`` copies: a database may be big, and is never in memory
+LIST_MAX = 100_000  # names ``files.listdir`` returns
 HOOK_FILES = ".hook-files"  # stacks/<id>/: the stack files a hook wrote; write_stack keeps them
 
 
@@ -120,6 +125,12 @@ class PathsView:
     stack_files: Path
     config_dir: Path | None
     data_dir: str | None = None
+
+    def same_data_dir(self, other: str) -> bool:
+        """Say whether ``other`` is the folder ``data_dir`` names, also when one is a link (time-limited)."""
+        from stackhull.migrate.mount_policy import same_dir  # inside: migrate imports lifecycle
+
+        return bool(self.data_dir) and same_dir(str(self.data_dir), other)
 
 
 @dataclass(frozen=True)
@@ -539,11 +550,12 @@ class Files:
                 self._c.violate("files: a symbolic link or non-directory is in the path")
             raise
 
-    def _read(self, base: Path, parts: list[str]) -> bytes | None:
-        def go() -> bytes | None:
+    def _open(self, base: Path, parts: list[str]) -> int | None:
+        """Open a regular file and return its descriptor, or ``None`` when it does not exist."""
+        def go() -> int | None:
             try:
                 if not _LINUX:
-                    return _no_links(base, parts).read_bytes()
+                    return open_regular(_no_links(base, parts))
                 dfd = _walk(base, parts[:-1], False, 0, None)
                 try:  # O_NONBLOCK: a FIFO the app planted must not hang the daemon
                     fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
@@ -552,18 +564,36 @@ class Files:
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
                     os.close(fd)
                     self._c.violate("files: not a regular file")
-                with os.fdopen(fd, "rb") as f:
-                    return f.read()
+                return fd
             except FileNotFoundError:
                 return None
 
         return self._guard(go)
 
+    def _read(self, base: Path, parts: list[str], limit: int = READ_MAX) -> bytes | None:
+        fd = self._open(base, parts)
+        return None if fd is None else read_fd(fd, limit, "/".join(parts))
+
+    def _holds(self, base: Path, parts: list[str], data: bytes) -> bool:
+        """Return whether the file is there with exactly ``data``; a file of another size is not read."""
+        fd = self._open(base, parts)
+        if fd is None:
+            return False
+        with os.fdopen(fd, "rb") as f:
+            return os.fstat(f.fileno()).st_size == len(data) and f.read(len(data) + 1) == data
+
     def _list(self, base: Path, parts: list[str]) -> list[str] | None:
+        def names(where: Any) -> list[str]:
+            with os.scandir(where) as it:
+                found = [e.name for e in islice(it, LIST_MAX + 1)]
+            if len(found) > LIST_MAX:
+                raise OSError(f"{'/'.join(parts)} holds more than {LIST_MAX} files, the most StackHull lists")
+            return sorted(found)
+
         def go() -> list[str] | None:
             if not _LINUX:
                 try:
-                    return sorted(x.name for x in _no_links(base, parts).iterdir())
+                    return names(_no_links(base, parts))
                 except (FileNotFoundError, NotADirectoryError):
                     return None
             try:
@@ -580,7 +610,7 @@ class Files:
             except FileNotFoundError:
                 return None
             try:
-                return sorted(os.listdir(fd))
+                return names(fd)
             finally:
                 os.close(fd)
 
@@ -591,14 +621,18 @@ class Files:
         self._c.live()
         return self._list(*self._where(root, rel))
 
-    def read(self, root: str, rel: str) -> bytes | None:
-        """Return the file's bytes, or ``None`` when it does not exist."""
+    def read(self, root: str, rel: str, *, max_bytes: int = READ_MAX) -> bytes | None:
+        """Return the file's bytes, or ``None`` when it does not exist; a file over ``max_bytes`` is an error."""
         self._c.live()
-        return self._read(*self._where(root, rel))
+        return self._read(*self._where(root, rel), max_bytes)
 
     def exists(self, root: str, rel: str) -> bool:
-        """Return whether the file exists."""
-        return self.read(root, rel) is not None
+        """Return whether the file exists, whatever its size; it is not read."""
+        self._c.live()
+        fd = self._open(*self._where(root, rel))
+        if fd is not None:
+            os.close(fd)
+        return fd is not None
 
     def write(self, root: str, rel: str, data: bytes | str, *, secret: bool = False, executable: bool = False,
               reread: bool = False, mode: int | None = None) -> bool:  # fmt: skip
@@ -634,7 +668,7 @@ class Files:
                       "from other users (0600, 0640, 0660, 0700, 0750 or 0770)")  # fmt: skip
         base, parts = self._where(root, rel)
         data = data.encode() if isinstance(data, str) else bytes(data)
-        if self._read(base, parts) == data and (
+        if self._holds(base, parts, data) and (
             mode is None or self._has_mode(base, parts, mode)  # a mode an older write left wider is reset
         ):
             return False, self._own(root, parts, rendered)
@@ -793,11 +827,11 @@ class Files:
         with tempfile.TemporaryDirectory(prefix=f"{naming.PREFIX}hook-") as tmp:  # mkdtemp: mode 0700
             copy = Path(tmp) / "db"
             for suffix in ("", "-wal", "-shm"):
-                data = self._read(base, [*parts[:-1], parts[-1] + suffix])
-                if data is None and not suffix:
+                fd = self._open(base, [*parts[:-1], parts[-1] + suffix])
+                if fd is None and not suffix:
                     raise FileNotFoundError(rel)
-                if data is not None:
-                    Path(str(copy) + suffix).write_bytes(data)
+                if fd is not None:
+                    copy_fd(fd, Path(str(copy) + suffix), SQLITE_MAX, rel + suffix)
             con = sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True)
             try:
                 con.execute("PRAGMA query_only=1")

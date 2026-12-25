@@ -20,12 +20,14 @@ from typing import Any
 
 import stackhull.links.crossseed as cfg
 from stackhull.core.checks import CheckContext, CheckResult, register_check
+from stackhull.core.limitedread import read_regular
 from stackhull.lifecycle import records
 from stackhull.render.compose import config_dir, config_mount_source, data_mount_source
 
 CHECK = "apps.crossseed_dirs"
 APP = "crossseed"
 KEYS = ("dataDirs", "linkDirs")
+CONFIG_MAX = 4 << 20  # bytes of a config.js; a larger one is not read
 STAT = os.stat  # a test seam: the host's stat
 
 
@@ -118,7 +120,7 @@ def check_crossseed_dirs(ctx: CheckContext) -> CheckResult | None:
     options = dict(app.options) if app else {}
     where = config_dir(m, ctx.settings.paths.config_root, options)
     try:
-        text = (Path(where) / "config.js").read_bytes().decode("utf-8", "replace") if where else ""
+        text = read_regular(Path(where) / "config.js", CONFIG_MAX).decode("utf-8", "replace") if where else ""
     except OSError:
         return None
     dirs = _dirs(text)
