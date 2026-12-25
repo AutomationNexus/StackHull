@@ -269,11 +269,8 @@ def test_a_host_main_file_beside_the_walked_inode_as_its_wal_is_refused(tmp_path
 
 
 @pytest.mark.linux
-def test_a_db_the_app_replaces_during_the_copy_is_refused_and_still_refused_stopped(tmp_path, monkeypatch):
-    """The database must still be the walked inode after the copy; the stop path then refuses it too.
-
-    (The set it lands in is ``partial``: see ``test_backups``.)
-    """
+def test_a_db_the_app_replaces_during_the_copy_is_refused_online_and_read_again_stopped(tmp_path, monkeypatch):
+    """The database must still be the walked inode after the copy; the listing after the stop finds the new one."""
     src = tmp_path / "src"
     wal_db(src / "app.db", "app").close()
     (src / "new.bin").write_bytes(b"replacement")  # not a database: no forced stop
@@ -281,7 +278,9 @@ def test_a_db_the_app_replaces_during_the_copy_is_refused_and_still_refused_stop
     in_child(monkeypatch, AFTER_OPEN, MARK=str(tmp_path / "mark"), ACTION=action)
     res, stopper, lines = run(src, tmp_path / "a.tar.gz", ["app.db"])
     assert (tmp_path / "mark").exists() and STOP in lines
-    assert res.refused == ("app.db",) and "app.db" not in members(res.path) and stopped(res, stopper)
+    assert res.refused == () and stopped(res, stopper)
+    with tarfile.open(res.path) as tf:
+        assert tf.extractfile("app.db").read() == b"replacement"
 
 
 @pytest.mark.linux

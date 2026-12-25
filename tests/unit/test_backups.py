@@ -696,6 +696,56 @@ def test_the_stop_path_stops_then_starts_then_runs_the_health_gate(world, monkey
     assert [c[0] for c in calls] == ["stop", "start", "gate"] and calls[2][1] == "alpha"
 
 
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_file_missing_from_a_stopped_app_makes_the_set_partial(world, events, monkeypatch, stopped):
+    """A running app may remove a file during its copy; when the app is stopped nothing may be missing."""
+    world.rt.docker = Docker([])
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: None)
+    if stopped:
+        force_stop_alpha(monkeypatch)
+    gone, real, walks = world.cfg / "Alpha" / "gone.txt", archive._walk, []
+    gone.write_text("x", encoding="utf-8")
+
+    def walk(src, *a, **kw):
+        out = real(src, *a, **kw)
+        if Path(src) == gone.parent:
+            walks.append(1)
+            if len(walks) == (2 if stopped else 1):
+                gone.unlink()
+        return out
+
+    monkeypatch.setattr(archive, "_walk", walk)
+    monkeypatch.setattr(archive, "estimate", lambda *a, **k: 0)
+    rec = go(world.rt, ["alpha"])
+    (d,) = world.set_dirs()
+    entry = next(f for f in index(d)["files"] if f["file"] == "apps/alpha.tar.gz")
+    assert entry["vanished"] == ["gone.txt"]
+    if stopped:
+        assert rec.status == "failed" and index(d)["status"] == "partial"
+        assert "alpha: failed (missing_files)" in log_text(world.rt, rec)
+        assert [(e, x["error"], x["app"]) for e, x in events] == [("backup_failed", "missing_files", "alpha")]
+    else:
+        assert rec.status == "succeeded" and index(d)["status"] == "ok" and events == []
+
+
+def test_a_file_the_app_removes_while_it_stops_keeps_the_set_ok(world, events, monkeypatch):
+    lock = world.cfg / "Alpha" / "session.lock"
+    lock.write_text("x", encoding="utf-8")
+
+    class Closing(Docker):
+        def compose_stop(self, project, stack_dir, **kw):
+            lock.unlink()
+            return super().compose_stop(project, stack_dir, **kw)
+
+    world.rt.docker = Closing([])
+    monkeypatch.setattr(run, "health_gate", lambda ctx, manifest, **k: None)
+    force_stop_alpha(monkeypatch)
+    rec = go(world.rt, ["alpha"])
+    (d,) = world.set_dirs()
+    assert rec.status == "succeeded" and index(d)["status"] == "ok" and events == []
+    assert not [f for f in index(d)["files"] if "vanished" in f]
+
+
 def test_a_failed_health_gate_after_the_restart_keeps_the_archive_and_makes_the_set_partial(
     world, events, monkeypatch
 ):

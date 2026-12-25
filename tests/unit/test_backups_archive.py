@@ -420,6 +420,109 @@ def test_a_file_removed_after_the_walk_is_skipped(tmp_path, monkeypatch):
     assert any("gone.log was removed" in line for line in lines)
 
 
+class ChangingStopper(Stopper):
+    """A ``stop`` during which the app still changes its files, as an app does while it closes."""
+
+    def __init__(self, change) -> None:
+        super().__init__()
+        self.change = change
+
+    def __call__(self):
+        self.change()
+        return super().__call__()
+
+
+def read(path: Path, name: str) -> bytes:
+    with tarfile.open(path) as tf:
+        return tf.extractfile(name).read()
+
+
+def after_walk_no(monkeypatch, number: int, change) -> None:
+    """Run ``change`` right after the ``number``-th listing."""
+    real, calls = archive._walk, []
+
+    def walk(*a, **kw):
+        out = real(*a, **kw)
+        calls.append(1)
+        if len(calls) == number:
+            change()
+        return out
+
+    monkeypatch.setattr(archive, "_walk", walk)
+
+
+def test_what_the_app_writes_while_it_stops_is_in_the_archive(tmp_path):
+    src = tree(tmp_path / "src", {"settings.json": b"old", "session.lock": b"l", "grows.log": b"1"})
+
+    def closing():
+        (src / "session.lock").unlink()
+        (src / "settings.new").write_bytes(b"new settings")
+        os.replace(src / "settings.new", src / "settings.json")
+        tree(src, {"state/last-run.json": b"written at exit", "grows.log": b"1" * 5000})
+        make_db(src / "late.db")
+
+    stopper, lines = ChangingStopper(closing), []
+    res = archive_dir(src, tmp_path / "a.tar.gz", stop=stopper, force_stop=True, log=lines.append)
+    assert set(names(res.path)) == {"settings.json", "grows.log", "state", "state/last-run.json", "late.db"}
+    assert read(res.path, "settings.json") == b"new settings"
+    assert read(res.path, "state/last-run.json") == b"written at exit"
+    assert read(res.path, "grows.log") == b"1" * 5000
+    assert res.methods == {"late.db": "stop"} and res.quick_checks == {"late.db": "skipped"}
+    assert res.stopped and (res.refused, res.vanished, res.missing) == ((), (), ())
+    assert not any("removed while archiving" in line for line in lines)
+
+
+def test_a_database_the_app_removes_while_it_stops_is_not_reported_as_left_out(tmp_path):
+    src = tree(tmp_path / "src", {"keep": b"k"})
+    make_db(src / "scratch.db")
+    res = archive_dir(src, tmp_path / "a.tar.gz", stop=ChangingStopper((src / "scratch.db").unlink))
+    assert set(names(res.path)) == {"keep"} and res.stopped
+    assert res.methods == {} and (res.refused, res.missing) == ((), ())
+
+
+def test_the_second_listing_does_not_repeat_the_warnings(tmp_path):
+    make_db(tmp_path / "src" / "app.db")
+    lines: list[str] = []
+    archive_dir(tmp_path / "src", tmp_path / "a.tar.gz", stop=Stopper(), log=lines.append)
+    assert len([line for line in lines if "undeclared SQLite file app.db" in line]) == 1
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_file_that_vanishes_is_named_and_counts_as_missing_only_when_the_app_is_stopped(
+    tmp_path, monkeypatch, stopped
+):
+    src = tree(tmp_path / "src", {"keep": b"k", "gone.log": b"g"})
+    after_walk_no(monkeypatch, 2 if stopped else 1, (src / "gone.log").unlink)
+    res = archive_dir(src, tmp_path / "a.tar.gz", stop=Stopper(), force_stop=stopped)
+    assert set(names(res.path)) == {"keep"} and res.stopped is stopped
+    assert res.vanished == ("gone.log",) and res.missing == (("gone.log",) if stopped else ())
+
+
+@pytest.mark.linux
+def test_a_file_replaced_after_the_walk_is_stored_in_its_new_form(tmp_path, monkeypatch):
+    src = tree(tmp_path / "src", {"sub/settings.json": b"old", "keep": b"k"})
+
+    def replace():
+        new = src / "sub" / "settings.new"
+        new.write_bytes(b"new settings")
+        new.chmod(0o640)
+        os.replace(new, src / "sub" / "settings.json")
+
+    after_walk_no(monkeypatch, 1, replace)
+    res = archive_dir(src, tmp_path / "a.tar.gz")
+    assert read(res.path, "sub/settings.json") == b"new settings" and res.refused == ()
+    assert stat.S_IMODE(names(res.path)["sub/settings.json"].mode) == 0o640
+
+
+@pytest.mark.linux
+def test_a_database_replaced_after_the_walk_stays_refused(tmp_path, monkeypatch):
+    make_db(tmp_path / "src" / "app.db")
+    make_db(tmp_path / "other.db")
+    after_walk_no(monkeypatch, 2, lambda: os.replace(tmp_path / "other.db", tmp_path / "src" / "app.db"))
+    res = archive_dir(tmp_path / "src", tmp_path / "a.tar.gz", stop=Stopper())
+    assert res.refused == ("app.db",) == res.missing and "app.db" not in names(res.path)
+
+
 def test_a_file_that_shrinks_while_archiving_is_padded(tmp_path, monkeypatch):
     src = tree(tmp_path / "src", {"app.log": b"L" * 4096})
     real_open = open
