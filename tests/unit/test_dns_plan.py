@@ -478,6 +478,22 @@ def test_a_leftover_manual_a_waits_while_the_public_address_is_unknown():
     assert plan([], [left], unknown=[PANEL]).items == []
 
 
+def test_a_delete_says_to_approve_the_new_record_first_while_no_wanted_address_is_live():
+    new, old = want("A", PANEL, V4B, "manual:1", "manual"), live("r1", "A", PANEL, V4, "panel")
+
+    def reason(records, *lives):
+        [i] = [i for i in plan(records, [old, *lives]).items if i.action == "delete" and i.live_id == "r1"]
+        return i.id, i.reason
+
+    first, why = reason([new])
+    assert "approve the new record first" in why
+    second, why = reason([new], live("r2", "A", PANEL, V4B, "manual:1"))
+    assert "approve" not in why and second == first  # the reason is not part of the id
+    assert "approve" not in reason([])[1]  # nothing new to approve
+    same_ = reason([want("A", PANEL, V4, "manual:1", "manual")])[1]  # an identical record cannot be created beside it
+    assert "together with the new record" in same_ and "first" not in same_
+
+
 def test_the_machine_hold_is_named_on_an_update_that_waits_anyway():
     p = guard.apply(moved([live("r1", "A", PANEL, V4, "panel")]), settings=dns(), facts=facts(V4B), hold="another machine")
     assert [i.reason.endswith("held: another machine") for i in p.items] == [True]

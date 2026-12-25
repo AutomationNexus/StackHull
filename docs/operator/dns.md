@@ -51,7 +51,8 @@ says when the old address does not answer for this server either.
 3. If the address changes often and the router has no hairpin NAT, add a manual row for the name:
    `hull dns manual add <name> --v4 nat`. Its A follows the public IPv4 without a test. The row takes over the whole
    name, so add `--v6-suffix` to keep an IPv6 address there. Then approve the delete of the old record: until
-   then both A records stay in the zone, and doctor `dns.v4_unproven` warns.
+   then both A records stay in the zone, and doctor `dns.v4_unproven` warns. In `review` mode the new record waits
+   too: approve it first, or the name has no address in between. The reason of the delete says so.
 
 An A record that carries the present public IPv4 is never offered for deletion because a test failed, however often
 that happens, so an approved change stays. The same holds for the record of a manual row you removed, while an app

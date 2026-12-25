@@ -168,6 +168,26 @@ def test_a_manual_nat_row_takes_the_name_over_from_an_unproven_a(rt):
     assert ("delete", V4) in rows  # the old record is offered for removal, not kept beside the new one
 
 
+def test_the_reason_of_a_waiting_delete_follows_the_new_record_and_the_queue_row_stays(rt):
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+
+    def row(action, content):
+        moved_run(rt, zone, NEW)
+        [p] = [p for p in store.list_pending(rt.db) if p.action == action and content in p.record_json]
+        return p
+
+    was = row("delete", V4)
+    store.set_pending_reason(rt.db, was.id, "delete A: no longer wanted")  # queued before the text was added
+    now = row("delete", V4)
+    assert now.id == was.id and now.record_json == was.record_json and "approve the new record first" in now.reason
+    assert reconcile.apply_pending(rt, [row("create", NEW).id], client=client(zone)).applied == 1
+    now = row("delete", V4)
+    assert now.id == was.id and "approve" not in now.reason
+
+
 def test_a_removed_nat_row_never_costs_an_ipv4_only_name_its_last_address(rt, monkeypatch):
     monkeypatch.setattr(F, "FAIL_GAP_S", 0)
     rt.store.update("network", {"v6_mode": "off"}, actor="operator")

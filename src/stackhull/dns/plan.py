@@ -267,6 +267,16 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
             return
         add(AUTO, "create", r, f"create {label}")
 
+    def order(old: LiveRecord) -> str:
+        """Return what the delete of an address record adds while no wanted address of its name is live."""
+        new = [r for r in desired.records if r.name == old.record.name and r.type in ("A", "AAAA")]
+        if old.record.type not in ("A", "AAAA") or not new or any(
+                lv is not old and key(lv.record)[:2] == key(r)[:2] and same(r, lv.record) for r in new for lv in live):  # fmt: skip
+            return ""
+        if any(r.type == old.record.type and same(r, old.record) for r in new):
+            return "; approve it together with the new record"  # an identical one cannot be created beside it
+        return "; approve the new record first, if it still waits"
+
     for k in sorted(set(want_groups) | set(live_groups)):
         type_, name, _source = k
         wants, lives = want_groups.get(k, []), live_groups.get(k, [])
@@ -322,7 +332,7 @@ def build_plan(desired: DesiredSet, live: list[LiveRecord], *, facts: Any = None
                 why = f"delete {label}: the IPv4 forward is not proven (v6 only)"
             else:
                 why = f"delete {label}: no longer wanted"
-            add(REVIEW, "delete", lv.record, why, lv)
+            add(REVIEW, "delete", lv.record, why + ("" if beside else order(lv)), lv)
     for f in foreign:
         if f.id in paired:
             continue
