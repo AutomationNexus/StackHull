@@ -40,6 +40,9 @@ _SERVER = (
 
 # Egress is proven over TCP: a hosted CI runner drops pings to the internet, so there a failed ping alone proves nothing.
 _EGRESS = "nc -z -w 3 1.1.1.1 443"
+# The alias is looked up the way an app does it (getaddrinfo), and the peer must answer. busybox nslookup is no proof:
+# it asks for a name without a dot only with the host's search domain behind it, and ends with 0 without an address.
+_ALIAS = "ping -c 1 -W 3 {}"
 
 
 def _key() -> str:
@@ -175,7 +178,7 @@ def test_with_the_tunnel_up_names_resolve_and_a_dropped_tunnel_leaks_no_dns(lab)
     probe = lab.probe(gluetun)
 
     # tunnel up: the bridge alias and an external name both resolve, and egress goes through the tunnel
-    assert _sh(probe, f"nslookup {peer.name}")[0] == 0
+    assert _sh(probe, _ALIAS.format(peer.name))[0] == 0
     assert _sh(probe, "nslookup example.com")[0] == 0
     assert _sh(probe, _EGRESS)[0] == 0
 
@@ -186,4 +189,4 @@ def test_with_the_tunnel_up_names_resolve_and_a_dropped_tunnel_leaks_no_dns(lab)
     assert _sh(probe, "nslookup example.net")[0] != 0
     assert _sh(probe, _EGRESS)[0] != 0
     assert _sh(probe, "ping -c 1 -W 3 1.1.1.1")[0] != 0
-    assert _sh(probe, f"nslookup {peer.name}")[0] == 0
+    assert _sh(probe, _ALIAS.format(peer.name))[0] == 0
