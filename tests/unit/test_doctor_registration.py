@@ -15,7 +15,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 
-IDS = ("auth.login_policy", "edge.lan_without_login")
+IDS = ("auth.login_policy", "edge.lan_without_login", "apps.plain_secrets")
 
 
 def test_importing_the_runtime_registers_the_login_policy_checks():
@@ -34,4 +34,4 @@ def test_importing_the_runtime_registers_the_login_policy_checks():
         env={**os.environ, "PYTHONPATH": str(SRC)},
     )
     assert done.returncode == 0, done.stderr
-    assert done.stdout.split() == ["True", "True"], done.stderr
+    assert done.stdout.split() == ["True"] * len(IDS), done.stderr
