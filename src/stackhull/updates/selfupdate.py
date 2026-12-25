@@ -272,6 +272,7 @@ def _swap(opt: Path, name: str) -> None:
         tmp.unlink()
     os.symlink(name, tmp)
     os.replace(tmp, opt / "current")
+    _fsync(opt)
 
 
 def _path(paths: StatePaths, ts: str, suffix: str = ".json") -> Path:
@@ -516,12 +517,53 @@ def db_backup(paths: StatePaths, ts: str) -> Path:
     return members[0] if len(members) == 1 else d / paths.db.name
 
 
-def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
-    """Replace the live database with the pre-swap backup (or drop one the new version created); no side files."""
+def _fsync(path: Path) -> None:
+    """Force a file (or, on POSIX, a directory's entries) to disk."""
+    if path.is_dir():
+        if os.name != "posix":  # Windows test hosts cannot open a directory
+            return
+        fd = os.open(path, os.O_RDONLY)
+    else:
+        fd = os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _drop_side_files(db: Path) -> None:
     for suffix in naming.DB_SIDE:
         with contextlib.suppress(FileNotFoundError):
-            Path(f"{paths.db}{suffix}").unlink()
+            Path(f"{db}{suffix}").unlink()
+
+
+def copy_live_db(paths: StatePaths, ts: str) -> Path:
+    """Copy the live database to ``selfupdate/<ts>/`` and return the copy.
+
+    It is written under another name and renamed once it is on disk: a copy with the final name is always whole.
+    """
+    ensure_dir(paths.selfupdate)
+    dest = paths.selfupdate / ts / paths.db.name  # the live database's name, read back by db_backup
+    ensure_dir(dest.parent)
+    part = dest.with_name(f"{dest.name}.part")
+    _drop_side_files(part)  # a journal an interrupted copy left would be played into the new one
+    os.close(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+    selftest.copy_db(paths.db, part)
+    _fsync(part)
+    os.replace(part, dest)
+    _fsync(dest.parent)
+    return dest
+
+
+def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
+    """Replace the live database with the pre-swap backup (or drop one the new version created); no side files.
+
+    The copy is on disk before anything of the live database is touched, and the side files go right before the
+    move: they belong to the database that is replaced and must never be read beside the restored one. A cut
+    before the move leaves the live database in place, and running this again gives the same result.
+    """
     if not had_db:
+        _drop_side_files(paths.db)
         with contextlib.suppress(FileNotFoundError):
             paths.db.unlink()
         return
@@ -529,7 +571,19 @@ def _restore_db(paths: StatePaths, ts: str, had_db: bool) -> None:
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb") as out:
         with open(db_backup(paths, ts), "rb") as src:
             shutil.copyfileobj(src, out)
+        out.flush()
+        os.fsync(out.fileno())
+    _drop_side_files(paths.db)
     os.replace(tmp, paths.db)
+    _fsync(paths.db.parent)
+
+
+def _same_migrations(paths: StatePaths, ts: str) -> bool:
+    """Return True when the live database has no migration the pre-swap backup lacks: the old version opens it."""
+    from stackhull.updates import selfrollback  # selfrollback imports this module
+
+    live, copy = selfrollback.live_ids(paths.db), selfrollback.backup_ids(db_backup(paths, ts))
+    return live is not None and copy is not None and not live - copy
 
 
 def _prune(opt: Path, keep: set[str]) -> None:
@@ -608,15 +662,11 @@ def _finish(ts: str, paths: StatePaths, opt: Path, health: Health, systemd: Syst
     old, new, had_db = doc["from"], doc["to"], bool(doc.get("had_db"))
     sleep(settle)
     _save(paths, ts, state="running")
-    reason, backed_up = None, False
+    reason: str | None = None
     try:
         systemd.stop(UNIT_NAME)
         if had_db:
-            ensure_dir(paths.selfupdate / ts)
-            dest = paths.selfupdate / ts / paths.db.name  # the live database's name, read back by db_backup
-            os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-            selftest.copy_db(paths.db, dest)
-            backed_up = True
+            copy_live_db(paths, ts)
         _save(paths, ts, swapped=True)  # from here a failure counts against this release (self_auto)
         _swap(opt, f"venv-{new}")
         systemd.start(UNIT_NAME)
@@ -631,9 +681,16 @@ def _finish(ts: str, paths: StatePaths, opt: Path, health: Health, systemd: Syst
         return "ok"
 
     def put_back() -> None:
-        _swap(opt, f"venv-{old}")
-        if backed_up or not had_db:
+        """Put the database back first, then the program: the new version opens either database, the old only its own."""
+        if installed_version(opt) != new:
+            return  # never switched, or put back already: the database is the old version's
+        try:
             _restore_db(paths, ts, had_db)
+        except Exception:
+            if had_db and _same_migrations(paths, ts):  # the old version can run on the live database as it is
+                _swap(opt, f"venv-{old}")
+            raise
+        _swap(opt, f"venv-{old}")
 
     back = undo(systemd, put_back, lambda: _wait_healthy(old, health, systemd, sleep, clock, wait))
     if back is not None:  # the old version fails too: keep both venvs and the backup for debugging

@@ -50,10 +50,10 @@ from stackhull.core import activity, naming
 from stackhull.core import paths as state_paths
 from stackhull.core.db import Database
 from stackhull.core.jobs import JobContext
-from stackhull.core.paths import StatePaths, ensure_dir
+from stackhull.core.paths import StatePaths
 from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core.unit import UNIT_NAME
-from stackhull.updates import selftest, selfupdate
+from stackhull.updates import selfupdate
 
 log = logging.getLogger(__name__)
 
@@ -369,6 +369,18 @@ def backup_ids(path: Path) -> set[int] | None:
         return None
 
 
+def live_ids(path: Path) -> set[int] | None:
+    """Return the migration ids of the live database at ``path``, its WAL included; ``None``: unreadable."""
+    try:
+        conn = _ro(path, immutable=False)
+        try:
+            return schema_ids(conn)
+        finally:
+            conn.close()
+    except (sqlite3.Error, ValueError, OSError):
+        return None
+
+
 def _ro(path: Path, immutable: bool) -> sqlite3.Connection:
     uri = path.resolve().as_uri() + ("?mode=ro&immutable=1" if immutable else "?mode=ro")
     return sqlite3.connect(uri, uri=True)
@@ -664,10 +676,7 @@ def run_job(ctx: JobContext, params: dict[str, Any], opt: Path) -> None:
 def _backup_live(paths: StatePaths, rts: str) -> bool:
     if not paths.db.is_file():
         return False
-    ensure_dir(paths.selfupdate / rts)
-    dest = paths.selfupdate / rts / paths.db.name
-    os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-    selftest.copy_db(paths.db, dest)
+    selfupdate.copy_live_db(paths, rts)
     return True
 
 
@@ -763,9 +772,11 @@ def finish_rollback(
         return "ok"
 
     def put_back() -> None:
-        selfupdate._swap(opt, f"venv-{cur}")
-        if backed_up:
-            selfupdate._restore_db(paths, rts, True)
+        try:
+            if backed_up:
+                selfupdate._restore_db(paths, rts, True)
+        finally:  # the newer version opens either database, so it goes back even when the restore failed
+            selfupdate._swap(opt, f"venv-{cur}")
 
     back = selfupdate.undo(systemd, put_back, lambda: selfupdate._wait_healthy(cur, health, systemd, sleep, clock, wait))
     state = "rolled_back" if back is None else "failed"

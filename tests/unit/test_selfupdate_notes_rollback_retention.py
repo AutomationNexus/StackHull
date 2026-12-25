@@ -777,6 +777,19 @@ def test_an_undo_that_fails_still_starts_the_unit_and_records_the_error(host, mo
     assert (doc["state"], doc["reason"], doc["rollback_reason"]) == ("failed", "wrong_version", "PermissionError")
 
 
+def test_an_undone_rollback_restores_the_live_database_before_the_program(host, monkeypatch):
+    migrate_live(host)
+    order, real = [], su._restore_db
+
+    def restore(paths, ts, had_db):
+        order.append((ts, host.current["venv"]))
+        real(paths, ts, had_db)
+
+    monkeypatch.setattr(su, "_restore_db", restore)
+    assert run_finisher(host, lambda venv: "1.1.0") == "rolled_back"
+    assert order == [(TS, "venv-1.1.0"), (RTS, "venv-1.0.0")]
+
+
 def queued(db):
     jid = db.connection().execute("INSERT INTO jobs (kind, status, created_at, actor, log_path) "
                                   "VALUES ('x', 'queued', ?, 'operator', 'x.log')", ("2026-11-01T00:00:00Z",)).lastrowid
