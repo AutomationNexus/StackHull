@@ -24,8 +24,9 @@ import socket
 import sqlite3
 import base64
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from stackhull import __version__
@@ -362,7 +363,7 @@ def plan_host(
     # on an already-renamed host a missing project is somebody else's problem (startup reconcile),
     # and planning it here would block the stack reconcile at every start.
     resume = bool(projects) or unfinished or any(a.kind == KIND_NETREMOVE for a in nets)
-    actions.extend(_app_actions(projects, live, installed, deployable, resume))
+    actions.extend(_unfinished_updates(_app_actions(projects, live, installed, deployable, resume), paths, db))
     actions.extend(nets)
     actions.extend(_setting_actions(settings, db, resolve))
     actions.extend(_file_actions(paths, projects))
@@ -450,6 +451,24 @@ def _app_actions(projects: Mapping[str, str], live: set[str], installed: set[str
         out.append(Action(kind, app, f"deploy {project} onto the new networks, wait healthy"))
         out.append(Action(KIND_DOCKERAPI, app, f"remove the old {OLD_PREFIX}{app}-{naming.DOCKERAPI_KEY} volume"))
     return out
+
+
+def _unfinished_updates(actions: list[Action], paths: StatePaths, db: Any) -> list[Action]:
+    """Block the deploy of an app whose last update or rollback did not finish.
+
+    The pass would start the recorded version on data another version may have changed. One blocked action keeps the
+    whole pass from starting, so no app is removed from its old project before this one is in order.
+    """
+    from stackhull.updates import apply  # updates imports the lifecycle, which imports this module
+
+    def why(app: str) -> str | None:
+        try:
+            return apply.interrupted_refusal(SimpleNamespace(db=db, paths=paths), app)
+        except sqlite3.Error:  # an older or read-only database: the pass itself decides under the real one
+            return None
+
+    return [replace(a, blocked=a.blocked or why(a.key)) if a.kind in (KIND_APP, KIND_VPN) and db is not None else a
+            for a in actions]
 
 
 def _network_actions(docker: Any, settings: Settings, db: Database | Any | None,

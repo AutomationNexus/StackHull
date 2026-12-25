@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from _lifecycle_helpers import StubCtx
+from _lifecycle_helpers import StubCtx, cut_off_rollback
 from test_shared_vpn import joined, member, on_tunnel, tunnel_id
 from test_shared_vpn import srt as _srt
 
@@ -89,3 +89,17 @@ def test_a_member_on_the_current_namespace_takes_the_plain_start(srt, monkeypatc
     assert "compose_start" in methods(srt) and "compose_recreate" not in methods(srt)
     assert records.wants_running(srt.db, "a")
     assert ProjectName.for_app("a")
+
+
+def test_a_member_whose_rollback_was_cut_off_is_not_made_anew_by_a_start_or_a_new_tunnel(stranded, monkeypatch):
+    """The stack on disk can be the old version by then; its rollback makes the container anew itself."""
+    records.set_desired_state(stranded.db, "a", "running")
+    records.activate(stranded.db, records.insert_deployment(stranded.db, "a", image_refs={}, render_hash="r"))
+    cut_off_rollback(stranded, "a")
+    for again in (redeploy.start_app, redeploy.restart_app, shared_vpn._restart):
+        with pytest.raises(redeploy.LifecycleError, match="Roll it back first"):
+            again(StubCtx(stranded), "a")
+    skipped: list[str] = []
+    monkeypatch.setattr(shared_vpn, "require_app_mounts", lambda *a, **k: None)
+    shared_vpn.cascade(StubCtx(stranded), SimpleNamespace(others=("a",)), skipped)
+    assert skipped == ["a"] and not [m for m in methods(stranded) if m.startswith("compose_")]

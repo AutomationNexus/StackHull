@@ -9,7 +9,7 @@ import hashlib
 from types import SimpleNamespace
 
 import pytest
-from _lifecycle_helpers import StubCtx, serve
+from _lifecycle_helpers import StubCtx, cut_off_rollback, serve
 
 from stackhull.core import activity
 from stackhull.core.jobs import JobCancelled
@@ -118,6 +118,15 @@ class StickyCtx(StubCtx):
 
 def env_text(rt):
     return (rt.paths.stacks / "web" / ".env").read_text()
+
+
+def test_a_rotation_of_an_app_whose_rollback_was_cut_off_changes_nothing(rt, hooks, synced):
+    """It renders and starts the recorded version, as a redeploy does."""
+    cut_off_rollback(rt, "web")
+    before = (value(rt), env_text(rt))
+    with pytest.raises(LifecycleError, match="Roll it back first"):
+        rotate.rotate_secret(StubCtx(rt), "web", "pw")
+    assert (value(rt), env_text(rt)) == before and methods(rt) == [] and hooks == []
 
 
 def test_a_rotation_stops_runs_the_hook_with_the_pending_value_then_stores(rt, hooks, synced):

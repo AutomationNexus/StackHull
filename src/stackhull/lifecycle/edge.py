@@ -398,7 +398,12 @@ def _bring_up(ctx: JobContext, domain: bool, static_changed: bool) -> bool:
     before = _started(rt)
     app = records.get_app(rt.db, TRAEFIK)
     if domain and app is not None and app.installed:
-        redeploy_app(ctx, TRAEFIK)  # a changed edge port recreates it
+        try:  # the files are written and Traefik watches them: only a changed edge port has to wait
+            refuse_interrupted(rt, TRAEFIK)
+        except LifecycleError as exc:
+            ctx.log(f"{TRAEFIK} is not redeployed: {exc} The next edge apply after that does it")
+        else:
+            redeploy_app(ctx, TRAEFIK)  # a changed edge port recreates it
     if static_changed and _started(rt) == before:  # the file watcher only covers dynamic/
         restart_app(ctx, TRAEFIK)
         return True

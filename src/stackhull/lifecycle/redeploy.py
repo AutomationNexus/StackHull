@@ -494,6 +494,8 @@ def restart_onto_namespace(ctx: JobContext, app_id: str) -> None:
         return (rt.docker.inspect_container(main) or {}).get("State") or {}
 
     before = state().get("StartedAt")
+    if on_shared(rt, app_id) or tunnel_ok(rt, app_id) is False:  # both make the container anew, from the stack on disk
+        refuse_interrupted(rt, app_id)
     if on_shared(rt, app_id):
         _compose(ctx, "recreate", lambda project, stack, on_line: rt.docker.compose_recreate(
             project, stack, [app_id], on_line=on_line), app_id)
@@ -555,6 +557,9 @@ def refuse_interrupted(rt: Any, app_id: str) -> None:
 
     The database still names the old version then, so a redeploy would start the old program on the new version's
     data, and its success would end the restore point. Only the rollback puts program and data back together.
+    The stack on disk can be the old one too (a rollback that was cut off), so nothing makes containers from it
+    either. Containers that exist may start: a start never changes the version they run. The rollback itself calls
+    Compose on its own and never comes here.
     """
     from stackhull.updates import apply  # updates imports the lifecycle
 
@@ -604,6 +609,8 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
         return
     refuse_vpn_held(ctx.runtime, app_id)
     missing, _ = _absent(ctx.runtime, app_id)
+    if missing or namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False:
+        refuse_interrupted(ctx.runtime, app_id)  # it would make containers, not only start them
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose start` / `compose up`
     ctx.step("start")
     if missing:  # `compose start` has no container to start: create it from the active render
@@ -1043,6 +1050,8 @@ def redeploy_app(
     app = records.get_app(rt.db, app_id)
     if app is None or not (app.installed or installing):
         raise LifecycleError(f"{app_id} is not installed")
+    if not images:  # a caller that names the images puts back a state of its own; all others render the recorded one
+        refuse_interrupted(rt, app_id)
     # a fresh install takes the newest generation the settings unlock; a failed one gives the pick back
     pinned = pin_fresh_generation(rt, app_id) if installing else False
     m = manifest_for(rt, app_id)
@@ -1219,6 +1228,7 @@ def create_stopped(ctx: JobContext, app_id: str, *, network_override: str | None
     app = records.get_app(rt.db, app_id)
     if app is None or not app.installed:
         raise LifecycleError(f"{app_id} is not installed")
+    refuse_interrupted(rt, app_id)
     m = manifest_for(rt, app_id)
     require_app_mounts(ctx, app_id, m=m, app=app)
     active = records.active_deployment(rt.db, app_id)
@@ -1259,7 +1269,6 @@ def _alloc_lock(params: dict[str, Any], runtime: Any) -> list[str]:
 
 
 def _redeploy_job(ctx: JobContext, p: dict[str, Any]) -> None:
-    refuse_interrupted(ctx.runtime, p["app"])  # under the app's lock: an update or a rollback may just have ended
     redeploy_app(ctx, p["app"], attach_cert=bool(p.get("attach_cert")), create_only=bool(p.get("create_only")))
 
 

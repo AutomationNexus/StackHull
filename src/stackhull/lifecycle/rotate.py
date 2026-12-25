@@ -31,7 +31,8 @@ from stackhull.lifecycle.health import health_gate
 from stackhull.lifecycle.hookctx import loader_for, run_phase
 from stackhull.lifecycle.hooks import HookLoadError
 from stackhull.lifecycle.redeploy import (
-    LifecycleError, _alloc_lock, _app_lock, _compose, _need_installed, _prepare, refuse_pending_join, stop_app,
+    LifecycleError, _alloc_lock, _app_lock, _compose, _need_installed, _prepare, refuse_interrupted, refuse_pending_join,
+    stop_app,
 )  # fmt: skip
 from stackhull.render.compose import RenderResult, secret_function
 from stackhull.render.files import render_files
@@ -316,6 +317,7 @@ def rotate_secret(ctx: JobContext, app_id: str, name: str, token: str | None = N
     held = _take(token) if token else None  # first, so the plaintext never outlives the job
     m = _need_installed(rt, app_id)
     refuse_pending_join(rt, app_id, "a rotation")  # its render and up would run it on a tunnel it is not in
+    refuse_interrupted(rt, app_id)  # the same render and up would start the recorded version
     try:
         spec = spec_of(m, name)
     except KeyError:

@@ -32,8 +32,8 @@ from stackhull.lifecycle.health import (POLL_S, _started_key, HealthGateFailed, 
                                                on_old_gluetun, on_shared, running, tunnel_ok)  # fmt: skip
 from stackhull.lifecycle.hookctx import run_phase
 from stackhull.lifecycle.order import cascade_order
-from stackhull.lifecycle.redeploy import (LifecycleError, _compose, _repin_endpoint, refuse_vpn_held, require_app_mounts,
-                                                 restart_onto_namespace)  # fmt: skip
+from stackhull.lifecycle.redeploy import (LifecycleError, _compose, _repin_endpoint, refuse_interrupted, refuse_vpn_held,
+                                                 require_app_mounts, restart_onto_namespace)  # fmt: skip
 from stackhull.docker.controller import DockerError, DockerUnavailable, label_value
 from stackhull.net.ports import HostBind, PortError
 from stackhull.net.preflight import supports_gw_priority
@@ -695,6 +695,7 @@ def cascade(ctx: JobContext, change: Change, skipped: list[str] | None = None) -
             continue
         try:
             refuse_vpn_held(rt, a)
+            refuse_interrupted(rt, a)  # its rollback makes the container anew, on the tunnel of that moment
             require_app_mounts(ctx, a)
         except LifecycleError as exc:  # held; releasing the hold restarts it onto the tunnel later
             ctx.log(f"{a}: skipped, held: {exc}")
