@@ -123,6 +123,7 @@ test('enrol, log in with a code, re-auth, use a recovery code and disable @fake-
   await page.waitForTimeout(3500) // the recovery login's re-auth window lapses
   await page.goto('/settings/auth')
   await page.getByRole('button', { name: 'Turn off two-factor authentication' }).click()
+  await page.getByRole('dialog', { name: 'Turn off two-factor authentication?' }).getByRole('button', { name: 'Turn off', exact: true }).click()
   const disableCode = await nextCode(secret, last)
   await reauth(page, disableCode.value)
   await expect(page.getByRole('button', { name: 'Set up two-factor authentication' })).toBeVisible()

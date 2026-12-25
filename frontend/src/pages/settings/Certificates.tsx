@@ -8,6 +8,7 @@ import { CertRow } from '../../components/certs/CertRow'
 import { JobView } from '../../components/JobView'
 import { ReauthDialog } from '../../components/ReauthDialog'
 import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { ChoiceCards } from '../../components/ui/ChoiceCards'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Input, Toggle } from '../../components/ui/Field'
@@ -22,7 +23,7 @@ type Challenge = NonNullable<Schemas['CertsSettings']['challenge']>
 
 /**
  * Certificates: how they are requested, the Cloudflare token, every certificate with its actions and which app uses
- * which. Every refusal is the server's own message; removal asks for the password first and the list is then read again.
+ * which. Every refusal is the server's own message; removal asks first, then for the password, and the list is then read again.
  */
 export function Certificates() {
   const settings = useApi<Certs>('/api/settings/certs')
@@ -34,7 +35,7 @@ export function Certificates() {
   const [running, setRunning] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [removing, setRemoving] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<{ name: string; sure: boolean } | null>(null)
   const [refused, setRefused] = useState<{ name: string; message: string } | null>(null)
   const { error, run } = useAction()
 
@@ -89,7 +90,7 @@ export function Certificates() {
               <CertRow key={c.name} cert={c} busy={running}
                 check={status.data?.certs.find((s) => s.name === c.name)}
                 error={refused?.name === c.name ? refused.message : null}
-                onRenew={(n) => void renew(n)} onRemove={setRemoving} />
+                onRenew={(n) => void renew(n)} onRemove={(name) => setRemoving({ name, sure: false })} />
             ))}
           </ul>
         )}
@@ -99,10 +100,17 @@ export function Certificates() {
         <AppCertsTable rows={assigned.data ?? []} certs={list.data?.map((c) => c.name) ?? []} onChanged={reload} />
       </Panel>
       {adding && <CertAddForm onAdded={reload} onClose={() => setAdding(false)} />}
-      {removing !== null && (
+      {removing && !removing.sure && (
+        <ConfirmDialog title={`Remove the certificate ${removing.name}?`} confirmLabel="Remove certificate"
+          onConfirm={() => setRemoving({ ...removing, sure: true })} onCancel={() => setRemoving(null)}>
+          The certificate and its private key are deleted from this host and it is no longer renewed. To have it again,
+          you add it again and a new one is requested. One that an app still uses is not removed.
+        </ConfirmDialog>
+      )}
+      {removing?.sure && (
         <ReauthDialog
           onDone={(ok) => {
-            const name = removing
+            const { name } = removing
             setRemoving(null)
             if (ok) void remove(name)
           }}
