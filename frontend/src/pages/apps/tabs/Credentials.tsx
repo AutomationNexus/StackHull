@@ -129,7 +129,9 @@ function Secret({ appId, appName, cred: c, busy, reload, onJob }: {
     setAsking(null)
     void (what === 'reset' ? enter('reset') : job(`${base}/rotate`))
   }
-  const users = [...new Set(c.links.map((l) => l.consumer))]
+  // Only an automatic link is written again after a rotation: an app with a manual or switched-off one keeps the old value.
+  const byHand = [...new Set(c.links.filter((l) => l.mode !== 'auto').map((l) => l.consumer))]
+  const served = [...new Set(c.links.map((l) => l.consumer))].filter((app) => !byHand.includes(app))
   const noteId = `cred-note-${appId}-${c.name}`
   const stale = c.set && c.in_use === false
   const unconfirmed = c.set && c.in_use == null && c.kind === 'password'
@@ -211,7 +213,8 @@ function Secret({ appId, appName, cred: c, busy, reload, onJob }: {
                   If the app does not come up healthy with it, the old value is put back.
                 </p>
                 <p>
-                  {users.length > 0 && `StackHull gives the new value to the linked apps: ${users.join(', ')}. `}
+                  {served.length > 0 && `These linked apps get the new value by themselves: ${served.join(', ')}. `}
+                  {byHand.length > 0 && `These linked apps have to be changed by hand, their link is not automatic: ${byHand.join(', ')}. `}
                   Everything else that signs in with it needs the new value from you.
                 </p>
               </ConfirmDialog>

@@ -171,3 +171,13 @@ def test_test_link_turns_an_unbuildable_context_into_a_result(rt, c, monkeypatch
                    "checked": True}
     r = c.post(f"/api/links/{link_id(rt)}/test")
     assert r.status_code == 200 and r.json()["ok"] is False
+
+
+@pytest.mark.parametrize("mode", ["manual", "off"])
+def test_the_credentials_list_says_which_links_are_automatic(rt, c, mode):
+    # only an ``auto`` link is written again after a rotation, so a caller must be able to tell them apart
+    with rt.db.transaction() as conn:
+        conn.execute("UPDATE links SET mode = ? WHERE id = ?", (mode, link_id(rt, "linkfile")))
+    creds = c.get("/api/apps/linkprov/credentials").json()["credentials"]
+    used = next(cred["links"] for cred in creds if cred["name"] == "api_key")
+    assert {u["consumer"]: u["mode"] for u in used} == {"linkapi": "auto", "linkfile": mode}

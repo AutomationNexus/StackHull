@@ -18,7 +18,7 @@ afterEach(() => {
 const app = { id: 'sonarr', name: 'Sonarr', installed: true } as Schemas['AppDetail']
 const cred = (name: string, over: Partial<Schemas['CredentialOut']> = {}): Schemas['CredentialOut'] => ({
   name, label: name, kind: 'api_key', harvest: 'preseed', rotatable: true, set: true, rotated_at: '2026-10-01T00:00:00Z',
-  links: [{ consumer: 'prowlarr', capability: 'arr_tv' }], derived_from: null, in_use: true, source: null, ...over,
+  links: [{ consumer: 'prowlarr', capability: 'arr_tv', mode: 'auto' }], derived_from: null, in_use: true, source: null, ...over,
 })
 const list = (...c: Schemas['CredentialOut'][]) => res({ app: 'sonarr', credentials: c })
 const show = (busy = false, onJob = vi.fn()) =>
@@ -126,11 +126,24 @@ test.each([
   await userEvent.click(screen.getByRole('button', { name: button }))
   const ask = screen.getByRole('dialog', { name: title })
   expect(ask).toHaveTextContent(effect)
-  expect(ask).toHaveTextContent('the linked apps: prowlarr.')
+  expect(ask).toHaveTextContent('These linked apps get the new value by themselves: prowlarr.')
+  expect(ask).not.toHaveTextContent('by hand')
   await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(f.mock.calls.filter((c) => (c[1]?.method ?? 'GET') !== 'GET')).toEqual([])
   expect(screen.getByLabelText('New value for api_key')).toHaveValue('test-value-1') // still there for a second try
+})
+
+test('the question names only automatic links as served, and the others as work by hand', async () => {
+  const link = (consumer: string, mode: 'auto' | 'manual' | 'off', capability = 'arr_tv') => ({ consumer, capability, mode })
+  stubFetch({ ...auth, 'GET /api/apps/sonarr/credentials': list(cred('api_key', {
+    links: [link('prowlarr', 'auto'), link('bazarr', 'manual'), link('homepage', 'off'), link('seerr', 'auto'), link('seerr', 'manual', 'arr')],
+  })) })
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Rotate' }))
+  const ask = screen.getByRole('dialog', { name: 'Rotate api_key of Sonarr?' })
+  expect(ask).toHaveTextContent('These linked apps get the new value by themselves: prowlarr.')
+  expect(ask).toHaveTextContent('These linked apps have to be changed by hand, their link is not automatic: bazarr, homepage, seerr.')
 })
 
 test('job buttons are disabled while a job runs', async () => {
