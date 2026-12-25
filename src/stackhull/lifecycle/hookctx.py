@@ -126,6 +126,12 @@ class PathsView:
     config_dir: Path | None
     data_dir: str | None = None
 
+    def same_data_dir(self, other: str) -> bool:
+        """Say whether ``other`` is the folder ``data_dir`` names, also when one is a link (time-limited)."""
+        from stackhull.migrate.mount_policy import same_dir  # inside: migrate imports lifecycle
+
+        return bool(self.data_dir) and same_dir(str(self.data_dir), other)
+
 
 @dataclass(frozen=True)
 class Response:
