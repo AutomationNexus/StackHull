@@ -296,3 +296,15 @@ def test_a_running_migration_is_the_reason_in_the_state_and_the_undo(api, monkey
     assert state(api)["refused_reason"] is None  # nothing to undo stays nothing to undo
     take(api)
     refused(api, "a migration is running")
+
+
+def test_a_waiting_job_with_unreadable_params_does_not_break_the_undo_state(api):
+    take(api)
+    add_job(api, "secret.rotate", app_id="other")
+    with api.rt.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET params_json = '{\"secret\": ****}'")
+    assert state(api)["available"] is True
+    add_job(api, "app.redeploy")  # its own app_id still counts
+    with api.rt.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET params_json = '{\"secret\": ****}'")
+    refused(api, "a job of web (app.redeploy)")

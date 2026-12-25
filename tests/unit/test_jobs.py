@@ -589,3 +589,15 @@ def test_a_started_runner_has_workers_and_reserved_threads_and_dies_with_one(kin
         assert not r.workers_alive()
     finally:
         r.stop(timeout=2)
+
+
+def test_params_are_stored_as_json_that_parses_and_without_the_secret(kinds, runner, rt):
+    value = "nested-s3cret-value"
+    register_secret_value(value)
+    kinds.register_kind("t.params", lambda ctx, p: ctx.log(f"got {p}"), locks=no_locks)
+    params = {"app": "web", "secret": None, "token": True, "deep": [{"note": f"use {value}", "password": "other-one"}]}
+    rec = runner.run_inline("t.params", params, actor="operator")
+    text = rt.db.connection().execute("SELECT params_json FROM jobs WHERE id = ?", (rec.id,)).fetchone()[0]
+    assert json.loads(text) == {"app": "web", "secret": None, "token": True,
+                                "deep": [{"note": "use ****", "password": "****"}]}  # fmt: skip
+    assert value not in (rt.paths.jobs / f"{rec.id}.log").read_text()

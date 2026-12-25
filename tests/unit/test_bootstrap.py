@@ -23,6 +23,10 @@ def test_unit_raises_the_fd_limit():
     assert "\nLimitNOFILE=65536\n" in render_unit()
 
 
+def test_unit_slows_down_before_the_host_runs_out_of_memory_and_is_never_killed_for_it():
+    assert "\nMemoryHigh=50%\n" in render_unit() and "MemoryMax" not in render_unit()
+
+
 def test_unit_hardening_and_ordering():
     text = render_unit()
     for want in ("NoNewPrivileges=yes", "PrivateTmp=yes", "ProtectKernelTunables=yes", "ProtectControlGroups=yes",

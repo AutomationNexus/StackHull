@@ -195,7 +195,7 @@ def test_the_public_entrypoints_allow_a_long_upload_and_no_other_entrypoint_chan
 # forwardAuth.trustForwardHeader is deprecated at the pinned Traefik (the entry point's forwardedHeaders.trustedIPs
 # replaces it) and is a removal candidate. The middleware keys below were checked against this release's schema; moving
 # the pin trips the test, so they are checked again against the new release before it ships.
-_FORWARD_AUTH_CHECKED_AT = "v3.7.19"
+_FORWARD_AUTH_CHECKED_AT = "v3.7.23"
 _FORWARD_AUTH_KEYS = {"address", "trustForwardHeader", "authResponseHeaders"}
 
 

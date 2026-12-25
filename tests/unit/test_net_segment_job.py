@@ -76,7 +76,7 @@ def write_apps(tmp_path, only=None, hooks=(), *, extra=False, docker_probe=False
         probe = "docker: { container: main }" if docker_probe else f"http: {{ container: main, port: {port}, path: / }}"
         check = ", extra: [{ check: proxy_roundtrip, entrypoint: imaps }]" if extra else ""
         health = "{" + probe + ", timeout: 3" + check + "}"
-        image, tag = (("docker.io/library/traefik", "v3.7.19") if app_id == "traefik"
+        image, tag = (("docker.io/library/traefik", "v3.7.23") if app_id == "traefik"
                       else (f"example.com/{app_id}", "1"))  # fmt: skip
         (d / "app.yml").write_text(APP.format(id=app_id, group=group, port=port, extra=net_extra, health=health,
                                               image=image, tag=tag), encoding="utf-8")  # fmt: skip
@@ -793,7 +793,7 @@ def core_target_runtime(life, tmp_path, monkeypatch, apps):
     for app_id, group, port, extra in apps:
         d = tmp_path / "apps" / app_id
         d.mkdir(parents=True, exist_ok=True)
-        image, tag = (("docker.io/library/traefik", "v3.7.19") if app_id == "traefik"
+        image, tag = (("docker.io/library/traefik", "v3.7.23") if app_id == "traefik"
                       else (f"example.com/{app_id}", "1"))  # fmt: skip
         health = f"{{ http: {{ container: main, port: {port}, path: / }}, timeout: 3 }}"
         (d / "app.yml").write_text(APP.format(id=app_id, group=group, port=port, extra=extra, health=health,

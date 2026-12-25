@@ -162,7 +162,7 @@ def test_content_length_must_be_a_short_ascii_number():
         assert info.value.code == "malformed", bad
 
 
-def test_a_malformed_header_is_refused_on_the_loop_before_any_lookup(hub, monkeypatch):
+def test_a_malformed_header_is_refused_before_any_token_lookup(hub, monkeypatch):
     def boom(*_a):
         raise AssertionError("looked up")
 

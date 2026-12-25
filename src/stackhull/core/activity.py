@@ -9,9 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from stackhull.core.db import Database, now_iso
-from stackhull.core.redaction import MASK, redact
-
-_SECRET_KEY = re.compile(r"(?i)api[_-]?key|token|password|secret|passwd")
+from stackhull.core.redaction import MASK, SECRET_KEY, redact
 
 
 @dataclass(frozen=True)
@@ -36,7 +34,7 @@ def _clean(obj: Any, key: str = "") -> Any:
     if isinstance(obj, (list, tuple)):
         return [_clean(v, key) for v in obj]
     if isinstance(obj, str):
-        return MASK if _SECRET_KEY.search(key) else redact(obj)
+        return MASK if SECRET_KEY.search(key) else redact(obj)
     return obj
 
 

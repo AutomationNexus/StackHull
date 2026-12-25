@@ -457,6 +457,23 @@ hull backup restore <set> --app <app>
 The restore is a job (asks for re-auth in the panel). It stops the app, puts the config back,
 restarts the apps that mount it, runs the app's setup steps again and re-syncs its links.
 
+### Mail
+
+Stalwart keeps the mailboxes, calendars and contacts in its config, so a backup of the app holds them. A restore puts
+**all** of them back to the state of the set: mail that arrived, and every change made, since that backup is lost.
+There is no restore of a single mailbox.
+
+Make a new backup first, so you can go back to today's state. Then do the dry run, and then the restore:
+
+```
+hull backup run --app stalwart --pin --label before-restore
+hull backup list
+hull backup restore <set> --app stalwart --dry-run
+hull backup restore <set> --app stalwart
+```
+
+`<set>` is the older set you want back, not the one you just made.
+
 ### Restore the manager
 
 The manager restore is **CLI only**, because the service cannot restore the process it runs in:
