@@ -52,6 +52,7 @@ const KIND_ICONS: ReadonlyMap<string, NavIcon> = new Map<string, NavIcon>([
   ['jobs.overdue', Clock],
   ['update.available', Download],
   ['update.interrupted', Download],
+  ['rotation.interrupted', ShieldCheck],
   ['selfupdate.available', RefreshCw],
   ['selfupdate.failed', RefreshCw],
   ['cert.expiring', Globe],

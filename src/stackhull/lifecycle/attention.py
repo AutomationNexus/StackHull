@@ -418,6 +418,26 @@ def _update_interrupted(ctx: Ctx) -> list[Item]:
     return out
 
 
+def _rotation_interrupted(ctx: Ctx) -> list[Item]:
+    """Report each rotation the manager died in, until the credential is rotated again or checked as accepted.
+
+    A secret the app's definition no longer names is left out: nobody could rotate it, so it would stay for ever.
+    """
+    from stackhull.lifecycle import rotate
+
+    installed, out = set(records.installed_apps(ctx.rt.db)), []
+    known = {(m.id, s.name) for m in ctx.rt.registry.all() for s in m.secrets}
+    for mark in rotate.interrupted(ctx.rt):
+        app_id, name = mark["app"], mark["secret"]
+        if app_id in installed and (app_id, name) in known:
+            out.append(Item(f"rotation.interrupted:{app_id}:{name}", "rotation.interrupted", "warning",
+                            f"Password rotation of {app_id} was interrupted",
+                            f"The rotation of {name} of {app_id} was interrupted. StackHull and the app may have "
+                            "different passwords now. Rotate it again.",
+                            app_id, mark.get("at"), ("Open app", f"/apps/{app_id}")))  # fmt: skip
+    return out
+
+
 def _parse(value: Any) -> datetime | None:
     """Parse a stored ISO timestamp; anything unreadable is ``None``."""
     try:
@@ -568,7 +588,8 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("cert.expiring", _cert_expiring), ("backup.stale", _backup_stale), ("disk.low", _disk_low),
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
                ("jobs.stalled", _jobs_stalled), ("jobs.overdue", _jobs_overdue),
-               ("jobs.interrupted", _jobs_interrupted), ("update.interrupted", _update_interrupted)):  # fmt: skip
+               ("jobs.interrupted", _jobs_interrupted), ("update.interrupted", _update_interrupted),
+               ("rotation.interrupted", _rotation_interrupted)):  # fmt: skip
     register(_n, _f)
 
 
