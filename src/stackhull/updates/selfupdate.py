@@ -880,13 +880,20 @@ def rollback_detail(doc: dict[str, Any]) -> dict[str, Any]:
 
 
 def start_collector(rt: Any) -> None:
-    """Startup hook: collect now, and keep collecting while a finisher is still running (up to 10 minutes)."""
+    """Startup hook: collect now, and keep collecting while a finisher is still running (up to 10 minutes).
+
+    A record whose finisher is gone is closed on the way, the first time after this version ran for 5 seconds: one
+    that crashes at every start never claims that the update went well.
+    """
+    from stackhull.updates import self_interrupted  # it imports this module
+
     collect_results(rt)
 
     def watch() -> None:
         deadline = time.monotonic() + 600
         while time.monotonic() < deadline and any(d.get("state") not in TERMINAL for d in all_results(rt.paths)):
             time.sleep(5)
+            self_interrupted.close_interrupted(rt)
             collect_results(rt)
         collect_results(rt)
 

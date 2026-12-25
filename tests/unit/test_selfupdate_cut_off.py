@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 
+from stackhull import notify
+from stackhull.core import activity
 from stackhull.core.db import Database
 from stackhull.core.paths import StatePaths, ensure_state_tree
-from stackhull.updates import selfrollback
+from stackhull.updates import self_auto, self_interrupted, selfrollback
 from stackhull.updates import selfupdate as su
 
 TS, RTS = "20261023T100000Z", "20261024T100000Z"
@@ -212,3 +216,125 @@ def test_a_rollback_started_again_after_something_changed_starts_the_service(tmp
     m.running = None  # the first run had stopped it
     monkeypatch.setattr(selfrollback, "finisher_refusal", lambda *a: ("busy", "busy: a job is queued or running"))
     assert m.finish(ts) == "failed" and m.running == NEW
+
+
+# --- the server restarted: no finisher is left, the service comes up by itself ------------------------------------
+
+
+class Units:
+    """``systemctl show`` for the finisher's unit."""
+
+    def __init__(self, state="inactive"):
+        self.state, self.asked = state, []
+
+    def show(self, unit, *props):
+        self.asked.append(unit)
+        if isinstance(self.state, Exception):
+            raise self.state
+        return {"ActiveState": self.state}
+
+
+@pytest.fixture
+def seen(monkeypatch):
+    got = []
+    monkeypatch.setattr(notify, "SINKS", [lambda name, data: got.append(name)])
+    return got
+
+
+@pytest.mark.parametrize("kind, bad", [("update", ()), ("update", (NEW,)), ("rollback", ()), ("rollback", (OLD,))])
+def test_a_server_restart_at_any_step_leaves_a_running_service_and_a_closed_record(
+        tmp_path, template, monkeypatch, seen, kind, bad):  # fmt: skip
+    for point, m, ts in every_cut(tmp_path, template, monkeypatch, kind, bad):
+        m.running = None
+        m.start("boot")
+        assert m.running == m.current, point  # the version the link names can open the database it finds
+        to = m.record(ts)["to"]
+        was_final, reported = m.record(ts)["state"] in su.TERMINAL, m.record(ts).get("collected")
+        rt = SimpleNamespace(paths=m.paths, db=Database(m.paths.db))
+        with monkeypatch.context() as mp:
+            mp.setattr(su, "FINISHER_WAIT", 0)  # a plan that never got the lock is closed after five minutes
+            assert self_interrupted.close_interrupted(rt, Units(), running=m.running) == (0 if was_final else 1), point
+            su.collect_results(rt)
+        rt.db.close()
+        doc = m.record(ts)
+        if not was_final:
+            assert (doc["state"], doc["reason"]) == ("ok" if m.running == to else "failed", "interrupted"), point
+        assert doc["collected"] and len(seen) == (0 if reported or (kind, doc["state"]) == ("rollback", "ok") else 1), point
+        seen.clear()
+        if kind == "update" and doc["state"] == "ok":
+            assert not migrated(su.db_backup(m.paths, TS)), point  # the way back has the database of before
+
+
+def running_record(m, **more):
+    """A record as 2.5.0 writes it: it knows neither ``undoing`` nor ``live_saved``."""
+    ts = m.plan_update()
+    REAL["_save"](m.paths, ts, **{"state": "running", "auto": False, "finisher": 1.0, "swapped": True, **more})
+    REAL["copy_live_db"](m.paths, ts)
+    return ts
+
+
+@pytest.mark.parametrize("state", ["active", "activating", "deactivating", "reloading", "", OSError("no systemd")])
+def test_a_normal_update_is_left_alone_while_its_finisher_may_be_alive(tmp_path, template, monkeypatch, seen, state):
+    m = Machine(tmp_path, template, monkeypatch)
+    ts = running_record(m)
+    units, before = Units(state), su.result_file(m.paths, ts).read_bytes()
+    assert self_interrupted.close_interrupted(SimpleNamespace(paths=m.paths), units, running=NEW) == 0
+    assert units.asked == [f"hull-selfupdate-{ts}.service"] and seen == []
+    assert su.result_file(m.paths, ts).read_bytes() == before
+
+
+def test_a_normal_update_is_left_alone_while_its_lock_is_held(tmp_path, template, monkeypatch):
+    m = Machine(tmp_path, template, monkeypatch)
+    ts = running_record(m)
+    got = []
+
+    def other():  # another thread, as another process would be
+        got.append(self_interrupted.close_interrupted(SimpleNamespace(paths=m.paths), Units(), running=NEW))
+
+    with su.acquire(su.LOCK, timeout=1, owner="finisher", paths=m.paths):
+        t = threading.Thread(target=other)
+        t.start()
+        t.join(20)
+    assert got == [0] and m.record(ts)["state"] == "running"
+    other()  # the same call once the lock is free
+    assert got == [0, 1]
+
+
+def test_a_plan_that_just_began_and_a_finished_one_are_left_alone(tmp_path, template, monkeypatch):
+    m = Machine(tmp_path, template, monkeypatch)
+    ts = m.plan_update()
+    rt, units = SimpleNamespace(paths=m.paths), Units()
+    assert self_interrupted.close_interrupted(rt, units, running=OLD) == 0
+    REAL["_save"](m.paths, ts, finisher=time.time())  # it waits for the lock the job still holds
+    assert self_interrupted.close_interrupted(rt, units, running=OLD) == 0
+    REAL["_save"](m.paths, ts, state="ok")
+    assert self_interrupted.close_interrupted(rt, units, running=NEW) == 0 and units.asked == []
+
+
+def test_an_update_cut_off_before_the_switch_does_not_count_against_the_release(tmp_path, template, monkeypatch):
+    m = Machine(tmp_path, template, monkeypatch)
+    ts = running_record(m)
+    rt = SimpleNamespace(paths=m.paths)
+    assert self_interrupted.close_interrupted(rt, Units(), running=OLD) == 1
+    assert m.record(ts)["state"] == "failed" and self_auto.failed_before(m.paths, NEW) is None
+    REAL["_save"](m.paths, ts, state="running", swapped=True, undoing="timeout")  # it ran and was given up
+    assert self_interrupted.close_interrupted(rt, Units(), running=OLD) == 1
+    assert "after its swap" in self_auto.failed_before(m.paths, NEW)
+
+
+def test_the_start_hook_waits_before_it_closes_a_record(tmp_path, template, monkeypatch, seen):
+    """A version that crashes at every start never gets as far as calling the update good."""
+    m = Machine(tmp_path, template, monkeypatch)
+    ts = running_record(m)
+    order = []
+    monkeypatch.setattr(su.time, "sleep", lambda s: order.append((s, m.record(ts)["state"])))
+    monkeypatch.setattr(self_interrupted, "Systemd", Units)
+    monkeypatch.setattr(self_interrupted, "__version__", NEW)
+    monkeypatch.setattr(su, "threading", SimpleNamespace(
+        Thread=lambda target, **k: SimpleNamespace(start=target)))  # fmt: skip
+    rt = SimpleNamespace(paths=m.paths, db=Database(m.paths.db))
+    su.start_collector(rt)
+    rows = activity.list_recent(rt.db, action="system.self_update")
+    rt.db.close()
+    assert order == [(5, "running")] and m.record(ts)["state"] == "ok" and seen == ["self_update"]
+    assert [r.detail["reason"] for r in rows] == ["interrupted"]

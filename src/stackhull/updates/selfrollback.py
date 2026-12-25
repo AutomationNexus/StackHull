@@ -789,11 +789,14 @@ def finish_rollback(
         selfupdate.save_rollback(paths, rts, undoing=reason)
 
     def put_back() -> None:
-        try:
-            if live_saved:
-                selfupdate._restore_db(paths, rts, True)
-        finally:  # the newer version opens either database, so it goes back even when the restore failed
-            selfupdate._swap(opt, f"venv-{cur}")
+        """Put the program back first, then its database (an update's undo does it the other way round).
+
+        The newer version opens either database, the older one only its own: a cut between the two steps, or a
+        restore that fails, must leave the newer one in place.
+        """
+        selfupdate._swap(opt, f"venv-{cur}")
+        if live_saved:
+            selfupdate._restore_db(paths, rts, True)
 
     back = selfupdate.undo(systemd, put_back, lambda: selfupdate._wait_healthy(cur, health, systemd, sleep, clock, wait))
     state = "rolled_back" if back is None else "failed"
