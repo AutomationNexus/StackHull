@@ -149,7 +149,8 @@ version and the data of the app may not fit, so StackHull refuses a redeploy and
 first.", and Needs attention shows "Rollback of `<app>` did not finish". The next run uses the same snapshot. It finds
 the folder the cut-off one had moved, takes the paths the snapshot leaves out from there, and keeps that folder.
 Nothing is refused when the update's own rollback had put the old data back and only the start of the old version
-failed, or when a redeploy or a rollback of the app has succeeded since.
+failed, or when a redeploy or a rollback of the app has succeeded since. Release 2.4.2 did not record whether the data
+was back: such an app is free when its containers are the old version's.
 
 A rollback is refused, with the reason, when the app's VPN was turned on or off since the snapshot, or when the
 snapshot would bring back a port, a network or a fixed address the present settings no longer have. Nothing is
@@ -190,6 +191,24 @@ An interrupted update stays the restore point, and the item stays, only while al
 Once one of these no longer holds, `--rollback` uses the newest completed update's snapshot, as if the
 interrupted update had never run, and its snapshot is removed by the usual cleanup. The item is hidden
 while an update or a rollback of the app is queued or running.
+
+What each end of an update or a rollback means:
+
+| What happened last | Redeploy, update, changes that need a redeploy | Needs attention | What to do |
+|---|---|---|---|
+| The update ended well | Allowed | Nothing | Nothing; `--rollback` goes back |
+| The update was cut off, or its own rollback was | Refused | "Update of `<app>` was interrupted" | Roll back |
+| The update's own rollback ended well | Allowed | Nothing | Nothing; the old version runs |
+| The update's own rollback failed before the old data was back | Refused | "Rollback of `<app>` did not finish" | Roll back |
+| The update's own rollback failed after that | Allowed | Nothing from this list | Start or redeploy the app |
+| A rollback by hand ended well | Allowed | Nothing | Nothing; the replaced folder is kept |
+| A rollback by hand of an update that had ended well failed or was cut off | Refused | "Rollback of `<app>` did not finish" | Roll back again |
+| A rollback by hand of an interrupted update was cut off | Refused | "Update of `<app>` was interrupted" | Roll back again |
+| A rollback by hand of an interrupted update failed | As after the update's own rollback | "Rollback of `<app>` did not finish" while refused | Roll back again, or redeploy when that is allowed |
+
+"Refused" never covers a stop, a start or restart of the containers there are, a backup, or the removal of the app
+(which keeps its config and data and ends the state). When the rollback is refused too, the way out is
+[by hand](#when-a-rollback-is-not-possible). StackHull keeps the snapshot as long as the row says "Refused".
 
 Image cleanup keeps the digests of the current and the previous deployment, so a rollback never
 needs a pull. It never runs a blind `docker image prune`.

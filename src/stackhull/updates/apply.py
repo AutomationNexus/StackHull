@@ -30,7 +30,7 @@ from stackhull.core.paths import ensure_dir
 from stackhull.core.redaction import redact
 from stackhull.core.scheduler import Daily
 from stackhull.core.settings import parse_window
-from stackhull.docker.controller import ProjectName
+from stackhull.docker.controller import DockerError, DockerUnavailable, ProjectName
 from stackhull.docker.images import HELPER_IMAGES
 from stackhull.docker.registry_client import RegistryError, write_docker_config
 from stackhull.lifecycle import alloc, link_net, records, redeploy, stack_net, stackfiles, vpn_listeners
@@ -1162,6 +1162,27 @@ def _settled_since(conn: Any, app_id: str, job_id: int) -> bool:
     return False
 
 
+def _on_old_version(rt: Any, app_id: str, data: dict[str, Any]) -> bool:
+    """Return True when every container of the app was made from the images the snapshot recorded.
+
+    A stopped container counts. Docker not answering, or nothing recorded, proves nothing. Before the host rename
+    a container still has its old name.
+    """
+    docker, images = getattr(rt, "docker", None), data.get("image_refs")
+    if docker is None or not images:
+        return False
+    try:
+        for key, ref in _refs(images).items():
+            name = container_name(app_id, key)
+            info = (docker.inspect_container(name)
+                    or docker.inspect_container(naming.OLD_TAG + name.removeprefix(naming.TAG)))  # fmt: skip
+            if info is None or info["Config"].get("Image") != ref:
+                return False
+    except (DockerError, DockerUnavailable, KeyError, TypeError, AttributeError):
+        return False
+    return True
+
+
 def _still_open(rt: Any, app_id: str, data: dict[str, Any], outcome: str, active_rev: int | None) -> bool:
     """Return True while an ``UNFINISHED`` snapshot still waits for its rollback.
 
@@ -1178,7 +1199,9 @@ def _still_open(rt: Any, app_id: str, data: dict[str, Any], outcome: str, active
       check: a rollback puts the stack back first, and the config and containers after it;
     * for ``rollback_failed`` only: the old data is not back (``data_back``) under the old version's deployment.
       When it is, only the start of the old version failed, so a redeploy starts the right version on the right
-      data, and one more rollback would replace what the app stored since.
+      data, and one more rollback would replace what the app stored since. A record of an older release does not
+      say it (no ``data_back``); there the containers do (``_on_old_version``), since a rollback makes them from the
+      old images only after the data is back.
 
     A successful start is no proof: it can run the new version's containers.
 
@@ -1187,7 +1210,8 @@ def _still_open(rt: Any, app_id: str, data: dict[str, Any], outcome: str, active
     """
     if active_rev is None or data.get("active_rev", data.get("source_rev")) != active_rev:
         return False
-    if outcome == "rollback_failed" and data.get("data_back") is True and active_rev == data.get("source_rev"):
+    if outcome == "rollback_failed" and active_rev == data.get("source_rev") and (
+            data["data_back"] is True if "data_back" in data else _on_old_version(rt, app_id, data)):  # fmt: skip
         return False
     since = data.get("rolling_back_job") if outcome != "interrupted" else None
     since = since if isinstance(since, int) else data.get("job_id")

@@ -363,7 +363,7 @@ def plan_host(
     # on an already-renamed host a missing project is somebody else's problem (startup reconcile),
     # and planning it here would block the stack reconcile at every start.
     resume = bool(projects) or unfinished or any(a.kind == KIND_NETREMOVE for a in nets)
-    actions.extend(_unfinished_updates(_app_actions(projects, live, installed, deployable, resume), paths, db))
+    actions.extend(_unfinished_updates(_app_actions(projects, live, installed, deployable, resume), docker, paths, db))
     actions.extend(nets)
     actions.extend(_setting_actions(settings, db, resolve))
     actions.extend(_file_actions(paths, projects))
@@ -453,7 +453,7 @@ def _app_actions(projects: Mapping[str, str], live: set[str], installed: set[str
     return out
 
 
-def _unfinished_updates(actions: list[Action], paths: StatePaths, db: Any) -> list[Action]:
+def _unfinished_updates(actions: list[Action], docker: Any, paths: StatePaths, db: Any) -> list[Action]:
     """Block the deploy of an app whose last update or rollback did not finish.
 
     The pass would start the recorded version on data another version may have changed. One blocked action keeps the
@@ -463,7 +463,7 @@ def _unfinished_updates(actions: list[Action], paths: StatePaths, db: Any) -> li
 
     def why(app: str) -> str | None:
         try:
-            return apply.interrupted_refusal(SimpleNamespace(db=db, paths=paths), app)
+            return apply.interrupted_refusal(SimpleNamespace(db=db, paths=paths, docker=docker), app)
         except sqlite3.Error:  # an older or read-only database: the pass itself decides under the real one
             return None
 

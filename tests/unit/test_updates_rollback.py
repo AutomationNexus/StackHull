@@ -338,7 +338,8 @@ UNFINISHED = "The last rollback of web did not finish. Roll it back first."
 def refused(upd, call):
     """``call`` changes nothing: not the files, not a container, not the snapshots; return what it returned."""
     def state():
-        return tree_hash(upd.stack), tree_hash(upd.cfg), upd.snaps(), upd.deployments(), len(upd.rt.docker.calls)
+        did = [c for c in upd.rt.docker.calls if c.method != "inspect_container"]  # a look changes nothing
+        return tree_hash(upd.stack), tree_hash(upd.cfg), upd.snaps(), upd.deployments(), len(did)
 
     before = state()
     out = call()
@@ -779,6 +780,39 @@ def test_a_failed_rollback_stays_open_until_something_put_the_app_in_order(upd, 
     assert interrupted_items(upd) and apply.interrupted_refusal(upd.rt, "web").startswith(UNFINISHED)
 
 
+def old_record(upd, **extra):
+    """``failed_rollback_record`` with the images of the version it went back to, as release 2.4.2 wrote it."""
+    return failed_rollback_record(upd, image_refs=records.active_deployment(upd.rt.db, "web").image_refs, **extra)
+
+
+def test_an_old_failed_rollback_does_not_block_an_app_that_runs_the_old_version(upd):
+    """2.4.2 did not write whether the data was back; it started the old version only after that.
+
+    The app was only started again since, or even stopped: a redeploy starts nothing older than what is there.
+    """
+    snap = old_record(upd)
+    for status in ("running", "exited"):
+        upd.rt.docker.containers["hull-web"].status = status
+        assert interrupted_items(upd) == [] and apply.interrupted_refusal(upd.rt, "web") is None
+    assert apply.source_snapshot(upd.rt, "web") == snap  # still offered, as before
+    assert redeploy(upd).status == "succeeded"
+
+
+@pytest.mark.parametrize("why", ["new version", "no container", "docker gone", "data not back", "by hand"])
+def test_an_old_failed_rollback_stays_open_when_nothing_proves_the_old_version(upd, monkeypatch, why):
+    old_record(upd, **{"data not back": {"data_back": False}, "by hand": {"source_rev": 0, "active_rev": 1}}.get(why, {}))
+    docker = upd.rt.docker
+    if why == "new version":
+        docker.containers["hull-web"].image = docker.containers["hull-web"].image.replace(OLD, NEW)
+    elif why == "no container":
+        del docker.containers["hull-web"]
+    elif why == "docker gone":
+        def gone(*_a, **_k):
+            raise DockerUnavailable("cannot connect to Docker")
+        monkeypatch.setattr(docker, "inspect_container", gone)
+    assert interrupted_items(upd) and apply.interrupted_refusal(upd.rt, "web").startswith(UNFINISHED)
+
+
 def test_a_rollback_that_put_the_data_back_does_not_block_a_redeploy(upd):
     """Only the start of the old version failed: version and data fit, and another rollback would lose newer data."""
     before = tree_hash(upd.cfg)
@@ -1154,3 +1188,104 @@ def test_a_queued_rollback_checks_its_restore_point_again_under_the_lock(upd):
     assert job.status == "failed" and "restore point changed" in job.error
     assert (upd.stack / "compose.yml").read_text() == before
     assert apply.rollback_preview(upd.rt, "web")["snapshot_job"] == seen
+
+
+# -- every state a snapshot can be in --------------------------------------------------------------
+
+UPDATE_ITEM, ROLLBACK_ITEM = "Update of web was interrupted", "Rollback of web did not finish"
+# how the update ended, the outcome on record, what else the record says, the item in Needs attention (None: nothing
+# is refused). ``rolling_back_job`` alone is the update's own rollback; ``active_rev`` 2 is one by hand after an
+# update that had ended well. The table in docs/updates-and-backups.md says the same.
+STATES = {
+    "update ended well": (applied_update, "applied", {}, None),
+    "update cut off": (interrupted_update, "interrupted", {}, UPDATE_ITEM),
+    "update cut off, not marked yet": (interrupted_update, "pending", {}, UPDATE_ITEM),
+    "own rollback cut off": (interrupted_update, "rolling_back", {"rolling_back_job": 1}, UPDATE_ITEM),
+    "own rollback ended well": (interrupted_update, "rolled_back", {"rolling_back_job": 1}, None),
+    "own rollback failed, data not back": (
+        interrupted_update, "rollback_failed", {"rolling_back_job": 1, "data_back": False}, ROLLBACK_ITEM),
+    "own rollback failed, data back": (
+        interrupted_update, "rollback_failed", {"rolling_back_job": 1, "data_back": True}, None),
+    "own rollback failed under 2.4.2, new version there": (
+        interrupted_update, "rollback_failed", {"rolling_back_job": 1}, ROLLBACK_ITEM),
+    "by hand, cut off": (applied_update, "rolling_back", {"rolling_back_job": 2, "active_rev": 2}, ROLLBACK_ITEM),
+    "by hand, failed, data not back": (
+        applied_update, "rollback_failed", {"rolling_back_job": 2, "active_rev": 2, "data_back": False}, ROLLBACK_ITEM),
+    "by hand, failed, data back": (
+        applied_update, "rollback_failed", {"rolling_back_job": 2, "active_rev": 2, "data_back": True}, ROLLBACK_ITEM),
+    "by hand after a cut off update, cut off": (
+        interrupted_update, "rolling_back", {"rolling_back_job": 2, "active_rev": 1}, UPDATE_ITEM),
+    "by hand after a cut off update, failed": (
+        interrupted_update, "rollback_failed", {"rolling_back_job": 2, "active_rev": 1, "data_back": False},
+        ROLLBACK_ITEM),
+    "by hand after a cut off update, failed, data back": (
+        interrupted_update, "rollback_failed", {"rolling_back_job": 2, "active_rev": 1, "data_back": True}, None),
+    "by hand, ended well": (interrupted_update, "restored", {"rolling_back_job": 2, "active_rev": 1}, None),
+}  # fmt: skip
+
+
+def in_state(upd, name):
+    """Bring ``web`` into the state ``name``; return its snapshot and the title Needs attention must show."""
+    make, outcome, extra, title = STATES[name]
+    make(upd)
+    (snap,) = upd.snaps()
+    apply._set_outcome(snap, outcome, **extra)
+    return snap, title
+
+
+@pytest.mark.parametrize("name", [n for n, s in STATES.items() if s[3] is None])
+def test_a_state_without_an_item_refuses_nothing(upd, name):
+    snap, _ = in_state(upd, name)
+    assert interrupted_items(upd) == []
+    assert redeploy(upd).status == "succeeded"
+    rec = upd.run()
+    assert rec.status == "succeeded", rec.error
+    assert snap.is_dir()  # the copy from before the update is still there
+
+
+@pytest.mark.parametrize("way", ["rollback", "by hand", "removal"])
+@pytest.mark.parametrize("name", [n for n, s in STATES.items() if s[3] is not None])
+def test_a_state_with_an_item_keeps_the_copy_and_has_a_way_out(upd, tmp_path, name, way):
+    from stackhull.lifecycle import edge
+    from stackhull.lifecycle import redeploy as lifecycle
+
+    snap, title = in_state(upd, name)
+    copy = tree_hash(snap)
+
+    def scheduled():
+        return upd.rt.runner.run_inline(apply.KIND, {"app": "web", "manual": False, "actor": "scheduler"},
+                                        app_id="web", actor="scheduler")
+
+    def legacy(on):
+        with upd.rt.db.transaction() as conn:
+            conn.execute("UPDATE apps SET publish_legacy = ? WHERE id = 'web'", (on,))
+
+    for call in (lambda: redeploy(upd), upd.run):  # refused, and nothing is touched
+        rec = refused(upd, call)
+        assert rec.status == "failed" and "Roll it back first" in rec.error
+    assert refused(upd, scheduled).status == "succeeded"  # it skips the app
+    legacy(1)
+    with pytest.raises(lifecycle.LifecycleError, match="Roll it back first"):  # a change that needs a redeploy
+        refused(upd, lambda: edge.close_ports(StubCtx(upd.rt), "web"))
+    legacy(0)
+    lifecycle.start_app(StubCtx(upd.rt), "web")  # a start of the containers there are, and a backup, still work
+    with run._stopper(StubCtx(upd.rt), upd.rt, "web", upd.rt.registry.get("web"), [])():
+        pass
+    (item,) = interrupted_items(upd)
+    assert item["title"] == title and tree_hash(snap) == copy
+
+    if way == "rollback":
+        rec = run_rollback(upd)
+        assert rec.status == "succeeded", rec.error
+        assert (upd.cfg / "settings.json").read_text(encoding="utf-8") != '{"v": 2}'
+    elif way == "by hand":
+        os.replace(snap, tmp_path / "moved")
+        assert tree_hash(tmp_path / "moved") == copy
+    else:
+        data = tree_hash(upd.cfg)
+        rec = upd.rt.runner.run_inline("app.remove", {"app": "web"}, app_id="web", actor="operator")
+        assert rec.status == "succeeded", rec.error
+        assert tree_hash(upd.cfg) == data and tree_hash(snap) == copy
+    assert interrupted_items(upd) == [] and apply.interrupted_refusal(upd.rt, "web") is None
+    if way != "removal":
+        assert redeploy(upd).status == "succeeded"
