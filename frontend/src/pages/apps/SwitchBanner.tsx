@@ -5,10 +5,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { api, post, type Schemas } from '../../api/client'
-import { useAction } from '../../api/useAction'
 import { useApi } from '../../api/useApi'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { PhraseDialog } from '../../components/PhraseDialog'
 import { SwitchDialog } from './SwitchDialog'
 import { DATA_LOSS, PENDING, parkedSide } from './switchRules'
@@ -25,21 +25,15 @@ export function SwitchBanner({ sw, link = false, onJob }: {
   onJob: (jobId: number) => void
 }) {
   const [asking, setAsking] = useState<'rollback' | 'finalize' | null>(null)
-  const { error, run } = useAction()
-  const [working, setWorking] = useState(false)
   const parked = parkedSide(sw)
   const canRollback = sw.state === 'parked' || sw.state === 'interrupted'
   const canFinalize = sw.state === 'parked' || sw.state === 'rolled_back'
   const expired = sw.window_expired
 
   const rollback = async () => {
-    setWorking(true)
-    await run(async () => {
-      const r = await post<Schemas['JobAccepted']>(`/api/switches/${sw.id}/rollback`)
-      setAsking(null)
-      onJob(r.job_id)
-    })
-    setWorking(false)
+    const r = await post<Schemas['JobAccepted']>(`/api/switches/${sw.id}/rollback`)
+    setAsking(null)
+    onJob(r.job_id)
   }
 
   let text: string
@@ -60,19 +54,15 @@ export function SwitchBanner({ sw, link = false, onJob }: {
       {sw.rollback_error && <p role="alert">{`Rollback failed: ${sw.rollback_error}`}</p>}
       {sw.rollback_warnings.length > 0 && <ul aria-label="Rollback warnings">{sw.rollback_warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
       {sw.retained_path && <p>{`Kept at `}<code>{sw.retained_path}</code></p>}
-      {error && <p role="alert">{error}</p>}
       <div className="actions row">
         {canRollback && <Button size="sm" onClick={() => setAsking('rollback')}>{`Roll back to ${sw.from_app}`}</Button>}
         {canFinalize && <Button size="sm" variant="danger" onClick={() => setAsking('finalize')}>{`Finalize ${parked}`}</Button>}
       </div>
       {asking === 'rollback' && (
-        <div className="nu-confirm" role="alertdialog" aria-label="Roll back?">
-          <p>{`Roll back to ${sw.from_app}? ${DATA_LOSS}`}</p>
-          <div className="actions row">
-            <Button size="sm" variant="danger" busy={working} onClick={() => void rollback()}>Confirm rollback</Button>
-            <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>Keep</Button>
-          </div>
-        </div>
+        <ConfirmDialog title={`Roll back to ${sw.from_app}?`} confirmLabel="Confirm rollback" cancelLabel="Keep"
+          onConfirm={rollback} onCancel={() => setAsking(null)}>
+          <p>{DATA_LOSS}</p>
+        </ConfirmDialog>
       )}
       {asking === 'finalize' && (
         <PhraseDialog title={`Finalize ${parked}`} phrase={`FINALIZE ${parked}`} confirmLabel="Finalize"
@@ -89,21 +79,19 @@ export function SwitchBanner({ sw, link = false, onJob }: {
   )
 }
 
-/** The group's stable name and each alias it kept, each with an inline confirm and a re-authed Remove. */
+/** The group's stable name and each alias it kept, each with a question first and a re-authed Remove. */
 export function SwitchAliases({ group, onChanged }: { group: Group; onChanged: () => void }) {
   const [message, setMessage] = useState<string | null>(null)
-  const [asking, setAsking] = useState<string | null>(null)
-  const { error, run } = useAction()
-  const remove = (label: string) =>
-    run(async () => {
-      const r = await api<Schemas['AliasRemoved']>(
-        `/api/switch-groups/${encodeURIComponent(group.group)}/aliases/${encodeURIComponent(label)}`, { method: 'DELETE' })
-      setAsking(null)
-      setMessage(`${label} removed: ${r.dns_note || 'the DNS delete waits in DNS review.'}`)
-      onChanged()
-    })
+  const [asking, setAsking] = useState<Group['aliases'][number] | null>(null)
+  const remove = async (label: string) => {
+    const r = await api<Schemas['AliasRemoved']>(
+      `/api/switch-groups/${encodeURIComponent(group.group)}/aliases/${encodeURIComponent(label)}`, { method: 'DELETE' })
+    setAsking(null)
+    setMessage(`${label} removed: ${r.dns_note || 'the DNS delete waits in DNS review.'}`)
+    onChanged()
+  }
   // The result message outlives the alias: removing the last one must not hide it.
-  if (!group.fqdn && group.aliases.length === 0 && !message && !error) return null
+  if (!group.fqdn && group.aliases.length === 0 && !message) return null
   return (
     <section aria-label={`${group.title} names`}>
       {group.fqdn && <p>{`Stable name: `}<code>{group.fqdn}</code></p>}
@@ -112,22 +100,18 @@ export function SwitchAliases({ group, onChanged }: { group: Group; onChanged: (
           {group.aliases.map((a) => (
             <li key={a.label}>
               <code>{a.name ?? a.label}</code>{` (kept from ${a.from_app}) `}
-              <Button size="sm" variant="danger" onClick={() => setAsking(a.label)}>{`Remove ${a.label}`}</Button>
-              {asking === a.label && (
-                <div className="nu-confirm" role="alertdialog" aria-label={`Remove ${a.label}?`}>
-                  <p>{`Remove the alias ${a.name ?? a.label}? Its route goes away and the DNS delete waits in DNS review.`}</p>
-                  <div className="actions row">
-                    <Button size="sm" variant="danger" onClick={() => void remove(a.label)}>Confirm remove</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>Keep</Button>
-                  </div>
-                </div>
-              )}
+              <Button size="sm" variant="danger" onClick={() => setAsking(a)}>{`Remove ${a.label}`}</Button>
             </li>
           ))}
         </ul>
       )}
-      {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
+      {asking && (
+        <ConfirmDialog title={`Remove the alias ${asking.name ?? asking.label}?`} confirmLabel="Confirm remove" cancelLabel="Keep"
+          onConfirm={() => remove(asking.label)} onCancel={() => setAsking(null)}>
+          <p>Its route goes away and the DNS delete waits in DNS review.</p>
+        </ConfirmDialog>
+      )}
+      <p role="status">{message}</p>
     </section>
   )
 }

@@ -38,7 +38,7 @@ test('update available: the button opens a confirm dialog and Update posts, then
   await userEvent.click(screen.getByRole('button', { name: 'Update' }))
   expect(await screen.findByRole('region', { name: 'Job 5' })).toBeInTheDocument()
   expect(JSON.parse(sent(f, 'POST /api/system/self-update')!.body as string)).toEqual({ version: '1.1.0' })
-  expect(screen.getByRole('status')).toHaveTextContent('in progress')
+  expect(screen.getByText(/An update is in progress/)).toHaveAttribute('role', 'status')
 })
 
 const startUpdate = async (after: () => Schemas['SelfUpdateOut']) => {
