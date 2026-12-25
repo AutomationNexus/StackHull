@@ -141,6 +141,9 @@ mount point), so you can take single files out of it. The job log and the activi
 leave it out. The next successful update of the app deletes it, a scheduled one too, so copy what you need
 first; you can also delete it by hand. A rollback needs free space for both folders and does not start without it.
 
+A rollback that fails or is cut off leaves such a folder too, and it may hold the only copy of the app's newer
+data. StackHull never deletes that one: the job log names it, and you delete it when you no longer need it.
+
 A rollback is refused, with the reason, when the app's VPN was turned on or off since the snapshot, or when the
 snapshot would bring back a port, a network or a fixed address the present settings no longer have. Nothing is
 stopped then.

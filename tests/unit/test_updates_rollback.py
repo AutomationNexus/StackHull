@@ -835,6 +835,23 @@ def test_the_next_successful_update_deletes_only_the_kept_folder(upd):
     assert activity_detail(upd, "update.kept_folder_deleted")["path"]
 
 
+def test_an_update_never_deletes_the_folder_of_a_rollback_that_did_not_end_well(upd):
+    """The start of the old version fails: what the app stored is only in that folder, whatever ends well later."""
+    applied_update(upd)
+    after = tree_hash(upd.cfg)
+    upd.rt.docker.fail_next("compose_up", ComposeResult(False, 1, ["boom"], 0.1))
+    assert run_rollback(upd).status == "failed"
+    (folder,) = kept(upd)
+    rec = run_rollback(upd)
+    assert rec.status == "succeeded"
+    named = "\n".join(map(str, upd.rt.runner.read_log(rec.id)[0]))
+    upd.reg.answers["example.com/web:1"] = OTHER
+    rec = upd.run()
+    assert rec.status == "succeeded", rec.error
+    assert kept(upd) == [folder] and tree_hash(folder) == after  # only the folder of the good rollback is gone
+    assert f"StackHull does not delete it: {folder}" in named
+
+
 def test_a_failed_update_leaves_the_kept_folder(upd):
     applied_update(upd)
     run_rollback(upd)

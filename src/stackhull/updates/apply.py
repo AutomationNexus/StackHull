@@ -694,8 +694,11 @@ class _Update:
         self._drop_kept()
 
     def _drop_kept(self) -> None:
-        """Delete the folders earlier rollbacks by hand kept: the app has moved on. Never fails the update."""
-        for path in kept_folders(self.rt, self.id):
+        """Delete the folders of rollbacks by hand that ended well: the app has moved on. Never fails the update.
+
+        The folder of one that failed or was cut off stays for good: it may hold the only copy of the app's data.
+        """
+        for path in _deletable_folders(self.rt, self.id):
             try:
                 if path.is_symlink():
                     raise LifecycleError(f"{path} is a link")
@@ -1263,6 +1266,30 @@ def kept_folders(rt: Any, app_id: str) -> list[Path]:
     return out
 
 
+def _deletable_folders(rt: Any, app_id: str) -> list[Path]:
+    """Return the kept folders of ``app_id`` whose rollback ended well: only these may an update delete.
+
+    Read from the ``update.restored`` activity rows (never pruned, unlike the snapshots); the folder's name holds
+    the rollback's job id. A folder no row names is one a failed or cut-off rollback left.
+    """
+    names = set()
+    for r in rt.db.connection().execute(
+            "SELECT detail_json FROM activity WHERE action = 'update.restored' AND target = ?", (app_id,)):  # fmt: skip
+        try:
+            path = json.loads(r["detail_json"]).get("kept_folder")
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if isinstance(path, str):
+            names.add(re.split(r"[/\\]", path)[-1])
+    return [p for p in kept_folders(rt, app_id) if p.name in names]
+
+
+def left_folders(rt: Any, app_id: str) -> list[Path]:
+    """Return the kept folders rollbacks that failed or were cut off left: only the operator deletes them."""
+    done = _deletable_folders(rt, app_id)
+    return [p for p in kept_folders(rt, app_id) if p not in done]
+
+
 def _when(created_at: str) -> str:
     return datetime.fromisoformat(created_at).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
@@ -1361,7 +1388,8 @@ class _Rollback(_Update):
             restore.log_tail(rt, self.id, ctx)
             self._emit("update_failed", error="rollback", reason="manual")
             self._done("update.rollback_failed", **self._kept_detail())
-            where = f". What the app stored before is kept at {self.kept}" if self.kept else ""
+            where = f". What the app stored before is kept at {self.kept}; StackHull does not delete it" \
+                if self.kept else ""  # fmt: skip
             raise UpdateFailed(f"the rollback of {self.id} failed; fix the cause and run "
                                f"`hull update {self.id} --rollback` again{where}") from None
         now, was = snap["image_refs"], self.active.image_refs
@@ -1385,6 +1413,9 @@ class _Rollback(_Update):
         if self.kept:
             ctx.log(f"the replaced folder of {self.id} is kept at {self.kept}; the next successful update of "
                     f"{self.id} deletes it")  # fmt: skip
+        for path in left_folders(rt, self.id):
+            ctx.log(f"an earlier rollback of {self.id} that did not finish left a folder, which may hold the only copy "
+                    f"of newer data. StackHull does not delete it: {path}")  # fmt: skip
         return True
 
     def _kept_detail(self) -> dict[str, str]:
