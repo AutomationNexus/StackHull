@@ -470,10 +470,15 @@ def test_restore_brings_the_old_data_back(host):
     archive.write_bytes(good)
     index.write_bytes(good_index)
 
-    folder = next(m.subpath for c in host.app.all_containers.values() for m in c.mounts if m.kind == "config")
+    folders = [m.subpath for c in host.app.all_containers.values() for m in c.mounts if m.kind == "config"]
+    left_out = host.app.snapshot.exclude
+    whole = [f for f in folders if not any(path == f or path.startswith(f"{f}/") for path in left_out)]
     plain = (plain_dir / "apps" / f"{APP}.tar.gz").read_bytes()
-    _replace(plain_dir, _unstartable(plain, folder), fix_index=True)
-    assert refused(plain_id, "the previous config was put back") != before, "this one fails after the app was stopped"
+    _replace(plain_dir, _unstartable(plain, (whole or folders)[0]), fix_index=True)
+    if whole:
+        assert refused(plain_id, "the previous config was put back") != before, "this one fails after the app was stopped"
+    else:  # what a backup leaves out is copied over from the live folder first, and it has no place in this archive
+        assert refused(plain_id, "File exists") == before, "an archive without the app's folder must not stop the app"
 
     host.job(restore.restore_app(host.rt, set_id, APP))
     host.healthy()
