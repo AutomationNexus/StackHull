@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from stackhull.core.atomic import atomic_write
+from stackhull.core.limitedread import read_regular
 from stackhull.docker.controller import ProjectName
 from stackhull.lifecycle.health import container_name
 from stackhull.migrate.apply import Env
@@ -115,9 +116,7 @@ def restore(env: Env, app: dict[str, Any]) -> bool:
         return False
     try:
         st = os.lstat(path)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > PREFS_MAX:
-            raise OSError("not a regular Preferences.xml")
-        raw = path.read_bytes()
+        raw = read_regular(path, PREFS_MAX)
         changed = sorted(k for k, v in _attrs(raw).items() if want[k] != v)
         if not changed:
             return False

@@ -11,6 +11,7 @@ import json
 import os
 import tarfile
 import xml.etree.ElementTree as ET  # noqa: S405 - the test's own file
+from pathlib import Path
 
 import pytest
 from _edge_helpers import edge_world
@@ -140,6 +141,26 @@ def test_an_unparsable_live_file_is_left_alone(x):
     x.path.write_bytes(b"<Preferences")
     archive(x)
     assert plex_prefs.restore(x.env, x.app) is False and x.path.read_bytes() == b"<Preferences"
+    assert any("could not be rewritten" in c for c in x.led.data["checklist"])
+
+
+def test_a_live_file_that_grows_after_its_size_was_read_is_left_alone(x, monkeypatch):
+    x.path.write_bytes(CS)
+    archive(x)
+    real, seen = os.lstat, []
+
+    def lstat(path, **kw):
+        st = real(path, **kw)
+        if Path(path) == x.path:
+            seen.append(path)
+            if len(seen) == 2:  # 1: is the file there; 2: its size, mode and owner
+                with open(x.path, "ab") as f:
+                    f.write(b" " * plex_prefs.PREFS_MAX)
+        return st
+
+    monkeypatch.setattr(plex_prefs.os, "lstat", lstat)
+    assert plex_prefs.restore(x.env, x.app) is False and len(seen) == 2
+    assert x.path.stat().st_size > plex_prefs.PREFS_MAX  # not written back
     assert any("could not be rewritten" in c for c in x.led.data["checklist"])
 
 

@@ -8,6 +8,7 @@ framework's (``generation_upgrade.preflight``); ``recheck`` still runs the gener
 
 from __future__ import annotations
 
+import errno
 import os
 import platform
 import re
@@ -23,6 +24,7 @@ from stackhull.apps.generation_upgrade import preflight as gpf
 from stackhull.apps.stalwart.hooks import FALLBACK_SECRET
 from stackhull.apps.stalwart_upgrade import APP
 from stackhull.apps.stalwart_upgrade.steps import MACRO, MACRO_FIX, classify_macro
+from stackhull.core.limitedread import FileTooLarge, open_regular, read_fd
 from stackhull.docker.images import HELPER_IMAGES, pin_parts
 from stackhull.docker.registry_client import RegistryError
 from stackhull.lifecycle import records
@@ -33,6 +35,9 @@ PINS = ("stalwart-016", "stalwart-migrate", "stalwart-cli")
 ARCHES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}  # all three images
 DISK_FACTOR = 2.2  # the 0.16 work copy plus the 1.x store, next to the untouched 0.15 data
 TAG_015 = re.compile(r"^v?0\.15\.")
+CONFIG = "etc/config.toml"
+CONFIG_MAX = 4 << 20  # a config.toml is a few KiB; a larger file is not read
+CONFIG_FIX = f"put a regular file with Stalwart's settings at {CONFIG} in its data folder, then check again"
 
 
 __all__ = ["Refusal", "Report", "preflight", "recheck"]
@@ -139,16 +144,31 @@ def recheck(rt: Any) -> list[Refusal]:
 CS_WRITTEN = {"authentication.fallback-admin.secret": FALLBACK_SECRET}
 
 
+def _unread(exc: OSError) -> str:
+    """Say in plain words why ``etc/config.toml`` was not read, without its place on the host."""
+    if isinstance(exc, FileTooLarge):
+        return str(exc)
+    if exc.errno == errno.ELOOP:
+        return f"{CONFIG} is a link, and StackHull follows no links in an app's folder"
+    if exc.errno == errno.EINVAL:
+        return f"{CONFIG} is not a regular file"
+    return f"{CONFIG} cannot be opened ({exc.strerror or type(exc).__name__})"
+
+
 def macro_refusals(config: Path) -> list[Refusal]:
     """Return a ``stalwart_macro`` refusal for each 0.15 ``etc/config.toml`` macro the job's convert would refuse.
 
     Same rules as ``steps.guard_macros`` (one classifier). The file holds flat dotted keys; settings kept only in
     the 0.15 database are not visible here, so a ``%{cfg:...}%`` is flagged only when it points at itself.
+    No file is no refusal. A file that is there and cannot be read safely (a link, a pipe, too large) is one: its
+    macros are unknown.
     """
     try:
-        lines = config.read_text(encoding="utf-8").splitlines()
-    except OSError:
+        lines = read_fd(open_regular(config), CONFIG_MAX, CONFIG).decode("utf-8", "replace").splitlines()
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        return [Refusal("stalwart_config", f"the 0.15 settings file was not read: {_unread(exc)}", CONFIG_FIX)]
     flat: dict[str, str] = {}
     section = ""
     for line in lines:

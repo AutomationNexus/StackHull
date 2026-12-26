@@ -30,6 +30,7 @@ from typing import Any
 
 from stackhull.core import naming
 from stackhull.core.atomic import atomic_write
+from stackhull.core.limitedread import read_regular
 from stackhull.docker.controller import ProjectName
 from stackhull.lifecycle.health import container_name
 from stackhull.links.formats import toml_del, toml_get, toml_set
@@ -139,9 +140,7 @@ def restore(env: Env, app: dict[str, Any]) -> bool:
         return False
     try:
         st = os.lstat(path)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > CFG_MAX:
-            raise OSError("not a regular config.toml")
-        raw, (v1, v1_mode) = path.read_bytes(), found_v1
+        raw, (v1, v1_mode) = read_regular(path, CFG_MAX), found_v1
         if raw == v1:
             return False
         new, changed = _render(raw.decode("utf-8", "replace"), v1.decode("utf-8", "replace"))

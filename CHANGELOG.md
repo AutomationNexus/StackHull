@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The check before a Stalwart upgrade, and the rollback steps of a v1 migration for Plex, Stalwart and Cross-Seed, no longer follow a link, wait on a pipe or read a file of any size in the config folder of the app. The Stalwart check now refuses such an `etc/config.toml` and says why; before, it passed or hung.
+
 ## [2.6.0] - 2026-12-26
 
 ### Added

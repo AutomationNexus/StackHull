@@ -11,6 +11,7 @@ import json
 import os
 import tarfile
 import tomllib
+from pathlib import Path
 
 import pytest
 from _edge_helpers import edge_world
@@ -185,6 +186,27 @@ def test_an_uneditable_file_is_left_alone(x, side):
     x.path.write_bytes(cs)
     archive(x, V1 if side == "live" else b"[[certificate]]\nid = 1\n")
     assert stalwart_config.restore(x.env, x.app) is False and x.path.read_bytes() == cs
+    assert any("could not be rewritten" in c for c in x.led.data["checklist"])
+    no_secret(x)
+
+
+def test_a_live_file_that_grows_after_its_size_was_read_is_left_alone(x, monkeypatch):
+    x.path.write_bytes(cs_of(V1))
+    archive(x)
+    real, seen = os.lstat, []
+
+    def lstat(path, **kw):
+        st = real(path, **kw)
+        if Path(path) == x.path:
+            seen.append(path)
+            if len(seen) == 2:  # 1: is the file there; 2: its size, mode and owner
+                with open(x.path, "ab") as f:
+                    f.write(b" " * stalwart_config.CFG_MAX)
+        return st
+
+    monkeypatch.setattr(stalwart_config.os, "lstat", lstat)
+    assert stalwart_config.restore(x.env, x.app) is False and len(seen) == 2
+    assert x.path.stat().st_size > stalwart_config.CFG_MAX  # not written back
     assert any("could not be rewritten" in c for c in x.led.data["checklist"])
     no_secret(x)
 
