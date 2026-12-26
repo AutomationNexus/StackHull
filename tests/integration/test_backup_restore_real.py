@@ -366,17 +366,34 @@ def _owners(host: Host) -> dict[str, tuple[Any, ...]]:
 
 
 def _same_owners(before: dict[str, tuple[Any, ...]], after: dict[str, tuple[Any, ...]],
-                 now: dict[str, tuple[Any, ...]]) -> None:  # fmt: skip
+                 now: dict[str, tuple[Any, ...]], data: AppData, unused: dict[str, int]) -> None:  # fmt: skip
     """Every path that was there ``before`` and ``after`` the backup is there ``now``, with type, mode and owner.
 
-    A path in only one of the two came or went while the backup ran, so the backup may have it or not.
+    A path in only one of the two came or went while the backup ran, so the backup may have it or not. A database
+    names its table files itself and may replace them, so for those that are gone ``_no_rows_lost`` decides.
     """
     kept = {p: after[p] for p in before.keys() & after.keys()}
     assert kept
-    missing = sorted(p for p in kept.keys() - now.keys() if not MADE_NEW.search(p))
+    gone = {p for p in kept.keys() - now.keys() if not MADE_NEW.search(p)}
+    tables = {p for p in gone if data.TABLE_FILES is not None and data.TABLE_FILES.search(p)}
+    if tables:
+        print(f"{APP}: {len(tables)} table files are gone; before the backup {len(tables & unused.keys())} of them "
+              f"belonged to no table and held {sum(unused.get(p, 0) for p in tables)} bytes; "
+              f"the others: {sorted(tables - unused.keys())[:20]}")  # fmt: skip
+    missing = sorted(gone - tables)
     assert not missing, f"{len(missing)} of {len(kept)} paths are not there any more: {missing[:60]}"
     changed = {p for p in kept.keys() & now.keys() if now[p] != kept[p]}
     assert {p: now[p] for p in changed} == {p: kept[p] for p in changed}
+
+
+def _no_rows_lost(before: dict[str, int], data: AppData) -> None:
+    """Every table is there with at least the rows it had; the app adds some itself, for example for a sign-in."""
+    now = data.rows()
+    assert bool(before) == (data.TABLE_FILES is not None)
+    assert {t: now.get(t) for t, n in before.items() if now.get(t, -1) < n} == {}
+    if before:
+        print(f"{APP}: {len(before)} tables, {sum(before.values())} rows, all there; "
+              f"more rows now: { {t: (n, now[t]) for t, n in before.items() if now[t] > n} }")  # fmt: skip
 
 
 # -- damaged sets
@@ -417,6 +434,7 @@ def test_restore_brings_the_old_data_back(host):
     assert host.tags() == NEW
     _write_marker(host)
     data.add("known")
+    rows, unused = data.rows(), data.unused_files()
     owners_before = _owners(host)
     set_id, setdir = host.backup(encrypted=True)
     old_marker, owners_after = _marker(host), _owners(host)
@@ -457,7 +475,8 @@ def test_restore_brings_the_old_data_back(host):
     host.healthy()
     assert _marker(host) == old_marker
     assert data.names() == {"known"}
-    _same_owners(owners_before, owners_after, _owners(host))
+    _same_owners(owners_before, owners_after, _owners(host), data, unused)
+    _no_rows_lost(rows, data)
     assert host.leftovers() == []
     data.add("afterwards")  # the app can still write
     assert data.names() == {"known", "afterwards"}
@@ -472,6 +491,7 @@ def test_update_and_the_way_back(host):
     assert host.tags() == OLD
     _write_marker(host)
     data.add("known")
+    rows, unused = data.rows(), data.unused_files()
     old_refs, old_images = host.refs(), host.images()
     old_marker, owners_before = _marker(host), _owners(host)
 
@@ -496,7 +516,8 @@ def test_update_and_the_way_back(host):
     host.healthy()
     assert _marker(host) == old_marker
     assert data.names() == {"known"}
-    _same_owners(owners_before, owners_after, _owners(host))
+    _same_owners(owners_before, owners_after, _owners(host), data, unused)
+    _no_rows_lost(rows, data)
 
 
 if "domain" in _manifest(APP)["exposure"]["allowed"] and (_manifest(APP).get("auth") or {}).get("default") == "app":

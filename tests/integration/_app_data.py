@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import re
 import socket
 import ssl
 import time
@@ -26,6 +27,9 @@ PREFIX = "hull-test-"
 class AppData:
     """One installed app and the entries the test put into it."""
 
+    # paths a database names and replaces as it likes: what ``rows`` says counts there, not the file name
+    TABLE_FILES: re.Pattern[str] | None = None
+
     def __init__(self, rt: Any, manifest: Any) -> None:
         self.rt, self.m = rt, manifest
 
@@ -36,6 +40,14 @@ class AppData:
     def names(self) -> set[str]:
         """Return the names of the test's entries the app has now."""
         raise NotImplementedError
+
+    def rows(self) -> dict[str, int]:
+        """Return how many rows each table of the app's database has; needed where ``TABLE_FILES`` is set."""
+        return {}
+
+    def unused_files(self) -> dict[str, int]:
+        """Return path and size of the table files that belong to no table any more."""
+        return {}
 
     def secret(self, name: str) -> str:
         """Return the value StackHull stored for one of the app's secrets."""
@@ -169,18 +181,42 @@ class CodeServer(Files):
 class Immich(AppData):
     """Rows in the Postgres container."""
 
+    TABLE_FILES = re.compile(r"^postgres/base/\d+/\d+(?:_(?:fsm|vm|init))?(?:\.\d+)?$")
+    # about 600 KB for each row, so that it does not fit into the table's own pages
+    FILLER = "(SELECT string_agg(md5(i || name), '') FROM generate_series(1, 20000) i)"
+
     def sql(self, text: str) -> str:
         """Run one statement as the app's own database user."""
         return self.exec("database", "psql", "-U", "immich", "-d", "immich", "-v", "ON_ERROR_STOP=1", "-qtAc", text)
 
+    def rows(self) -> dict[str, int]:
+        """Count the rows of every table, and prove that each file the database names is there."""
+        lost = self.sql("SELECT oid::regclass FROM pg_class WHERE pg_relation_filenode(oid) IS NOT NULL "
+                        "AND (pg_stat_file(pg_relation_filepath(oid), true)).size IS NULL")  # fmt: skip
+        assert not lost, f"the database has no file for {lost.split()}"
+        count = "query_to_xml(format('SELECT count(*) AS n FROM %I.%I', schemaname, tablename), false, true, '')"
+        out = self.sql(f"SELECT schemaname || '.' || tablename || '=' || (xpath('/row/n/text()', {count}))[1]::text "
+                       "FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")  # fmt: skip
+        return {table: int(n) for table, _, n in (line.rpartition("=") for line in out.splitlines())}
+
+    def unused_files(self) -> dict[str, int]:
+        """Return the files of dropped tables; Postgres empties them at once and removes them at a checkpoint."""
+        folder = "'base/' || (SELECT oid FROM pg_database WHERE datname = current_database())"
+        out = self.sql(f"SELECT {folder} || '/' || f || '=' || (pg_stat_file({folder} || '/' || f, true)).size "
+                       f"FROM pg_ls_dir({folder}) f WHERE f ~ '^[0-9]+$' AND f NOT IN (SELECT "
+                       "pg_relation_filenode(oid)::text FROM pg_class WHERE pg_relation_filenode(oid) IS NOT NULL)")  # fmt: skip
+        return {f"postgres/{path}": int(size) for path, _, size in (line.rpartition("=") for line in out.splitlines())}
+
     def add(self, name: str) -> None:
         """Insert one row."""
-        self.sql("CREATE TABLE IF NOT EXISTS hull_test (name text PRIMARY KEY)")
-        self.sql(f"INSERT INTO hull_test VALUES ('{name}')")
+        self.sql("CREATE TABLE IF NOT EXISTS hull_test (name text PRIMARY KEY, filler text)")
+        self.sql(f"INSERT INTO hull_test SELECT name, {self.FILLER} FROM (VALUES ('{name}')) v(name)")
 
     def names(self) -> set[str]:
         """Return the rows, and prove that the app's own tables are there."""
         assert int(self.sql('SELECT count(*) FROM "user"')) == 1  # the admin StackHull made at install
+        damaged = self.sql(f"SELECT name FROM hull_test WHERE filler IS DISTINCT FROM {self.FILLER}")
+        assert not damaged, f"not what was written: {damaged.split()}"
         return set(self.sql("SELECT name FROM hull_test").split())
 
 
