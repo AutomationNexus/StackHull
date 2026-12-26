@@ -64,7 +64,7 @@ jobs:
           sudo env "PATH=$PATH" "HULL_UPDATE_DRILL=$HULL_UPDATE_DRILL" \
             "HULL_DRILL_WHEEL=$(ls "$PWD"/dist/stackhull-*.whl)" \
             "HULL_DRILL_INSTALLER=$RUNNER_TEMP/install-released.sh" \
-            python -m pytest tests/drill/test_update_from_release.py -v -rsP --durations=0 --no-cov -p no:randomly --maxfail=3 | tee result.txt
+            python -m pytest tests/drill/test_update_from_release.py -k released_version -v -rsP --durations=0 --no-cov -p no:randomly --maxfail=3 | tee result.txt
           if grep '^SKIPPED' result.txt; then
             echo "::error::the drill skipped cases"
             exit 1

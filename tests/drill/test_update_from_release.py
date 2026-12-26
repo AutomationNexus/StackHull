@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,8 +38,15 @@ class Released(d.Host):
 
 
 def doctor():
+    """The status of each check; 2.4.2 can hide a value without quotes, so its JSON is not always valid."""
     out = d.sh(HULL, "doctor", "--json", check=False).stdout
-    return {c["id"]: c["status"] for c in json.loads(out)["checks"]}
+    try:
+        json.loads(out)
+    except json.JSONDecodeError as e:
+        print("NOT JSON", repr(out[max(0, e.pos - 60):e.pos + 60]))
+    found = re.findall(r'"id": "([^"]+)",\s*"status": "([^"]+)"', out)
+    assert len(found) > 40, len(found)
+    return dict(found)
 
 
 def containers():
