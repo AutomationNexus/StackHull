@@ -99,6 +99,40 @@ def test_an_operators_own_login_is_never_touched(pilot):
     assert cfg(env).read_text(encoding="utf-8") == own and stops(env) == 0
 
 
+KNOWS_PROXIES = BASE.replace("general:\n", "general:\n  trusted_proxy: []\n")  # what Bazarr 1.6.3 writes by itself
+
+
+def _nets(env):
+    net = env.rt.settings.network
+    return list(hookctx._trusted(net, net))
+
+
+def test_the_networks_of_the_proxy_are_trusted_with_one_restart(pilot):
+    env = pilot("bazarr")
+    put(env, KNOWS_PROXIES)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert _nets(env) and load(env)["general"]["trusted_proxy"] == _nets(env)
+    assert stops(env) == 1  # together with the login
+    again = phase(env, "configure", mode="reconcile")
+    assert again.ok and not again.files_changed and stops(env) == 1
+
+
+def test_the_operators_own_proxies_stay_first(pilot):
+    env = pilot("bazarr")
+    own = f"general:\n  trusted_proxy:\n  - 192.168.1.9\n  - {_nets(env)[-1]}\n"
+    put(env, BASE.replace("general:\n", own))
+    assert phase(env, "configure", mode="reconcile").ok
+    want = list(dict.fromkeys(["192.168.1.9", _nets(env)[-1], *_nets(env)]))
+    assert load(env)["general"]["trusted_proxy"] == want
+
+
+def test_a_version_without_the_setting_does_not_get_it(pilot):
+    env = pilot("bazarr")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert "trusted_proxy" not in load(env)["general"]
+
+
 def _in_use(env):
     return env.rt.secrets.meta("bazarr.admin_password").in_use
 
