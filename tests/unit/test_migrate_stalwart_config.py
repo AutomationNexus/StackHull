@@ -191,7 +191,7 @@ def test_an_uneditable_file_is_left_alone(x, side):
 
 
 def test_a_live_file_that_grows_after_its_size_was_read_is_left_alone(x, monkeypatch):
-    x.path.write_bytes(cs_of(V1))
+    x.path.write_bytes(V1.replace(b"2001:db8:0:1::/80", b"10.0.0.0/24"))
     archive(x)
     real, seen = os.lstat, []
 
