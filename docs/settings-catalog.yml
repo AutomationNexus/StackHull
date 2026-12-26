@@ -18,7 +18,7 @@ apps:
     reviewed_image: v1.92.0
   bazarr:
     fixed: {}
-    reviewed_image: v1.6.2-ls375
+    reviewed_image: v1.6.3-ls378
   better-ccflare:
     fixed:
       BETTER_CCFLARE_DB_PATH: a path under the config mount

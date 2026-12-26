@@ -126,6 +126,20 @@ def test_an_own_login_is_kept_so_the_value_is_not_in_use(pilot):
     assert _in_use(env) is False
 
 
+def test_a_hash_bazarr_replaced_at_the_first_login_stays_ours(pilot):
+    env = pilot("bazarr")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    salted = "pbkdf2:sha256:600000$c2FsdA$" + "a" * 64  # what Bazarr 1.6.3 writes in place of the MD5 hex
+    put(env, cfg(env).read_text(encoding="utf-8").replace(md5(env.key("bazarr", "admin_password")), salted))
+    assert phase(env, "configure", mode="reconcile").ok
+    assert load(env)["auth"]["password"] == salted  # never set back
+    assert _in_use(env) is True  # and still shown as the password that works
+    env.rt.secrets.set("bazarr.admin_password", "rotated-pw", kind="password", owner_app="bazarr")
+    assert phase(env, "harvest", stage="rotate", mode="install").ok
+    assert load(env)["auth"]["password"] == md5("rotated-pw")
+
+
 def test_rotate_rewrites_the_hash(pilot):
     env = pilot("bazarr")
     put(env)

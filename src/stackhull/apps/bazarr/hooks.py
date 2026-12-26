@@ -14,7 +14,8 @@ EMPTY_IPS = ("", "127.0.0.1", "localhost")
 
 
 def _md5(password):
-    # bazarr stores the login as the MD5 hex of the password; the hash is the app's format, not our choice
+    # bazarr takes the login as the MD5 hex of the password; the hash is the app's format, not our choice. From
+    # 1.6.3 on it replaces that by a salted hash at the first login, and still takes the MD5 hex when it is written
     return hashlib.md5(password.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 

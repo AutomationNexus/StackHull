@@ -57,7 +57,7 @@ Set by StackHull, not tunable:
 
 ## Bazarr (`bazarr`)
 
-Reviewed image: `v1.6.2-ls375`.
+Reviewed image: `v1.6.3-ls378`.
 
 No tunable settings.
 
