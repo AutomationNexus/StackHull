@@ -44,6 +44,17 @@ def test_the_comparison_below_is_for_the_release_the_bundle_pins():
     assert M.containers.main.tag == M.sidecars["server"].tag == UPSTREAM_RELEASE
 
 
+def test_the_schedule_moves_neither_container_and_the_offer_warns_about_the_device_keys():
+    for spec in (M.containers.main, M.sidecars["server"]):
+        assert spec.auto_update is False
+        risk = spec.update.risk_for("3.6.20", UPSTREAM_RELEASE)
+        assert (risk.at, risk.kind) == ("3.6.56", "breaking") and "API key" in risk.note
+        assert spec.update.risk_for("3.6.56", UPSTREAM_RELEASE) is None  # the step is behind this install
+    # the note sends the operator to this section for the commands
+    section = (DOCS / "apps.md").read_text(encoding="utf-8").split("## Remote desktop", 1)[1].split("\n## ", 1)[0]
+    assert "docker exec hull-betterdesk-server" in section and "/bind" in section
+
+
 def test_every_upstream_port_is_published_or_kept_off_on_purpose():
     ours = declared("server") | declared("main")
     upstream = UPSTREAM_SERVER | UPSTREAM_CONSOLE

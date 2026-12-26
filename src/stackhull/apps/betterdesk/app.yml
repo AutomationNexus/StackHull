@@ -15,7 +15,17 @@ containers:
       release_notes: https://github.com/UNITRONIX/BetterDesk/releases/tag/v{version}
       notes:
         repo: UNITRONIX/BetterDesk
+      risks:
+        # upstream brought it in with 3.6.55, which was never published as an image
+        - at: 3.6.56
+          kind: breaking
+          note: >-
+            CDAP devices that sign in with an API key are refused until an administrator binds the key to the
+            device, one key per device. docs/apps.md, "Remote desktop", has the commands. Ordinary RustDesk
+            clients do not use these keys.
     runs_as: uid
+    # both containers move by hand only: after 3.6.56 some devices need a step by the operator (the risk above)
+    auto_update: false
     web_port: 5000
     mounts:
       - { kind: config, subpath: server, target: /opt/rustdesk }
@@ -75,7 +85,16 @@ sidecars:
       release_notes: https://github.com/UNITRONIX/BetterDesk/releases/tag/v{version}
       notes:
         repo: UNITRONIX/BetterDesk
+      risks:
+        # upstream brought it in with 3.6.55, which was never published as an image
+        - at: 3.6.56
+          kind: breaking
+          note: >-
+            CDAP devices that sign in with an API key are refused until an administrator binds the key to the
+            device, one key per device. docs/apps.md, "Remote desktop", has the commands. Ordinary RustDesk
+            clients do not use these keys.
     runs_as: uid
+    auto_update: false  # as the console above: the two move together, by hand
     command: [/usr/local/bin/betterdesk-server, -mode, all, -key-file, /opt/rustdesk/id_ed25519]
     # the image HEALTHCHECK curls :21121, the console's client-API proxy, which this container never serves;
     # the :21114 probe below is the health signal
