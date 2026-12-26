@@ -13,13 +13,13 @@ the weekly Docker workflow only. The workflow starts it once per app:
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import io
 import json
 import os
 import re
 import stat
+import subprocess
 import tarfile
 import time
 from importlib import resources
@@ -182,6 +182,10 @@ class Host:
         """Set the host up and install the app; return its data."""
         self.job(self.rt.runner.submit("system.setup", {
             "config_root": str(self.config), "data_root": str(self.tmp / "data"), "v6_mode": "off"}, actor="operator"))  # fmt: skip
+        # Some apps need the address they are reached at, so they get one, though nothing routes it. No edge runs here:
+        # its ports are ones that nothing on a hosted runner holds, because an install checks that they are free.
+        self.rt.store.update("edge", {"domain": "example.com", "http_port": 10080, "https_port": 10443},
+                             actor="operator")  # fmt: skip
         self.job(self.rt.runner.submit("app.install", {
             "app": APP, "with_requires": True, "choices": {"exposure": "internal"}}, app_id=APP, actor="operator"))  # fmt: skip
         self.healthy()
@@ -250,15 +254,14 @@ def host(tmp_path, state_dir):
         yield made
     finally:
         made.close()
-        networks: set[str] = set()
-        for c in docker.list_containers(labels):
-            networks |= set((docker.inspect_container(c.name) or {})["NetworkSettings"]["Networks"])
         for stack in state_dir.stacks.iterdir():
             if (stack / "compose.yml").is_file():
                 docker.compose_down(ProjectName.for_app(stack.name), stack)
-        for name in sorted(networks - {"bridge", "host", "none"}):
-            with contextlib.suppress(Exception):  # compose took its own networks down already
-                docker.network_remove(name)
+        listed = subprocess.run(
+            ["docker", "network", "ls", "--filter", f"label={MANAGED_LABEL}=true", "--format", "{{.Name}}"],
+            capture_output=True, text=True, check=True)  # fmt: skip
+        for name in listed.stdout.split():
+            docker.network_remove(name)
 
 
 # -- files
