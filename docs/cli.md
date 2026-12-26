@@ -185,7 +185,7 @@ See [operator/switch.md](operator/switch.md).
 | `hull update <app> [--dry-run] [--yes]` | Update one app now |
 | `hull update --all [--dry-run] [--yes]` | Update every app that has an update, respecting the toggles |
 | `hull update --all --safe [--dry-run] [--yes]` | Apply only safe version offers: patch/minor/track at or below the tested ceiling, never held, never digest-only |
-| `hull updates ls [app] [--json]` | Show each container's running version, the offer and why it is blocked |
+| `hull updates ls [app] [--json]` | Show each container's running version, the offer and why it is blocked. The version is `unknown` when nothing names the image of an app taken over from 1.x; its update then needs `--allow-major` |
 | `hull updates skip <app> <tag>`, `hull updates hold <app> <tag>`, `hull updates unhold <app>` | Stop offering a version, hold an app at a tag, or release the hold |
 | `hull updates notes <app> [--container C] [--refresh] [--json]` | Show the release notes of the offered version |
 | `hull updates apply <app> [--allow-major] [--allow-untested] [--yes] [--no-wait]` | Apply the offered version |

@@ -170,6 +170,20 @@ def test_all_lists_a_gated_row_with_a_digest_move_once_as_a_digest_update(cli, c
     assert "2.0.0 is a major update; read the release notes: run hull updates apply b --allow-major" in out
 
 
+def test_all_names_the_apps_it_may_leave_out_for_want_of_a_version(cli, capsys):
+    """A raised pin and a rebuilt tag look the same in the rows, so the line names the condition and the command."""
+    rows = [*available("a"), vrow("b", "1.3.0", "minor"), *available("c", effective=False),
+            vrow("d", None, None, available_digest=D2, tags_checked_at="2026-01-01T00:00:00Z")]  # fmt: skip
+    f = Fake({LIST: [jdoc(rows)]})
+    assert run_with(cli, f, "update", "--all", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "no version to compare: a. --all only takes a new build of the tag that runs" in out
+    assert "it leaves the app out: run hull update <app>" in out
+    f = Fake({LIST: [jdoc(rows)]})
+    run_with(cli, f, "update", "a", "--dry-run")  # one app is moved as asked
+    assert "no version to compare" not in capsys.readouterr().out
+
+
 def test_all_says_nothing_queued_when_the_server_queues_no_job(cli, capsys):
     """An empty ``job_ids`` (the offer went away since the list) is said, not silent."""
     f = Fake({LIST: [jdoc(available("a"))], APPLY: [jdoc({"job_ids": [], "skipped": []}, 202)]})

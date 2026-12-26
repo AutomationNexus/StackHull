@@ -21,7 +21,7 @@ from stackhull.core import activity
 from stackhull.lifecycle import records
 from stackhull.migrate import ledger
 from stackhull.updates import app_notes as app_notes_source
-from stackhull.updates import apply, check, notes_link, policy, release_notes
+from stackhull.updates import apply, check, notes_link, policy, release_notes, running
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -76,7 +76,7 @@ class UpdateOut(BaseModel):
     current_tag: str  # the running release (an identified floating tag shows its release)
     available_tag: str | None  # the offered version tag, if any
     available_version: str | None
-    bump: str | None  # patch, minor, major, track, track_manual (manual only); None without an offer
+    bump: str | None  # patch, minor, major, track, track_manual (manual only; also a 1.x image's digest move); None without an offer
     blocked_reason: str | None
     skipped_tag: str | None
     held_tag: str | None  # a manual apply overrides it, the schedule never applies it
@@ -357,8 +357,7 @@ def notes_for(rt: Runtime, app: str, container: str = "main", refresh: bool = Fa
     if spec is None or spec.notes is None:
         return {"state": "none", "reason": "this app's definition names no release-notes source"}
     repo = spec.notes.repo
-    row = rt.db.connection().execute(
-        "SELECT * FROM updates WHERE app_id = ? AND container = ?", (app, container)).fetchone()
+    row = next((r for r in running.views(rt, app) if r["container"] == container), None)
     target = (row["available_version"] or row["available_tag"]) if row is not None else None
     if row is None or not target:
         return {"state": "no_offer", "reason": None, "source": repo}
@@ -403,9 +402,8 @@ def safe_plan(rt: Runtime) -> dict[str, Any]:
 @router.get("/updates", response_model=list[UpdateOut])
 def list_updates(rt: Runtime) -> list[dict[str, Any]]:
     """Return every stored check result; helper images (Traefik) have no row."""
-    rows = rt.db.connection().execute("SELECT * FROM updates ORDER BY app_id, container").fetchall()
     out = []
-    for r in rows:
+    for r in running.views(rt):
         app = records.get_app(rt.db, r["app_id"])
         out.append({
             "app": r["app_id"], "container": r["container"], "image": r["image"], "tag": r["tag"],
@@ -551,7 +549,12 @@ _OFFER_SQL = {  # fixed statements; the WHERE re-checks the offer so a concurren
 def _set_for_offer(rt: Any, app_id: str, tag: str, action: str) -> None:
     """Skip or hold ``tag`` on every row that still offers it; 409 when no row does."""
     _installed(rt, app_id)
+    shown = [r for r in running.views(rt, app_id) if r["available_tag"] == tag]
     with rt.db.transaction() as conn:
+        for r in shown:  # an offer the view reads from the pin's digest is stored first, so it can be skipped or held
+            conn.execute("UPDATE updates SET available_tag = ?, available_version = ?, bump = ? WHERE app_id = ?"
+                         " AND container = ? AND available_tag IS NULL AND available_digest IS NOT NULL",
+                         (tag, r["available_version"], r["bump"], app_id, r["container"]))  # fmt: skip
         n = conn.execute(_OFFER_SQL[action], (tag, app_id, tag)).rowcount
     if n == 0:
         raise ApiError(ErrorCode.CONFLICT, f"{tag} is not the offered version of {app_id}")

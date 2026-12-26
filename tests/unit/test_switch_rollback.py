@@ -247,6 +247,16 @@ def test_the_pin_note_reports_a_moved_bundled_tag(parked):
     assert notes and "0.0.0-old" in notes[0]
 
 
+@pytest.mark.parametrize(("release", "want"), [
+    ({"tag": "0.0.0-old", "final": True}, "recorded 0.0.0-old;"), (None, "recorded image, whose version is unknown;")])
+def test_the_pin_note_never_names_the_catalogs_tag_for_a_1x_image(parked, release, want):
+    rt = parked.rt
+    key, spec = next(iter(rt.registry.get("olddesk").all_containers.items()))
+    ref = {"repo": spec.image, "tag": spec.tag, "digest": "sha256:" + "0" * 64, "v1": True}
+    (note,) = switch._pin_note(rt, "olddesk", {key: ref | ({"release": release} if release else {})})
+    assert want in note
+
+
 # -- the alias on the real bundled betterdesk -> cortendesk pair --------------------------------------
 
 

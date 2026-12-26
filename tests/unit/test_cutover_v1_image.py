@@ -162,7 +162,7 @@ def test_a_redeploy_on_the_v1_digest_keeps_the_image_and_user(v1web):
 
 
 def test_the_update_moves_to_the_manifest_repository_and_runs_as(v1web):
-    rec = v1web.run()  # FakeRegistry only knows example.com/web:1: a check against V1_REPO would raise
+    rec = v1web.run(allow_major=True)  # FakeRegistry only knows example.com/web:1: a check against V1_REPO would raise
     assert rec.status == "succeeded", rec.error
     assert [c.args["ref"] for c in v1web.rt.docker.calls if c.method == "pull_image"] == [f"example.com/web@{NEW}"]
     c = v1web.main()
@@ -175,7 +175,7 @@ def test_the_update_moves_to_the_manifest_repository_and_runs_as(v1web):
 
 def test_a_failed_update_rolls_back_to_the_v1_image_and_user(v1web):
     v1web.script_gate("probe failed", True)
-    rec = v1web.run()
+    rec = v1web.run(allow_major=True)
     assert rec.status == "failed" and "rolled back" in (rec.error or "")
     c = v1web.main()
     assert (c["image"], c["user"]) == (f"{V1_REPO}@{OLD}", "0:0")
@@ -196,7 +196,7 @@ def test_doctor_lists_an_app_on_its_v1_image_until_the_update(v1web):
                                                         "user": "0:0"}]  # fmt: skip
     assert ("web runs its v1 image as v1's user (0:0) until its first update; its links run after that update"
             in res.summary)  # fmt: skip
-    assert v1web.run().status == "succeeded"
+    assert v1web.run(allow_major=True).status == "succeeded"
     assert check() is None
 
 
@@ -245,7 +245,7 @@ def test_on_the_v1_image_the_cutover_probe_gates(v1rt):
 def test_the_update_drops_the_runtime_override(v1rt):
     rt = v1rt.rt
     v1rt.server.status = 200
-    assert v1rt.run().status == "succeeded"
+    assert v1rt.run(allow_major=True).status == "succeeded"
     assert V1_LABEL not in v1rt.main()["labels"] and health.v1_cutover(rt, web(rt)) is None
     v1rt.server.status = 401
     assert not health.probe_once(web(rt), rt).ok  # the manifest's own probe again
@@ -257,7 +257,8 @@ def test_the_update_drops_the_runtime_override(v1rt):
 def test_the_update_rollback_returns_the_runtime_override(v1rt):
     rt = v1rt.rt
     v1rt.script_gate("probe failed", True)
-    assert v1rt.run().status == "failed"
+    rec = v1rt.run(allow_major=True)
+    assert rec.status == "failed" and "rolled back" in rec.error
     assert health.v1_cutover(rt, web(rt)) is not None and health.probe_once(web(rt), rt).ok
 
 

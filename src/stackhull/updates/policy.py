@@ -59,14 +59,17 @@ def update_source(rt: Any, app_id: str, key: str, ref: dict[str, Any]) -> tuple[
     """Return the ``(repo, tag)`` an update checks and pulls for one container ref.
 
     A ref still on its adopted v1 image (``v1``) may name v1's repository (an old org, Docker Hub); the
-    first update moves it to the manifest's repository and tag. Every other ref checks its own repo and tag.
+    first update moves it to the manifest's repository and tag. A container without an ``update:`` block has no
+    version to follow: it checks the manifest's tag too, while its ref keeps the tag its digest was pulled under
+    (only in its own repository: another one in the catalog counts from the next redeploy on, which records it).
+    Every other ref checks its own repo and tag.
     """
-    if ref.get("v1"):
-        try:
-            spec = manifest_for(rt, app_id).all_containers[key]
+    try:
+        spec = manifest_for(rt, app_id).all_containers[key]
+        if ref.get("v1") or (spec.update is None and spec.image == ref["repo"]):
             return spec.image, spec.tag
-        except (ValueError, KeyError):  # an app or container no longer in the catalog keeps its ref
-            pass
+    except (ValueError, KeyError, AttributeError):  # an app or container no longer in the catalog keeps its ref
+        pass
     return ref["repo"], ref["tag"]
 
 

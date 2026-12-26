@@ -18,10 +18,10 @@ from stackhull.core.locks import LockBusy, acquire
 from stackhull.core.redaction import redact
 from stackhull.core.scheduler import Interval
 from stackhull.core.settings import Settings, interval_minutes
-from stackhull.docker.registry_client import RegistryClient, RegistryError, parse_image_ref
+from stackhull.docker.registry_client import RegistryClient, RegistryError, TagList, parse_image_ref
 from stackhull.lifecycle import records
 from stackhull.notify import emit
-from stackhull.updates import notes_link, series, versions
+from stackhull.updates import notes_link, running, series, versions
 from stackhull.updates.policy import ANNOUNCING, follows_release, profile_of, update_source
 
 log = logging.getLogger(__name__)
@@ -51,6 +51,7 @@ class CheckResult:
     available_digest: str | None
     result: str
     requested: bool = True  # a request was sent (the job fails only if every one failed)
+    runs: str | None = None  # the running image's own tag when it is not ``tag``, the one that was asked for
 
 
 def make_client(rt: Any) -> RegistryClient:
@@ -97,7 +98,7 @@ def _store(conn: Any, app_id: str, results: list[CheckResult]) -> list[CheckResu
             " ON CONFLICT(app_id, container) DO UPDATE SET image=excluded.image, tag=excluded.tag,"
             " current_digest=excluded.current_digest, available_digest=excluded.available_digest,"
             " checked_at=excluded.checked_at, last_result=excluded.last_result",
-            (app_id, r.container, r.image, r.tag, current, available, now, r.result))  # fmt: skip
+            (app_id, r.container, r.image, r.runs or r.tag, current, available, now, r.result))  # fmt: skip
     kept = {r.container for r in results}
     for container in old.keys() - kept:  # static SQL: no string-built statement
         conn.execute("DELETE FROM updates WHERE app_id = ? AND container = ?", (app_id, container))
@@ -172,11 +173,52 @@ def _identifier(run: series.TagRun, app_id: str, key: str, repo: str, pinned: st
     return identify
 
 
-def _series_infos(rt: Any, app_id: str, dep: Any, run: series.TagRun,
-                  limited: set[str] | None = None) -> dict[str, series.SeriesInfo]:  # fmt: skip
+def _adopted_release(rt: Any, run: series.TagRun, app_id: str, key: str, ref: dict[str, Any], spec: Any, repo: str,
+                     pin_result: str, limited: set[str]) -> dict[str, Any]:  # fmt: skip
+    """Name the release of a container that still runs its 1.x image; the ref's ``tag`` is never asked.
+
+    The registry first: the pin's ``HEAD`` this run already sent, then one ``HEAD`` per release until a digest matches
+    (the release the image's label names, then ``series.head_order``; at most ``IDENTIFY_HEADS`` with the pin's). Then
+    the label itself, when it is a release of the series. Else ``running.UNKNOWN``. A settled answer is ``final``:
+    it is kept in the ref and no later run asks again while the digest stays.
+    """
+    if pin_result == "up_to_date":
+        return {"tag": spec.tag, "final": True}
+    if (ref.get("release") or {}).get("final"):
+        return ref["release"]
+    u, listing, text = spec.update, run.listing(repo), running.image_label(rt, ref)
+    settled = isinstance(listing, TagList) and text is not None and not pin_result.startswith("error:")
+    pin = versions.parse(spec.tag, u.scheme, u.series)
+    if isinstance(listing, TagList) and pin is not None:
+        order = [v for v in series.head_order(listing.tags, pin, u) if v.tag != pin.tag]
+        if text and (hint := versions.parse_bound(text, u.scheme)) is not None:  # tags of the labelled number, any suffix
+            same = [v for t in listing.tags if (v := versions.parse(t, u.scheme, u.series)) and v.key[0] == hint.key[0]]
+            same.sort(key=lambda v: (v.tag not in (text, f"v{text}", text.removeprefix("v")), -v.build))
+            order = [*same[:2], *(v for v in order if v not in same[:2])]
+        for v in order[: series.IDENTIFY_HEADS - 1]:
+            r = head(run.client, app_id, key, repo, v.tag, ref["digest"], limited)
+            if r.result == "up_to_date":
+                return {"tag": v.tag, "final": True}
+            if r.result.startswith("error:"):
+                settled = False
+                if r.result == "error:rate_limited":
+                    break
+    named = running.label_version(text, u)
+    if named is not None and isinstance(listing, TagList):  # a version the registry never released names nothing
+        listed = {v.key[0] for t in (*listing.tags, spec.tag) if (v := versions.parse(t, u.scheme, u.series))}
+        if named.key[0] not in listed and (not listing.truncated or named.key[0] > max(listed, default=named.key[0])):
+            named = None
+    return {"tag": named.tag if named else running.UNKNOWN, "final": settled}
+
+
+def _series_infos(rt: Any, app_id: str, dep: Any, run: series.TagRun, limited: set[str] | None = None,
+                  heads: dict[str, str] | None = None,
+                  releases: dict[str, dict[str, Any]] | None = None) -> dict[str, series.SeriesInfo]:  # fmt: skip
     """Run the version check of each container whose manifest has an ``update:`` block.
 
-    A running tag outside the series (``latest``) is checked against the catalog pin (``series._track``).
+    A running tag outside the series (``latest``) is checked against the catalog pin (``series._track``). A container
+    on its 1.x image is checked from the release it really is, which is added to ``releases`` (``heads``: the result
+    of each container's digest check).
     """
     limited = set() if limited is None else limited
     infos: dict[str, series.SeriesInfo] = {}
@@ -193,10 +235,38 @@ def _series_infos(rt: Any, app_id: str, dep: Any, run: series.TagRun,
         repo, tag = update_source(rt, app_id, key, ref)
         if follows_release(f"{repo}:{tag}"):
             continue
+        if ref.get("v1"):
+            found = _adopted_release(rt, run, app_id, key, ref, spec, repo, (heads or {}).get(key, "error:"), limited)
+            if releases is not None:
+                releases[key] = found
+            infos[key] = series.check_adopted(
+                run, repo, versions.parse(found["tag"], spec.update.scheme, spec.update.series), spec.update, spec.tag)
+            continue
         infos[key] = series.check_series(run, repo, [tag], spec.update, pin=spec.tag,  # a newer pin is an update
                                          identify=_identifier(run, app_id, key, repo, ref["digest"], limited,
                                                               rows.get(key), spec.update))  # fmt: skip
     return infos
+
+
+def _as_running(rt: Any, app_id: str, ref: dict[str, Any], r: CheckResult, releases: dict[str, dict[str, Any]],
+                judged: bool) -> CheckResult:  # fmt: skip
+    """Return the digest result with the running image's own tag (``runs``) where the check asked for another one.
+
+    For a 1.x image the asked tag is the catalog's pin. Its digest is a digest move only when the running image is that
+    release already; else the version offer stands for it (``judged``: there is one, or the tags were read). A
+    container without an ``update:`` block has no version offer, so its digest offer always stays.
+    """
+    if not ref.get("v1"):
+        return replace(r, runs=running.tag_of(rt, app_id, r.container, ref) or None)
+    if r.container not in releases and r.result == "up_to_date":
+        releases[r.container] = {"tag": r.tag, "final": True}
+    release = releases.get(r.container) or ref.get("release") or {}
+    out = replace(r, runs=running.release_tag({"release": release}))
+    spec = running.spec_of(rt, app_id, r.container)
+    if (judged and r.result == "available" and spec is not None and spec.update is not None
+            and not running.at_pin({"release": release}, spec)):  # fmt: skip
+        return replace(out, available_digest=None, result="up_to_date")
+    return out
 
 
 def check_app(rt: Any, app_id: str, *, client: Any = None, limited: set[str] | None = None,
@@ -211,6 +281,7 @@ def check_app(rt: Any, app_id: str, *, client: Any = None, limited: set[str] | N
     if profile_of(rt, app_id) == "pinned":  # pinned: no registry request, no offer, no announcement
         return []
     infos: dict[str, series.SeriesInfo] = {}
+    releases: dict[str, dict[str, Any]] = {}  # the release of each container on its 1.x image
     dep = records.active_deployment(rt.db, app_id)
     app = records.get_app(rt.db, app_id)
     results: list[CheckResult] = []
@@ -220,7 +291,13 @@ def check_app(rt: Any, app_id: str, *, client: Any = None, limited: set[str] | N
             if follows_release(f"{repo}:{tag}"):  # helper images are never requested
                 continue
             results.append(head(client, app_id, key, repo, tag, pinned, limited))
-        infos = _series_infos(rt, app_id, dep, tag_run or series.TagRun(client), limited)
+        heads = {r.container: r.result for r in results}
+        infos = _series_infos(rt, app_id, dep, tag_run or series.TagRun(client), limited, heads, releases)
+        judged = {k for k, i in infos.items() if not (i.deferred or i.failed)} | {
+            r["container"] for r in rt.db.connection().execute(
+                "SELECT container FROM updates WHERE app_id = ? AND available_tag IS NOT NULL", (app_id,))}
+        results = [_as_running(rt, app_id, dep.image_refs[r.container], r, releases, r.container in judged)
+                   for r in results]
     versions_fresh: list[tuple[str, series.Candidate]] = []
     try:
         with acquire(f"app:{app_id}", timeout=0, owner="update.check", paths=rt.paths):
@@ -229,6 +306,7 @@ def check_app(rt: Any, app_id: str, *, client: Any = None, limited: set[str] | N
                 return [CheckResult(r.app_id, r.container, r.image, r.tag, r.current_digest, None,
                                     "discarded", r.requested) for r in results]  # fmt: skip
             with rt.db.transaction() as conn:
+                running.remember(conn, now, releases)
                 fresh = _store(conn, app_id, results)
                 versions_fresh = _store_series(conn, app_id, infos)
     except LockBusy:
@@ -285,9 +363,17 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     tag_run = series.TagRun(client)
     apps = sorted(apps, key=lambda a: _oldest_tags_check(rt, a))  # oldest tags_checked_at first (the repo budget)
     sent = failed = 0
+    broken: list[str] = []
     for app_id in apps:
         ctx.step(f"check {app_id}")  # the cancellation point between apps
-        for r in check_app(rt, app_id, client=client, limited=limited, tag_run=tag_run):
+        try:
+            results = check_app(rt, app_id, client=client, limited=limited, tag_run=tag_run)
+        except Exception as exc:  # one app never stops the check of the others; the job still fails at its end
+            log.exception("the update check of %s failed", app_id)
+            ctx.log(f"{app_id}: the check failed ({type(exc).__name__})")
+            broken.append(app_id)
+            continue
+        for r in results:
             ctx.log(f"{app_id}/{r.container}: {r.result}")
             sent += r.requested
             failed += r.requested and r.result.startswith("error:")
@@ -301,6 +387,8 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
             apply.auto_apply_tick(rt)
         except Exception:
             log.exception("auto-apply after the scheduled check was not queued")
+    if broken:
+        raise CheckFailed(f"the check failed for {', '.join(broken)}; the other apps were checked")
     if sent and failed == sent:
         raise CheckFailed("every registry request failed")
 

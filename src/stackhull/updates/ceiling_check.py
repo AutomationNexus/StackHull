@@ -16,7 +16,7 @@ from typing import Any
 
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.lifecycle import records
-from stackhull.updates import policy
+from stackhull.updates import policy, running
 
 CHECK = "updates.ceiling"
 UNTESTED_WARN_DAYS = 60
@@ -44,7 +44,7 @@ def check_updates_ceiling(ctx: CheckContext) -> CheckResult | None:
     if ctx.db is None or ctx.registry is None:
         return None
     installed = set(records.installed_apps(ctx.db))
-    rows: list[Any] = ctx.db.connection().execute("SELECT * FROM updates ORDER BY app_id, container").fetchall()
+    rows: list[Any] = running.views(ctx)
     notes: list[str] = []
     old: list[str] = []
     data: dict[str, dict[str, object]] = {}

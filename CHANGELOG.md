@@ -13,6 +13,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
+- Apps taken over from 1.x show the version that really runs. Before, a redeploy wrote the catalog's version beside the old image, so an old app looked current, and a step over a major version was offered as a patch that the schedule could apply. The version now comes from the registry or from the image itself, and is `unknown` when neither names it. An unknown version needs the same confirmation as a major, also for an app without version offers, and is never updated by the schedule. The next update check corrects existing installs, and no container is recreated for it.
+- A container without version offers, for example a sidecar, keeps the tag of the image it runs when a release of StackHull raises the pinned one. Before, the new tag was shown while the old image ran. The update is still offered, but the schedule and `hull update --all` no longer take it: there is no version to compare, so it can be a major, and you start it yourself. `hull update --all` says so under its list.
+- A raised pin alone no longer makes the next redeploy recreate the containers of such an app.
+- An update check that breaks on one app still checks the others. The job then fails at its end and names the app.
 - The check before a Stalwart upgrade, and the rollback steps of a v1 migration for Plex, Stalwart and Cross-Seed, no longer follow a link (to a file or to a folder), wait on a pipe or read a file of any size in the config folder of the app. The Stalwart check now refuses such an `etc/config.toml` and says why; before, it passed or hung.
 - Tautulli on a domain now sees the address of each visitor instead of Traefik's, so wrong passwords from a stranger no longer lock everybody out. StackHull sets `http_proxy` in Tautulli's `config.ini` only while Traefik is the only way in: not on `lan` or `internal`, and not with a host port or an extra network of your own. A value you set yourself for another proxy stays. An installed Tautulli gets it when it is redeployed.
 

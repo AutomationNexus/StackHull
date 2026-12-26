@@ -42,8 +42,9 @@ from stackhull.lifecycle.redeploy import LifecycleError
 from stackhull.lifecycle.remove import _refuse_mounts
 from stackhull.links import reconcile
 from stackhull.notify import emit
-from stackhull.updates import check, notes_link, rollback_network, series, versions
+from stackhull.updates import check, notes_link, rollback_network, running, series, versions
 from stackhull.updates.policy import above_ceiling, effective_auto_update, follows_release, update_source
+from stackhull.updates.running import UNKNOWN
 
 log = logging.getLogger(__name__)
 
@@ -255,10 +256,7 @@ class _Update:
     def _select(self) -> tuple[dict[str, tuple[str, str, str, str]], list[str]]:
         """Return the containers to update and the failed registry checks (each also kept as the row's result)."""
         client, limited, sel, failed = check.make_client(self.rt), set(), {}, []
-        rows = {r["container"]: r for r in self.rt.db.connection().execute(
-            "SELECT container, tag, current_digest, held_digest, available_tag, skipped_tag, held_tag, untested_tag"
-            " FROM updates WHERE app_id = ?",
-            (self.id,))}  # fmt: skip
+        rows = {r["container"]: r for r in running.views(self.rt, self.id)}
         held = {k: r["held_digest"] for k, r in rows.items()}
         for key, ref in self.active.image_refs.items():
             spec = self.m.all_containers.get(key)
@@ -268,8 +266,9 @@ class _Update:
             if follows_release(f"{repo}:{tag}"):  # helper images are never updated here
                 continue
             self._key, self._offer = key, None  # for the activity notes of this container
+            runs = running.tag_of(self.rt, self.id, key, ref)  # what the image is; not ``tag`` on a 1.x image
             try:
-                to = self._version_target(key, tag, pinned, rows.get(key))
+                to = self._version_target(key, runs, pinned, rows.get(key))
             except _Skip as skip:  # a scheduled run: the version move waits; its running tag's digest still applies
                 self.ctx.log(f"{key}: version update skipped ({skip})")
                 self._note_skip(key, (rows.get(key) or {"available_tag": None})["available_tag"], str(skip))
@@ -284,7 +283,7 @@ class _Update:
                     continue
                 digest = r.available_digest or pinned  # the same image under a newer tag still moves the label
                 if self.manual or digest != held.get(key):  # a digest rolled back by hand: only a manual update
-                    sel[key], self.tags[key] = (repo, to, pinned, digest), (tag, to)
+                    sel[key], self.tags[key] = (repo, to, pinned, digest), (runs, to)
                     continue
                 self.ctx.log(f"{key}: {to} was rolled back by hand; only a manual update applies it")
             r = check.head(client, self.id, key, repo, tag, pinned, limited)
@@ -299,6 +298,11 @@ class _Update:
             if not self.manual and r.available_digest == held.get(key):  # the operator rolled this one back
                 self.ctx.log(f"{key}: {r.available_digest} was rolled back by hand; only a manual update applies it")
                 continue
+            if ref.get("v1") and not running.at_pin(ref, spec):  # the pin's digest is another release, maybe a major
+                if not self._leaves_v1(key, tag, runs, pinned, rows.get(key)):
+                    continue
+                sel[key], self.tags[key] = (repo, tag, pinned, r.available_digest), (runs, tag)
+                continue
             if floating_tag(self.rt, self.id, key, tag):  # `latest` on a new digest may be a new major
                 if not self.manual:
                     self.ctx.log(f"{key}: {tag} has a new digest; a floating tag moves only through its version "
@@ -308,10 +312,39 @@ class _Update:
                                                  limited)  # fmt: skip
                 sel[key], self.tags[key] = (repo, found, pinned, r.available_digest), (tag, found)  # labelled
                 continue
+            if not self.manual and running.raised_pin(self.rt, self.id, key, ref):
+                self.ctx.log(f"{key}: the catalog pins {tag} now, {runs} runs; only a manual update applies it")
+                continue
             if self.manual or effective_auto_update(self.rt, self.id, key):
                 sel[key] = (repo, tag, pinned, r.available_digest)
+                if runs != tag:  # no `update:` block: the catalog raised the pin
+                    self.tags[key] = (runs, tag)
         self._follow(sel, failed, client, limited, held)
         return sel, failed
+
+    def _leaves_v1(self, key: str, tag: str, runs: str, pinned: str, row: Any) -> bool:
+        """Say whether a container on its 1.x image moves to the pin ``tag`` without a version offer: by hand only.
+
+        Without an ``update:`` block there is no version to compare, so the move needs ``allow_major``. With one,
+        only an app whose tags were never read gets here (``running.view`` makes the pin an offer otherwise): the
+        pin is then judged like any offer, so an unknown release or a major needs ``allow_major``.
+        """
+        u = self.m.all_containers[key].update if key in self.m.all_containers else None
+        if not self.manual:
+            self.ctx.log(f"{key}: still on its 1.x image ({runs}); only its version offer or a manual update moves it")
+            return False
+        if u is None:
+            if not self.allow_major:
+                self._refuse("unverified_version", f"{key}: the running version could not be identified, so {tag} "
+                                                   "may be older than what runs now; apply it with allow_major")  # fmt: skip
+            return True
+        if row and (row["tags_checked_at"] or row["available_tag"]):
+            return False  # judged above, or by the check
+        cur, pin = versions.parse(runs, u.scheme, u.series), versions.parse(tag, u.scheme, u.series)
+        if cur is not None and (pin is None or pin.key <= cur.key):
+            return False
+        blank = {"tag": runs, "current_digest": pinned, "skipped_tag": None, "held_tag": None, "untested_tag": None}
+        return self._version_target(key, runs, pinned, {**blank, **(row or {}), "available_tag": tag}) == tag
 
     def _follow(self, sel: dict[str, tuple[str, str, str, str]], failed: list[str], client: Any,
                 limited: set[str], held: dict[str, Any]) -> None:  # fmt: skip
@@ -338,15 +371,16 @@ class _Update:
                 self._drop(sel, spec.follows)  # the pair never drifts: neither moves this run
                 continue
             digest = r.available_digest or pinned
-            if r.result != "available" and tag == ref["tag"]:
+            runs = running.tag_of(self.rt, self.id, key, ref)
+            if r.result != "available" and tag == runs:
                 continue  # the followed container only had a digest change, and this image did not
             if not self.manual and digest == held.get(key):
                 self.ctx.log(f"{key}: {digest} was rolled back by hand; only a manual update applies it")
                 self._drop(sel, spec.follows)
                 continue
             sel[key] = (repo, tag, pinned, digest)
-            if tag != ref["tag"]:
-                self.tags[key] = (ref["tag"], tag)
+            if tag != runs:
+                self.tags[key] = (runs, tag)
 
     def _follower_allows(self, key: str, tag: str) -> bool:
         """Whether the follower's own ``series`` and ``blocks`` accept ``tag``; report and return ``False`` if not.
@@ -498,20 +532,21 @@ class _Update:
 
     def _track_target(self, key: str, running: str, offer: str, target: Any, pin: Any) -> str | None:
         """Move an unidentified floating tag onto the catalog pin's track: by hand only, never past a block or below it."""
+        name = "version" if running == UNKNOWN else running
         if target is None or pin is None or target.key < pin.key:
-            self.ctx.log(f"{key}: {offer} is not on the catalog pin's track for the running {running}; not applied")
+            self.ctx.log(f"{key}: {offer} is not on the catalog pin's track for the running {name}; not applied")
             return None
         self._check_blocks(key, offer, pin, target)
         u = self.m.all_containers[key].update
         self._check_ceiling(key, running, offer, pin, target, major=versions.bump(pin, target, u.bump) == "major")
         if not self.manual:
-            self.ctx.log(f"{key}: the running {running} matched no release; only a manual apply moves it to {offer}")
+            self.ctx.log(f"{key}: the running {name} matched no release; only a manual apply moves it to {offer}")
             return None
         u = self.m.all_containers[key].update
         if versions.bump(pin, target, u.bump) == "major" and not self.allow_major:
             self._refuse("major_requires_allow", f"{key}: {offer} is a major above the pin; apply it with allow_major")
         if not self.allow_major:  # no floor is known, so the move may be a downgrade; confirm it
-            self._refuse("unverified_version", f"{key}: the running {running} could not be identified, so {offer} "
+            self._refuse("unverified_version", f"{key}: the running {name} could not be identified, so {offer} "
                                                "may be older than what runs now; apply it with allow_major")  # fmt: skip
         return offer
 
@@ -593,14 +628,13 @@ class _Update:
         records.set_snapshot(self.rt.db, dep_id, str(self.snap))
 
     def _render_tags(self) -> dict[str, str]:
-        """Return the tag each selected container with an ``update:`` block was pulled under.
+        """Return the tag each selected container's new digest was pulled under; ``_prepare`` writes it beside it.
 
         A version update names its new tag; a digest update keeps the running tag, which can differ from the
-        manifest's pin after an earlier version update. A container without an ``update:`` block is not named, so
-        its ref keeps today's rule (the manifest's tag).
+        manifest's pin after an earlier version update. A container without an ``update:`` block was pulled under
+        the manifest's tag, or under its own while the catalog names another repository (``update_source``).
         """
-        specs = self.m.all_containers
-        return {k: v[1] for k, v in self.sel.items() if k in specs and specs[k].update is not None}
+        return {k: v[1] for k, v in self.sel.items() if k in self.m.all_containers}
 
     def _put_stack(self) -> None:
         """Replace ``stacks/<app>/`` with the snapshot copy."""
@@ -1513,6 +1547,8 @@ class _Rollback(_Update):
             raise UpdateFailed(f"the rollback of {self.id} failed; fix the cause and run "
                                f"`hull update {self.id} --rollback` again{where}") from None
         now, was = snap["image_refs"], self.active.image_refs
+        tags = {k: (running.tag_of(rt, self.id, k, r), running.tag_of(rt, self.id, k, was[k]))
+                for k, r in now.items() if k in was}  # the restored one and the one rolled off
         with rt.db.transaction() as conn:
             if row["id"] != self.active.id:
                 # with the redeploys in between: none of them may count as the version that ran last
@@ -1526,10 +1562,10 @@ class _Rollback(_Update):
                     conn.execute("UPDATE updates SET current_digest = ?, available_digest = ?, held_digest = ?, "
                                  "last_result = 'available' WHERE app_id = ? AND container = ?",
                                  (r["digest"], off, off, self.id, key))  # fmt: skip
-                if key in was and r.get("tag") and was[key].get("tag") != r["tag"]:  # a version update rolled back
+                if key in was and tags[key][0] and tags[key][0] != tags[key][1]:  # a version update rolled back
                     conn.execute("UPDATE updates SET tag = ?, held_tag = ?, available_tag = NULL, "
                                  "available_version = NULL, bump = NULL WHERE app_id = ? AND container = ?",
-                                 (r["tag"], was[key]["tag"], self.id, key))  # fmt: skip
+                                 (*tags[key], self.id, key))  # fmt: skip
         _set_outcome(self.snap, "restored", **self._kept_detail())
         self._done("update.restored", source=snap["job_id"], rev=snap["source_rev"], **self._kept_detail())
         prune_snapshots(rt, self.id, ctx.job_id)
@@ -1648,23 +1684,29 @@ def auto_offer(rt: Any, r: Any) -> bool:
 
     A version offer applies when it is a patch, minor or track and not held. Otherwise a digest move
     applies unless it was rolled back from, or the container runs a floating tag (judged by the
-    deployed ref's tag: ``updates.tag`` is overwritten with the identified release).
+    deployed ref's tag: ``updates.tag`` is overwritten with the identified release). A 1.x image leaves its release
+    only through a version offer counted from the release it really is (``running.view``). A pin the catalog raised
+    for a container without an ``update:`` block has no version to judge: a manual update only.
     """
+    r = running.view(rt, r)
     if (r["available_tag"] and r["available_tag"] != r["held_tag"] and r["bump"] in ("patch", "minor", "track")
             and not above_ceiling(rt, r["app_id"], r["container"], r["available_tag"])):  # a row stored before the ceiling
         return True
     if r["available_digest"] is None or r["available_digest"] == r["held_digest"]:
         return False
     ref = _active_ref(rt, r["app_id"], r["container"])
+    if ref and ref.get("v1") and not running.at_pin(ref, running.spec_of(rt, r["app_id"], r["container"])):
+        return False
+    if ref and running.raised_pin(rt, r["app_id"], r["container"], ref):
+        return False
     return not (ref and floating_tag(rt, r["app_id"], r["container"], update_source(rt, r["app_id"],
                                                                                    r["container"], ref)[1]))
 
 
 def note_unqueued(rt: Any, actor: str) -> None:
     """Note, per container, the major and held version offers the schedule never queues; no job is queued."""
-    rows = rt.db.connection().execute(
-        "SELECT app_id, container, available_tag, held_tag, bump FROM updates WHERE available_tag IS NOT NULL"
-        " AND (bump = 'major' OR available_tag = held_tag)").fetchall()  # fmt: skip
+    rows = [r for r in running.views(rt) if r["available_tag"]
+            and (r["bump"] == "major" or r["available_tag"] == r["held_tag"])]  # fmt: skip
     installed = set(records.installed_apps(rt.db))
     for r in rows:
         if r["app_id"] in installed and effective_auto_update(rt, r["app_id"], r["container"]):
@@ -1673,30 +1715,28 @@ def note_unqueued(rt: Any, actor: str) -> None:
             note_skip(rt, r["app_id"], r["container"], r["available_tag"], reason, actor)
 
 
-GATED_SQL = ("SELECT app_id, container, available_tag, held_tag, bump FROM updates WHERE available_tag IS NOT NULL"
-             " AND available_tag IS NOT skipped_tag AND (bump IN ('major', 'track_manual') OR available_tag = held_tag)"
-             " ORDER BY app_id, container")  # fmt: skip
-
-
-UNTESTED_SQL = "SELECT app_id, container, untested_tag FROM updates WHERE untested_tag IS NOT NULL"
-
-
 def gated_offers(rt: Any) -> list[dict[str, str]]:
     """Return the installed apps' version offers an "update all" never applies, no job queued.
 
     ``reason``: ``major`` (needs ``allow_major``), ``unverified`` (``track_manual``: the running version is unknown,
     needs ``allow_major``), ``held`` (only a manual apply takes it) or ``untested`` (above the tested ceiling:
-    needs ``allow_untested``; the validated offer of the same container stays an ordinary one).
+    needs ``allow_untested``; the validated offer of the same container stays an ordinary one). A 1.x image without an
+    ``update:`` block is ``unverified`` too: it has no version offer, and its digest offer waits for a manual apply.
     """
     installed = set(records.installed_apps(rt.db))
-    out = []
-    for r in rt.db.connection().execute(GATED_SQL).fetchall():
-        if r["app_id"] not in installed:
+    out, rows = [], [r for r in running.views(rt) if r["app_id"] in installed]
+    for r in rows:
+        if not r["available_tag"] or r["available_tag"] == r["skipped_tag"] or not (
+                r["bump"] in ("major", "track_manual") or r["available_tag"] == r["held_tag"]):  # fmt: skip
             continue
         reason = {"major": "major", "track_manual": "unverified"}.get(r["bump"] or "", "held")
         out.append({"app": r["app_id"], "container": r["container"], "tag": r["available_tag"], "reason": reason})
-    for r in rt.db.connection().execute(UNTESTED_SQL).fetchall():
-        if r["app_id"] in installed and above_ceiling(rt, r["app_id"], r["container"], r["untested_tag"]):
+    for r in rows:
+        ref, spec = _active_ref(rt, r["app_id"], r["container"]), running.spec_of(rt, r["app_id"], r["container"])
+        if (ref and ref.get("v1") and spec is not None and spec.update is None and not running.at_pin(ref, spec)
+                and r["available_digest"] and r["available_digest"] != r["held_digest"]):  # fmt: skip
+            out.append({"app": r["app_id"], "container": r["container"], "tag": spec.tag, "reason": "unverified"})
+        if r["untested_tag"] and above_ceiling(rt, r["app_id"], r["container"], r["untested_tag"]):
             out.append({"app": r["app_id"], "container": r["container"], "tag": r["untested_tag"],
                         "reason": "untested"})  # fmt: skip
     return sorted(out, key=lambda o: (o["app"], o["container"]))
@@ -1711,12 +1751,7 @@ def _candidates(rt: Any) -> list[str]:
     db, installed = rt.db.connection(), set(records.installed_apps(rt.db))
     busy = {r["app_id"] for r in db.execute(
         "SELECT app_id FROM jobs WHERE kind = ? AND status IN ('queued','running')", (KIND,))}  # fmt: skip
-    rows = db.execute("SELECT app_id, container, tag, available_digest, held_digest, available_tag, held_tag, bump "
-                      "FROM updates WHERE (available_digest IS NOT NULL AND available_digest IS NOT held_digest) OR "
-                      "(available_tag IS NOT NULL AND available_tag IS NOT held_tag AND bump IN ('patch', 'minor', "
-                      "'track'))").fetchall()  # fmt: skip
-    due = lambda r: auto_offer(rt, r)  # noqa: E731
-    ids = {r["app_id"] for r in rows if r["app_id"] in installed - busy and due(r)
+    ids = {r["app_id"] for r in running.views(rt) if r["app_id"] in installed - busy and auto_offer(rt, r)
            and effective_auto_update(rt, r["app_id"], r["container"])}  # fmt: skip
     return start_order(rt.registry, ids, installed) if ids else []
 
@@ -1738,9 +1773,8 @@ def safe_plan(rt: Any) -> list[dict[str, Any]]:
     the run never disagree. Pinned and manual apps stay out; a digest-only move is not a safe version offer.
     """
     installed = set(records.installed_apps(rt.db))
-    rows = rt.db.connection().execute(
-        "SELECT * FROM updates WHERE available_tag IS NOT NULL AND available_tag IS NOT skipped_tag"
-        " AND bump IN ('patch', 'minor', 'track') ORDER BY app_id, container").fetchall()  # fmt: skip
+    rows = [r for r in running.views(rt) if r["available_tag"] and r["available_tag"] != r["skipped_tag"]
+            and r["bump"] in ("patch", "minor", "track")]  # fmt: skip
     return [{"app": r["app_id"], "container": r["container"], "image": r["image"], "current": r["tag"],
              "target": r["available_tag"], "version": r["available_version"], "bump": r["bump"]}
             for r in rows if r["app_id"] in installed and auto_offer(rt, r)

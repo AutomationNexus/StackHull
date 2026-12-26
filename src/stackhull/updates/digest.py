@@ -16,7 +16,7 @@ from stackhull.core import activity
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.lifecycle import records
 from stackhull.notify import emit
-from stackhull.updates import apply, policy
+from stackhull.updates import apply, policy, running
 
 log = logging.getLogger(__name__)
 
@@ -33,9 +33,7 @@ def counts(rt: Any) -> dict[str, int]:
     """Return ``available``, ``safe`` and ``manual`` app counts (offer rows, announcing profiles only)."""
     installed = set(records.installed_apps(rt.db))
     # every offer counts here, including a held one: a manual update can apply it again any time
-    rows = rt.db.connection().execute(
-        "SELECT DISTINCT app_id FROM updates WHERE available_digest IS NOT NULL OR available_tag IS NOT NULL"
-    ).fetchall()
+    rows = [r for r in running.views(rt) if r["available_digest"] or r["available_tag"]]
     apps = {r["app_id"] for r in rows} & installed
     apps = {a for a in apps if policy.profile_of(rt, a) in policy.ANNOUNCING}
     safe = {e["app"] for e in apply.safe_plan(rt)} & apps

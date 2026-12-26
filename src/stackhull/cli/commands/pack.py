@@ -219,8 +219,8 @@ def _report(rt: Any, app_id: str) -> None:
     refs = active.image_refs if active is not None else {}
     for key, spec in m.all_containers.items():
         ref, u = refs.get(key) or {}, spec.update
-        running = str(ref.get("tag") or "")
-        if u is None or ref.get("v1") or not running or running == spec.tag:
+        running = str(((ref.get("release") or {}) if ref.get("v1") else ref).get("tag") or "")
+        if u is None or not running or running == spec.tag:
             continue
         if not _same_repo(ref.get("repo"), spec.image):  # as redeploy._pin_or_running: tags of two repos don't compare
             continue
