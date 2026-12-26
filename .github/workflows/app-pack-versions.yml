@@ -7,9 +7,10 @@ name: App pack versions
 # numbers only: "python tools/version_watch.py" on your own machine prints the full table.
 #
 # A red run means: a serious advisory (critical, high) with a fixed version covers a pin, and
-# tools/accepted_advisories.toml does not accept it. Only a red scheduled run sends a mail. A source
-# that does not answer is counted or listed, not a failed run. The job opens nothing, changes nothing
-# and needs no secret.
+# tools/accepted_advisories.toml does not accept it (exit code 1), or a repository could not be asked for
+# its advisories (exit code 3). Only a red scheduled run sends a mail. A registry or a pinned tool that
+# does not answer is a line in the summary, not a failed run. The job opens nothing, changes nothing and
+# needs no secret.
 
 on:
   schedule:

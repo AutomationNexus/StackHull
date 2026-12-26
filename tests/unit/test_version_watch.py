@@ -65,19 +65,20 @@ def _container(tag="1.2.3", repo="example/app", image="example.com/app", scheme=
 
 
 class FakeRegistry:
-    """The three registry methods the tool uses, one generation per app."""
+    """The three registry methods the tool uses; a list of container tables is one per generation."""
 
     def __init__(self, **apps):
-        self._apps = {name: SimpleNamespace(id=name, all_containers=containers) for name, containers in apps.items()}
+        self._generations = {name: found if isinstance(found, list) else [found] for name, found in apps.items()}
+        self._apps = {name: SimpleNamespace(id=name) for name in apps}
 
     def all(self):
         return tuple(self._apps.values())
 
     def generations_of(self, app_id):
-        return (0,)
+        return tuple(range(len(self._generations[app_id])))
 
     def get_generation(self, app_id, generation):
-        return self._apps[app_id]
+        return SimpleNamespace(all_containers=self._generations[app_id][generation])
 
 
 class FakeWeb:
@@ -91,7 +92,7 @@ class FakeWeb:
         answer = self._advisories[repo]
         if isinstance(answer, Exception):
             raise answer
-        return answer, False
+        return answer if isinstance(answer, tuple) else (answer, False)
 
     def get(self, url):
         return self._pages[url]
@@ -102,7 +103,12 @@ def _run(tmp_path, capsys, registry, advisories, accepted="", *flags):
     path.write_text(accepted, encoding="utf-8")
     web = FakeWeb(advisories)
     code = watch.main(["--accepted", str(path), *flags], registry=registry, web=web, lock_day=lambda: TODAY, today=TODAY)
-    return code, capsys.readouterr().out, web.asked
+    captured = capsys.readouterr()
+    ERR[:] = [captured.err]
+    return code, captured.out, web.asked
+
+
+ERR = [""]  # what the last ``_run`` wrote to stderr
 
 
 ACCEPT = '[[accepted]]\nadvisory = "{}"\napp = "{}"\nreason = "The feature is off."\nuntil = 2026-06-30\n'
@@ -165,6 +171,17 @@ def test_a_range_is_read_or_named_unreadable(pin, text, expected):
     ("8.4.0", ">= 7.0.0", "8.2.2", False),
     ("8.4.0", ">= 7.0.0", "TBD", True),
     ("9.3.4", "<9.x, <8.x", ">= 9.3.4", False),
+    # a build that is a security fix comes after its release; every other build is the release
+    ("13.3.2", "All", "12.4.5, 13.3.2+security-01", True),
+    ("13.3.3", "All", "12.4.5, 13.3.2+security-01", False),
+    ("1.2.4", "All", "1.2.4+build.7", False),
+    ("1.2.3", "< 1.2.3+security-01", "", True),
+    # a word with a digit that is not a version can be the fix, so nothing is said
+    ("2.0.5", ">= 1.0.0", "1.9.9, 3.x", None),
+    ("2.0.5", ">= 1.0.0", "3.x", None),
+    ("1.9.10", ">= 1.0.0", "1.9.9, 3.x", False),  # fixed in its own line, whatever 3.x is
+    ("2.0.5", "<= 2.0.5", "3.x", True),  # a clear range needs no fixed version
+    ("2.0.5", "<= 2.0", "3.x", None),
     ("9.3.3", "<9.x, <8.x", ">= 9.3.4", None),  # below the fix, but the range is still not readable
     ("1.2.3", "<= 1.2.3", "1.2.0", True),  # a clear range wins over the list of fixes
 ])
@@ -172,7 +189,16 @@ def test_the_fixed_versions_count_where_the_range_has_no_end(pin, text, patched,
     assert watch.affected(tuple(int(p) for p in pin.split(".")), text, patched) is expected
 
 
+@pytest.mark.parametrize("word", ["1.2.4", "1.2.4.", "(1.2.4)", "(1.2.4).", "`1.2.4`", "1.2.4+", "\u22651.2.4", ">= 1.2.4", "v1.2.4,",
+                                  "1.2.4+build.7"])  # fmt: skip
+def test_the_punctuation_around_a_fixed_version_does_not_hide_it(word):
+    assert watch.fixed_versions(word) == [(1, 2, 4)]
+    assert watch.affected((1, 2, 3), "All", word) is True
+    assert watch.affected((1, 2, 4), "All", word) is False
+
+
 @pytest.mark.parametrize(("tag", "expected"), [
+    ("v2-2.3.0-release.455", (2, 3, 0)), ("13.3.2-security-01", (13, 3, 2, 1)),
     ("v1.2.3", (1, 2, 3)), ("1.2.3-alpine", (1, 2, 3)), ("12.4.20261026-211555", (12, 4)),
     ("14-extension0.4.3", None), ("latest", None), ("14", None),
 ])
@@ -199,7 +225,7 @@ def test_an_affected_pin_ends_red_and_stands_first(tmp_path, capsys):
 def test_an_unaffected_pin_ends_green(tmp_path, capsys):
     code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container("1.3.0")}), {"example/app": ANSWER})
     assert code == 0
-    assert "Nothing turns the weekly run red." in out and "1 of 1 containers were compared" in out and "GHSA-" not in out
+    assert "Nothing turns the weekly run red." in out and "| pins compared with at least one advisory | 1 |" in out and "GHSA-" not in out
 
 
 def test_an_accepted_finding_is_green_for_its_app_only(tmp_path, capsys):
@@ -221,23 +247,72 @@ def test_an_accepted_entry_that_no_longer_matches_is_listed(tmp_path, capsys):
     assert "| GHSA-aaaa-aaaa-aaaa | alpha | 2026-06-30 |" in out.partition("no longer found")[2]
 
 
+@pytest.mark.parametrize(("answer", "why", "row"), [
+    ([], "no published advisories", "pins of a program without published advisories"),
+    ([_advisory("All") | {"withdrawn_at": "2026-01-02T00:00:00Z"}], "no published advisories",
+     "pins of a program without published advisories"),
+    ([_advisory("<9.x, <8.x")], "cannot be read (&lt;9.x, &lt;8.x, fixed in none given)",
+     "pins with an advisory whose range or fixed version cannot be read"),
+    ([_advisory("All", "3.x")], "cannot be read (All, fixed in 3.x)",
+     "pins with an advisory whose range or fixed version cannot be read"),
+    ([_advisory("")], "cannot be read (none given", "pins with an advisory whose range or fixed version cannot be read"),
+    ([_advisory("All") | {"vulnerabilities": []}], "cannot be read (none given)",
+     "pins with an advisory whose range or fixed version cannot be read"),
+])  # fmt: skip
+def test_what_cannot_be_judged_is_listed_and_counted_and_stays_green(tmp_path, capsys, answer, why, row):
+    registry, answers = FakeRegistry(alpha={"main": _container()}), {"example/app": answer}
+    code, out, _ = _run(tmp_path, capsys, registry, answers)
+    assert code == 0
+    assert "| alpha (main, 1.2.3) |" in out.partition("## Not checked")[2] and why in out
+    code, out, _ = _run(tmp_path, capsys, registry, answers, "", "--summary")
+    assert code == 0 and f"| {row} | 1 |" in out and f"| {FAILED_ROW} | 0 |" in out
+
+
+FAILED_ROW = "of these without a complete answer (turns the run red)"
+
+
 @pytest.mark.parametrize(("answer", "why"), [
-    ([], "no published advisories"),
-    ([_advisory("All") | {"withdrawn_at": "2026-01-02T00:00:00Z"}], "no published advisories"),
     (TimeoutError("private detail"), "no answer (TimeoutError)"),
     (urllib.error.HTTPError("https://example.com", 403, "private detail", Message(), None), "no answer (HTTP 403)"),
-    ([_advisory("<9.x, <8.x")], "the affected range cannot be read (&lt;9.x, &lt;8.x)"),
-    ([_advisory("")], "the affected range cannot be read (none given)"),
-    ([_advisory("All") | {"vulnerabilities": []}], "the affected range cannot be read (none given)"),
-    ([_advisory("All", ghsa="](https://example.com)")], "an advisory without a readable id"),
-    (["nonsense"], "an advisory without a readable id"),
+    (urllib.error.HTTPError("https://example.com", 404, "private detail", Message(), None), "no answer (HTTP 404)"),
     (None, "no answer (TypeError)"),
+    ([_advisory("< 1.0.0", ghsa="](https://example.com)")], "an advisory without a readable id"),
+    ([ANSWER[2], "nonsense"], "an advisory without a readable id"),
+    (([ANSWER[2]], True), "the list of advisories was cut short"),
 ])
-def test_what_cannot_be_judged_is_listed_and_stays_green(tmp_path, capsys, answer, why):
-    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}), {"example/app": answer})
+def test_an_answer_that_is_missing_or_not_complete_ends_red(tmp_path, capsys, answer, why):
+    registry, answers = FakeRegistry(alpha={"main": _container()}), {"example/app": answer}
+    code, out, _ = _run(tmp_path, capsys, registry, answers)
+    assert code == 3 and "1 of 1 repositories gave no complete answer" in ERR[0]
+    assert f"| example/app | {why} |" in out and "private detail" not in out + ERR[0]
+    code, out, _ = _run(tmp_path, capsys, registry, answers, "", "--summary")
+    assert code == 3 and f"| {FAILED_ROW} | 1 |" in out and "example/" not in out + ERR[0]
+
+
+def test_an_outage_ends_red_for_the_bundled_apps(tmp_path, capsys):
+    class Down(dict):
+        def __missing__(self, repo):
+            return TimeoutError()
+
+    code, out, asked = _run(tmp_path, capsys, Registry.load(), Down(), "", "--summary")
+    assert code == 3 and len(asked) > 10
+    assert f"| {FAILED_ROW} | {len(asked)} |" in out and "| pins compared with at least one advisory | 0 |" in out
+
+
+def test_an_accepted_entry_is_not_called_unneeded_while_its_source_is_down(tmp_path, capsys):
+    accepted = ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha")
+    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}), {"example/app": TimeoutError()}, accepted)
+    assert code == 3 and "| accepted entries no longer needed | 0 |" in out
+
+
+@pytest.mark.parametrize("flags", [(), ("--summary",)])
+def test_an_old_generation_is_counted_and_not_compared(tmp_path, capsys, flags):
+    old, new = {"main": _container()}, {"main": _container("1.3.0")}
+    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha=[old, new]), {"example/app": ANSWER}, "", *flags)
     assert code == 0
-    assert "| alpha (main, 1.2.3) |" in out.partition("## Not checked")[2]
-    assert why in out and "private detail" not in out
+    assert "| pins | 1 |" in out and "| pins of an old generation, kept for the upgrade and left out | 1 |" in out
+    assert ("| alpha (main, 1.2.3) | 0 |" in out) is (not flags)
+    assert _run(tmp_path, capsys, FakeRegistry(alpha=[new, old]), {"example/app": ANSWER}, "", *flags)[0] == 1
 
 
 @pytest.mark.parametrize(("severity", "patched", "code"), [
@@ -281,14 +356,19 @@ def test_the_public_form_has_numbers_and_no_names(tmp_path, capsys):
                "example/down": TimeoutError("private detail"), "example/part": [_advisory("<9.x, <8.x")],
                "example/other": [ANSWER[0]]}  # fmt: skip
     path = tmp_path / "accepted.toml"
-    path.write_text(ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "epsilon"), encoding="utf-8")
+    path.write_text(ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "epsilon") + ACCEPT.format("GHSA-ffff-ffff-ffff", "epsilon")
+                    + 2 * ACCEPT.format("GHSA-ffff-ffff-ffff", "alpha").replace("06-30", "06-29"), encoding="utf-8")
     code = watch.main(["--accepted", str(path), "--summary"], registry=registry, web=FakeWeb(answers),
                       lock_day=lambda: TODAY, today=TODAY)  # fmt: skip
     out, err = capsys.readouterr()
-    assert code == 1
-    for row in ("| critical | 1 | 1 | 0 |", "| high | 1 | 1 | 1 |", "| medium | 1 | 0 | 0 |", "| low | 0 | 0 | 0 |"):
+    assert code == 3
+    for row in ("| critical | 1 | 1 | 0 |", "| high | 1 | 1 | 1 |", "| medium | 1 | 0 | 0 |", "| low | 0 | 0 | 0 |",
+                "| repositories asked | 4 |", f"| {FAILED_ROW} | 1 |", "| pins | 5 |",
+                "| pins compared with at least one advisory | 3 |",
+                "| pins with an advisory whose range or fixed version cannot be read | 1 |",
+                "| pins that cannot be looked up (no public repository, no full version) | 1 |",
+                "| accepted entries past their end date | 2 |", "| accepted entries no longer needed | 1 |"):  # fmt: skip
         assert row in out
-    assert "2 of 5 pins could not be judged; for 1 more, a part of the advisories could not be read." in out
     assert "`python tools/version_watch.py`" in out and "| requirements.lock |" in out
     assert "2 critical or high findings" in err
     for name in ("GHSA", "example/", "alpha", "beta", "gamma", "delta", "epsilon", "1.2.3", "private detail"):
@@ -299,7 +379,9 @@ def test_a_source_that_is_down_does_not_hide_a_finding(tmp_path, capsys):
     registry = FakeRegistry(alpha={"main": _container(repo="example/down")}, beta={"main": _container()},
                             gamma={"main": _container("latest")}, delta={"main": _container(repo=None)})
     code, out, asked = _run(tmp_path, capsys, registry, {"example/down": TimeoutError(), "example/app": ANSWER})
-    assert code == 1 and asked == ["example/down", "example/app"]
+    assert code == 3 and asked == ["example/down", "example/app"]
+    assert "2 critical or high findings" in ERR[0] and "1 of 2 repositories" in ERR[0]
+    assert "2 findings on 1 pinned versions turn the weekly run red" in out
     assert "gamma (main, latest) | the pin is not a full version" in out
     assert "delta (main, 1.2.3) | no public source repository is known" in out
 
@@ -334,6 +416,8 @@ def test_the_shipped_accepted_list_is_valid_and_names_bundled_apps():
 
 def test_every_bundled_container_has_a_source_or_a_reason_why_not():
     pins = watch.pins_of(Registry.load())
+    assert [pin.app for pin in pins if pin.old] == ["stalwart"]
+    assert [pin for pin in pins if pin.app == "whisparr" and pin.parts is None] == []
     images = {pin.image for pin in pins}
     assert [pin for pin in pins if pin.repo is None and pin.image not in watch.NO_SOURCE] == []
     assert set(watch.SOURCES) | set(watch.NO_SOURCE) <= images  # no entry for an image that is gone
@@ -400,7 +484,10 @@ class FakeOpener:
     def open(self, request, timeout):
         token = request.get_header("Authorization")
         self.seen.append((request.full_url, token))
-        status, body, link = self._answers[request.full_url]
+        answer = self._answers[request.full_url]
+        status, body, link = answer.pop(0) if isinstance(answer, list) else answer
+        if isinstance(status, Exception):
+            raise status
         if status == "token refused":
             if token:
                 raise urllib.error.HTTPError(request.full_url, 403, "no", Message(), None)
@@ -437,6 +524,25 @@ def test_a_refused_token_is_dropped_for_public_data():
     opener = FakeOpener({FIRST: ("token refused", b"[1]", None)})
     assert watch.Web("t0ken", opener).advisories("example/app") == ([1], False)
     assert [token for _, token in opener.seen] == ["Bearer t0ken", None]
+
+
+@pytest.mark.parametrize("problem", [TimeoutError(), urllib.error.URLError("reset"), 502])
+def test_a_short_break_is_tried_once_more(problem):
+    waits = []
+    opener = FakeOpener({FIRST: [(problem, b"", None), (200, b"[1]", None)]})
+    assert watch.Web("t0ken", opener, waits.append).advisories("example/app") == ([1], False)
+    assert waits == [watch.RETRY_AFTER]
+    opener = FakeOpener({FIRST: [(problem, b"", None)] * 2})
+    with pytest.raises(OSError):
+        watch.Web("t0ken", opener, waits.append).advisories("example/app")
+    assert len(opener.seen) == 2
+
+
+def test_a_repository_that_is_not_there_is_not_asked_again():
+    opener = FakeOpener({FIRST: (404, b"", None)})
+    with pytest.raises(urllib.error.HTTPError):
+        watch.Web(None, opener, lambda s: pytest.fail("waited")).advisories("example/app")
+    assert len(opener.seen) == 1
 
 
 def test_the_token_goes_to_github_only():
