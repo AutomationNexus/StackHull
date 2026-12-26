@@ -516,7 +516,7 @@ def test_update_and_the_way_back(host):
     assert _marker(host) == old_marker
     assert data.names() == {"known"}
     if APP == "bazarr":  # its step after an update names the networks Traefik comes from
-        config = yaml.safe_load((host.folder / "config" / "config.yaml").read_text(encoding="utf-8"))
+        config = yaml.safe_load((host.folder / "config" / "config" / "config.yaml").read_text(encoding="utf-8"))
         nets = hookctx._trusted(hookctx._own_network(host.rt, host.app)[1], host.rt.settings.network)
         print(f"{APP}: trusted_proxy {config['general'].get('trusted_proxy')}")
         assert nets and config["general"].get("trusted_proxy") == list(nets)
