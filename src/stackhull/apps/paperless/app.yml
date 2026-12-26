@@ -47,6 +47,8 @@ sidecars:
         - { from_below: "9.0.0", reason: "a new Gotenberg major can change flags the Paperless pairing relies on; take it by hand" }
     runs_as: uid
     auto_update: false
+    env:
+      HOME: /tmp  # the image's home belongs to its own user; Chromium does not start without one it can write to
     command: [gotenberg, --chromium-disable-javascript=true, "--chromium-allow-list=^file:///tmp/.*"]
     health: { http: { container: gotenberg, port: 3000, path: /health, expect: [200] } }
   tika:
