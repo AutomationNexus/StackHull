@@ -472,10 +472,10 @@ def test_a_manual_major_without_allow_major_refuses_the_whole_job(upd):
     assert pulls(upd) == [] and upd.snaps() == []
 
 
-def test_without_an_update_block_a_pin_change_keeps_todays_ref(upd):
+def test_without_an_update_block_a_pin_change_keeps_the_running_tag(upd):
     repin(upd, "2")
     redeploy_app(StubCtx(upd.rt), "web")
-    assert main_ref(upd) == {"repo": "example.com/web", "tag": "2", "digest": OLD}  # unchanged rule
+    assert main_ref(upd) == {"repo": "example.com/web", "tag": "1", "digest": OLD}  # the digest was pulled as 1
     assert row(upd)["available_tag"] is None
 
 

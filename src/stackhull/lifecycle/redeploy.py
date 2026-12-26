@@ -77,6 +77,7 @@ from stackhull.storage.layout import (
     read_host_mount_table,
     require_mounted,
 )
+from stackhull.updates import running as running_release
 from stackhull.updates import versions
 
 _ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
@@ -869,13 +870,16 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
 
     ``new`` maps container keys to digests that replace the active ones (an update); ``tags`` maps
     keys to the tag those digests were pulled under (a version update), else the manifest's tag is written.
-    A container with an ``update:`` block keeps its running tag and digest (``_pin_or_running``); every other
-    container keeps today's rule (the active digest, the manifest's tag);
+    Every other container keeps its running digest and the tag beside it (``_pin_or_running`` for one with an
+    ``update:`` block): the manifest's tag is never written beside a digest it does not belong to. A tag an older
+    StackHull recorded wrongly (``updates.running``) is corrected only when the render differs anyway, so the
+    correction alone never recreates a container.
     ``secrets`` replaces the store the stack is written from (a rotation's pending value);
     ``adopted_v1`` adds the v1 container names as aliases (the migration cutover). Every ref is then marked
     ``adopted``, and each later deployment of the app carries the mark over, so a redeploy, rotation or update keeps
     the aliases; an uninstall or a rollback supersedes the row, so a reinstall has none.
-    ``v1`` maps container keys to the adopted v1 image, ``{repo, digest}`` plus main's ``v1_user`` (the cutover).
+    ``v1`` maps container keys to the adopted v1 image, ``{repo, digest}`` plus main's ``v1_user`` (the cutover) and
+    the ``release`` it was found to be.
     The ref is marked ``v1`` and keeps that repository and user for as long as its digest stays the same
     (a plain redeploy), so it is durable in the deployment row; any other digest drops the mark.
     """
@@ -885,6 +889,7 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
     _seed_new_secrets(ctx, m)  # every render path: redeploy, update, create_only/create_stopped, rotation, cutover
     write_docker_config(s, rt.secrets, rt.paths)
     refs: dict[str, Any] = {}
+    true_tags: dict[str, str] = {}  # container key -> the tag of a kept image, when the recorded one can be wrong
     adopted_v1 = adopted_v1 or (active is not None and adopted(active.image_refs))
     for key, spec in m.all_containers.items():
         old = active.image_refs.get(key) if active else None
@@ -895,11 +900,24 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
             digest = (new or {}).get(key) or (v1 or {}).get(key, {}).get("digest")
             if not digest and old and key not in (tags or {}) and (moved := _pin_or_running(ctx, m.id, key, spec, old)):
                 tag, digest = moved
+            elif not digest and old and key not in (tags or {}):  # kept, with the tag recorded beside it
+                tag = old.get("tag") or spec.tag
+                if not old.get("v1"):
+                    true_tags[key] = running_release.pulled_tag(rt.db, m.id, key, old) or tag
             digest = digest or (old["digest"] if old else rt.images.resolve(spec.image, spec.tag).digest)
         refs[key] = {"repo": spec.image, "tag": tag, "digest": digest} | ({"adopted": True} if adopted_v1 else {})
         kept = (v1 or {}).get(key) or (old if old and old.get("v1") else None)
         if kept and kept["digest"] == digest and m.group != "builtin":  # still the adopted v1 image
             refs[key] |= {"repo": kept["repo"], "v1": True}
+            if key in (tags or {}):  # an update found this very image under the tag it moves to
+                release = {"tag": tag, "final": True}
+            else:
+                release = kept.get("release") or running_release.label_release(rt, kept, spec)
+                true_tags[key] = running_release.release_tag({"release": release})
+                if not old:
+                    refs[key]["tag"] = true_tags[key]
+            if release:
+                refs[key]["release"] = release
             if key == "main" and m.v1.cutover and m.v1.cutover.runs_as == "v1" and kept.get("v1_user") is not None:
                 refs[key]["v1_user"] = kept["v1_user"]
     peers = m.mounts_from_apps() | {
@@ -938,6 +956,8 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
     result = render(rev)
     reuse = active is not None and result.render_hash == active.render_hash
     if active is not None and not reuse:  # a changed rev label alone would recreate the app
+        for key, tag in true_tags.items():  # it is rendered anew anyway: now the labels and the row can be corrected
+            refs[key]["tag"] = tag
         rev = records.next_rev(rt.db, m.id)
         result = render(rev)
     owner = config_owner(m, s)
@@ -963,10 +983,10 @@ def _pinned(images: Mapping[str, Mapping[str, Any]] | None) -> dict[str, Any]:
     if not images:
         return {}
     refs = {k: r for k, r in images.items() if r.get("digest")}
-    v1 = {k: {"repo": r["repo"], "digest": r["digest"], **({"v1_user": r["v1_user"]} if "v1_user" in r else {})}
+    v1 = {k: {"repo": r["repo"], "digest": r["digest"], **{f: r[f] for f in ("v1_user", "release") if f in r}}
           for k, r in refs.items() if r.get("v1")}  # fmt: skip
     return {"new": {k: r["digest"] for k, r in refs.items()},
-            "tags": {k: r["tag"] for k, r in refs.items() if r.get("tag")},
+            "tags": {k: r["tag"] for k, r in refs.items() if r.get("tag") and not r.get("v1")},  # a v1 ref: ``release``
             "v1": v1 or None, "adopted_v1": any(r.get("adopted") for r in refs.values())}  # fmt: skip
 
 

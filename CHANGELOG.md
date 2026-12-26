@@ -6,6 +6,12 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Apps taken over from 1.x show the version that really runs. Before, a redeploy wrote the catalog's version beside the old image, so an old app looked current, and a step over a major version was offered as a patch that the schedule could apply. The version now comes from the registry or from the image itself, and is `unknown` when neither names it. An unknown version needs the same confirmation as a major and is never updated by the schedule. The next update check corrects existing installs, and no container is recreated for it.
+- A container without version offers, for example a sidecar, keeps the tag of the image it runs when a release of StackHull raises the pinned one. Before, the new tag was shown while the old image ran. The update itself is offered as before.
+- A raised pin alone no longer makes the next redeploy recreate the containers of such an app.
+
 ## [2.6.0] - 2026-12-26
 
 ### Added

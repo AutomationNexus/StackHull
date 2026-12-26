@@ -161,13 +161,14 @@ class ContainerSummary:
 
 @dataclass(frozen=True)
 class ImageSummary:
-    """The four facts about a local image the migration plan records."""
+    """The facts about a local image the migration plan records, and its own version label."""
 
     id: str
     repo_tags: tuple[str, ...] = ()
     repo_digests: tuple[str, ...] = ()
     architecture: str = ""
     size: int = 0  # bytes, as the daemon lists it (``list_images``)
+    version: str = ""  # the ``org.opencontainers.image.version`` label (``inspect_image`` only)
 
 
 @dataclass(frozen=True)
@@ -957,6 +958,7 @@ class Docker:
             tuple(attrs.get("RepoTags") or ()),
             tuple(attrs.get("RepoDigests") or ()),
             str(attrs.get("Architecture", "")),
+            version=str(((attrs.get("Config") or {}).get("Labels") or {}).get("org.opencontainers.image.version") or ""),
         )
 
     def list_images(self) -> list[ImageSummary]:

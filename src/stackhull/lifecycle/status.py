@@ -67,13 +67,11 @@ def _manual_only(rt: Any, apps: set[str]) -> set[str]:
     ``auto_update: false`` (immich's database and ml sidecars, paperless's Gotenberg), so neither
     must read as an automatic update.
     """
-    from stackhull.updates import policy  # policy imports the lifecycle
+    from stackhull.updates import policy, running  # they import the lifecycle
     from stackhull.updates.apply import auto_offer  # apply imports the lifecycle
 
     auto: set[str] = set()
-    for r in rt.db.connection().execute(
-        "SELECT app_id, container, tag, available_digest, held_digest, available_tag, held_tag, bump FROM updates"
-        " WHERE available_digest IS NOT NULL OR available_tag IS NOT NULL"):  # fmt: skip
+    for r in running.views(rt):
         if auto_offer(rt, r) and policy.container_auto_update(rt, r["app_id"], r["container"]):
             auto.add(r["app_id"])
     return apps - auto
@@ -81,12 +79,11 @@ def _manual_only(rt: Any, apps: set[str]) -> set[str]:
 
 def app_summaries(rt: Any, *, links: bool = False) -> dict[str, Any]:
     """Every catalog app with its installed flag and live state, sorted by id (``links``: add API links)."""
+    from stackhull.updates import running  # it imports the lifecycle
+
     installed = set(records.installed_apps(rt.db))
     # a pending offer: an available digest or tag the held one differs from (an errored check keeps it)
-    updatable = {r["app_id"] for r in rt.db.connection().execute(
-        "SELECT DISTINCT app_id FROM updates WHERE"
-        " (available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
-        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag)")}  # fmt: skip
+    updatable = {r["app_id"] for r in running.views(rt) if running.pending(r)}
     manual_only = _manual_only(rt, updatable)
     apps = []
     for m in rt.registry.all():
@@ -150,6 +147,8 @@ def network_rows(db: Database, app_id: str | None = None) -> dict[str, list[dict
 
 def app_status(rt: Any, app_id: str) -> dict[str, Any]:
     """One app's record, active deployment, containers and last job; missing parts are null."""
+    from stackhull.updates import running  # it imports the lifecycle
+
     rt.registry.get(app_id)  # RegistryError for an unknown app
     app = records.get_app(rt.db, app_id)
     out: dict[str, Any] = {"id": app_id, "installed": bool(app and app.installed),
@@ -164,7 +163,7 @@ def app_status(rt: Any, app_id: str) -> dict[str, Any]:
         row = rt.db.connection().execute(
             "SELECT created_at FROM deployments WHERE id = ?", (dep.id,)
         ).fetchone()
-        out["deployment"] = {"rev": dep.rev, "status": dep.status, "images": dep.image_refs,
+        out["deployment"] = {"rev": dep.rev, "status": dep.status, "images": running.shown_refs(rt, app_id, dep.image_refs),
                              "created_at": row["created_at"] if row else None}  # fmt: skip
     if out["installed"]:
         for r in sorted(_ps(rt, app_id), key=lambda r: r.get("Name", "")):

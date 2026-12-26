@@ -28,6 +28,7 @@ from stackhull.docker.registry_client import RegistryError
 from stackhull.lifecycle import records
 from stackhull.migrate import ledger  # noqa: F401  (kept: the tests reach the framework's seam through it)
 from stackhull.render.compose import config_dir
+from stackhull.updates import running
 
 PINS = ("stalwart-016", "stalwart-migrate", "stalwart-cli")
 ARCHES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}  # all three images
@@ -83,10 +84,12 @@ def tree_size(path: str | Path) -> int:
 
 
 def main_tag(db: Any) -> str:
-    """Return the tag of the active deployment's main container, or ``""``."""
+    """Return the tag of the active deployment's main container, or ``""``; on a 1.x image the release it was found to be."""
     active = records.active_deployment(db, APP)
     ref = (active.image_refs.get("main") if active else None) or {}
-    return str(ref.get("tag") or "") if isinstance(ref, dict) else ""
+    if not isinstance(ref, dict):
+        return ""
+    return running.release_tag(ref) if ref.get("v1") else str(ref.get("tag") or "")
 
 
 def data_dir(rt: Any) -> str | None:
