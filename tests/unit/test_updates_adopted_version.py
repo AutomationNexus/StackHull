@@ -161,7 +161,7 @@ def test_an_unreachable_registry_leaves_the_label_or_unknown_and_is_asked_again(
 
 
 @versioned
-@pytest.mark.parametrize("version", ["9" * 5000, "7.0.1-" + "a" * 200, "7.0.1+x", "\uff17.0.1", "7.0.1\n7.0.2"])
+@pytest.mark.parametrize("version", ["7.0." + "9" * 5000, "7.0.1-" + "a" * 200, "7.0.1+x", "\uff17.0.1", "7.0.1\n7.0.2"])
 def test_a_label_that_cannot_be_a_tag_counts_as_none(upd, version):
     adopt(upd, version=version)
     change_render(upd)
