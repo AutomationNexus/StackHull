@@ -203,6 +203,26 @@ def test_a_major_or_unknown_step_needs_the_confirmation(upd, found):
 
 
 @versioned
+@pytest.mark.parametrize(("release", "code"), [
+    (None, "unverified_version"), ("6.3.0", "major_requires_allow"), ("7.0.1", None)])
+def test_an_app_no_check_has_looked_at_asks_before_it_moves_to_the_pin(upd, release, code):
+    adopt(upd)
+    dep = records.active_deployment(upd.rt.db, "web")
+    with upd.rt.db.transaction() as conn:
+        conn.execute("DELETE FROM updates")
+        if release:  # a redeploy that rendered anew read it from the image's label
+            running.remember(conn, dep, {"main": {"tag": release, "final": False}})
+    upd.run(manual=False, actor="scheduler")
+    assert pulls(upd) == [] and main_ref(upd)["digest"] == RUNS
+    rec = upd.run()
+    if code:
+        assert rec.status == "failed" and code in rec.error and pulls(upd) == []
+        rec = upd.run(allow_major=True)
+    assert rec.status == "succeeded", rec.error
+    assert (main_ref(upd)["tag"], main_ref(upd).get("v1")) == ("7.0.3", None)
+
+
+@versioned
 def test_a_known_patch_step_is_still_applied_by_the_schedule(upd):
     adopt(upd, is_release="7.0.1", tags=["7.0.1", "7.0.3", "7.0.4"])
     recheck(upd)
