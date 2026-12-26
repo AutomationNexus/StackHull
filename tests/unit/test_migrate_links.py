@@ -249,6 +249,33 @@ def test_a_split_file_is_never_saved_as_v1s(x, tmp_path):
     assert any("not in the snapshot" in m for m in x.ctx.lines)
 
 
+def _too_large(path):
+    with open(path, "wb") as f:
+        f.truncate(s8.CONFIG_JS_MAX + 1)
+
+
+def _linked(path):
+    path.rename(path.with_name("elsewhere.js"))
+    try:
+        os.symlink(path.with_name("elsewhere.js"), path)
+    except OSError:
+        pytest.skip("no symlink privilege")
+
+
+@pytest.mark.parametrize(("spoil", "why"), [(_too_large, "is larger than 1 MiB"), (_linked, "link")])
+def test_a_config_js_that_is_too_large_or_a_link_is_not_read(x, tmp_path, monkeypatch, spoil, why):
+    """It is not saved as v1's file, and a crossseed StackHull runs fails the step instead of passing unchecked."""
+    spoil(crossseed(x, tmp_path, SPLIT_JS))
+    s8._snapshot(x.env)
+    assert not (x.saved / "crossseed-config.js").exists()
+    assert any("config.js was not read" in m and why in m for m in x.ctx.lines)
+    x.led.set_app("crossseed", "configured")
+    monkeypatch.setattr(s8, "run_phase", lambda *a, **kw: SimpleNamespace(ok=True))
+    with pytest.raises(StepError) as ei:
+        s8._check_results(x.env)
+    assert ei.value.code == "crossseed_split"
+
+
 def test_restore_falls_back_to_the_step_0_archive_and_skips_identical_bytes(x, tmp_path):
     path = crossseed(x, tmp_path, SPLIT_JS)
     archive(x)

@@ -1,9 +1,16 @@
 name: App pack versions
 
 # Every app pack pins an exact version and a tested ceiling, and both move only when somebody
-# edits them. This lists the newest upstream release of each against its pin and its ceiling in
-# the summary of the run. It opens nothing, changes nothing and needs no secret. A registry that
-# does not answer is a line in the table, not a failed run.
+# edits them. The summary of the run shows, first, how many published security advisories cover a
+# pin, and the age of the pinned uv, Python and requirements.lock; then the newest upstream release
+# of each pack against its pin and its ceiling. Summary and log are public, so the advisories are
+# numbers only: "python tools/version_watch.py" on your own machine prints the full table.
+#
+# A red run means: a serious advisory (critical, high) with a fixed version covers a pin, and
+# tools/accepted_advisories.toml does not accept it (exit code 1), or a repository could not be asked for
+# its advisories (exit code 3). Only a red scheduled run sends a mail. A registry or a pinned tool that
+# does not answer is a line in the summary, not a failed run. The job opens nothing, changes nothing and
+# needs no secret.
 
 on:
   schedule:
@@ -29,10 +36,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the age of requirements.lock is the day of its last commit
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: python -m pip install --require-hashes -r src/stackhull/updates/requirements.lock
-      - run: python tools/ceiling_report.py --upstream >> "$GITHUB_STEP_SUMMARY"
+      - name: Security advisories and pinned tools
+        run: python tools/version_watch.py --summary >> "$GITHUB_STEP_SUMMARY"
+        env:
+          PYTHONPATH: src
+          GITHUB_TOKEN: ${{ github.token }} # read-only; raises the request limit for public data
+      - name: Newest releases
+        if: ${{ !cancelled() }} # also after a finding above
+        run: python tools/ceiling_report.py --upstream >> "$GITHUB_STEP_SUMMARY"
         env:
           PYTHONPATH: src
