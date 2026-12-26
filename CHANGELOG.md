@@ -6,6 +6,31 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-26
+
+### Added
+
+- App packs: `settings_extra_env.secrets` names extra settings of an app that are secret. The Settings tab of the app shows one field for each, the API refuses a plain value for it, and `hull app settings <app> --env NAME=-` stores it as a secret. A pack that uses the list sets `min_manager: 2.6.0`. No built-in app uses it yet.
+- Doctor check `apps.plain_secrets`: names the app and the variable, never the value, while a setting that is secret now still has a plain value from before. Entering a new value moves it to the secret store.
+- `hull backup finish-restore --go-back` and `--go-on`: after a restore of StackHull itself was cut off, put the previous state back or finish the restore. Both work while the service cannot start.
+- `hull dns release`, and **Release the hold** under Settings, DNS: make the present machine the one that manages the zone. The new doctor check `dns.machine` says when a hold is on.
+- `hull dns restore <id> --dry-run` shows how many records a DNS backup would create, change and delete, names those to be deleted, and writes nothing.
+
+### Changed
+
+- DNS: a copy of an install, or an install restored on another machine, changes no record by itself until the hold is released there. In `auto` mode every change waits in the review queue, and no DNS backup can be restored. The first run after the update remembers the present machine without a hold. Replacing the only network card or the machine id, or installing the system again, causes a hold. A restore on the same machine normally needs no release, but it holds DNS when the set names another machine, when it would make DNS more active than it is now, for example from `off` to `auto`, or when StackHull cannot tell which machine the set is from. When StackHull was installed again on the same machine and DNS has not been switched on since, its own set needs no release. Two installs that already share a zone are not held, because each remembers its own machine: stop one of them or set its DNS mode to `off`.
+- DNS: when the public IPv4 changes, the A records of the panel, the apps and the mail host move by themselves only once the ports have answered at the new address. Until then the change waits for your review. Behind a router without hairpin NAT the test cannot succeed: approve the change, or use a manual row set to `nat`. A record that already carries the present address is not offered for deletion because a test failed. A manual row set to `nat` follows the address without the test. After you approve the deletion of an address record, a DNS run starts at once, so its replacement does not wait for the schedule.
+- `hull dns restore <id>` and the panel say how many records are created, changed and deleted, and name those to be deleted. The command now asks first. Without a terminal it needs `--yes`: scripts that call it have to add it. A backup of another zone is refused.
+- An extra setting that ends in a backslash cannot be stored as a secret, because the environment file of the app could not hold it.
+
+### Fixed
+
+- Restoring an app: after a power cut or a stopped service in the middle, the next start puts the previous config folder back. When StackHull cannot rule out that newer data is in place, it moves nothing, and **Needs attention** names the folder with the data from before. The app is not started then: start it yourself. While the app's folder is missing, a start, redeploy, update or restore of the app is refused with the way to put it back. Before, the app could be left without its config folder.
+- Restoring StackHull itself: after a cut the service does not start on parts from two different states. Its log names the folder with the previous parts and the command or commands that end it.
+- Restored files are written to disk before the previous copy is removed.
+- Updating StackHull: a helper process that is killed is started again and goes on where it stopped. After a restart of the server in the middle of an update or a rollback, the panel shows how it ended instead of "running" for ever. After a rollback that was cut off, the newest copy of the changes made since the update stays in the folder `selfupdate/` until you delete it. The update from 2.5.0 is still run by the old helper: if it is cut off and the panel stays away, run `systemctl start stackhull`.
+- When an update of StackHull fails and is taken back, the database goes back before the program, so a cut in between can no longer start the older version on a database it cannot read.
+
 ## [2.5.0] - 2026-12-25
 
 ### Added
