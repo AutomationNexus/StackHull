@@ -18,6 +18,7 @@ from test_updates_check import deploy
 from stackhull.api.routers.updates import TagBody, hold_version, list_updates, skip_version
 from stackhull.apps.registry import Registry
 from stackhull.cli.commands import update as update_cmd
+from stackhull.cli.commands import updates as updates_cmd
 from stackhull.docker.controller import ImageSummary
 from stackhull.docker.registry_client import RegistryError, TagList
 from stackhull.lifecycle import options, records, status
@@ -529,10 +530,25 @@ def test_a_1x_image_without_an_update_block_is_unknown_and_waits_for_a_manual_up
     assert apply.gated_offers(upd.rt) == [{"app": "web", "container": "main", "tag": "1", "reason": "unverified"}]
     upd.run(manual=False, actor="scheduler")
     assert pulls(upd) == [] and main_ref(upd)["digest"] == RUNS
-    rec = upd.run()
+    rec = upd.run()  # by hand, but not confirmed
+    assert rec.status == "failed" and "unverified_version" in rec.error
+    assert pulls(upd) == [] and main_ref(upd)["digest"] == RUNS
+    rec = upd.run(allow_major=True)
     assert rec.status == "succeeded", rec.error
+    assert shown(upd) == ("1", None, None)
     ref = main_ref(upd)
     assert (ref["repo"], ref["tag"], ref.get("v1"), ref["adopted"]) == ("example.com/web", "1", None, True)
+
+
+def test_update_all_shows_a_1x_image_without_an_update_block_as_skipped(upd, capsys):
+    adopt(upd, "1", pin="1")
+    recheck(upd)
+    rows = list_updates(upd.rt)
+    todo, skipped = update_cmd._update_plan(rows, None)
+    assert todo == [] and [s for s, _ in skipped] == ["skip (unverified)"]
+    update_cmd._show_gated(rows, update_cmd._gated_plan(rows), [r for _, r in skipped])
+    assert "could not be identified" in (out := capsys.readouterr().out) and "updates apply web --allow-major" in out
+    assert updates_cmd.refusal("web", *updates_cmd.gates(rows, "web"))  # ``hull update web`` names the flag at once
 
 
 def test_a_pin_in_another_repository_is_not_asked_before_the_redeploy_records_it(upd):

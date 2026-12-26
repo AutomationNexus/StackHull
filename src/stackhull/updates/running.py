@@ -171,7 +171,11 @@ def view(rt: Any, r: Any) -> dict[str, Any]:
     if not ref or (not ref.get("v1") and (spec is None or spec.update is not None)):
         return row
     row["tag"] = tag_of(rt, row["app_id"], row["container"], ref)
-    if not ref.get("v1") or spec is None or spec.update is None:
+    if not ref.get("v1") or spec is None:
+        return row
+    if spec.update is None:  # no version to offer: the digest move itself is the one from an unknown version
+        if row.get("available_digest") and not at_pin(ref, spec):
+            row["bump"] = "track_manual"
         return row
     u = spec.update
     read = lambda tag: versions.parse(tag or "", u.scheme, u.series)  # noqa: E731

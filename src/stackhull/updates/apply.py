@@ -325,7 +325,7 @@ class _Update:
     def _leaves_v1(self, key: str, tag: str, runs: str, pinned: str, row: Any) -> bool:
         """Say whether a container on its 1.x image moves to the pin ``tag`` without a version offer: by hand only.
 
-        Without an ``update:`` block there is no version to compare, so the manual run is the confirmation. With one,
+        Without an ``update:`` block there is no version to compare, so the move needs ``allow_major``. With one,
         only an app whose tags were never read gets here (``running.view`` makes the pin an offer otherwise): the
         pin is then judged like any offer, so an unknown release or a major needs ``allow_major``.
         """
@@ -334,6 +334,9 @@ class _Update:
             self.ctx.log(f"{key}: still on its 1.x image ({runs}); only its version offer or a manual update moves it")
             return False
         if u is None:
+            if not self.allow_major:
+                self._refuse("unverified_version", f"{key}: the running version could not be identified, so {tag} "
+                                                   "may be older than what runs now; apply it with allow_major")  # fmt: skip
             return True
         if row and (row["tags_checked_at"] or row["available_tag"]):
             return False  # judged above, or by the check

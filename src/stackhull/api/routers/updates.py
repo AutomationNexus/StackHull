@@ -76,7 +76,7 @@ class UpdateOut(BaseModel):
     current_tag: str  # the running release (an identified floating tag shows its release)
     available_tag: str | None  # the offered version tag, if any
     available_version: str | None
-    bump: str | None  # patch, minor, major, track, track_manual (manual only); None without an offer
+    bump: str | None  # patch, minor, major, track, track_manual (manual only; also a 1.x image's digest move); None without an offer
     blocked_reason: str | None
     skipped_tag: str | None
     held_tag: str | None  # a manual apply overrides it, the schedule never applies it
