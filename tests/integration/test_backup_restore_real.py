@@ -42,7 +42,7 @@ from stackhull.updates import apply, check, versions
 pytestmark = [pytest.mark.linux, pytest.mark.docker, pytest.mark.docker_heavy]
 
 APP = os.environ.get("HULL_RESTORE_APP") or "code-server"
-OLD_TAGS = {"code-server": "4.149.0-ls381", "immich": "v3.4.1"}  # the weekly run updates from these to the pin
+OLD_TAGS = {"code-server": "4.149.1-ls382", "immich": "v3.4.1"}  # the weekly run updates from these to the pin
 MARKER = "hull-test"  # beside the folders the app mounts, so only StackHull ever touches it
 STRANGER = 1234  # an owner that is neither root nor the media user
 JOB_WAIT = 900.0

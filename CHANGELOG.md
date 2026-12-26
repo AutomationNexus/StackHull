@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- code-server: new installs get 4.151.0, and updates up to 4.151 count as tested. It fixes a flaw by which a crafted session cookie could use up the memory of code-server, and login cookies now carry the `Secure` attribute behind HTTPS. You may have to sign in once more after the update.
+
 ## [2.6.0] - 2026-12-26
 
 ### Added

@@ -171,7 +171,7 @@ No tunable settings.
 
 ## Code-Server (`code-server`)
 
-Reviewed image: `4.149.1-ls382`.
+Reviewed image: `4.151.0-ls386`.
 
 No tunable settings.
 

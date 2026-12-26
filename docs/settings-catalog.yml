@@ -76,7 +76,7 @@ apps:
   code-server:
     fixed:
       DEFAULT_WORKSPACE: the workspace directory under the managed mounts
-    reviewed_image: 4.149.1-ls382
+    reviewed_image: 4.151.0-ls386
   cortendesk:
     fixed:
       APP_URL: the public URL its clients are told to use, computed from the route

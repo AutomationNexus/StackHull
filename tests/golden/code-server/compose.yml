@@ -18,10 +18,10 @@ services:
       io.stackhull.app: code-server
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:97de5e93d02c87b8fa3d63434ef1e15c396ae948dd847a92c25e5851d5a2b920
+      io.stackhull.render-hash: sha256:1df818900c6dc7786474c5edb067778ab0ad5c89619123e46e81fd19730b761d
       io.stackhull.rev: '1'
       io.stackhull.service: code-server
-      io.stackhull.tag: 4.149.1-ls382
+      io.stackhull.tag: 4.151.0-ls386
     logging:
       driver: json-file
       options:
