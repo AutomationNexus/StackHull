@@ -8,8 +8,8 @@ name: Docker tests
 # The update drill needs a real systemd and root: it installs StackHull on the runner and cuts its
 # self-update off at every step.
 #
-# The restore tests install an app, back it up and restore it, then update it and go back. Started by hand
-# with an app and its tags, only they run: docs/development/ceilings.md, "Raising a ceiling".
+# The restore tests install an app, back it up and restore it, update it and go back, and open it behind
+# StackHull's Traefik. Started by hand with an app and its tags, only they run: docs/development/ceilings.md, "Raising a ceiling".
 #
 # Every job runs one test at a time: the tests share the daemon (or the install) and sweep their leftovers.
 
@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: docker-tests-${{ github.ref }}-${{ inputs.app }}-${{ inputs.new }}
+  group: docker-tests-${{ github.ref }}-${{ inputs.app }}-${{ inputs.old }}-${{ inputs.new }}
   cancel-in-progress: false
 
 env:
@@ -41,8 +41,24 @@ env:
   TEST_SWITCHES: "CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1"
 
 jobs:
+  inputs:
+    name: check the input
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: a tag needs its app
+        env:
+          APP: ${{ inputs.app }}
+          TAGS: ${{ inputs.old }}${{ inputs.new }}
+        run: |
+          if [ -n "$TAGS" ] && [ -z "$APP" ]; then
+            echo "::error::'old' and 'new' are tags of one app: name it in 'app', or leave all three empty"
+            exit 1
+          fi
+
   integration:
     name: heavy integration tests
+    needs: inputs
     if: ${{ !inputs.app }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -87,6 +103,7 @@ jobs:
 
   restore:
     name: backup, restore and rollback (${{ matrix.app }})
+    needs: inputs
     # Each app has a runner of its own: the test refuses a host on which StackHull runs already.
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -125,6 +142,7 @@ jobs:
 
   realdocker:
     name: network isolation tests
+    needs: inputs
     if: ${{ !inputs.app }}
     # Needs Docker Engine 28 and Compose 2.40 or newer. With DOCKER_REAL=1 the suite fails,
     # and does not skip, on a host it cannot use (tests/realdocker/_guard.py).
@@ -158,6 +176,7 @@ jobs:
 
   update-drill:
     name: self-update drill
+    needs: inputs
     if: ${{ !inputs.app }}
     # Installs StackHull on the runner from a wheel of this branch, updates it to a second one and
     # stops the update at each step (tests/drill). Nothing is published and no secret is used.
