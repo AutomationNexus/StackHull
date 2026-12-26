@@ -12,13 +12,32 @@ Every `update:` block in a bundled `app.yml` carries exactly one of `ceiling` an
 
 ## Raising a ceiling
 
-1. Validate the new line: render, deploy on the gate host, run the app's own checks, read the upstream notes.
+1. Validate the new line: read the upstream notes of every version in between, and prove the new one in one of two
+   ways:
+   - on the gate host: render, deploy, run the app's own checks;
+   - on a clean runner, for an app that needs no domain, no VPN and no GPU: start the `Docker tests` workflow by hand
+     with the app and the new tag (see below).
 2. Raise `ceiling:` (and the pin, if it should move) in `app.yml`, one line per container, in a PR to `dev`.
 3. Ship a patch release. Operators get it by updating StackHull; the next update check clears their
    "not yet validated" offer and the schedule takes it.
 
 A ceiling that proves wrong is fixed the same way; the emergency off-switch for one app is a temporary
 `ceiling_exempt` reason. Operators are never stuck: `--allow-untested` applies any tag short of a block.
+
+### On a clean runner
+
+```
+gh workflow run docker-tests.yml --ref <branch> -f app=vaultwarden -f new=1.38.0
+gh workflow run docker-tests.yml --ref <branch> -f app=paperless -f new=3.6.3,gotenberg=8.40.0
+```
+
+Only `tests/integration/test_backup_restore_real.py` runs then. It installs the new version, makes a backup and
+restores it. It also installs the old version (`old`, by default the pin), updates it to the new one, checks health,
+stored logins and data, and rolls back. `app.yml` does not have to change first. Read `2 passed` in the job's log.
+
+Its limits: the data is small and fresh, and only the apps in `tests/integration/_app_data.py` have data written
+through the app itself; for the others the test writes plain files. It opens no browser and tries no proxy, client,
+domain, VPN or GPU, so a change that the notes name there still needs the gate host.
 
 ## Wizarr (calendar versions)
 

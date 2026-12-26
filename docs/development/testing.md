@@ -26,13 +26,19 @@ a ping, they skip. CI sets `CS_TEST_DOCKER=1` in the `integration (docker)` job,
 only the light set: tests also marked `docker_heavy` skip with a reason there, because they
 need root, iptables, long image pulls or a test host that reaches the container bridge
 (`test_qbittorrent_ipv6_announce_capture.py`, `test_migrate_adopted_network_probe.py`, `test_probe_v6_real.py`,
-`test_vpn_killswitch.py`, `test_shared_vpn_real.py` and `test_link_network_real.py`). To run the
+`test_vpn_killswitch.py`, `test_shared_vpn_real.py`, `test_link_network_real.py` and
+`test_backup_restore_real.py`). To run the
 heavy set too, set `CS_TEST_DOCKER_HEAVY=1`, as the weekly `Docker tests` workflow does. To run
 everything locally on Linux, as root and with a daemon:
 
 ```
 CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 PYTHONPATH=./src python -m pytest tests/integration -q --no-cov
 ```
+
+`test_backup_restore_real.py` installs a bundled app, backs it up, damages the backup, restores it, updates the app
+and rolls it back. In the weekly workflow it has a job of its own for each app, one with plain files and one with a
+database. `HULL_RESTORE_APP`, `HULL_RESTORE_OLD` and `HULL_RESTORE_NEW` choose another app and its tags; `ceilings.md`
+shows how to start it for a new version. It refuses a host on which StackHull already runs containers.
 
 ## The self-update drill (`tests/drill/`)
 
