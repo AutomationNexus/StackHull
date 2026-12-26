@@ -171,7 +171,7 @@ No tunable settings.
 
 ## Code-Server (`code-server`)
 
-Reviewed image: `4.149.1-ls382`.
+Reviewed image: `4.151.0-ls386`.
 
 No tunable settings.
 
@@ -358,7 +358,7 @@ Set by StackHull, not tunable:
 
 ## Paperless (`paperless`)
 
-Reviewed image: `3.5.1`.
+Reviewed image: `3.6.3`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|
@@ -366,6 +366,7 @@ Reviewed image: `3.5.1`.
 
 Set by StackHull, not tunable:
 
+- `HOME` — the Gotenberg sidecar's writable home folder; Chromium does not start without one
 - `PAPERLESS_ADMIN_USER` — the login account StackHull provisions
 - `PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT` — how many proxy hops to trust, which follows the exposure
 - `PAPERLESS_REDIS` — the Redis sidecar's URL on the StackHull network
