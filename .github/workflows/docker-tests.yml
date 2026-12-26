@@ -8,26 +8,58 @@ name: Docker tests
 # The update drill needs a real systemd and root: it installs StackHull on the runner and cuts its
 # self-update off at every step.
 #
+# The restore tests install an app, back it up and restore it, update it and go back, and open it behind
+# StackHull's Traefik. Started by hand with an app and its tags, only they run: docs/development/ceilings.md, "Raising a ceiling".
+#
 # Every job runs one test at a time: the tests share the daemon (or the install) and sweep their leftovers.
 
 on:
   schedule:
     - cron: "15 4 * * 1"
   workflow_dispatch:
+    inputs:
+      app:
+        description: "Test only the backup, restore, update and rollback of this app (its id). Empty: all tests"
+        type: string
+      old:
+        description: "With an app: tag to update from. Empty: the tag in app.yml"
+        type: string
+      new:
+        description: "With an app: tag to update to, also 3.6.3,gotenberg=8.40.0. Empty: the tag in app.yml"
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: docker-tests-${{ github.ref }}
+  group: docker-tests-${{ github.ref }}-${{ inputs.app }}-${{ inputs.old }}-${{ inputs.new }}
   cancel-in-progress: false
 
 env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # The sudo of this image ignores -E, so the jobs set these switches behind it.
+  TEST_SWITCHES: "CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1"
 
 jobs:
+  inputs:
+    name: check the input
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: a tag needs its app
+        env:
+          APP: ${{ inputs.app }}
+          TAGS: ${{ inputs.old }}${{ inputs.new }}
+        run: |
+          if [ -n "$TAGS" ] && [ -z "$APP" ]; then
+            echo "::error::'old' and 'new' are tags of one app: name it in 'app', or leave all three empty"
+            exit 1
+          fi
+
   integration:
     name: heavy integration tests
+    needs: inputs
+    if: ${{ !inputs.app }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -59,17 +91,59 @@ jobs:
       - name: tests
         shell: bash
         run: |
-          # The sudo of this image ignores -E, so the switches are set behind it.
-          sudo env "PATH=$PATH" CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 \
-            python -m pytest tests/integration -q -rs --no-cov -p no:randomly | tee result.txt
+          # shellcheck disable=SC2086 # the switches are several words
+          sudo env "PATH=$PATH" $TEST_SWITCHES \
+            python -m pytest tests/integration -q -rs --no-cov -p no:randomly \
+            --ignore=tests/integration/test_backup_restore_real.py | tee result.txt
           # Only the tests that order a real certificate may skip: they need a domain and a token.
           if grep '^SKIPPED' result.txt | grep -v 'test_lego_staging'; then
             echo "::error::tests were skipped that this job is there to run"
             exit 1
           fi
 
+  restore:
+    name: backup, restore and rollback (${{ matrix.app }})
+    needs: inputs
+    # Each app has a runner of its own: the test refuses a host on which StackHull runs already.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each week one app with plain files and one with a database.
+        app: ${{ fromJSON(inputs.app && format('[{0}]', toJSON(inputs.app)) || '["code-server", "immich"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - name: versions
+        run: |
+          docker version
+          docker compose version
+      - name: tests
+        shell: bash
+        env:
+          HULL_RESTORE_APP: ${{ matrix.app }}
+          HULL_RESTORE_OLD: ${{ inputs.old }}
+          HULL_RESTORE_NEW: ${{ inputs.new }}
+        run: |
+          # shellcheck disable=SC2086 # the switches are several words
+          sudo env "PATH=$PATH" $TEST_SWITCHES "HULL_RESTORE_APP=$HULL_RESTORE_APP" \
+            "HULL_RESTORE_OLD=$HULL_RESTORE_OLD" "HULL_RESTORE_NEW=$HULL_RESTORE_NEW" \
+            python -m pytest tests/integration/test_backup_restore_real.py \
+            -v -rsP --durations=0 --no-cov -p no:randomly | tee result.txt
+          if grep '^SKIPPED' result.txt || ! grep -E '^=+ [0-9]+ passed' result.txt; then
+            echo "::error::tests were skipped that this job is there to run"
+            exit 1
+          fi
+
   realdocker:
     name: network isolation tests
+    needs: inputs
+    if: ${{ !inputs.app }}
     # Needs Docker Engine 28 and Compose 2.40 or newer. With DOCKER_REAL=1 the suite fails,
     # and does not skip, on a host it cannot use (tests/realdocker/_guard.py).
     runs-on: ubuntu-26.04
@@ -102,6 +176,8 @@ jobs:
 
   update-drill:
     name: self-update drill
+    needs: inputs
+    if: ${{ !inputs.app }}
     # Installs StackHull on the runner from a wheel of this branch, updates it to a second one and
     # stops the update at each step (tests/drill). Nothing is published and no secret is used.
     runs-on: ubuntu-26.04

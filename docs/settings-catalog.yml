@@ -76,7 +76,7 @@ apps:
   code-server:
     fixed:
       DEFAULT_WORKSPACE: the workspace directory under the managed mounts
-    reviewed_image: 4.149.1-ls382
+    reviewed_image: 4.151.0-ls386
   cortendesk:
     fixed:
       APP_URL: the public URL its clients are told to use, computed from the route
@@ -147,6 +147,7 @@ apps:
     reviewed_image: v2.38.3
   paperless:
     fixed:
+      HOME: the Gotenberg sidecar's writable home folder; Chromium does not start without one
       PAPERLESS_ADMIN_USER: the login account StackHull provisions
       PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT: how many proxy hops to trust, which follows
         the exposure
@@ -156,7 +157,7 @@ apps:
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: the Gotenberg sidecar's name on the StackHull
         network
       PAPERLESS_URL: the route's public URL; CSRF and links must match it
-    reviewed_image: 3.5.1
+    reviewed_image: 3.6.3
   plex:
     fixed:
       VERSION: the image pin; StackHull updates the image, not this

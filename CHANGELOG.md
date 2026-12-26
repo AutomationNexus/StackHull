@@ -6,6 +6,11 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- code-server: new installs get 4.151.0, and updates up to 4.151 count as tested. It fixes a flaw by which a crafted session cookie could use up the memory of code-server, and login cookies now carry the `Secure` attribute behind HTTPS. You may have to sign in once more after the update.
+- Paperless: new installs get 3.6.3, and updates up to 3.6 count as tested. Two things change in Paperless itself: a list of PDF passwords in a workflow is split at line breaks only, no longer at commas, and a user needs the general permission to view notes to see the notes of a document. Its helper Gotenberg moves from 8.7.0 to 8.38.1, the line Paperless itself names, and its page converter may only open its own temporary files.
+
 ### Fixed
 
 - The check before a Stalwart upgrade, and the rollback steps of a v1 migration for Plex, Stalwart and Cross-Seed, no longer follow a link (to a file or to a folder), wait on a pipe or read a file of any size in the config folder of the app. The Stalwart check now refuses such an `etc/config.toml` and says why; before, it passed or hung.
