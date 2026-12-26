@@ -46,6 +46,7 @@ OLD_TAGS = {"code-server": "4.149.1-ls382", "immich": "v3.4.1"}  # the weekly ru
 MARKER = "hull-test"  # beside the folders the app mounts, so only StackHull ever touches it
 STRANGER = 1234  # an owner that is neither root nor the media user
 JOB_WAIT = 900.0
+LIMIT_WAITS = (30, 60, 120)  # seconds before asking a registry again that said: too many requests
 
 
 # conftest.py fakes these waits for the unit tests; here they are part of what is tested
@@ -190,6 +191,20 @@ class Host:
             "app": APP, "with_requires": True, "choices": {"exposure": "internal"}}, app_id=APP, actor="operator"))  # fmt: skip
         self.healthy()
         return data_of(self.rt, self.app)
+
+    def check_updates(self) -> None:
+        """Look for new versions, again after a pause while the registry limits this runner's address."""
+        for wait in (*LIMIT_WAITS, None):
+            self.job(check.run_check(self.rt, APP, actor="operator"))
+            rows = self.rt.db.connection().execute(
+                "SELECT container, tags_error FROM updates WHERE app_id = ?", (APP,)).fetchall()  # fmt: skip
+            limited = [r["container"] for r in rows if r["tags_error"] == "rate_limited"]
+            if not limited:
+                return
+            if wait is not None:
+                print(f"{APP}: the registry limits the tag list of {limited}; next try in {wait} s")
+                time.sleep(wait)
+        pytest.fail(f"{APP}: the registry still limits the tag list of {limited}; start this job again later")
 
     def healthy(self) -> None:
         """Every container runs, the app's own health probes pass and its stored logins are not refused."""
@@ -424,7 +439,7 @@ def test_update_and_the_way_back(host):
 
     host.open("new", NEW)
     data = data_of(host.rt, host.app)
-    host.job(check.run_check(host.rt, APP, actor="operator"))
+    host.check_updates()
     host.job(apply.apply_update(host.rt, APP, actor="operator", manual=True, allow_major=True))
     assert host.tags() == NEW
     host.healthy()
