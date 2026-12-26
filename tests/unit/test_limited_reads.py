@@ -125,3 +125,30 @@ def test_a_link_and_a_pipe_are_refused_without_blocking(tmp_path):
     for name in ("link", "pipe"):
         with pytest.raises(OSError):
             limitedread.read_regular(tmp_path / name, 10)
+
+
+@posix
+def test_a_linked_folder_below_the_base_is_refused_and_a_linked_base_is_not(tmp_path):
+    (tmp_path / "real" / "etc").mkdir(parents=True)
+    (tmp_path / "real" / "etc" / "f").write_bytes(b"x")
+    (tmp_path / "base").symlink_to(tmp_path / "real")
+    (tmp_path / "real" / "link").symlink_to(tmp_path / "real" / "etc")
+    (tmp_path / "real" / "etc" / "g").symlink_to(tmp_path / "real" / "etc" / "f")
+    before = len(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else 0
+    assert limitedread.read_fd(limitedread.open_below(tmp_path / "base", "etc/f"), 10, "f") == b"x"
+    for rel in ("link/f", "etc/g"):
+        with pytest.raises(OSError):
+            limitedread.open_below(tmp_path / "base", rel)
+    with pytest.raises(FileNotFoundError):
+        limitedread.open_below(tmp_path / "base", "none/f")
+    assert not before or len(os.listdir("/proc/self/fd")) == before  # every folder is closed again
+
+
+def test_a_linked_folder_is_refused_where_folders_cannot_be_opened(tmp_path, monkeypatch):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "f").write_bytes(b"x")
+    monkeypatch.setattr(limitedread.os, "supports_dir_fd", set())
+    assert limitedread.read_fd(limitedread.open_below(tmp_path, "etc/f"), 10, "f") == b"x"
+    monkeypatch.setattr(limitedread.Path, "is_symlink", lambda self: self.name == "etc")
+    with pytest.raises(OSError, match="symbolic link"):
+        limitedread.open_below(tmp_path, "etc/f")

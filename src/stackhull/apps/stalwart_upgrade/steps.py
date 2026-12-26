@@ -40,6 +40,7 @@ from stackhull.apps import stalwart_upgrade as su
 from stackhull.apps.generation_upgrade.guards import tree_hash  # the 0.15 dir proof (shared)
 from stackhull.apps.stalwart.hooks import CERT_FILES, STORE_CONFIG
 from stackhull.core import naming, redaction
+from stackhull.core.limitedread import FileTooLarge, read_regular
 from stackhull.docker.controller import OneshotMount
 from stackhull.docker.images import helper_image, pin_parts
 from stackhull.links.stalwart_jmap import FORWARDED_HOPS, FORWARDED_IP_SOURCE
@@ -64,6 +65,7 @@ SELECTOR = re.compile(r"^signature\..+\.selector$")  # the id holds the domain (
 DOMAINKEY = re.compile(r"(?m)^\s*([A-Za-z0-9_-]+)\._domainkey\b")
 UNMIGRATED_FILE = "unmigrated.txt"  # the converter's per-prefix summary of the 0.15 settings it could not map
 UNMIGRATED_LINE = re.compile(r"^\s+(\S+)\s+(\d+) keys?$")  # ``  <first two key segments>   <n> keys``
+MACRO_FILE_MAX = 1 << 20  # a ``%{file:...}%`` holds a key or a password; a larger file is not read
 UNMIGRATED_MAX = 100  # prefixes put in the job log; the rest is a count
 ANSWERS = f"""version = 1
 
@@ -289,8 +291,11 @@ def guard_macros(mod: Any, opt: Path, refusals: list[str], log: Any = None) -> N
             if not real.is_relative_to(base):
                 return refuse(errors, f"%{{file:{arg}}}% resolves outside the copy of /opt/stalwart")
             try:
-                return real.read_text(encoding="utf-8")
-            except OSError:
+                text = read_regular(real, MACRO_FILE_MAX).decode("utf-8")
+                return text.replace("\r\n", "\n").replace("\r", "\n")
+            except FileTooLarge:
+                return refuse(errors, f"%{{file:{arg}}}% is larger than {MACRO_FILE_MAX >> 20} MiB")
+            except (OSError, UnicodeDecodeError):
                 return refuse(errors, f"%{{file:{arg}}}% cannot be read")
 
         prev = value
