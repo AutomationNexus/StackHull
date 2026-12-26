@@ -4,6 +4,17 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.6.0
+
+- New: app packs can mark their extra settings as secret. A plain value from before stays stored as plain text until you enter it again; the doctor lists it (`apps.plain_secrets`).
+- New: `hull backup finish-restore` finishes or takes back a restore of StackHull itself that was cut off.
+- Changed: a copied or restored install on another machine changes no DNS record by itself until you press "Release the hold" under Settings, DNS, or run `hull dns release`. Stop the old install first. Replacing the only network card, the machine id or the system causes the same hold.
+- Changed: when your public IPv4 changes, the A records of the panel, the apps and the mail host move by themselves only once the ports have answered at the new address. Until then the change waits for your review.
+- Changed: `hull dns restore` says how many records it will create, change and delete, and asks. Scripts have to add `--yes`.
+- Fixed: a restore of an app that is cut off no longer leaves the app without its config folder. "Needs attention" says what to do.
+- Fixed: an update of StackHull that is cut off is finished or marked as interrupted instead of staying "running". The update from 2.5.0 is still run by the old helper: if it is cut off and the panel stays away, run `systemctl start stackhull`.
+- Fixed: when an update of StackHull fails and is taken back, the database goes back before the program.
+
 ## 2.5.0
 
 - New: a message when your backups are out of date or never complete (`backup_stale`). Tick it in Settings, Notifications for channels you already have.
