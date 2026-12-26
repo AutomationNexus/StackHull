@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -26,6 +27,7 @@ from stackhull.updates import versions
 log = logging.getLogger(__name__)
 
 UNKNOWN = "unknown"  # never a release: ``versions.parse`` reads no version in it
+TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")  # what a registry accepts as a tag
 
 
 def spec_of(rt: Any, app_id: str, key: str) -> Any:
@@ -73,13 +75,19 @@ def shown_refs(rt: Any, app_id: str, refs: Mapping[str, Mapping[str, Any]]) -> d
 
 
 def image_label(rt: Any, ref: Mapping[str, Any]) -> str | None:
-    """Return the version label of the ref's local image (``""`` without one), or ``None`` when it cannot be read."""
+    """Return the version label of the ref's local image, or ``None`` when it cannot be read.
+
+    ``""`` without one, and for a text that cannot be a tag: an image may carry any text of any length there.
+    """
     try:
         image = rt.docker.inspect_image(f"{ref['repo']}@{ref['digest']}")
     except Exception as exc:  # a name for a view: Docker not answering must never fail a check or a deploy
         log.warning("reading the version label of %s failed (%s)", ref.get("repo"), type(exc).__name__)
         return None
-    return None if image is None else str(getattr(image, "version", "") or "").strip()
+    if image is None:
+        return None
+    text = str(getattr(image, "version", "") or "").strip()
+    return text if TAG.fullmatch(text) else ""
 
 
 def label_version(text: str | None, spec: Any) -> versions.Version | None:
@@ -130,6 +138,16 @@ def at_pin(ref: Mapping[str, Any], spec: Any) -> bool:
         return tag == spec.tag
     cur, pin = (versions.parse(t, spec.update.scheme, spec.update.series) for t in (tag, spec.tag))
     return cur is not None and pin is not None and cur.key == pin.key
+
+
+def raised_pin(rt: Any, app_id: str, key: str, ref: Mapping[str, Any]) -> bool:
+    """Say whether the catalog pins another tag than the running one of a container without an ``update:`` block.
+
+    There is no version to compare, so the step can be a major: only a manual update takes it.
+    """
+    spec = spec_of(rt, app_id, key)
+    return (spec is not None and spec.update is None and not ref.get("v1") and spec.image == ref.get("repo")
+            and tag_of(rt, app_id, key, ref) != spec.tag)  # fmt: skip
 
 
 def bump_from(current: versions.Version | None, target: versions.Version | None, spec: Any) -> str:

@@ -204,6 +204,10 @@ def _adopted_release(rt: Any, run: series.TagRun, app_id: str, key: str, ref: di
                 if r.result == "error:rate_limited":
                     break
     named = running.label_version(text, u)
+    if named is not None and isinstance(listing, TagList):  # a version the registry never released names nothing
+        listed = {v.key[0] for t in (*listing.tags, spec.tag) if (v := versions.parse(t, u.scheme, u.series))}
+        if named.key[0] not in listed and (not listing.truncated or named.key[0] > max(listed, default=named.key[0])):
+            named = None
     return {"tag": named.tag if named else running.UNKNOWN, "final": settled}
 
 
@@ -359,9 +363,17 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     tag_run = series.TagRun(client)
     apps = sorted(apps, key=lambda a: _oldest_tags_check(rt, a))  # oldest tags_checked_at first (the repo budget)
     sent = failed = 0
+    broken: list[str] = []
     for app_id in apps:
         ctx.step(f"check {app_id}")  # the cancellation point between apps
-        for r in check_app(rt, app_id, client=client, limited=limited, tag_run=tag_run):
+        try:
+            results = check_app(rt, app_id, client=client, limited=limited, tag_run=tag_run)
+        except Exception as exc:  # one app never stops the check of the others; the job still fails at its end
+            log.exception("the update check of %s failed", app_id)
+            ctx.log(f"{app_id}: the check failed ({type(exc).__name__})")
+            broken.append(app_id)
+            continue
+        for r in results:
             ctx.log(f"{app_id}/{r.container}: {r.result}")
             sent += r.requested
             failed += r.requested and r.result.startswith("error:")
@@ -375,6 +387,8 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
             apply.auto_apply_tick(rt)
         except Exception:
             log.exception("auto-apply after the scheduled check was not queued")
+    if broken:
+        raise CheckFailed(f"the check failed for {', '.join(broken)}; the other apps were checked")
     if sent and failed == sent:
         raise CheckFailed("every registry request failed")
 

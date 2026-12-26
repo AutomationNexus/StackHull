@@ -6,18 +6,20 @@ The numbers: the image is 6.3.0, the catalog pins 7.0.3 and the registry's newes
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 import yaml
 from _lifecycle_helpers import StubCtx
-from _update_helpers import NEW, SIDE_NEW, SIDE_OLD
+from _update_helpers import NEW, OLD, SIDE_NEW, SIDE_OLD
 from test_updates_apply_versions import digest, label, main_ref, pulls, repin, row
+from test_updates_check import deploy
 
 from stackhull.api.routers.updates import TagBody, hold_version, list_updates, skip_version
 from stackhull.apps.registry import Registry
 from stackhull.cli.commands import update as update_cmd
 from stackhull.docker.controller import ImageSummary
-from stackhull.docker.registry_client import RegistryError
+from stackhull.docker.registry_client import RegistryError, TagList
 from stackhull.lifecycle import options, records, status
 from stackhull.lifecycle.redeploy import redeploy_app
 from stackhull.updates import apply, check, digest as weekly, running
@@ -30,16 +32,17 @@ versioned = pytest.mark.parametrize("upd", [V], indirect=True)
 with_sidecar = pytest.mark.parametrize("upd", [{**V, "sidecar": True}], indirect=True)
 
 
-def adopt(upd, tag="7.0.3", *, is_release=None, version=None, tags=RELEASES, pin="7.0.3"):
+def adopt(upd, tag="7.0.3", *, is_release=None, version=None, tags=RELEASES, pin="7.0.3", also=None):
     """Leave ``web`` as an older StackHull did: the 1.x digest, the ``v1`` mark and ``tag`` beside it.
 
     ``is_release``: the registry has the running digest under this tag. ``version``: the image's version label.
-    The render hash is the one of that very row, so only a real change makes a redeploy render anew.
+    ``also``: more refs. The render hash is the one of that very row, so only a real change makes a redeploy render
+    anew (``test_the_render_hash_of_2_6_0_still_matches`` holds the hashes 2.6.0 itself wrote for such rows).
     """
     rt = upd.rt
     repin(upd, pin)
     dep = records.active_deployment(rt.db, "web")
-    refs = {**dep.image_refs, "main": {"repo": V1_REPO, "tag": tag, "digest": RUNS, "v1": True, "adopted": True}}
+    refs = {**dep.image_refs, "main": {"repo": V1_REPO, "tag": tag, "digest": RUNS, "v1": True, "adopted": True}} | (also or {})
 
     def put(column, value):
         with rt.db.transaction() as conn:
@@ -96,6 +99,16 @@ def container(upd):
     return upd.rt.docker.inspect_container("hull-web")
 
 
+def checked_beside(upd):
+    """Run the check job over ``web`` and then a second app, whose row must be there afterwards."""
+    deploy(upd.rt, "zz", {"main": ("example.test/zz", "1", SIDE_OLD)})
+    upd.reg.answers["example.test/zz:1"] = SIDE_NEW
+    rec = upd.rt.runner.run_inline(check.KIND, {}, actor="operator")
+    rows = {r["app_id"]: r["available_digest"] for r in upd.rt.db.connection().execute("SELECT * FROM updates")}
+    assert rows["zz"] == SIDE_NEW
+    return rec
+
+
 def left_alone(upd):
     """Neither the schedule, nor "update all", nor "all safe" takes main."""
     return (apply._candidates(upd.rt) == [] and apply.safe_plan(upd.rt) == []
@@ -145,6 +158,54 @@ def test_an_unreachable_registry_leaves_the_label_or_unknown_and_is_asked_again(
     upd.reg.answers = answers
     recheck(upd)
     assert shown(upd) == ("6.3.0", "7.0.4", "major")
+
+
+@versioned
+@pytest.mark.parametrize("version", ["9" * 5000, "7.0.1-" + "a" * 200, "7.0.1+x", "\uff17.0.1", "7.0.1\n7.0.2"])
+def test_a_label_that_cannot_be_a_tag_counts_as_none(upd, version):
+    adopt(upd, version=version)
+    change_render(upd)
+    redeploy_app(StubCtx(upd.rt), "web")  # it reads the label too
+    assert label(upd) == "unknown"
+    recheck(upd)
+    assert shown(upd) == ("unknown", "7.0.4", "track_manual") and left_alone(upd)
+
+
+@versioned
+@pytest.mark.parametrize(("version", "truncated", "want"), [
+    ("6.2.0", False, "unknown"), ("9.9.9", False, "unknown"), ("9.9.9", True, "unknown"), ("6.2.0", True, "6.2.0"),
+    ("7.0.3", False, "7.0.3")])
+def test_a_label_the_registry_never_released_names_nothing(upd, version, truncated, want):
+    adopt(upd, version=version)
+    upd.reg.list_tags = lambda repo: TagList(list(RELEASES), truncated)
+    recheck(upd)
+    assert shown(upd)[0] == want  # a cut listing can lack an old release, so only a too high one is refused
+
+
+@versioned
+@pytest.mark.parametrize("broken", ["rate_limited", "auth", "docker"])
+def test_a_version_that_cannot_be_read_is_unknown_and_the_other_apps_are_checked(upd, monkeypatch, broken):
+    adopt(upd, version="7.0.1" if broken == "docker" else None)
+    with upd.rt.db.transaction() as conn:
+        conn.execute("DELETE FROM updates")
+    if broken == "docker":
+        monkeypatch.setattr(upd.rt.docker, "inspect_image", lambda ref: (_ for _ in ()).throw(RuntimeError("no answer")))
+    else:
+        error = RegistryError(broken, "no")
+        upd.reg.answers = {k: error for k in upd.reg.answers if k.startswith("example.com/web")}
+        upd.reg.list_tags = lambda repo: (_ for _ in ()).throw(error)
+    assert checked_beside(upd).status == "succeeded"
+    assert shown(upd)[0] == "unknown" and left_alone(upd)
+
+
+@versioned
+def test_an_app_whose_check_breaks_does_not_stop_the_others(upd, monkeypatch):
+    adopt(upd)
+    with upd.rt.db.transaction() as conn:
+        conn.execute("DELETE FROM updates")
+    monkeypatch.setattr(running, "image_label", lambda rt, ref: int("x"))
+    rec = checked_beside(upd)
+    assert rec.status == "failed" and "web" in rec.error and "zz" not in rec.error  # seen, and named
 
 
 @versioned
@@ -250,6 +311,26 @@ def test_the_update_leaves_an_ordinary_ref_and_the_rollback_returns_to_the_named
     assert shown(upd) == ("6.3.0", "7.0.4", "major") and left_alone(upd)
 
 
+@pytest.mark.parametrize("upd", [{**V, "follows": True}], indirect=True)
+def test_a_pair_on_1x_images_moves_together_and_only_when_confirmed(upd):
+    yml = upd.apps / "web" / "app.yml"
+    yml.write_text(yml.read_text(encoding="utf-8").replace('"tag": "1.2.3"', '"tag": "7.0.3"'), encoding="utf-8")
+    old = {"repo": "example.org/oldorg/ml", "tag": "7.0.3", "digest": "sha256:" + "cd" * 32, "v1": True, "adopted": True}
+    adopt(upd, is_release="6.3.0", also={"ml": old})
+    upd.reg.tags["example.com/ml"] = RELEASES
+    for t in RELEASES:
+        upd.reg.answers[f"example.com/ml:{t}"] = old["digest"] if t == "6.3.0" else digest(f"example.com/ml:{t}")
+    recheck(upd)
+    assert shown(upd) == ("6.3.0", "7.0.4", "major") and shown(upd, "ml")[0] == "6.3.0" and left_alone(upd)
+    upd.run(manual=False, actor="scheduler")
+    assert upd.run().status == "failed" and pulls(upd) == []
+    rec = upd.run(allow_major=True)
+    assert rec.status == "succeeded", rec.error
+    refs = records.active_deployment(upd.rt.db, "web").image_refs
+    assert {k: (r["repo"], r["tag"], r.get("v1")) for k, r in refs.items()} == {
+        "main": ("example.com/web", "7.0.4", None), "ml": ("example.com/ml", "7.0.4", None)}
+
+
 # --- a kept image keeps its version -------------------------------------------------------------------------------
 
 
@@ -350,6 +431,27 @@ def test_an_app_that_never_ran_on_1x_is_untouched(upd):
     assert all(set(r) == {"repo", "tag", "digest"} for r in refs.values())
 
 
+@with_sidecar
+@pytest.mark.parametrize(("tag", "side", "written"), [
+    ("latest", "1", "8f7c0d7304d8b8915b2c297e0329609d827837726c883ead3714c4cda1ffd904"),
+    ("7.0.3", "1", "f5645576b7ef2dc7d680a025b82428ea3fe4d6adb89a45846414f0b976c20d55"),
+    ("7.0.3", "2", "2e757acfdc63bad57457043d44be585a610505329f72b47464ac02b3836a7913")])
+def test_the_render_hash_of_2_6_0_still_matches(upd, tag, side, written):
+    """``written``: the hash the source of v2.6.0 computed for these refs, copied here and never computed again."""
+    rt = upd.rt
+    repin(upd, "7.0.3")
+    side_pin(upd, "2")  # raised, also where the row still has the tag 1
+    dep = records.active_deployment(rt.db, "web")
+    refs = {"main": {"repo": V1_REPO, "tag": tag, "digest": RUNS, "v1": True, "adopted": True},
+            "db": {**dep.image_refs["db"], "tag": side}}  # fmt: skip
+    app = records.get_app(rt.db, "web")
+    for found in ({}, {"release": {"tag": "6.3.0", "final": True}}):  # before and after the check named the release
+        refs["main"] |= found
+        with rt.db.transaction() as conn:
+            conn.execute("UPDATE deployments SET image_refs_json = ? WHERE id = ?", (json.dumps(refs), dep.id))
+        assert options._render_hash(rt, rt.registry.get("web"), app.options, app.exposure) == f"sha256:{written}"
+
+
 # --- a container without an ``update:`` block ---------------------------------------------------------------------
 
 
@@ -399,11 +501,32 @@ def test_a_tag_an_older_release_wrote_beside_a_kept_digest_is_not_shown(upd):
     assert (side_ref(upd)["tag"], side_ref(upd)["digest"]) == ("1", SIDE_OLD)
 
 
+def test_the_schedule_never_takes_a_raised_pin(upd, monkeypatch):
+    repin(upd, "9")  # no redeploy: only the catalog moved
+    upd.reg.answers["example.com/web:9"] = NEW
+    recheck(upd)
+    assert (shown(upd)[0], row(upd)["available_digest"]) == ("1", NEW)
+    monkeypatch.setattr(apply, "window_end", lambda window, now: datetime(2030, 1, 1, tzinfo=UTC))
+    assert apply.auto_apply_tick(upd.rt) == [] and apply.apply_all(upd.rt, actor="operator") == []
+    upd.run(manual=False, actor="scheduler")  # a job queued for another container of the app
+    assert pulls(upd) == [] and (main_ref(upd)["tag"], main_ref(upd)["digest"]) == ("1", OLD)
+    rec = upd.run()
+    assert rec.status == "succeeded", rec.error
+    assert (main_ref(upd)["tag"], main_ref(upd)["digest"]) == ("9", NEW)
+
+
+def test_the_schedule_still_takes_a_rebuilt_image_under_the_same_tag(upd):
+    assert apply._candidates(upd.rt) == ["web"]
+    assert upd.run(manual=False, actor="scheduler").status == "succeeded"
+    assert (main_ref(upd)["tag"], main_ref(upd)["digest"]) == ("1", NEW)
+
+
 def test_a_1x_image_without_an_update_block_is_unknown_and_waits_for_a_manual_update(upd):
     adopt(upd, "1", pin="1")
     recheck(upd)
     r = next(r for r in running.views(upd.rt, "web") if r["container"] == "main")
     assert (r["tag"], r["available_digest"]) == ("unknown", digest("example.com/web:1")) and left_alone(upd)
+    assert apply.gated_offers(upd.rt) == [{"app": "web", "container": "main", "tag": "1", "reason": "unverified"}]
     upd.run(manual=False, actor="scheduler")
     assert pulls(upd) == [] and main_ref(upd)["digest"] == RUNS
     rec = upd.run()

@@ -312,6 +312,9 @@ class _Update:
                                                  limited)  # fmt: skip
                 sel[key], self.tags[key] = (repo, found, pinned, r.available_digest), (tag, found)  # labelled
                 continue
+            if not self.manual and running.raised_pin(self.rt, self.id, key, ref):
+                self.ctx.log(f"{key}: the catalog pins {tag} now, {runs} runs; only a manual update applies it")
+                continue
             if self.manual or effective_auto_update(self.rt, self.id, key):
                 sel[key] = (repo, tag, pinned, r.available_digest)
                 if runs != tag:  # no `update:` block: the catalog raised the pin
@@ -1679,7 +1682,8 @@ def auto_offer(rt: Any, r: Any) -> bool:
     A version offer applies when it is a patch, minor or track and not held. Otherwise a digest move
     applies unless it was rolled back from, or the container runs a floating tag (judged by the
     deployed ref's tag: ``updates.tag`` is overwritten with the identified release). A 1.x image leaves its release
-    only through a version offer counted from the release it really is (``running.view``).
+    only through a version offer counted from the release it really is (``running.view``). A pin the catalog raised
+    for a container without an ``update:`` block has no version to judge: a manual update only.
     """
     r = running.view(rt, r)
     if (r["available_tag"] and r["available_tag"] != r["held_tag"] and r["bump"] in ("patch", "minor", "track")
@@ -1689,6 +1693,8 @@ def auto_offer(rt: Any, r: Any) -> bool:
         return False
     ref = _active_ref(rt, r["app_id"], r["container"])
     if ref and ref.get("v1") and not running.at_pin(ref, running.spec_of(rt, r["app_id"], r["container"])):
+        return False
+    if ref and running.raised_pin(rt, r["app_id"], r["container"], ref):
         return False
     return not (ref and floating_tag(rt, r["app_id"], r["container"], update_source(rt, r["app_id"],
                                                                                    r["container"], ref)[1]))
@@ -1711,7 +1717,8 @@ def gated_offers(rt: Any) -> list[dict[str, str]]:
 
     ``reason``: ``major`` (needs ``allow_major``), ``unverified`` (``track_manual``: the running version is unknown,
     needs ``allow_major``), ``held`` (only a manual apply takes it) or ``untested`` (above the tested ceiling:
-    needs ``allow_untested``; the validated offer of the same container stays an ordinary one).
+    needs ``allow_untested``; the validated offer of the same container stays an ordinary one). A 1.x image without an
+    ``update:`` block is ``unverified`` too: it has no version offer, and its digest offer waits for a manual apply.
     """
     installed = set(records.installed_apps(rt.db))
     out, rows = [], [r for r in running.views(rt) if r["app_id"] in installed]
@@ -1722,6 +1729,10 @@ def gated_offers(rt: Any) -> list[dict[str, str]]:
         reason = {"major": "major", "track_manual": "unverified"}.get(r["bump"] or "", "held")
         out.append({"app": r["app_id"], "container": r["container"], "tag": r["available_tag"], "reason": reason})
     for r in rows:
+        ref, spec = _active_ref(rt, r["app_id"], r["container"]), running.spec_of(rt, r["app_id"], r["container"])
+        if (ref and ref.get("v1") and spec is not None and spec.update is None and not running.at_pin(ref, spec)
+                and r["available_digest"] and r["available_digest"] != r["held_digest"]):  # fmt: skip
+            out.append({"app": r["app_id"], "container": r["container"], "tag": spec.tag, "reason": "unverified"})
         if r["untested_tag"] and above_ceiling(rt, r["app_id"], r["container"], r["untested_tag"]):
             out.append({"app": r["app_id"], "container": r["container"], "tag": r["untested_tag"],
                         "reason": "untested"})  # fmt: skip
