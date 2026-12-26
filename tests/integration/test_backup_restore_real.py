@@ -39,7 +39,7 @@ from stackhull.backups import restore, run
 from stackhull.core import naming
 from stackhull.core.runtime import BootstrapConfig, bridge_endpoint, open_runtime
 from stackhull.docker.controller import MANAGED_LABEL, Docker, ProjectName
-from stackhull.lifecycle import credentials_verify, records
+from stackhull.lifecycle import credentials_verify, hookctx, records
 from stackhull.lifecycle.health import container_name, probe_once
 from stackhull.updates import apply, check, versions
 
@@ -515,6 +515,11 @@ def test_update_and_the_way_back(host):
         >= {container_name(APP, key) for key in NEW if NEW[key] != OLD[key]}  # fmt: skip
     assert _marker(host) == old_marker
     assert data.names() == {"known"}
+    if APP == "bazarr":  # its step after an update names the networks Traefik comes from
+        config = yaml.safe_load((host.folder / "config" / "config.yaml").read_text(encoding="utf-8"))
+        nets = hookctx._trusted(hookctx._own_network(host.rt, host.app)[1], host.rt.settings.network)
+        print(f"{APP}: trusted_proxy {config['general'].get('trusted_proxy')}")
+        assert nets and config["general"].get("trusted_proxy") == list(nets)
 
     data.add("later")
     assert data.names() == {"known", "later"}

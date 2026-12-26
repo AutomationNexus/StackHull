@@ -77,6 +77,11 @@ def configure(ctx):
         ctx.secrets.kept("admin_password")
 
 
+def post_update(ctx, previous):
+    """Name the networks Traefik comes from once an update brought the setting; ``configure`` does not run then."""
+    edit_config(ctx, CFG, lambda text: _trust(text, ctx.settings.subnets))
+
+
 def login_check(ctx):
     """Answer ``on``, ``off`` or ``unknown`` from ``auth`` in ``config.yaml``."""
     raw = ctx.files.read("config", CFG)
