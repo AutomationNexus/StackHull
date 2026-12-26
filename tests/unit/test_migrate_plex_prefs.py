@@ -145,7 +145,7 @@ def test_an_unparsable_live_file_is_left_alone(x):
 
 
 def test_a_live_file_that_grows_after_its_size_was_read_is_left_alone(x, monkeypatch):
-    x.path.write_bytes(CS)
+    x.path.write_bytes(prefs(PlexOnlineToken="tok", customCertificateKey="FAKE-other"))
     archive(x)
     real, seen = os.lstat, []
 
