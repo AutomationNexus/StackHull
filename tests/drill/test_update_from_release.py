@@ -20,7 +20,7 @@ import pytest
 from drill import test_update_cut_off as d
 
 HULL = "/usr/local/bin/hull"
-OLD, NEW = "2.5.0", "2.6.0"
+OLD, NEW = "2.4.2", "2.6.0"
 MARKED = f"{OLD}+drill.1"
 FROM = d.WHEELS / "from"
 

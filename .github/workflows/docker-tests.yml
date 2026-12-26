@@ -55,7 +55,7 @@ jobs:
           ls -l dist
       - name: the installer of the released version
         run: |
-          git fetch --depth 1 origin refs/tags/v2.5.0
+          git fetch --depth 1 origin refs/tags/v2.4.2
           git show FETCH_HEAD:install.sh > "$RUNNER_TEMP/install-released.sh"
       - name: drill
         shell: bash
