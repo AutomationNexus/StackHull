@@ -165,7 +165,7 @@ Reviewed image: `158.0.8127.107-1-ls143`.
 
 ## Cleanuparr (`cleanuparr`)
 
-Reviewed image: `2.11.3`.
+Reviewed image: `2.11.5`.
 
 No tunable settings.
 

@@ -72,7 +72,7 @@ apps:
     reviewed_image: 158.0.8127.107-1-ls143
   cleanuparr:
     fixed: {}
-    reviewed_image: 2.11.3
+    reviewed_image: 2.11.5
   code-server:
     fixed:
       DEFAULT_WORKSPACE: the workspace directory under the managed mounts

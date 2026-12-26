@@ -10,6 +10,7 @@ All notable changes to StackHull are documented here. The format follows
 
 - Loki: new installs get Traefik v3.7.23 for the gateway in front of Loki, with its publisher's security fixes.
 - Bazarr: new installs get 1.6.3, with its publisher's security fixes. After five wrong passwords Bazarr now makes the next login wait for up to 30 seconds. The providers Subs4Free and Subs4Series are gone.
+- Cleanuparr: new installs get 2.11.5, with its publisher's security fixes.
 
 ## [2.6.0] - 2026-12-26
 
