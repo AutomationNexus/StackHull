@@ -6,6 +6,7 @@ through ``generation_upgrade.preflight.run`` with the Stalwart provider (the ful
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -245,6 +246,64 @@ def test_the_fallback_admin_key_with_another_env_macro_still_refuses(rt):
 def test_a_cfg_macro_to_a_setting_outside_the_file_is_not_refused_by_preflight(rt):
     _config(rt, 'a = "%{cfg:lookup.default.hostname}%"\n')
     assert pf.preflight(rt).ok
+
+
+def _unread(rt):
+    """Return the one refusal of a settings file that is there and was not read."""
+    (refusal,) = pf.preflight(rt).refusals
+    assert refusal.code == "stalwart_config" and refusal.fix == pf.CONFIG_FIX
+    assert str(pf.data_dir(rt)) not in refusal.message
+    return refusal.message
+
+
+def test_no_settings_file_is_no_refusal(rt):
+    (Path(pf.data_dir(rt)) / "etc" / "config.toml").unlink()
+    assert pf.preflight(rt).ok
+
+
+def test_a_settings_file_above_the_limit_is_refused_and_not_read(rt):
+    path = Path(pf.data_dir(rt)) / "etc" / "config.toml"
+    with open(path, "wb") as f:
+        f.truncate(pf.CONFIG_MAX)
+    assert pf.macro_refusals(path.parent.parent) == []
+    with open(path, "wb") as f:
+        f.truncate(pf.CONFIG_MAX + 1)
+    assert _unread(rt).endswith("etc/config.toml is larger than 4 MiB, the most StackHull reads of this file")
+
+
+def test_a_linked_settings_file_is_refused_and_not_followed(rt, tmp_path):
+    path = Path(pf.data_dir(rt)) / "etc" / "config.toml"
+    path.unlink()
+    (tmp_path / "elsewhere.toml").write_text('x.key = "%{env:HOME}%"\n')
+    try:
+        os.symlink(tmp_path / "elsewhere.toml", path)
+    except OSError:
+        pytest.skip("no symlink privilege")
+    assert "etc/config.toml or its folder is a link" in _unread(rt)
+
+
+def test_a_linked_settings_folder_is_refused_and_not_followed(rt, tmp_path):
+    etc = Path(pf.data_dir(rt)) / "etc"
+    etc.rename(tmp_path / "elsewhere")
+    (tmp_path / "elsewhere" / "config.toml").write_text('x.key = "%{env:HOME}%"\n')
+    try:
+        os.symlink(tmp_path / "elsewhere", etc, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlink privilege")
+    assert "etc/config.toml or its folder is a link" in _unread(rt)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs pipes")
+def test_a_pipe_as_settings_file_is_refused_and_does_not_hang(rt):
+    path = Path(pf.data_dir(rt)) / "etc" / "config.toml"
+    path.unlink()
+    os.mkfifo(path)
+    assert _unread(rt).endswith("etc/config.toml is not a regular file")
+
+
+def test_a_settings_file_that_is_not_utf_8_is_still_checked(rt):
+    (Path(pf.data_dir(rt)) / "etc" / "config.toml").write_bytes(b'# caf\xe9\nx.key = "%{env:HOME}%"\n')
+    assert codes(rt) == ["stalwart_macro"]
 
 
 def test_preflight_mutates_nothing(rt):

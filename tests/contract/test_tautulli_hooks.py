@@ -13,7 +13,7 @@ from _links_helpers import LinkCtx, rows
 from goldens_util import golden
 
 from stackhull.apps.manifest import load_manifest
-from stackhull.lifecycle import hookctx, login_guard
+from stackhull.lifecycle import alloc, hookctx, login_guard, records
 from stackhull.links.formats import ini_get
 from stackhull.links.harvest import tautulli_pbkdf2, tautulli_verify, tautulli_verify_legacy
 from stackhull.links.reconcile import sync, unlink
@@ -113,6 +113,71 @@ def test_configure_seeds_the_pbkdf2_login_once_with_one_restart(pilot):
     assert verify(ini_get(t, "General", "http_password"), env.key("tautulli", "admin_password"))
     again = phase(env, "configure", mode="reconcile")
     assert again.ok and stops(env) == 1 and not again.files_changed
+
+
+def expose(env, exposure, **network):
+    records.upsert_app(env.rt.db, "tautulli", options={"network": network} if network else {}, exposure=exposure,
+                       auth_mode="app")  # fmt: skip
+
+
+def proxied(env):
+    return (ini_get(text(env), "General", "http_proxy") or "").strip('" ')
+
+
+WEB = {"container": "main", "container_port": 8181, "proto": "tcp", "host_port": 8181}
+
+
+def test_behind_traefik_the_login_lock_sees_the_real_client(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 0"))
+    assert phase(env, "configure", mode="reconcile").ok
+    assert proxied(env) == "1" and stops(env) == 1
+    again = phase(env, "configure", mode="reconcile")
+    assert again.ok and stops(env) == 1 and not again.files_changed
+
+
+@pytest.mark.parametrize(("exposure", "network"), [
+    ("lan", {}), ("internal", {}), ("domain", {"binds": [WEB]}), ("domain", {"attach": [{"network": "other"}]})])  # fmt: skip
+def test_the_address_header_is_not_believed_while_there_is_a_way_past_traefik(pilot, exposure, network):
+    env = pilot("tautulli")
+    expose(env, exposure, **network)
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert proxied(env) == ""  # Tautulli's default: off
+
+
+def test_a_moved_lan_port_is_not_published_on_a_domain_and_does_not_count(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain", binds=[{**WEB, "auto": True}])
+    assert alloc.desired_binds(env.rt.registry.get("tautulli"), {"network": {"binds": [{**WEB, "auto": True}]}},
+                               "domain", env.rt.settings) == []  # fmt: skip
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+
+
+@pytest.mark.parametrize(("exposure", "network"), [("lan", {}), ("domain", {"binds": [WEB]})])
+def test_opening_a_way_past_traefik_turns_stackhulls_value_off_again(pilot, exposure, network):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+    put(env, text(env).replace("http_proxy = 1", 'http_proxy = "1"'))
+    expose(env, exposure, **network)
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "0"
+    before = stops(env)
+    put(env, text(env).replace("http_proxy = 0", "http_proxy = 1"))  # now the operator's, for a proxy of his own
+    assert phase(env, "configure", mode="reconcile").ok
+    assert proxied(env) == "1" and stops(env) == before
+
+
+def test_an_operators_own_proxy_setting_survives_a_move_to_a_domain_and_back(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 1"))
+    assert phase(env, "configure", mode="reconcile").ok
+    expose(env, "lan")
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
 
 
 def test_a_fresh_installs_quoted_empty_login_is_seeded_too(pilot):
