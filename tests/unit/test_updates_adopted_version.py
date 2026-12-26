@@ -13,7 +13,9 @@ from _lifecycle_helpers import StubCtx
 from _update_helpers import NEW, SIDE_NEW, SIDE_OLD
 from test_updates_apply_versions import digest, label, main_ref, pulls, repin, row
 
+from stackhull.api.routers.updates import list_updates
 from stackhull.apps.registry import Registry
+from stackhull.cli.commands import update as update_cmd
 from stackhull.docker.controller import ImageSummary
 from stackhull.docker.registry_client import RegistryError
 from stackhull.lifecycle import options, records, status
@@ -88,6 +90,10 @@ def shown(upd, container="main"):
     """The version, the offer and its step as every view reads them."""
     r = next(r for r in running.views(upd.rt, "web") if r["container"] == container)
     return r["tag"], r["available_tag"], r["bump"]
+
+
+def container(upd):
+    return upd.rt.docker.inspect_container("hull-web")
 
 
 def left_alone(upd):
@@ -257,6 +263,60 @@ def test_an_update_of_another_container_leaves_the_version_alone(upd):
     assert label(upd) == "6.3.0" and shown(upd)[0] == "6.3.0"
 
 
+@versioned
+@pytest.mark.parametrize(("release", "want"), [("6.3.0", "6.3.0"), (None, "unknown")])
+def test_every_later_redeploy_keeps_the_image_and_its_version(upd, release, want):
+    adopt(upd, is_release=release)
+    recheck(upd)
+    for n, runs_as in enumerate(("uid", "image", "uid")):  # each one renders anew
+        yml = upd.apps / "web" / "app.yml"
+        text = yml.read_text(encoding="utf-8")
+        yml.write_text(text.replace("runs_as: " + ("uid" if runs_as == "image" else "image"), f"runs_as: {runs_as}", 1),
+                       encoding="utf-8")  # fmt: skip
+        repin(upd, f"7.0.{4 + n}")
+        redeploy_app(StubCtx(upd.rt), "web")
+        ref = main_ref(upd)
+        assert (ref["repo"], ref["tag"], ref["digest"], ref["v1"]) == (V1_REPO, want, RUNS, True)
+        assert label(upd) == want and container(upd)["Config"]["Image"] == f"{V1_REPO}@{RUNS}"
+    assert pulls(upd) == [] or set(pulls(upd)) == {f"{V1_REPO}@{RUNS}"}  # never another image
+
+
+@versioned
+def test_a_wrong_record_is_corrected_without_a_restart_or_a_pull(upd):
+    adopt(upd, is_release="6.3.0")
+    before = container(upd)["Id"]
+    recheck(upd)
+    assert shown(upd)[0] == "6.3.0" and upd.methods().count("compose_up") == 0 and pulls(upd) == []
+    redeploy_app(StubCtx(upd.rt), "web")
+    assert container(upd)["Id"] == before and shown(upd)[0] == "6.3.0"
+
+
+@versioned
+@pytest.mark.parametrize("release", ["6.3.0", None])
+def test_update_all_queues_nothing_and_the_command_names_the_extra_word(upd, release):
+    adopt(upd, is_release=release)
+    recheck(upd)
+    assert apply.apply_all(upd.rt, actor="operator") == []
+    rows = [r for r in list_updates(upd.rt) if r["container"] == "main"]
+    assert [(r["current_tag"], r["available_tag"]) for r in rows] == [(release or "unknown", "7.0.4")]
+    assert update_cmd._update_plan(rows, None) == ([], [])
+    assert [g[0] for g in update_cmd._gated_plan(rows)] == ["skip (major)" if release else "skip (unverified)"]
+    assert update_cmd._hint("web", rows).endswith("--allow-major")
+
+
+@with_sidecar
+def test_an_app_that_never_ran_on_1x_is_untouched(upd):
+    stored = [dict(r) for r in upd.rt.db.connection().execute("SELECT * FROM updates ORDER BY container")]
+    assert running.views(upd.rt, "web") == stored
+    assert shown(upd) == ("1.2.3", "1.2.4", "patch") and apply._candidates(upd.rt) == ["web"]
+    rows, refs = upd.deployments(), records.active_deployment(upd.rt.db, "web").image_refs
+    before = container(upd)["Id"]
+    recheck(upd)
+    redeploy_app(StubCtx(upd.rt), "web")
+    assert upd.deployments() == rows and container(upd)["Id"] == before
+    assert all(set(r) == {"repo", "tag", "digest"} for r in refs.values())
+
+
 # --- a container without an ``update:`` block ---------------------------------------------------------------------
 
 
@@ -304,3 +364,16 @@ def test_a_tag_an_older_release_wrote_beside_a_kept_digest_is_not_shown(upd):
     assert (r["tag"], r["available_digest"]) == ("1", SIDE_NEW)
     redeploy_app(StubCtx(upd.rt), "web")
     assert (side_ref(upd)["tag"], side_ref(upd)["digest"]) == ("1", SIDE_OLD)
+
+
+def test_a_1x_image_without_an_update_block_is_unknown_and_waits_for_a_manual_update(upd):
+    adopt(upd, "1", pin="1")
+    recheck(upd)
+    r = next(r for r in running.views(upd.rt, "web") if r["container"] == "main")
+    assert (r["tag"], r["available_digest"]) == ("unknown", digest("example.com/web:1")) and left_alone(upd)
+    upd.run(manual=False, actor="scheduler")
+    assert pulls(upd) == [] and main_ref(upd)["digest"] == RUNS
+    rec = upd.run()
+    assert rec.status == "succeeded", rec.error
+    ref = main_ref(upd)
+    assert (ref["repo"], ref["tag"], ref.get("v1"), ref["adopted"]) == ("example.com/web", "1", None, True)

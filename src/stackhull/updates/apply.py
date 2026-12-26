@@ -44,6 +44,7 @@ from stackhull.links import reconcile
 from stackhull.notify import emit
 from stackhull.updates import check, notes_link, rollback_network, running, series, versions
 from stackhull.updates.policy import above_ceiling, effective_auto_update, follows_release, update_source
+from stackhull.updates.running import UNKNOWN
 
 log = logging.getLogger(__name__)
 
@@ -525,20 +526,21 @@ class _Update:
 
     def _track_target(self, key: str, running: str, offer: str, target: Any, pin: Any) -> str | None:
         """Move an unidentified floating tag onto the catalog pin's track: by hand only, never past a block or below it."""
+        name = "version" if running == UNKNOWN else running
         if target is None or pin is None or target.key < pin.key:
-            self.ctx.log(f"{key}: {offer} is not on the catalog pin's track for the running {running}; not applied")
+            self.ctx.log(f"{key}: {offer} is not on the catalog pin's track for the running {name}; not applied")
             return None
         self._check_blocks(key, offer, pin, target)
         u = self.m.all_containers[key].update
         self._check_ceiling(key, running, offer, pin, target, major=versions.bump(pin, target, u.bump) == "major")
         if not self.manual:
-            self.ctx.log(f"{key}: the running {running} matched no release; only a manual apply moves it to {offer}")
+            self.ctx.log(f"{key}: the running {name} matched no release; only a manual apply moves it to {offer}")
             return None
         u = self.m.all_containers[key].update
         if versions.bump(pin, target, u.bump) == "major" and not self.allow_major:
             self._refuse("major_requires_allow", f"{key}: {offer} is a major above the pin; apply it with allow_major")
         if not self.allow_major:  # no floor is known, so the move may be a downgrade; confirm it
-            self._refuse("unverified_version", f"{key}: the running {running} could not be identified, so {offer} "
+            self._refuse("unverified_version", f"{key}: the running {name} could not be identified, so {offer} "
                                                "may be older than what runs now; apply it with allow_major")  # fmt: skip
         return offer
 
