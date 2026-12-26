@@ -7,7 +7,7 @@ containers:
     image: ghcr.io/unitronix/betterdesk-console
     # the console and the server (sidecar below) are released together and share one series: always give both
     # the same pin and move them together
-    tag: 3.6.20
+    tag: 3.6.80
     update:
       ceiling: "3.6"
       scheme: semver
@@ -21,7 +21,7 @@ containers:
       - { kind: config, subpath: server, target: /opt/rustdesk }
       - { kind: config, subpath: console, target: /app/data }
     ports:
-      # Upstream 3.6.20 puts the client API on 21114 (the Go API the console calls by its stack alias; it also
+      # Upstream 3.6.80 puts the client API on 21114 (the Go API the console calls by its stack alias; it also
       # serves the operator REST and admin API, so it stays off the host) and keeps 21121 only as the console's
       # legacy compat proxy in front of it. Neither is published by default: the relay and signal ports below are
       # what a client needs to connect at all, and a wildcard cleartext API port would be a new sign-in surface on
@@ -67,7 +67,7 @@ containers:
 sidecars:
   server:
     image: ghcr.io/unitronix/betterdesk-server
-    tag: 3.6.20
+    tag: 3.6.80
     update:
       ceiling: "3.6"
       scheme: semver

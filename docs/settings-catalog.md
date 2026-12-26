@@ -99,7 +99,7 @@ Set by StackHull, not tunable:
 
 ## BetterDesk (`betterdesk`)
 
-Reviewed image: `3.6.20`.
+Reviewed image: `3.6.80`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|

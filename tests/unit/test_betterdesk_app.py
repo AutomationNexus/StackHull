@@ -12,7 +12,7 @@ M = Registry.load().get("betterdesk")
 DOCS = Path(__file__).parents[2] / "docs"
 
 # the host ports the upstream compose file of the pinned release publishes, as (port, proto) per container
-UPSTREAM_RELEASE = "3.6.20"
+UPSTREAM_RELEASE = "3.6.80"
 UPSTREAM_SERVER = {
     (21114, "tcp"),
     (21115, "tcp"),

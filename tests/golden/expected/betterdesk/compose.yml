@@ -51,10 +51,10 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:6963eed3335b8292cf555eec00ae1a7bd03a091ea274a995eb3f3079cde391be
+      io.stackhull.render-hash: sha256:d8e30567cbce0cd1a4f82e82da4609c757250b9e93e19a5324ea3c3b6eecf546
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk
-      io.stackhull.tag: 3.6.20
+      io.stackhull.tag: 3.6.80
     logging:
       driver: json-file
       options:
@@ -135,10 +135,10 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:6963eed3335b8292cf555eec00ae1a7bd03a091ea274a995eb3f3079cde391be
+      io.stackhull.render-hash: sha256:d8e30567cbce0cd1a4f82e82da4609c757250b9e93e19a5324ea3c3b6eecf546
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk-server
-      io.stackhull.tag: 3.6.20
+      io.stackhull.tag: 3.6.80
     logging:
       driver: json-file
       options:

@@ -63,7 +63,7 @@ apps:
       WS_HBBS_PORT: the WebSocket host port the nginx bridge expects
       WS_RELAY_PORT: the relay port its health checks count
       WS_SIGNAL_PORT: the signalling port its health checks count
-    reviewed_image: 3.6.20
+    reviewed_image: 3.6.80
   byparr:
     fixed: {}
     reviewed_image: 3.1.1
