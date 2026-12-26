@@ -49,6 +49,10 @@ class AppData:
         """Return path and size of the table files that belong to no table any more."""
         return {}
 
+    def expired(self, paths: set[str]) -> set[str]:
+        """Return those of ``paths`` the app's database has removed because it needs them no more."""
+        return set()
+
     def secret(self, name: str) -> str:
         """Return the value StackHull stored for one of the app's secrets."""
         return self.rt.secrets.get(f"{self.m.id}.{name}").reveal()
@@ -182,6 +186,7 @@ class Immich(AppData):
     """Rows in the Postgres container."""
 
     TABLE_FILES = re.compile(r"^postgres/base/\d+/\d+(?:_(?:fsm|vm|init))?(?:\.\d+)?$")
+    LOG_FILES = re.compile(r"^postgres/pg_wal/[0-9A-F]{24}$")
     # about 600 KB for each row, so that it does not fit into the table's own pages
     FILLER = "(SELECT string_agg(md5(i || name), '') FROM generate_series(1, 20000) i)"
 
@@ -206,6 +211,12 @@ class Immich(AppData):
                        f"FROM pg_ls_dir({folder}) f WHERE f ~ '^[0-9]+$' AND f NOT IN (SELECT "
                        "pg_relation_filenode(oid)::text FROM pg_class WHERE pg_relation_filenode(oid) IS NOT NULL)")  # fmt: skip
         return {f"postgres/{path}": int(size) for path, _, size in (line.rpartition("=") for line in out.splitlines())}
+
+    def expired(self, paths: set[str]) -> set[str]:
+        """Return the write-ahead logs from before the last checkpoint: what they held is in the table files."""
+        oldest = "postgres/pg_wal/" + self.sql("SELECT pg_walfile_name(redo_lsn) FROM pg_control_checkpoint()").strip()
+        assert self.LOG_FILES.search(oldest), oldest
+        return {p for p in paths if self.LOG_FILES.search(p) and p < oldest}
 
     def add(self, name: str) -> None:
         """Insert one row."""

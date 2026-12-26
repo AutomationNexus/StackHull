@@ -370,7 +370,8 @@ def _same_owners(before: dict[str, tuple[Any, ...]], after: dict[str, tuple[Any,
     """Every path that was there ``before`` and ``after`` the backup is there ``now``, with type, mode and owner.
 
     A path in only one of the two came or went while the backup ran, so the backup may have it or not. A database
-    names its table files itself and may replace them, so for those that are gone ``_no_rows_lost`` decides.
+    names its table files itself and may replace them, so for those that are gone ``_no_rows_lost`` decides. It also
+    removes old logs; it says itself which ones it needs no more, and any other log must be there.
     """
     kept = {p: after[p] for p in before.keys() & after.keys()}
     assert kept
@@ -380,7 +381,10 @@ def _same_owners(before: dict[str, tuple[Any, ...]], after: dict[str, tuple[Any,
         print(f"{APP}: {len(tables)} table files are gone; before the backup {len(tables & unused.keys())} of them "
               f"belonged to no table and held {sum(unused.get(p, 0) for p in tables)} bytes; "
               f"the others: {sorted(tables - unused.keys())[:20]}")  # fmt: skip
-    missing = sorted(gone - tables)
+    expired = data.expired(gone - tables)
+    if expired:
+        print(f"{APP}: {len(expired)} logs from before the database's last checkpoint are gone: {sorted(expired)[:20]}")
+    missing = sorted(gone - tables - expired)
     assert not missing, f"{len(missing)} of {len(kept)} paths are not there any more: {missing[:60]}"
     changed = {p for p in kept.keys() & now.keys() if now[p] != kept[p]}
     assert {p: now[p] for p in changed} == {p: kept[p] for p in changed}
