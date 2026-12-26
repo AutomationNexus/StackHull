@@ -115,14 +115,22 @@ def test_first_install_sets_the_default_and_a_reinstall_keeps_the_toggle(life, t
     assert records.get_app(rt.db, "demo").auto_update is True
 
 
-@pytest.mark.parametrize("name", sorted(HELPER_IMAGES))
-def test_follows_release_true_for_every_helper_image(name):
-    assert follows_release(HELPER_IMAGES[name].ref) is True
-    repo = HELPER_IMAGES[name].ref.partition("@")[0]
-    assert follows_release(repo) is True
+def test_only_the_built_in_app_follows_the_release(life, tmp_path):
+    rt = runtime(life, tmp_path)
+    rt.registry = Registry.load()
+    assert [m.id for m in rt.registry.all() if follows_release(rt, m.id)] == ["traefik"]
+    assert follows_release(rt, "gone") is False
 
 
-def test_follows_release_false_for_ordinary_images():
-    assert follows_release("example.com/demo:1") is False
-    assert follows_release("docker.io/library/python:3.9") is False
-    assert follows_release("not a ref") is False
+def test_an_app_that_runs_a_helper_image_is_updated_like_any_other(life, tmp_path):
+    """Loki's gateway is a Traefik: with the same tag as the built-in one it still gets its own updates."""
+    rt = runtime(life, tmp_path)
+    repo, _, tag = HELPER_IMAGES["traefik"].ref.partition("@")[0].rpartition(":")
+    path = tmp_path / "apps" / "demo" / "app.yml"
+    text = path.read_text(encoding="utf-8").replace('example.com/demo-worker, tag: "2"', f'{repo}, tag: "{tag}"')
+    path.write_text(text, encoding="utf-8")
+    rt.registry = Registry.load(tmp_path / "apps")
+    assert rt.registry.get("demo").sidecars["worker"].image == repo
+    records.set_auto_update(rt.db, "demo", True)
+    assert follows_release(rt, "demo") is False
+    assert effective_auto_update(rt, "demo", "worker") is True

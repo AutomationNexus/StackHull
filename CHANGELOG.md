@@ -9,6 +9,7 @@ All notable changes to StackHull are documented here. The format follows
 ### Changed
 
 - Loki: new installs get Traefik v3.7.23 for the gateway in front of Loki, with its publisher's security fixes.
+- Loki: the gateway in front of Loki gets update offers of its own again. Until now StackHull skipped it whenever it ran the same Traefik version as the built-in proxy.
 - Bazarr: new installs get 1.6.3, with its publisher's security fixes. After five wrong passwords Bazarr now makes the next login wait for up to 30 seconds. The providers Subs4Free and Subs4Series are gone.
 - Cleanuparr: new installs get 2.11.5, with its publisher's security fixes.
 - BetterDesk: new installs get 3.6.80, with its publisher's security fixes. **On an existing install, look at your device API keys after the update:** BetterDesk refuses a key that is not bound to a device (`key_not_bound`) until an administrator binds it once, with `POST /api/keys/<id>/bind` and the `device_id`. Accounts that sign in through OpenID Connect are linked again at the next login and need a verified e-mail address.

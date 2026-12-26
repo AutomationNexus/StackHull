@@ -212,14 +212,20 @@ def test_a_429_skips_that_host_for_the_rest_of_the_run(rt):
     assert by["o"].result == "up_to_date"
 
 
-def test_helper_images_are_never_requested(rt):
-    ref = HELPER_IMAGES["probe-musl"].ref
-    named, _, digest = ref.partition("@")
+def test_a_built_in_app_is_never_requested_and_its_image_in_another_app_is(rt, tmp_path):
+    named, _, digest = HELPER_IMAGES["traefik"].ref.partition("@")
     repo, _, tag = named.rpartition(":")
-    deploy(rt, "a", {"main": ("example.test/a", "1", OLD), "h": (repo, tag, digest)})
-    client = FakeClient({"example.test/a:1": OLD})
+    write_app(tmp_path / "apps", "traefik")
+    path = tmp_path / "apps" / "traefik" / "app.yml"
+    path.write_text(path.read_text(encoding="utf-8").replace("group: manage", "group: builtin"), encoding="utf-8")
+    rt.registry = Registry.load(tmp_path / "apps")
+    deploy(rt, "traefik", {"main": (repo, tag, digest)})
+    deploy(rt, "a", {"main": ("example.test/a", "1", OLD), "gateway": (repo, tag, digest)})
+    client = FakeClient({"example.test/a:1": OLD, named: NEW})
+    assert check.check_app(rt, "traefik", client=client) == [] and client.refs == []
     check.check_app(rt, "a", client=client)
-    assert client.refs == ["example.test/a:1"] and set(rows(rt)) == {"main"}
+    assert sorted(client.refs) == sorted(["example.test/a:1", named])
+    assert rows(rt)["gateway"]["last_result"] == "available" and not rows(rt, "traefik")
 
 
 def test_probes_run_outside_transactions_and_the_app_lock(rt):

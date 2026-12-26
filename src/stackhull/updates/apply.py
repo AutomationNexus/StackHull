@@ -260,13 +260,13 @@ class _Update:
             " FROM updates WHERE app_id = ?",
             (self.id,))}  # fmt: skip
         held = {k: r["held_digest"] for k, r in rows.items()}
-        for key, ref in self.active.image_refs.items():
+        # a built-in app's image comes with the StackHull release, so it is never updated here
+        refs = {} if follows_release(self.rt, self.id) else self.active.image_refs
+        for key, ref in refs.items():
             spec = self.m.all_containers.get(key)
             if spec is not None and spec.follows is not None:
                 continue  # it moves with the container it follows, in the pass after this loop
             (repo, tag), pinned = update_source(self.rt, self.id, key, ref), ref["digest"]  # v1 repo -> manifest
-            if follows_release(f"{repo}:{tag}"):  # helper images are never updated here
-                continue
             self._key, self._offer = key, None  # for the activity notes of this container
             try:
                 to = self._version_target(key, tag, pinned, rows.get(key))
