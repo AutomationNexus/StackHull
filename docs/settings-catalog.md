@@ -366,6 +366,7 @@ Reviewed image: `3.6.3`.
 
 Set by StackHull, not tunable:
 
+- `HOME` — the Gotenberg sidecar's writable home folder; Chromium does not start without one
 - `PAPERLESS_ADMIN_USER` — the login account StackHull provisions
 - `PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT` — how many proxy hops to trust, which follows the exposure
 - `PAPERLESS_REDIS` — the Redis sidecar's URL on the StackHull network

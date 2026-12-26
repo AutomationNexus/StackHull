@@ -37,10 +37,10 @@ containers:
 sidecars:
   gotenberg:
     image: docker.io/gotenberg/gotenberg
-    # 8.38.1 and 8.40.0 with the command below fail to make the PDF of a mail (.eml) for Paperless 3.6.3
-    tag: 8.7.0
+    # upstream's own compose file pairs this release line with Paperless 3.6
+    tag: 8.38.1
     update:
-      ceiling: "8.7"
+      ceiling: "8.38"
       scheme: semver
       series: '^\d+\.\d+\.\d+$'
       blocks:

@@ -9,7 +9,7 @@ All notable changes to StackHull are documented here. The format follows
 ### Changed
 
 - code-server: new installs get 4.151.0, and updates up to 4.151 count as tested. It fixes a flaw by which a crafted session cookie could use up the memory of code-server, and login cookies now carry the `Secure` attribute behind HTTPS. You may have to sign in once more after the update.
-- Paperless: new installs get 3.6.3, and updates up to 3.6 count as tested. Two things change in Paperless itself: a list of PDF passwords in a workflow is split at line breaks only, no longer at commas, and a user needs the general permission to view notes to see the notes of a document. Gotenberg stays at 8.7: the newer versions tried did not turn mails into PDFs.
+- Paperless: new installs get 3.6.3, and updates up to 3.6 count as tested. Two things change in Paperless itself: a list of PDF passwords in a workflow is split at line breaks only, no longer at commas, and a user needs the general permission to view notes to see the notes of a document. Its helper Gotenberg moves from 8.7.0 to 8.38.1, the line Paperless itself names, and its page converter may only open its own temporary files.
 
 ## [2.6.0] - 2026-12-26
 

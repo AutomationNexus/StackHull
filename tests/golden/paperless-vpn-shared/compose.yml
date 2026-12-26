@@ -41,7 +41,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d432c237945de2b7f4ed4420e83461870156949ad830ae7e7872994574f1ceab
+      io.stackhull.render-hash: sha256:5783a0a6162e1ebea2faa049f02ae285916e912d0a908c44f8e744b9cbe5f083
       io.stackhull.rev: '1'
       io.stackhull.service: paperless
       io.stackhull.tag: 3.6.3
@@ -103,10 +103,10 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d432c237945de2b7f4ed4420e83461870156949ad830ae7e7872994574f1ceab
+      io.stackhull.render-hash: sha256:5783a0a6162e1ebea2faa049f02ae285916e912d0a908c44f8e744b9cbe5f083
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-gotenberg
-      io.stackhull.tag: 8.7.0
+      io.stackhull.tag: 8.38.1
     logging:
       driver: json-file
       options:
@@ -145,7 +145,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d432c237945de2b7f4ed4420e83461870156949ad830ae7e7872994574f1ceab
+      io.stackhull.render-hash: sha256:5783a0a6162e1ebea2faa049f02ae285916e912d0a908c44f8e744b9cbe5f083
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-redis
       io.stackhull.tag: 7.4.12
@@ -181,7 +181,7 @@ services:
       io.stackhull.app: paperless
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:d432c237945de2b7f4ed4420e83461870156949ad830ae7e7872994574f1ceab
+      io.stackhull.render-hash: sha256:5783a0a6162e1ebea2faa049f02ae285916e912d0a908c44f8e744b9cbe5f083
       io.stackhull.rev: '1'
       io.stackhull.service: paperless-tika
       io.stackhull.tag: 3.3.1.0
