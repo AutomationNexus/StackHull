@@ -111,7 +111,7 @@ offer and why it is blocked).
 - **Containers without version offers** (some sidecars): when a StackHull release raises the pinned tag, the
   container keeps its image and the tag that image was pulled under until the update is applied. The new image is
   offered as a digest update. There is no version to compare, so the step can be a major: the schedule and
-  **Update all** leave it alone, start it with `hull update <app>`. A new build under the pinned tag is applied by the
+  `hull update --all` leave it alone; start it with `hull update <app>`. A new build under the pinned tag is applied by the
   schedule as before. An app from 1.x without version offers also waits for you and is listed as `unverified`.
 - **`series_mismatch` after the upgrade to v1.2.0:** a floating-tag app installed before it has no recorded
   release yet and can show this notice until its next redeploy or update relabels it. It applies nothing; a
