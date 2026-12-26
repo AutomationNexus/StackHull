@@ -54,8 +54,8 @@ ANSWER = json.loads("""[
 ]""")
 
 
-def _advisory(text, patched="", ghsa="GHSA-aaaa-aaaa-aaaa"):
-    return {"ghsa_id": ghsa, "severity": "high", "withdrawn_at": None,
+def _advisory(text, patched="", ghsa="GHSA-aaaa-aaaa-aaaa", severity="high"):
+    return {"ghsa_id": ghsa, "severity": severity, "withdrawn_at": None,
             "vulnerabilities": [{"vulnerable_version_range": text, "patched_versions": patched}]}
 
 
@@ -97,15 +97,15 @@ class FakeWeb:
         return self._pages[url]
 
 
-def _run(tmp_path, capsys, registry, advisories, accepted=""):
+def _run(tmp_path, capsys, registry, advisories, accepted="", *flags):
     path = tmp_path / "accepted.toml"
     path.write_text(accepted, encoding="utf-8")
     web = FakeWeb(advisories)
-    code = watch.main(["--accepted", str(path)], registry=registry, web=web, lock_day=lambda: TODAY, today=TODAY)
+    code = watch.main(["--accepted", str(path), *flags], registry=registry, web=web, lock_day=lambda: TODAY, today=TODAY)
     return code, capsys.readouterr().out, web.asked
 
 
-ACCEPT = '[[accepted]]\nadvisory = "{}"\napp = "{}"\nreason = "The feature is off."\ndate = 2026-01-31\n'
+ACCEPT = '[[accepted]]\nadvisory = "{}"\napp = "{}"\nreason = "The feature is off."\nuntil = 2026-06-30\n'
 
 
 # --- ranges ---------------------------------------------------------------------------------------
@@ -189,7 +189,7 @@ def test_an_affected_pin_ends_red_and_stands_first(tmp_path, capsys):
                             {"example/app": ANSWER})
     assert code == 1
     assert asked == ["example/app"]  # once for both containers
-    assert out.index("3 findings on 2 pinned versions") < out.index("| critical |") < out.index("| high |") < out.index("## ")
+    assert out.index("3 findings on 2 pinned versions turn the weekly run red") < out.index("| critical |") < out.index("| high |") < out.index("## ")
     assert ("| alpha | 0 | main | 1.2.3 | [GHSA-aaaa-aaaa-aaaa](https://github.com/example/app/security/advisories/"
             "GHSA-aaaa-aaaa-aaaa) | high | &gt;= 1.0.0, &lt;= 1.2.3 | 1.2.4 |") in out
     assert "GHSA-cccc" not in out  # fixed before the pin
@@ -199,7 +199,7 @@ def test_an_affected_pin_ends_red_and_stands_first(tmp_path, capsys):
 def test_an_unaffected_pin_ends_green(tmp_path, capsys):
     code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container("1.3.0")}), {"example/app": ANSWER})
     assert code == 0
-    assert "No open finding." in out and "1 of 1 containers were compared" in out and "GHSA-" not in out
+    assert "Nothing turns the weekly run red." in out and "1 of 1 containers were compared" in out and "GHSA-" not in out
 
 
 def test_an_accepted_finding_is_green_for_its_app_only(tmp_path, capsys):
@@ -207,7 +207,7 @@ def test_an_accepted_finding_is_green_for_its_app_only(tmp_path, capsys):
     answers = {"example/app": [ANSWER[0]]}
     code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}), answers, accepted)
     assert code == 0
-    assert "## Accepted" in out and "| The feature is off. | 2026-01-31 |" in out
+    assert "## Accepted" in out and "| The feature is off. | 2026-06-30 |" in out
     code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}, beta={"main": _container()}),
                         answers, accepted)  # fmt: skip
     assert code == 1
@@ -218,7 +218,7 @@ def test_an_accepted_entry_that_no_longer_matches_is_listed(tmp_path, capsys):
     code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container("1.3.0")}), {"example/app": ANSWER},
                         ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha"))
     assert code == 0
-    assert "| GHSA-aaaa-aaaa-aaaa | alpha | 2026-01-31 |" in out.partition("no longer found")[2]
+    assert "| GHSA-aaaa-aaaa-aaaa | alpha | 2026-06-30 |" in out.partition("no longer found")[2]
 
 
 @pytest.mark.parametrize(("answer", "why"), [
@@ -240,6 +240,61 @@ def test_what_cannot_be_judged_is_listed_and_stays_green(tmp_path, capsys, answe
     assert why in out and "private detail" not in out
 
 
+@pytest.mark.parametrize(("severity", "patched", "code"), [
+    ("critical", "1.2.4", 1), ("high", "1.2.4", 1), ("high", ">= 1.3.0-beta.2", 1),
+    ("medium", "1.2.4", 0), ("low", "1.2.4", 0), (None, "1.2.4", 0),
+    ("critical", "", 0), ("critical", "TBD", 0), ("high", "1.2.X", 0),
+])
+@pytest.mark.parametrize("flags", [(), ("--summary",)])
+def test_only_a_serious_finding_with_a_fixed_version_ends_red(tmp_path, capsys, severity, patched, code, flags):
+    answer = [_advisory("<= 1.2.3", patched, severity=severity)]
+    got, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}), {"example/app": answer}, "", *flags)
+    assert got == code
+    if not flags:  # what stays green is still listed
+        assert ("## Other findings" in out) is (code == 0) and "GHSA-aaaa-aaaa-aaaa" in out
+
+
+def test_the_range_with_a_fixed_version_counts_when_an_advisory_names_several(tmp_path, capsys):
+    item = _advisory("<= 1.2.3")
+    item["vulnerabilities"] += _advisory("< 1.2.9", "1.2.9")["vulnerabilities"]
+    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}), {"example/app": [item]})
+    assert code == 1 and "| &lt; 1.2.9 | 1.2.9 |" in out
+
+
+@pytest.mark.parametrize("flags", [(), ("--summary",)])
+def test_an_accepted_finding_is_open_again_after_its_end_date(tmp_path, capsys, flags):
+    registry, answers = FakeRegistry(alpha={"main": _container()}), {"example/app": [ANSWER[0]]}
+    entry = ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha")
+    assert _run(tmp_path, capsys, registry, answers, entry, *flags)[0] == 0  # TODAY is the last day
+    code, out, _ = _run(tmp_path, capsys, registry, answers, entry.replace("06-30", "06-29"), *flags)
+    assert code == 1
+    if not flags:
+        assert "## Accepted\n" not in out
+        assert "| GHSA-aaaa-aaaa-aaaa | alpha | 2026-06-29 |" in out.partition("open again")[2]
+
+
+def test_the_public_form_has_numbers_and_no_names(tmp_path, capsys):
+    registry = FakeRegistry(alpha={"main": _container()}, beta={"main": _container(repo="example/down")},
+                            gamma={"main": _container("latest")}, delta={"main": _container(repo="example/part")},
+                            epsilon={"main": _container(repo="example/other")})  # fmt: skip
+    answers = {"example/app": [*ANSWER, _advisory("All", ghsa="GHSA-eeee-eeee-eeee", severity="medium")],
+               "example/down": TimeoutError("private detail"), "example/part": [_advisory("<9.x, <8.x")],
+               "example/other": [ANSWER[0]]}  # fmt: skip
+    path = tmp_path / "accepted.toml"
+    path.write_text(ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "epsilon"), encoding="utf-8")
+    code = watch.main(["--accepted", str(path), "--summary"], registry=registry, web=FakeWeb(answers),
+                      lock_day=lambda: TODAY, today=TODAY)  # fmt: skip
+    out, err = capsys.readouterr()
+    assert code == 1
+    for row in ("| critical | 1 | 1 | 0 |", "| high | 1 | 1 | 1 |", "| medium | 1 | 0 | 0 |", "| low | 0 | 0 | 0 |"):
+        assert row in out
+    assert "2 of 5 pins could not be judged; for 1 more, a part of the advisories could not be read." in out
+    assert "`python tools/version_watch.py`" in out and "| requirements.lock |" in out
+    assert "2 critical or high findings" in err
+    for name in ("GHSA", "example/", "alpha", "beta", "gamma", "delta", "epsilon", "1.2.3", "private detail"):
+        assert name not in out + err, name
+
+
 def test_a_source_that_is_down_does_not_hide_a_finding(tmp_path, capsys):
     registry = FakeRegistry(alpha={"main": _container(repo="example/down")}, beta={"main": _container()},
                             gamma={"main": _container("latest")}, delta={"main": _container(repo=None)})
@@ -256,17 +311,19 @@ def test_text_from_outside_cannot_write_markup_into_the_summary():
 
 
 @pytest.mark.parametrize("text", [
-    '[[accepted]]\nadvisory = "GHSA-aaaa-aaaa-aaaa"\napp = "alpha"\ndate = 2026-01-31\n',
+    '[[accepted]]\nadvisory = "GHSA-aaaa-aaaa-aaaa"\napp = "alpha"\nuntil = 2026-06-30\n',
+    '[[accepted]]\nadvisory = "GHSA-aaaa-aaaa-aaaa"\napp = "alpha"\nreason = "The feature is off."\n',
     ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha").replace("The feature is off.", " "),
-    ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha").replace("2026-01-31", '"soon"'),
+    ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha").replace("2026-06-30", '"soon"'),
     ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha") + 'apps = "beta"\n',
     'accept = "all"\n',
     "[[accepted]\n",
 ])
-def test_an_incomplete_accepted_list_is_refused(tmp_path, capsys, text):
+@pytest.mark.parametrize("flags", [(), ("--summary",)])
+def test_an_incomplete_accepted_list_is_refused(tmp_path, capsys, text, flags):
     path = tmp_path / "accepted.toml"
     path.write_text(text, encoding="utf-8")
-    assert watch.main(["--accepted", str(path)], registry=FakeRegistry(), web=FakeWeb({})) == 2
+    assert watch.main(["--accepted", str(path), *flags], registry=FakeRegistry(), web=FakeWeb({})) == 2
     assert "version watch:" in capsys.readouterr().err
 
 
@@ -404,7 +461,7 @@ def test_an_answer_that_is_too_large_or_no_list_is_an_error(monkeypatch):
 # --- where it runs --------------------------------------------------------------------------------
 
 
-def test_the_weekly_job_reads_only_and_shows_the_findings_first():
+def test_the_weekly_job_reads_only_and_shows_the_numbers_first():
     doc = yaml.safe_load((ROOT / ".github" / "workflows" / "app-pack-versions.yml").read_text(encoding="utf-8"))
     assert doc["permissions"] == {"contents": "read"}
     [job] = doc["jobs"].values()
@@ -412,6 +469,7 @@ def test_the_weekly_job_reads_only_and_shows_the_findings_first():
     [watching] = [n for n, s in enumerate(steps) if "version_watch.py" in s.get("run", "")]
     [listing] = [n for n, s in enumerate(steps) if "ceiling_report.py" in s.get("run", "")]
     assert watching < listing
+    assert "version_watch.py --summary >>" in steps[watching]["run"]  # a public run shows numbers only
     assert steps[watching]["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
     assert "continue-on-error" not in steps[watching] and "||" not in steps[watching]["run"]  # a finding has to end red
     assert steps[listing]["if"] == "${{ !cancelled() }}"

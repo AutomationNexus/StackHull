@@ -1,13 +1,15 @@
 name: App pack versions
 
 # Every app pack pins an exact version and a tested ceiling, and both move only when somebody
-# edits them. The summary of the run lists, first, the pins that a published security advisory of
-# their program covers, together with the age of the pinned uv, Python and requirements.lock; then
-# the newest upstream release of each pack against its pin and its ceiling.
+# edits them. The summary of the run shows, first, how many published security advisories cover a
+# pin, and the age of the pinned uv, Python and requirements.lock; then the newest upstream release
+# of each pack against its pin and its ceiling. Summary and log are public, so the advisories are
+# numbers only: "python tools/version_watch.py" on your own machine prints the full table.
 #
-# A red run means: a pinned version is affected and tools/accepted_advisories.toml does not accept
-# it. Only a red scheduled run sends a mail. A source that does not answer is a line in the summary,
-# not a failed run. The job opens nothing, changes nothing and needs no secret.
+# A red run means: a serious advisory (critical, high) with a fixed version covers a pin, and
+# tools/accepted_advisories.toml does not accept it. Only a red scheduled run sends a mail. A source
+# that does not answer is counted or listed, not a failed run. The job opens nothing, changes nothing
+# and needs no secret.
 
 on:
   schedule:
@@ -39,7 +41,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --require-hashes -r src/stackhull/updates/requirements.lock
       - name: Security advisories and pinned tools
-        run: python tools/version_watch.py >> "$GITHUB_STEP_SUMMARY"
+        run: python tools/version_watch.py --summary >> "$GITHUB_STEP_SUMMARY"
         env:
           PYTHONPATH: src
           GITHUB_TOKEN: ${{ github.token }} # read-only; raises the request limit for public data

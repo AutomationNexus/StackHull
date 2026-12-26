@@ -4,11 +4,15 @@ A maintainer-side tool: never imported by the package and never shipped in the w
 workflow runs it with ``PYTHONPATH=./src python tools/version_watch.py``; it prints Markdown.
 
 For every bundled container whose program has a public GitHub repository it asks that repository for
-its published advisories and compares their version ranges with the pin. The exit code is 1 when a pin
-is affected and ``tools/accepted_advisories.toml`` does not accept it, because only a red scheduled
-run sends a mail. What cannot be judged (no advisories, an unreadable range, no answer) is listed as
-"not checked" and never changes the exit code. Exit code 2 means the tool could not do its work: the
-app catalog does not load, or the accepted list is not valid.
+its published advisories and compares their version ranges with the pin. The exit code is 1 when a
+critical or high advisory with a named fixed version covers a pin and ``tools/accepted_advisories.toml``
+does not accept it, because only a red scheduled run sends a mail. Every other finding is listed and
+stays green, and so does what cannot be judged (no advisories, an unreadable range, no answer). Exit
+code 2 means the tool could not do its work: the app catalog does not load, or the accepted list is
+not valid.
+
+``--summary`` prints numbers only, without the name of an app or an advisory: the summary and the log
+of a run in a public repository are public.
 
 ``GITHUB_TOKEN`` or ``GH_TOKEN`` in the environment raises GitHub's request limit; it is sent to
 ``api.github.com`` only.
@@ -45,6 +49,9 @@ API = "https://api.github.com"
 PYTHON_LINES = "https://peps.python.org/api/release-cycle.json"
 ANSWER_MAX = 16 << 20
 PAGES_MAX = 10
+
+SEVERITIES = ("critical", "high", "medium", "low")
+RED = ("critical", "high")
 
 # The program's own repository where the manifest names none, or names the one that only packs the image.
 SOURCES = {
@@ -194,15 +201,20 @@ def affected(pin: Parts, text: str, patched: str) -> bool | None:
     return False
 
 
-def _is_patched(pin: Parts, text: str) -> bool:
-    """Return whether the pin is at or above the newest fixed version, or a fixed one of its own x.y line."""
+def fixed_versions(text: str) -> list[Parts]:
+    """Return the versions an advisory names as fixed; words such as ``TBD`` or ``7.4.X`` name none."""
     fixed: list[Parts] = []
     for word in re.split(r"[\s,;]+|\band\b", text):
         try:
-            parts, _ = _version(word.lstrip(">=^~"))
+            fixed.append(_version(word.lstrip(">=^~"))[0])
         except Unreadable:
             continue
-        fixed.append(parts)
+    return fixed
+
+
+def _is_patched(pin: Parts, text: str) -> bool:
+    """Return whether the pin is at or above the newest fixed version, or a fixed one of its own x.y line."""
+    fixed = fixed_versions(text)
     if not fixed:
         return False
     size = max(len(p) for p in [pin, *fixed])
@@ -238,15 +250,20 @@ class Hit:
     affected: str
     patched: str
 
+    @property
+    def red(self) -> bool:
+        """Whether the finding asks for work now: it is serious, and there is a version to move to."""
+        return self.severity in RED and bool(fixed_versions(self.patched))
+
 
 @dataclass(frozen=True)
 class Accepted:
-    """An advisory a maintainer looked at and accepts for one app."""
+    """An advisory a maintainer looked at and accepts for one app, up to and including a day."""
 
     advisory: str
     app: str
     reason: str
-    date: date
+    until: date
 
 
 @dataclass
@@ -255,10 +272,16 @@ class Findings:
 
     hits: list[Hit] = field(default_factory=list)
     accepted: list[tuple[Hit, Accepted]] = field(default_factory=list)
-    unchecked: list[tuple[str, str]] = field(default_factory=list)  # what, why
+    unchecked: list[tuple[Pin, str]] = field(default_factory=list)  # what, why
     unused: list[Accepted] = field(default_factory=list)
+    expired: list[Accepted] = field(default_factory=list)
     pins: int = 0
     judged: int = 0
+
+    @property
+    def red(self) -> list[Hit]:
+        """The findings that turn the run red."""
+        return [hit for hit in self.hits if hit.red]
 
 
 def source_of(image: str, spec: Any) -> str | None:
@@ -296,40 +319,41 @@ def pins_of(registry: Any) -> list[Pin]:
     return out
 
 
-def check(pins: list[Pin], advisories: Callable[[str], Any], accepted: list[Accepted]) -> Findings:
+def check(pins: list[Pin], advisories: Callable[[str], Any], accepted: list[Accepted], today: date) -> Findings:
     """Compare the pins with the advisories of their repositories; each repository is asked once."""
+    valid = [entry for entry in accepted if today <= entry.until]
     found = Findings(pins=len(pins))
     answers: dict[str, tuple[list[Any], str]] = {}
     used: set[Accepted] = set()
     for pin in pins:
-        name = f"{pin.app} ({pin.container}, {pin.tag})"
         if pin.repo is None:
-            found.unchecked.append((name, NO_SOURCE.get(pin.image, "no public source repository is known")))
+            found.unchecked.append((pin, NO_SOURCE.get(pin.image, "no public source repository is known")))
             continue
         if pin.parts is None:
-            found.unchecked.append((name, "the pin is not a full version"))
+            found.unchecked.append((pin, "the pin is not a full version"))
             continue
         if pin.repo not in answers:
             answers[pin.repo] = _ask(advisories, pin.repo)
         items, problem = answers[pin.repo]
         if problem:
-            found.unchecked.append((name, f"{pin.repo}: {problem}"))
+            found.unchecked.append((pin, f"{pin.repo}: {problem}"))
         if not items:
             continue
         found.judged += 1
         for item in items:
             hit, why = _judge(pin, item)
             if why:
-                found.unchecked.append((name, why))
+                found.unchecked.append((pin, why))
             if hit is None:
                 continue
-            entry = next((a for a in accepted if (a.advisory, a.app) == (hit.advisory, pin.app)), None)
+            entry = next((a for a in valid if (a.advisory, a.app) == (hit.advisory, pin.app)), None)
             if entry is None:
                 found.hits.append(hit)
             else:
                 used.add(entry)
                 found.accepted.append((hit, entry))
-    found.unused = [entry for entry in accepted if entry not in used]
+    found.unused = [entry for entry in valid if entry not in used]
+    found.expired = [entry for entry in accepted if entry not in valid]
     return found
 
 
@@ -356,14 +380,18 @@ def _judge(pin: Pin, item: Any) -> tuple[Hit | None, str]:
         return None, "an advisory without a readable id"
     ranges = item.get("vulnerabilities")
     unread: list[str] = []
+    hits: list[Hit] = []
     for entry in ranges if isinstance(ranges, list) else []:
         entry = entry if isinstance(entry, dict) else {}
         text, patched = str(entry.get("vulnerable_version_range") or ""), str(entry.get("patched_versions") or "")
         verdict = affected(pin.parts or (), text, patched)
         if verdict:
-            return Hit(pin, ghsa, str(item.get("severity") or "unknown"), text, patched), ""
-        if verdict is None:
+            severity = item.get("severity")
+            hits.append(Hit(pin, ghsa, severity if severity in SEVERITIES else "unknown", text, patched))
+        elif verdict is None:
             unread.append(text or "none given")
+    if hits:  # one advisory can name several ranges: the one that asks for work counts
+        return next((hit for hit in hits if hit.red), hits[0]), ""
     if unread or not ranges:
         return None, f"{ghsa}: the affected range cannot be read ({'; '.join(unread) or 'none given'})"
     return None, ""
@@ -377,12 +405,12 @@ def load_accepted(path: Path) -> list[Accepted]:
         raise ValueError("only [[accepted]] entries are allowed")
     out = []
     for number, entry in enumerate(entries, 1):
-        if not isinstance(entry, dict) or set(entry) != {"advisory", "app", "reason", "date"}:
-            raise ValueError(f"entry {number} needs exactly advisory, app, reason and date")
+        if not isinstance(entry, dict) or set(entry) != {"advisory", "app", "reason", "until"}:
+            raise ValueError(f"entry {number} needs exactly advisory, app, reason and until")
         texts = [entry[key] for key in ("advisory", "app", "reason")]
-        if not all(isinstance(t, str) and t.strip() for t in texts) or type(entry["date"]) is not date:
-            raise ValueError(f"entry {number}: advisory, app and reason are texts, date is a day such as 2026-01-31")
-        out.append(Accepted(*texts, entry["date"]))
+        if not all(isinstance(t, str) and t.strip() for t in texts) or type(entry["until"]) is not date:
+            raise ValueError(f"entry {number}: advisory, app and reason are texts, until is a day such as 2026-01-31")
+        out.append(Accepted(*texts, entry["until"]))
     return out
 
 
@@ -533,38 +561,66 @@ def _hit_cells(hit: Hit) -> tuple[str, ...]:
             cell(hit.affected), cell(hit.patched))  # fmt: skip
 
 
+def _tool_lines(pinned: list[Tool]) -> list[str]:
+    rows = [(cell(t.name), cell(t.pinned), cell(t.newest), cell(t.state)) for t in pinned]
+    return ["## Pinned tools", "", *_table(("tool", "pinned", "newest", "state"), rows)]
+
+
+def render_summary(found: Findings, pinned: list[Tool]) -> str:
+    """Render the public form: numbers, and never which app or which advisory."""
+    def count(hits: list[Hit], severity: str) -> str:
+        return str(sum(hit.severity == severity for hit in hits))
+
+    accepted = [hit for hit, _ in found.accepted]
+    rows = [(severity, count(found.hits, severity), count(found.red, severity), count(accepted, severity))
+            for severity in (*SEVERITIES, "unknown")]  # fmt: skip
+    partly = len({pin for pin, _ in found.unchecked}) - (found.pins - found.judged)
+    return "\n".join([
+        "# Security advisories against the pinned versions", "",
+        *_table(("severity", "open", "of these turn the run red", "accepted"), rows),
+        f"{found.pins - found.judged} of {found.pins} pins could not be judged; for {partly} more, a part of the "
+        "advisories could not be read.", "",
+        "The full table: run `python tools/version_watch.py` in a development checkout.", "",
+        *_tool_lines(pinned)])  # fmt: skip
+
+
 def render(found: Findings, pinned: list[Tool]) -> str:
-    """Render the summary, what needs an answer first."""
+    """Render the full table for a maintainer, what needs work first."""
     head = ("app", "generation", "container", "pin", "advisory", "severity", "affected", "fixed in")
     lines = ["# Security advisories against the pinned versions", ""]
-    if found.hits:
-        rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        hits = sorted(found.hits, key=lambda h: (rank.get(h.severity, 4), h.pin.app, h.advisory))
-        lines += [f"**{len(hits)} findings on {len({h.pin for h in hits})} pinned versions.** Move the pin, or accept the "
-                  "advisory with a reason in `tools/accepted_advisories.toml`.", "",
-                  *_table(head, [_hit_cells(h) for h in hits])]  # fmt: skip
+    rank = (*SEVERITIES, "unknown")
+    hits = sorted(found.hits, key=lambda h: (rank.index(h.severity), h.pin.app, h.advisory))
+    if red := [h for h in hits if h.red]:
+        lines += [f"**{len(red)} findings on {len({h.pin for h in red})} pinned versions turn the weekly run red.** Move "
+                  "the pin, or accept the advisory with a reason and an end date in `tools/accepted_advisories.toml`.", "",
+                  *_table(head, [_hit_cells(h) for h in red])]  # fmt: skip
     else:
-        lines += ["No open finding.", ""]
+        lines += ["Nothing turns the weekly run red.", ""]
+    if rest := [h for h in hits if not h.red]:
+        lines += ["## Other findings", "", "Medium, low, or without a named fixed version.", "",
+                  *_table(head, [_hit_cells(h) for h in rest])]  # fmt: skip
     lines += [f"{found.judged} of {found.pins} containers were compared with at least one advisory.", ""]
     if found.accepted:
-        rows = [(*_hit_cells(h), cell(a.reason), a.date.isoformat()) for h, a in found.accepted]
-        lines += ["## Accepted", "", *_table((*head, "reason", "accepted on"), rows)]
-    if found.unused:
-        lines += ["## Accepted, but no longer found", "", "These entries can go.", ""]
-        lines += _table(("advisory", "app", "accepted on"),
-                        [(cell(a.advisory), cell(a.app), a.date.isoformat()) for a in found.unused])  # fmt: skip
-    lines += ["## Pinned tools", ""]
-    lines += _table(("tool", "pinned", "newest", "state"), [(cell(t.name), cell(t.pinned), cell(t.newest), cell(t.state)) for t in pinned])
+        rows = [(*_hit_cells(h), cell(a.reason), a.until.isoformat()) for h, a in found.accepted]
+        lines += ["## Accepted", "", *_table((*head, "reason", "until"), rows)]
+    for title, entries in (("Accepted, but no longer found: these entries can go", found.unused),
+                           ("Accepted up to a day that has passed: open again", found.expired)):  # fmt: skip
+        if entries:
+            rows = [(cell(a.advisory), cell(a.app), a.until.isoformat()) for a in entries]
+            lines += [f"## {title}", "", *_table(("advisory", "app", "until"), rows)]
+    lines += _tool_lines(pinned)
     if found.unchecked:
-        lines += ["## Not checked", "", *_table(("container", "why"), [(cell(what), cell(why)) for what, why in found.unchecked])]
+        lines += ["## Not checked", "", *_table(("container", "why"), [
+            (cell(f"{pin.app} ({pin.container}, {pin.tag})"), cell(why)) for pin, why in found.unchecked])]  # fmt: skip
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None, *, registry: Any = None, web: Any = None,
          lock_day: Callable[[], date] = _lock_day, today: date | None = None) -> int:  # fmt: skip
-    """Print the summary; exit 1 on a finding that is not accepted, 2 when the tool cannot work."""
+    """Print the findings; exit 1 when one of them asks for work now, 2 when the tool cannot work."""
     parser = argparse.ArgumentParser(description="List pinned versions with a published security advisory.")
     parser.add_argument("--accepted", metavar="FILE", type=Path, default=ACCEPTED, help="the accepted list")
+    parser.add_argument("--summary", action="store_true", help="print numbers only, for a place that is public")
     args = parser.parse_args(argv)
     try:
         accepted = load_accepted(args.accepted)
@@ -573,11 +629,13 @@ def main(argv: list[str] | None = None, *, registry: Any = None, web: Any = None
         print(f"version watch: {exc}", file=sys.stderr)
         return 2
     web = web or Web(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))
-    found = check(pins_of(registry), web.advisories, accepted)
+    today = today or datetime.now(UTC).date()
+    found = check(pins_of(registry), web.advisories, accepted, today)
     installer = (ROOT / "install.sh").read_text(encoding="utf-8")
-    print(render(found, tools(installer, web.get, lock_day, today or datetime.now(UTC).date())))
-    if found.hits:
-        print(f"version watch: {len(found.hits)} findings are not accepted; the summary lists them", file=sys.stderr)
+    print((render_summary if args.summary else render)(found, tools(installer, web.get, lock_day, today)))
+    if found.red:
+        print(f"version watch: {len(found.red)} critical or high findings have a fixed version and are not accepted",
+              file=sys.stderr)  # fmt: skip
         return 1
     return 0
 
