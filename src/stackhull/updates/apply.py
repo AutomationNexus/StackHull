@@ -622,14 +622,13 @@ class _Update:
         records.set_snapshot(self.rt.db, dep_id, str(self.snap))
 
     def _render_tags(self) -> dict[str, str]:
-        """Return the tag each selected container with an ``update:`` block was pulled under.
+        """Return the tag each selected container's new digest was pulled under; ``_prepare`` writes it beside it.
 
         A version update names its new tag; a digest update keeps the running tag, which can differ from the
-        manifest's pin after an earlier version update. A container without an ``update:`` block is not named: its
-        new digest was pulled under the manifest's tag, which ``_prepare`` writes.
+        manifest's pin after an earlier version update. A container without an ``update:`` block was pulled under
+        the manifest's tag, or under its own while the catalog names another repository (``update_source``).
         """
-        specs = self.m.all_containers
-        return {k: v[1] for k, v in self.sel.items() if k in specs and specs[k].update is not None}
+        return {k: v[1] for k, v in self.sel.items() if k in self.m.all_containers}
 
     def _put_stack(self) -> None:
         """Replace ``stacks/<app>/`` with the snapshot copy."""

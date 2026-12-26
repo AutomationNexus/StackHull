@@ -377,3 +377,11 @@ def test_a_1x_image_without_an_update_block_is_unknown_and_waits_for_a_manual_up
     assert rec.status == "succeeded", rec.error
     ref = main_ref(upd)
     assert (ref["repo"], ref["tag"], ref.get("v1"), ref["adopted"]) == ("example.com/web", "1", None, True)
+
+
+def test_a_pin_in_another_repository_is_not_asked_before_the_redeploy_records_it(upd):
+    repin(upd, "2", image="example.com/web2")
+    assert "example.com/web:1" in recheck(upd)  # never web:2 or web2:2, which this image does not come from
+    rec = upd.run()
+    assert rec.status == "succeeded", rec.error
+    assert pulls(upd) == [f"example.com/web@{NEW}"] and main_ref(upd)["tag"] == "1"
