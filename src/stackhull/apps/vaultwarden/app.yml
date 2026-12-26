@@ -5,9 +5,9 @@ manifest_version: 1
 containers:
   main:
     image: vaultwarden/server
-    tag: 1.37.5
+    tag: 1.38.0
     update:
-      ceiling: "1.37"
+      ceiling: "1.38"
       scheme: semver
       series: '^\d+\.\d+\.\d+$'
       release_notes: https://github.com/dani-garcia/vaultwarden/releases/tag/{version}

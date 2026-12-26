@@ -27,7 +27,7 @@ A ceiling that proves wrong is fixed the same way; the emergency off-switch for 
 ### On a clean runner
 
 ```
-gh workflow run docker-tests.yml --ref <branch> -f app=vaultwarden -f new=1.38.0
+gh workflow run docker-tests.yml --ref <branch> -f app=vaultwarden -f new=<tag>
 gh workflow run docker-tests.yml --ref <branch> -f app=paperless -f new=<tag>,gotenberg=<tag>
 ```
 
@@ -38,6 +38,15 @@ stored logins and data, and rolls back. `app.yml` does not have to change first.
 Its limits: the data is small and fresh, and only the apps in `tests/integration/_app_data.py` have data written
 through the app itself; for the others the test writes plain files. It opens no browser and tries no proxy, client,
 domain, VPN or GPU, so a change that the notes name there still needs the gate host.
+
+### Tried and not raised
+
+Test these again only when there is a newer release or the pack has changed.
+
+- **SABnzbd stays on 5.1:** with 5.2.0 (`5.2.0-ls289`) StackHull's login check reported the stored web password
+  as refused, on a new install and after the update.
+- **Gotenberg (Paperless) stays on 8.7.0:** with 8.38.1 and 8.40.0 Paperless 3.6.3 could not turn a mail into a
+  PDF (`Error while converting email to PDF`); a Word file still worked, and the cause is not known.
 
 ## Wizarr (calendar versions)
 
