@@ -13,7 +13,7 @@ from _lifecycle_helpers import StubCtx
 from _update_helpers import NEW, SIDE_NEW, SIDE_OLD
 from test_updates_apply_versions import digest, label, main_ref, pulls, repin, row
 
-from stackhull.api.routers.updates import list_updates
+from stackhull.api.routers.updates import TagBody, hold_version, list_updates, skip_version
 from stackhull.apps.registry import Registry
 from stackhull.cli.commands import update as update_cmd
 from stackhull.docker.controller import ImageSummary
@@ -169,6 +169,19 @@ def test_an_image_older_than_the_pin_is_offered_the_pin_although_the_row_names_i
     adopt(upd, is_release="6.3.0", tags=["6.3.0", "7.0.3"])
     recheck(upd)
     assert shown(upd) == ("6.3.0", "7.0.3", "major")
+
+
+@versioned
+@pytest.mark.parametrize(("action", "after"), [(skip_version, None), (hold_version, "7.0.3")])
+def test_an_offer_read_from_an_older_row_can_be_skipped_or_held(upd, action, after):
+    adopt(upd)
+    with upd.rt.db.transaction() as conn:  # the row of an older StackHull: only the digest of the pin
+        conn.execute("UPDATE updates SET tag = '7.0.3', available_tag = NULL, available_version = NULL, bump = NULL,"
+                     " available_digest = ? WHERE container = 'main'", (digest("example.com/web:7.0.3"),))  # fmt: skip
+    assert shown(upd) == ("unknown", "7.0.3", "track_manual")
+    action("web", TagBody(tag="7.0.3"), upd.rt)
+    r = next(r for r in running.views(upd.rt, "web") if r["container"] == "main")
+    assert (r["available_tag"], r["available_digest"]) == (after, None) and not running.pending(r)
 
 
 # --- what may take the offer --------------------------------------------------------------------------------------

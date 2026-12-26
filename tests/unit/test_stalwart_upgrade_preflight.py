@@ -121,6 +121,15 @@ def test_refuses_a_tag_that_is_not_015(rt):
     assert codes(rt) == ["tag"]
 
 
+@pytest.mark.parametrize(("release", "want"), [("v0.15.5", []), ("v0.14.1", ["tag"]), (None, ["tag"])])
+def test_a_1x_image_is_judged_by_the_release_it_was_found_to_be(rt, release, want):
+    ref = {"tag": "v0.15.5", "digest": "sha256:" + "b" * 64, "v1": True}  # the tag is only what the catalog said
+    if release:
+        ref["release"] = {"tag": release, "final": True}
+    records.activate(rt.db, records.insert_deployment(rt.db, "stalwart", image_refs={"main": ref}, render_hash="h"))
+    assert codes(rt) == want
+
+
 def test_refuses_when_stalwart_is_not_installed(rt):
     records.mark_removed(rt.db, "stalwart")
     assert "not_installed" in full_codes(rt) and "not_installed" not in codes(rt)
