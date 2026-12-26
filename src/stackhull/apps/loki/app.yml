@@ -37,7 +37,7 @@ containers:
 sidecars:
   gateway:
     image: docker.io/library/traefik
-    tag: v3.7.19
+    tag: v3.7.23
     update:
       ceiling: "3.7"
       scheme: semver

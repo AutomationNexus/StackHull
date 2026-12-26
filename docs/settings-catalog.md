@@ -57,7 +57,7 @@ Set by StackHull, not tunable:
 
 ## Bazarr (`bazarr`)
 
-Reviewed image: `v1.6.2-ls375`.
+Reviewed image: `v1.6.3-ls378`.
 
 No tunable settings.
 
@@ -99,7 +99,7 @@ Set by StackHull, not tunable:
 
 ## BetterDesk (`betterdesk`)
 
-Reviewed image: `3.6.20`.
+Reviewed image: `3.6.80`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|
@@ -165,7 +165,7 @@ Reviewed image: `158.0.8127.107-1-ls143`.
 
 ## Cleanuparr (`cleanuparr`)
 
-Reviewed image: `2.11.3`.
+Reviewed image: `2.11.5`.
 
 No tunable settings.
 

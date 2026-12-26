@@ -437,6 +437,23 @@ change. The app's own name (`rustdesk.<zone>`, ...) works too, but it changes wh
 use `desk.<zone>`. Any of the three switches to any other (all six directions): `hull switch <from> <to>` moves
 the server key across, so clients need no re-keying; the old app is parked for 7 days and can be rolled back.
 
+**BetterDesk from 3.6.56 on: device API keys.** This is about devices that connect to the device bridge (CDAP, port
+21122) with an API key. Ordinary RustDesk clients do not use these keys. A key belongs to one device: a new device
+takes the key it uses first, but a device that is already registered is refused ("API key is not bound to this
+device") until an administrator binds its key once. So StackHull never updates BetterDesk by itself, and shows a
+warning beside the update. After it, list the keys on the host, then bind each key to its device:
+
+```bash
+sudo docker exec hull-betterdesk-server sh -c 'curl -s -H "X-API-Key: $(cat /opt/rustdesk/.api_key)" \
+  http://127.0.0.1:21114/api/keys'
+sudo docker exec -e KEY=<id> -e DEVICE=<device id> hull-betterdesk-server sh -c 'curl -s \
+  -H "X-API-Key: $(cat /opt/rustdesk/.api_key)" -H "Content-Type: application/json" \
+  -d "{\"device_id\": \"$DEVICE\"}" "http://127.0.0.1:21114/api/keys/$KEY/bind"'
+```
+
+Leave the key with the name `console-bridge` alone: it is the console's own. Devices that share one key each need a
+key of their own: bind the shared key to one of them, and make a new key for every other one, with its device id.
+
 CortenDesk is a third-party image from a single maintainer (AGPL-3.0). StackHull pins it to an exact version and
 digest, but trusting that image is your decision.
 

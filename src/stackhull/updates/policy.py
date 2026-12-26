@@ -7,8 +7,6 @@ from typing import Any
 from stackhull.apps.generations import manifest_for
 from stackhull.apps.manifest import AppManifest
 from stackhull.core.settings import Settings
-from stackhull.docker.images import HELPER_IMAGES
-from stackhull.docker.registry_client import RegistryError, parse_image_ref, split_ref
 from stackhull.lifecycle import records
 from stackhull.updates import versions
 
@@ -34,25 +32,16 @@ def install_default(manifest: AppManifest, settings: Settings) -> bool:
     return False if settings.updates.notify_only_default else manifest.auto_update.default
 
 
-def _key(image: str) -> tuple[str, str]:
-    """``(normalised repository, tag)``; the tag is empty when the ref names none."""
-    name = image.partition("@")[0]
-    repo, tag = split_ref(name) if ":" in name.rpartition("/")[2] else (name, "")
-    ref = parse_image_ref(repo)
-    return f"{ref.authority}/{ref.repository}", tag
+def follows_release(rt: Any, app_id: str) -> bool:
+    """Return True for a built-in app (Traefik): its image is a helper image and moves with the manager release.
 
-
-def follows_release(image: str) -> bool:
-    """Return True for a helper image (Traefik, lego, probes): it moves with the manager release."""
+    The app decides, never its image: another app may run the same image and tag as a container of its own (Loki's
+    gateway is a Traefik), and that one is updated like every other container.
+    """
     try:
-        repo, tag = _key(image)
-        for helper in HELPER_IMAGES.values():
-            h_repo, h_tag = _key(helper.ref)
-            if repo == h_repo and (tag == h_tag or not h_tag):
-                return True
-    except RegistryError:
+        return manifest_for(rt, app_id).group == "builtin"
+    except (ValueError, KeyError):  # an app no longer in the catalog
         return False
-    return False
 
 
 def update_source(rt: Any, app_id: str, key: str, ref: dict[str, Any]) -> tuple[str, str]:
@@ -107,9 +96,8 @@ def container_auto_update(rt: Any, app_id: str, container: str) -> bool:
 
 
 def effective_auto_update(rt: Any, app_id: str, container: str) -> bool:
-    """Return the app toggle AND the container's manifest flag AND not a helper image."""
+    """Return the app toggle AND the container's manifest flag AND not a built-in app."""
     app = records.get_app(rt.db, app_id)
     if app is None or not app.auto_update or not container_auto_update(rt, app_id, container):
         return False
-    spec = manifest_for(rt, app_id).all_containers[container]
-    return not follows_release(f"{spec.image}:{spec.tag}")
+    return not follows_release(rt, app_id)

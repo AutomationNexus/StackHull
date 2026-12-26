@@ -15,7 +15,7 @@ Every `update:` block in a bundled `app.yml` carries exactly one of `ceiling` an
 1. Validate the new line: read the upstream notes of every version in between, and prove the new one in one of two
    ways:
    - on the gate host: render, deploy, run the app's own checks;
-   - on a clean runner, for an app that needs no domain, no VPN and no GPU: start the `Docker tests` workflow by hand
+   - on a clean runner, for an app that needs no public domain, no VPN and no GPU: start the `Docker tests` workflow by hand
      with the app and the new tag (see below).
 2. Raise `ceiling:` (and the pin, if it should move) in `app.yml`, one line per container, in a PR to `dev`.
 3. Ship a patch release. Operators get it by updating StackHull; the next update check clears their

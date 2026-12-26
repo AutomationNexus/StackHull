@@ -18,7 +18,7 @@ apps:
     reviewed_image: v1.92.0
   bazarr:
     fixed: {}
-    reviewed_image: v1.6.2-ls375
+    reviewed_image: v1.6.3-ls378
   better-ccflare:
     fixed:
       BETTER_CCFLARE_DB_PATH: a path under the config mount
@@ -63,7 +63,7 @@ apps:
       WS_HBBS_PORT: the WebSocket host port the nginx bridge expects
       WS_RELAY_PORT: the relay port its health checks count
       WS_SIGNAL_PORT: the signalling port its health checks count
-    reviewed_image: 3.6.20
+    reviewed_image: 3.6.80
   byparr:
     fixed: {}
     reviewed_image: 3.1.1
@@ -72,7 +72,7 @@ apps:
     reviewed_image: 158.0.8127.107-1-ls143
   cleanuparr:
     fixed: {}
-    reviewed_image: 2.11.3
+    reviewed_image: 2.11.5
   code-server:
     fixed:
       DEFAULT_WORKSPACE: the workspace directory under the managed mounts

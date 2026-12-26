@@ -132,8 +132,13 @@ class Files(AppData):
         return next(m.target for m in self.m.containers.main.mounts if m.kind == "config")
 
     def add(self, name: str) -> None:
-        """Write a file that holds its own name."""
-        self.exec("main", "sh", "-c", 'printf %s "$1" > "$0/$1"', self.folder, PREFIX + name)
+        """Write a file that holds its own name, with the owner of the folder, as a file of the app itself has it.
+
+        The command runs as root in some images, and those of linuxserver.io give such a file to the app's user at
+        the next start; its owner would then differ after a rollback.
+        """
+        self.exec("main", "sh", "-c", 'printf %s "$1" > "$0/$1" && chown "$(stat -c %u:%g "$0")" "$0/$1"',
+                  self.folder, PREFIX + name)  # fmt: skip
 
     def names(self) -> set[str]:
         """Return the names the files hold."""

@@ -8,6 +8,11 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Changed
 
+- Loki: new installs get Traefik v3.7.23 for the gateway in front of Loki, with its publisher's security fixes.
+- Bazarr: new installs get 1.6.3, with its publisher's security fixes. From 1.6.3 on, Bazarr sees the visitor's own address behind the proxy, on a new install and after an update to it. An install that already runs 1.6.3 gets this with its next update or redeploy. After five wrong passwords Bazarr now makes the next login wait for up to 30 seconds. The providers Subs4Free and Subs4Series are gone.
+- Loki: the gateway in front of Loki gets update offers of its own again. Until now StackHull skipped it whenever it ran the same Traefik version as the built-in proxy.
+- Cleanuparr: new installs get 2.11.5, with its publisher's security fixes.
+- BetterDesk: new installs get 3.6.80, with its publisher's security fixes. An existing install is never updated by itself: start the update by hand. **Devices that connect to the device bridge (CDAP, port 21122) with an API key need one step after it:** a device that is already registered is refused until an administrator binds its key to it, once. A key belongs to one device, so devices that share a key each need their own. [docs/apps.md](docs/apps.md#remote-desktop-three-servers-one-group) has the commands. Ordinary RustDesk clients do not use these keys. Accounts that sign in through OpenID Connect are linked again at the next login and need a verified e-mail address.
 - code-server: new installs get 4.151.0, and updates up to 4.151 count as tested. It fixes a flaw by which a crafted session cookie could use up the memory of code-server, and login cookies now carry the `Secure` attribute behind HTTPS. You may have to sign in once more after the update.
 - Paperless: new installs get 3.6.3, and updates up to 3.6 count as tested. Two things change in Paperless itself: a list of PDF passwords in a workflow is split at line breaks only, no longer at commas, and a user needs the general permission to view notes to see the notes of a document. Its helper Gotenberg moves from 8.7.0 to 8.38.1, the line Paperless itself names, and its page converter may only open its own temporary files.
 

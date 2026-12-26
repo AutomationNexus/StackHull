@@ -39,7 +39,7 @@ from stackhull.backups import restore, run
 from stackhull.core import naming
 from stackhull.core.runtime import BootstrapConfig, bridge_endpoint, open_runtime
 from stackhull.docker.controller import MANAGED_LABEL, Docker, ProjectName
-from stackhull.lifecycle import credentials_verify, records
+from stackhull.lifecycle import credentials_verify, hookctx, records
 from stackhull.lifecycle.health import container_name, probe_once
 from stackhull.updates import apply, check, versions
 
@@ -470,10 +470,15 @@ def test_restore_brings_the_old_data_back(host):
     archive.write_bytes(good)
     index.write_bytes(good_index)
 
-    folder = next(m.subpath for c in host.app.all_containers.values() for m in c.mounts if m.kind == "config")
+    folders = [m.subpath for c in host.app.all_containers.values() for m in c.mounts if m.kind == "config"]
+    left_out = host.app.snapshot.exclude
+    whole = [f for f in folders if not any(path == f or path.startswith(f"{f}/") for path in left_out)]
     plain = (plain_dir / "apps" / f"{APP}.tar.gz").read_bytes()
-    _replace(plain_dir, _unstartable(plain, folder), fix_index=True)
-    assert refused(plain_id, "the previous config was put back") != before, "this one fails after the app was stopped"
+    _replace(plain_dir, _unstartable(plain, (whole or folders)[0]), fix_index=True)
+    if whole:
+        assert refused(plain_id, "the previous config was put back") != before, "this one fails after the app was stopped"
+    else:  # what a backup leaves out is copied over from the live folder first, and it has no place in this archive
+        assert refused(plain_id, "File exists") == before, "an archive without the app's folder must not stop the app"
 
     host.job(restore.restore_app(host.rt, set_id, APP))
     host.healthy()
@@ -510,6 +515,11 @@ def test_update_and_the_way_back(host):
         >= {container_name(APP, key) for key in NEW if NEW[key] != OLD[key]}  # fmt: skip
     assert _marker(host) == old_marker
     assert data.names() == {"known"}
+    if APP == "bazarr":  # its step after an update names the networks Traefik comes from
+        config = yaml.safe_load((host.folder / "config" / "config" / "config.yaml").read_text(encoding="utf-8"))
+        nets = hookctx._trusted(hookctx._own_network(host.rt, host.app)[1], host.rt.settings.network)
+        print(f"{APP}: trusted_proxy {config['general'].get('trusted_proxy')}")
+        assert nets and config["general"].get("trusted_proxy") == list(nets)
 
     data.add("later")
     assert data.names() == {"known", "later"}

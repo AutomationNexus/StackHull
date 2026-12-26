@@ -402,7 +402,7 @@ def safe_plan(rt: Runtime) -> dict[str, Any]:
 
 @router.get("/updates", response_model=list[UpdateOut])
 def list_updates(rt: Runtime) -> list[dict[str, Any]]:
-    """Return every stored check result; helper images (Traefik) have no row."""
+    """Return every stored check result; a built-in app (Traefik) has no row."""
     rows = rt.db.connection().execute("SELECT * FROM updates ORDER BY app_id, container").fetchall()
     out = []
     for r in rows:
@@ -414,7 +414,7 @@ def list_updates(rt: Runtime) -> list[dict[str, Any]]:
             "profile": policy.profile_of(rt, r["app_id"]),
             "auto_update_app": bool(app and app.auto_update),
             "auto_update_effective": policy.effective_auto_update(rt, r["app_id"], r["container"]),
-            "follows_release": policy.follows_release(f"{r['image']}:{r['tag']}"),
+            "follows_release": policy.follows_release(rt, r["app_id"]),
             "quarantined_until": r["quarantined_until"], "held_digest": r["held_digest"],
             "current_tag": r["tag"], "available_tag": r["available_tag"],
             "available_version": r["available_version"], "bump": r["bump"],

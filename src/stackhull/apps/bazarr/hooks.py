@@ -14,7 +14,8 @@ EMPTY_IPS = ("", "127.0.0.1", "localhost")
 
 
 def _md5(password):
-    # bazarr stores the login as the MD5 hex of the password; the hash is the app's format, not our choice
+    # bazarr takes the login as the MD5 hex of the password; the hash is the app's format, not our choice. From
+    # 1.6.3 on it replaces that by a salted hash at the first login, and still takes the MD5 hex when it is written
     return hashlib.md5(password.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
@@ -24,6 +25,21 @@ def _seed(text, password):
     if auth.get("type") and auth.get("password"):
         return text  # the operator's own login stays
     return yaml_edit(text, lambda d: d.setdefault("auth", {}).update(type="form", username="admin", password=password))
+
+
+def _trust(text, subnets):
+    """Add ``subnets`` to ``general.trusted_proxy``, after the operator's own entries.
+
+    Bazarr knows the setting from 1.6.3 on and writes all its settings into the file when it starts, so a file
+    without the list belongs to an older version and stays as it is.
+    """
+    have = (yaml_load(text).get("general") or {}).get("trusted_proxy")
+    if not isinstance(have, list):
+        return text
+    merged = list(dict.fromkeys([*map(str, have), *subnets]))
+    if merged == have:
+        return text
+    return yaml_edit(text, lambda d: d["general"].update(trusted_proxy=merged))
 
 
 def harvest(ctx):
@@ -44,14 +60,14 @@ def harvest(ctx):
 
 
 def configure(ctx):
-    """Seed the login while none is set (file-consumer rule)."""
+    """Seed the login while none is set (file-consumer rule) and name the networks Traefik comes from."""
     pw = _md5(ctx.secrets.get("admin_password").reveal())
     seen = {}
 
     def seed(text):
         out = _seed(text, pw)
         seen["applied"] = (yaml_load(out).get("auth") or {}).get("password") == pw
-        return out
+        return _trust(out, ctx.settings.subnets)
 
     edit_config(ctx, CFG, seed)
     # applied when the file now carries StackHull's value (seeded, or already ours); else the app kept its own
@@ -59,6 +75,11 @@ def configure(ctx):
         ctx.secrets.applied("admin_password")
     else:
         ctx.secrets.kept("admin_password")
+
+
+def post_update(ctx, previous):
+    """Name the networks Traefik comes from once an update brought the setting; ``configure`` does not run then."""
+    edit_config(ctx, CFG, lambda text: _trust(text, ctx.settings.subnets))
 
 
 def login_check(ctx):

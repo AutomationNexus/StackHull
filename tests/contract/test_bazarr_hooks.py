@@ -38,8 +38,8 @@ def run(env, **kw):
     return sync(LinkCtx(env.rt), **kw)
 
 
-def phase(env, name, **kw):
-    return hookctx.run_phase(LinkCtx(env.rt), "bazarr", name, **kw)
+def phase(env, name, *args, **kw):
+    return hookctx.run_phase(LinkCtx(env.rt), "bazarr", name, *args, **kw)
 
 
 def cfg(env):
@@ -99,6 +99,62 @@ def test_an_operators_own_login_is_never_touched(pilot):
     assert cfg(env).read_text(encoding="utf-8") == own and stops(env) == 0
 
 
+KNOWS_PROXIES = BASE.replace("general:\n", "general:\n  trusted_proxy: []\n")  # what Bazarr 1.6.3 writes by itself
+
+
+def _nets(env):
+    net = env.rt.settings.network
+    return list(hookctx._trusted(net, net))
+
+
+def test_the_networks_of_the_proxy_are_trusted_with_one_restart(pilot):
+    env = pilot("bazarr")
+    put(env, KNOWS_PROXIES)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert _nets(env) and load(env)["general"]["trusted_proxy"] == _nets(env)
+    assert stops(env) == 1  # together with the login
+    again = phase(env, "configure", mode="reconcile")
+    assert again.ok and not again.files_changed and stops(env) == 1
+
+
+def test_the_operators_own_proxies_stay_first(pilot):
+    env = pilot("bazarr")
+    own = f"general:\n  trusted_proxy:\n  - 192.168.1.9\n  - {_nets(env)[-1]}\n"
+    put(env, BASE.replace("general:\n", own))
+    assert phase(env, "configure", mode="reconcile").ok
+    want = list(dict.fromkeys(["192.168.1.9", _nets(env)[-1], *_nets(env)]))
+    assert load(env)["general"]["trusted_proxy"] == want
+
+
+def test_a_version_without_the_setting_does_not_get_it(pilot):
+    env = pilot("bazarr")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert "trusted_proxy" not in load(env)["general"]
+
+
+def test_an_update_to_a_version_with_the_setting_writes_it_once(pilot):
+    env = pilot("bazarr")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok  # on 1.6.2
+    text = cfg(env).read_text(encoding="utf-8")
+    put(env, text.replace("general:\n", "general:\n  trusted_proxy: []\n"))  # 1.6.3 started and wrote its settings
+    before, was = load(env), stops(env)
+    assert phase(env, "post_update", {"main": "v1.6.2-ls375"}, mode="update").ok
+    assert _nets(env) and "*" not in _nets(env)
+    before["general"]["trusted_proxy"] = _nets(env)
+    assert load(env) == before and stops(env) == was + 1  # nothing else changed
+    again = phase(env, "post_update", {}, mode="update")
+    assert again.ok and not again.files_changed and stops(env) == was + 1
+
+
+def test_an_update_to_a_version_without_the_setting_changes_nothing(pilot):
+    env = pilot("bazarr")
+    put(env)
+    res = phase(env, "post_update", {"main": "v1.6.0-ls370"}, mode="update")
+    assert res.status == "ok" and cfg(env).read_text(encoding="utf-8") == BASE and stops(env) == 0
+
+
 def _in_use(env):
     return env.rt.secrets.meta("bazarr.admin_password").in_use
 
@@ -124,6 +180,20 @@ def test_an_own_login_is_kept_so_the_value_is_not_in_use(pilot):
     env.rt.secrets.generate("bazarr.admin_password", kind="password", owner_app="bazarr")  # unconfirmed
     assert phase(env, "configure", mode="reconcile").ok
     assert _in_use(env) is False
+
+
+def test_a_hash_bazarr_replaced_at_the_first_login_stays_ours(pilot):
+    env = pilot("bazarr")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    salted = "pbkdf2:sha256:600000$c2FsdA$" + "a" * 64  # what Bazarr 1.6.3 writes in place of the MD5 hex
+    put(env, cfg(env).read_text(encoding="utf-8").replace(md5(env.key("bazarr", "admin_password")), salted))
+    assert phase(env, "configure", mode="reconcile").ok
+    assert load(env)["auth"]["password"] == salted  # never set back
+    assert _in_use(env) is True  # and still shown as the password that works
+    env.rt.secrets.set("bazarr.admin_password", "rotated-pw", kind="password", owner_app="bazarr")
+    assert phase(env, "harvest", stage="rotate", mode="install").ok
+    assert load(env)["auth"]["password"] == md5("rotated-pw")
 
 
 def test_rotate_rewrites_the_hash(pilot):
