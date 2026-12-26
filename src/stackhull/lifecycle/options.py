@@ -5,12 +5,14 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from typing import Any
 
 from stackhull.apps import generations, vpn
 from stackhull.apps.profilarr import pcd
+from stackhull.core import locks
 from stackhull.core.gpu import GPU_MODES
-from stackhull.lifecycle import alloc, app_env, gpu, records, stack_net
+from stackhull.lifecycle import alloc, app_env, gpu, records, stack_net, switch_state
 from stackhull.net import extra
 from stackhull.net.preflight import supports_gw_priority
 from stackhull.render.compose import (
@@ -25,6 +27,9 @@ from stackhull.updates.policy import install_default
 
 log = logging.getLogger(__name__)
 
+# How long a save waits for another one of the same app. Shorter than the CLI's limit for one call (``CALL_TIMEOUT``
+# in ``cli/client.py``, 10 s): at that limit the CLI gives up first and never shows the 409 with its reason.
+LOCK_WAIT_S = 5.0
 # keys the API never accepts: only a migration or a job writes them (``pcd_state``, ``mount_sources``)
 FORBIDDEN = frozenset({*records.PRIVATE_OPTIONS, "mount_sources"})
 # write-only credential fields per option group: kept in the SecretStore as <app>.<group>_<field>
@@ -41,13 +46,16 @@ def secret_name(app_id: str, group: str, field: str) -> str:
     return f"{app_id}.{group}_{field}"
 
 
-def view(rt: Any, app_id: str, options: dict[str, Any]) -> dict[str, Any]:
-    """Return ``options`` for the panel: each credential field is ``{"set": bool}``, never a value."""
+def view(rt: Any, app_id: str, options: dict[str, Any], m: Any = None) -> dict[str, Any]:
+    """Return ``options`` for the panel: each credential field is ``{"set": bool}``, never a value.
+
+    Pass the manifest ``m`` wherever ``extra_env`` is shown: it says which extra variables are secrets.
+    """
     out = {k: v for k, v in options.items() if k not in records.PRIVATE_OPTIONS}  # mount_sources is read-only, shown
     if isinstance(out.get("vpn"), dict):  # ``mode: shared`` keeps the panel's shared view (it reads mode)
         out["vpn"] = {**vpn.app_group(out["vpn"]), "mode": "shared"}
     if "extra_env" in out:  # a secret entry shows ``{"set": bool}`` only
-        out["extra_env"] = app_env.view(rt, app_id, out["extra_env"])
+        out["extra_env"] = app_env.view(rt, app_id, out["extra_env"], m)
     for group, fields in SECRET_FIELDS.items():
         if isinstance(out.get(group), dict) or any(rt.secrets.exists(secret_name(app_id, group, f)) for f in fields):
             out[group] = {**(out.get(group) or {}),
@@ -66,7 +74,7 @@ def needs_reauth(rt: Any, m: Any, incoming: Any) -> bool:
         body = {k: v for k, v in body.items() if not vpn.is_empty(v)}
     if vpn.needs_reauth(old.get("vpn"), body):
         return True
-    if app_env.changed(old.get("extra_env"), incoming.get("extra_env")):
+    if app_env.changed(m, old.get("extra_env"), incoming.get("extra_env")):
         return True  # any extra variable change (it can inject code or carry a credential)
     if incoming.get("workspace_configs") is True and old.get("workspace_configs") is not True:
         return True  # mounting the config root (every app's config) needs a recent login
@@ -139,7 +147,7 @@ def validate(rt: Any, m: Any, incoming: dict[str, Any], *, installing: bool = Fa
         elif key == "settings":
             app_env.check_settings(m, value, bad)
         elif key == "extra_env":
-            app_env.check_extra(rt, m, value, bad)
+            app_env.check_extra(rt, m, value, bad, app.options.get("extra_env") if app else None)
         elif key == "workspace_configs":
             _validate_workspace_configs(rt, m, value, bad)
         elif key == "pcd":
@@ -458,10 +466,27 @@ def effective(old: Mapping[str, Any] | None, incoming: Mapping[str, Any] | None)
     return out
 
 
+def save_lock(rt: Any, app_id: str) -> AbstractContextManager[None]:
+    """Return the lock around a read, change and write of the app's options row (``LockBusy`` after ``LOCK_WAIT_S``)."""
+    return locks.acquire(f"secrets:{app_id}", timeout=LOCK_WAIT_S, owner="app.options", paths=rt.paths)
+
+
 def store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
-    """Apply a validated body; return ``{"changed": [...], "pending_redeploy": bool}``. No redeploy."""
+    """Apply a validated body; return ``{"changed": [...], "pending_redeploy": bool}``. No redeploy.
+
+    One save per app at a time: each reads the row and the secrets the one before it wrote. ``secrets:<id>`` is the last
+    lock of the canonical order and nothing in here takes another, so a caller may hold the app's job lock or not.
+    Raises ``locks.LockBusy`` after ``LOCK_WAIT_S``, with nothing written.
+    """
+    with save_lock(rt, m.id):
+        return _store(rt, m, incoming)
+
+
+def _store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
     app = records.get_app(rt.db, m.id)
     old = dict(app.options) if app else {}
+    if "extra_env" not in incoming and app_env.plain_declared(m, old.get("extra_env")):
+        incoming = {**incoming, "extra_env": app_env.kept(m, old["extra_env"])}  # every save here moves an old plain secret
     new, secrets_set, clear_legacy = dict(old), [], False
     for key, value in incoming.items():
         if key in ("auth_mode", "exposure"):
@@ -495,6 +520,9 @@ def store(rt: Any, m: Any, incoming: dict[str, Any]) -> dict[str, Any]:
                            auth_mode=fresh.auth_mode if fresh else m.auth.default)  # fmt: skip
         if app is None:  # the row's creator sets the install default; a later install keeps the operator's toggle
             records.set_auto_update(rt.db, m.id, install_default(m, rt.settings))
+    if m.settings_extra_env.secrets:  # the copy a switch keeps for its rollback
+        switch_state.rewrite_options(
+            rt.db, m.id, lambda recorded: app_env.without_plain(rt, m, recorded, new.get("extra_env")))
     if clear_legacy:  # only once the row no longer carries legacy_own: a failed write keeps both
         secrets_set += clear_legacy_credentials(rt, m.id)
     changed = sorted({k for k in new if new[k] != old.get(k)} | set(secrets_set))

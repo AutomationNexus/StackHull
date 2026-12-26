@@ -51,6 +51,7 @@ from stackhull.core import activity
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.jobs import JobConflict, JobContext, JobEvent, register_kind
 from stackhull.core.limitedread import read_regular
+from stackhull.core.locks import LockBusy
 from stackhull.lifecycle import edge, options, records
 from stackhull.links.formats import yaml_load
 from stackhull.render.compose import config_dir
@@ -365,7 +366,10 @@ def _bind(rt: Any, rec: Any, count: int, done: dict[str, Any], log_line: Callabl
             _audit(rt, BLOCKED, {"fields": fields, "ports": [f"{PORT}/{p}" for p in PROTOS]})
         log_line(f"adguard: 853 cannot be bound yet ({', '.join(fields)}); the next run retries")
         return "blocked"
-    options.store(rt, m, {"network": group})
+    try:
+        options.store(rt, m, {"network": group})
+    except LockBusy:  # the operator is saving the app's settings
+        return "busy"
     return _redeploy(rt, rec, {"ports": [f"{PORT}/{p}" for p in PROTOS], "allowed_clients": count},
                      dict(rec.options or {}), log_line)  # fmt: skip
 

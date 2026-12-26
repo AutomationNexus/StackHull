@@ -140,6 +140,9 @@ is requested, so a missing record never costs an order at Let's Encrypt.
   then goes back to the 24 hours. You get one `cert_failed` notification, after the last of these tries. This
   applies to `auto`, and in `review` mode after an approval.
 - With `dns.mode = off`, nothing changes: create the record first, then run `hull cert issue --name <host> --wait`.
+- While DNS is [on hold](operator/dns.md#one-install-per-zone), a new name gets no record from a run, so its
+  certificate is tried at once and the failure is reported. Renewals with the DNS challenge go on as usual. Renewals
+  with the HTTP challenge work only while the name points to this machine; doctor `dns.machine` warns from the start.
 
 The very first certificate of a new install is still yours to start (setup wizard, Settings or
 `hull cert issue`), or the daily check starts it.

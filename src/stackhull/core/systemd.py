@@ -6,14 +6,26 @@ replace the ``run`` callable with a recorder, so nothing here ever needs a real 
 
 from __future__ import annotations
 
+import logging
 import re
 import subprocess
 from collections.abc import Callable, Sequence
+
+from stackhull.core import naming
+
+log = logging.getLogger(__name__)
 
 SYSTEMCTL = "/usr/bin/systemctl"
 SYSTEMD_RUN = "/usr/bin/systemd-run"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"}
 TIMEOUT = 120
+# The transient unit is the self-update's finisher, which stops the service while it works. When it dies (a crash, a
+# kill, the plain SIGTERM included), systemd starts it again; ``systemctl stop`` and a shutdown do not. After five
+# starts in an hour systemd gives up on it and starts the service, so the panel never stays down.
+KEEP_GOING = (
+    "Restart=on-failure", "RestartForceExitStatus=SIGTERM", "RestartSec=5", "StartLimitIntervalSec=3600",
+    "StartLimitBurst=5", f"OnFailure={naming.PACKAGE}.service",
+)  # fmt: skip
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,200}")
 
 Run = Callable[[list[str]], "subprocess.CompletedProcess[str]"]
@@ -100,9 +112,16 @@ class Systemd:
         return sorted(n for n in names if n.startswith(prefix) and n.endswith(".service"))
 
     def run_transient(self, unit: str, argv: Sequence[str]) -> None:
-        """Start ``argv`` as the transient service ``unit`` (``systemd-run --unit <unit> --collect``), detached."""
+        """Start ``argv`` as the transient service ``unit`` (``systemd-run --unit <unit> --collect``), detached.
+
+        It gets the ``KEEP_GOING`` properties. A systemd too old to take them still starts it without them.
+        """
         if not argv or not str(argv[0]).startswith("/"):
             raise ValueError("a transient unit needs an absolute program path")
-        done = self.run([SYSTEMD_RUN, "--unit", _name(unit), "--collect", *map(str, argv)])
+        head, tail = [SYSTEMD_RUN, "--unit", _name(unit), "--collect"], [*map(str, argv)]
+        done = self.run([*head, *(f"--property={p}" for p in KEEP_GOING), *tail])
+        if done.returncode != 0:
+            log.warning("systemd-run refused the restart rules of %s; starting it without them", unit)
+            done = self.run([*head, *tail])
         if done.returncode != 0:
             raise SystemdError(f"systemd-run failed ({done.returncode}): {(done.stderr or '').strip()[:200]}")

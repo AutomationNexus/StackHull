@@ -5,7 +5,30 @@ import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { EmptyState } from '../ui/EmptyState'
 import { Panel } from '../ui/Panel'
-import type { Backup, RunOut } from './types'
+import type { Backup, RestorePlan, RunOut } from './types'
+
+/** The question before a restore, with what it would do to the live zone now. */
+function RestoreQuestion({ backup, onRestore, onCancel }: { backup: Backup; onRestore: (force: boolean) => Promise<void>; onCancel: () => void }) {
+  const plan = useApi<RestorePlan>(`/api/dns/backups/${backup.id}/plan`)
+  const p = plan.data
+  return (
+    <ConfirmDialog title={`Restore ${backup.taken_at}?`} confirmLabel={p?.over_cap ? 'Restore anyway' : 'Confirm restore'}
+      confirmDisabled={!p} onConfirm={() => onRestore(p?.over_cap ?? false)} onCancel={onCancel}>
+      {plan.error && <p role="alert">{plan.error}</p>}
+      {!p && !plan.error && <p role="status">Reading the zone to see what this changes…</p>}
+      {p && <p>{`This creates ${p.create}, changes ${p.change} and deletes ${p.delete} records in the live zone.`}</p>}
+      {!!p?.deletes.length && (
+        <>
+          <p>Deleted, because the backup does not hold them:</p>
+          <ul aria-label="Records to delete">{p.deletes.map((d, i) => <li key={`${d}-${i}`}>{d}</li>)}</ul>
+        </>
+      )}
+      {!!p?.skipped.length && <p>{`Left as they are: ${p.skipped.length}.`}</p>}
+      {p?.over_cap && <p role="alert">That is more than the write cap of a run.</p>}
+      <p>Records not owned by StackHull are left alone. You confirm your password first.</p>
+    </ConfirmDialog>
+  )
+}
 
 /** Zone backups. Restore needs a recent re-auth (the client asks); a write-cap refusal offers "Restore anyway". */
 export function BackupsPanel({ onChanged }: { onChanged: () => void }) {
@@ -51,11 +74,12 @@ export function BackupsPanel({ onChanged }: { onChanged: () => void }) {
           </table>
         </div>
       )}
-      {confirm && (
-        <ConfirmDialog key={refused ? 'force' : 'ask'} title={`Restore ${confirm.taken_at}?`} confirmLabel={refused ? 'Restore anyway' : 'Confirm restore'}
-          onConfirm={() => restore(confirm.id, refused !== null)} onCancel={close}>
-          {refused ? <p role="alert">{refused}</p>
-            : 'Restore the StackHull records of this backup? Records not owned by StackHull are left alone. You confirm your password first.'}
+      {confirm && refused === null && (
+        <RestoreQuestion key={confirm.id} backup={confirm} onRestore={(force) => restore(confirm.id, force)} onCancel={close} />
+      )}
+      {confirm && refused !== null && (
+        <ConfirmDialog title={`Restore ${confirm.taken_at}?`} confirmLabel="Restore anyway" onConfirm={() => restore(confirm.id, true)} onCancel={close}>
+          <p role="alert">{refused}</p>
         </ConfirmDialog>
       )}
     </Panel>

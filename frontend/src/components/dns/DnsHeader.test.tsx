@@ -1,5 +1,5 @@
 /* the DNS header: mode, last run, token state and Run now; Auto asks before it starts writing. */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import type { Schemas } from '../../api/client'
@@ -52,4 +52,23 @@ test('a configured token is checked only while DNS is not off', async () => {
   at(<DnsHeader status={status({ cloudflare_configured: true })} onChanged={vi.fn()} />)
   expect(await screen.findByText('valid')).toBeInTheDocument()
   expect(screen.getByText('zone found')).toBeInTheDocument()
+})
+
+test('a hold says why and is released in one confirmed step', async () => {
+  const f = stubFetch({ 'POST /api/dns/release': res({ released: true }) })
+  const onChanged = vi.fn()
+  at(<DnsHeader status={status({ hold: 'this is not the machine that last managed the zone' })} onChanged={onChanged} />)
+  expect(screen.getByRole('alert')).toHaveTextContent(/DNS is on hold.*not the machine that last managed the zone/)
+  fireEvent.click(screen.getByRole('button', { name: 'Release the hold' }))
+  const ask = screen.getByRole('dialog', { name: 'Let this machine manage the zone?' })
+  expect(ask).toHaveTextContent(/Only one install may manage a zone/)
+  expect(sent(f, 'POST /api/dns/release')).toBeUndefined()
+  fireEvent.click(within(ask).getByRole('button', { name: 'Release the hold' }))
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+  expect(sent(f, 'POST /api/dns/release')).toBeDefined()
+})
+
+test('without a hold there is no banner', () => {
+  at(<DnsHeader status={status({ hold: null })} onChanged={vi.fn()} />)
+  expect(screen.queryByRole('alert')).toBeNull()
 })

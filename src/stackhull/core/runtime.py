@@ -44,6 +44,7 @@ from stackhull.net.ipam import gateway_for
 from stackhull.links import reconcile as _links_reconcile  # noqa: F401  (registers links.sync)
 from stackhull.links import crossseed_dirs as _crossseed_dirs  # noqa: F401  (registers apps.crossseed_dirs)
 from stackhull.lifecycle import workspace_check as _workspace_check  # noqa: F401  (registers apps.workspace_configs)
+from stackhull.lifecycle import plain_secrets_check as _plain_secrets_check  # noqa: F401  (registers apps.plain_secrets)
 from stackhull.lifecycle import switch_checks as _switch_checks  # noqa: F401  (registers apps.switch_group_dual)
 from stackhull.lifecycle import credentials_check as _credentials_check  # noqa: F401  (registers apps.credentials_in_use)
 from stackhull.lifecycle import credentials_verify as _credentials_verify  # noqa: F401  (registers credentials.verify)
@@ -167,7 +168,11 @@ def open_runtime(
     from stackhull.adopt.resume import refuse_if_incomplete  # local import: adopt imports this module
     from stackhull.adopt import legacy_mounts as _legacy_mounts  # noqa: F401  (registers adopt.legacy_mounts)
 
+    from stackhull.backups import cut_off_manager  # local import: only the start needs it
+
     refuse_if_incomplete()
+    if why := cut_off_manager.refusal(Path(bootstrap.state_dir or state_dir())):  # before anything is created there
+        raise BootstrapError(why)
     paths = ensure_state_tree(bootstrap.state_dir)
     from stackhull.core import state_migration  # before the database is opened: rename cs.db first
 

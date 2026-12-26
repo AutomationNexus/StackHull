@@ -31,7 +31,7 @@ from stackhull.core import activity
 from stackhull.core.jobs import JobConflict
 from stackhull.core.scheduler import Interval
 from stackhull.notify import emit
-from stackhull.updates import selfupdate
+from stackhull.updates import self_interrupted, selfupdate
 
 log = logging.getLogger(__name__)
 
@@ -198,7 +198,12 @@ def notify_available(rt: Any, target: str | None, running: str = __version__) ->
 
 
 def tick(rt: Any, *, running: str = __version__, now: datetime | None = None) -> int | None:
-    """One scheduled run: notify once, then queue the automatic self-update when every gate passes."""
+    """One scheduled run: notify once, then queue the automatic self-update when every gate passes.
+
+    First it closes a self-update record whose finisher died after the start-up watch had ended.
+    """
+    if self_interrupted.close_interrupted(rt, running=running):
+        selfupdate.collect_results(rt)
     target = selfupdate.cached_latest()
     notify_available(rt, target, running)
     reason = gates(rt, target, running=running, now=now)

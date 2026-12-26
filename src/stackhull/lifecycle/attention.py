@@ -8,6 +8,7 @@ cache. A later WP adds a source by calling ``register(name, fn)`` from its own m
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
@@ -17,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
+from stackhull.backups import cut_off
 from stackhull.core.db import now_iso
 from stackhull.core.logsetup import warn_limited
 from stackhull.core.hoststats import SystemReader
@@ -153,9 +155,13 @@ def _app_sources(ctx: Ctx, want: str) -> list[Item]:
         state, judged = _app_state(rt, app_id, by_app.get(app_id, []))
         act = ("Open app", f"/apps/{app_id}")
         if want == "exited" and state in ("stopped", "absent"):
+            detail = f"{app_id} should be running but its containers are {state}."
+            with contextlib.suppress(Exception):  # the reason is an extra: the item must not depend on it
+                if cut_off.undone(rt, app_id):
+                    detail += (" A restore of it was cut off, so its previous config folder was put back and it was "
+                               "not started. Start it, then restart the apps that use its folder.")
             out.append(Item(f"app.exited:{app_id}", "app.exited", "critical", f"{app_id} is not running",
-                            f"{app_id} should be running but its containers are {state}.", app_id,
-                            _last_stop_time(rt, app_id), act))  # fmt: skip
+                            detail, app_id, _last_stop_time(rt, app_id), act))  # fmt: skip
         elif want == "unhealthy":
             sick = [c for c in judged if c.state == "running" and c.health == "unhealthy"]
             if state == "partial" or sick:
@@ -276,12 +282,18 @@ def _jobs_interrupted(ctx: Ctx) -> list[Item]:
         marked = {m.get("job") for m in _rotation_marks(ctx)}
     except Exception:  # as above
         marked = set()
+    try:
+        cut = {r["job"] for r in cut_off.reports(ctx.rt, [])}
+    except Exception:  # as above
+        cut = set()
     for r in conn.execute("SELECT id, kind, app_id, params_json, started_at, finished_at FROM jobs"
                           " WHERE status = 'interrupted' AND finished_at >= ? ORDER BY id", (cutoff,)):  # fmt: skip
         if r["kind"] in _UPDATE_KINDS and r["started_at"] and r["app_id"] in restoring:
             continue  # ``update.interrupted`` reports this app: it says to roll back, not to retry
         if r["kind"] == "secret.rotate" and r["started_at"] and r["id"] in marked:
             continue  # ``rotation.interrupted`` reports this one
+        if r["kind"] == "backup.restore" and r["id"] in cut:
+            continue  # ``restore.interrupted`` reports this one
         groups.setdefault((r["kind"], r["app_id"]), []).append(r)
     out = []
     for (kind, app_id), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
@@ -473,6 +485,17 @@ def _rotation_interrupted(ctx: Ctx) -> list[Item]:
     return out
 
 
+def _restore_interrupted(ctx: Ctx) -> list[Item]:
+    """Name each folder with an app's data from before a restore that was cut off, until it is gone or back."""
+    out = []
+    for r in cut_off.reports(ctx.rt, records.installed_apps(ctx.rt.db)):
+        since = r["at"] and datetime.fromtimestamp(r["at"], UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+        out.append(Item(f"restore.interrupted:{r['app']}:{r['folder']}".rstrip(":"), "restore.interrupted", "warning",
+                        f"A {r['what']} of {r['app']} was cut off", r["text"], r["app"], since,
+                        ("Open app", f"/apps/{r['app']}")))  # fmt: skip
+    return out
+
+
 def _parse(value: Any) -> datetime | None:
     """Parse a stored ISO timestamp; anything unreadable is ``None``."""
     try:
@@ -523,7 +546,7 @@ def _selfupdate_failed(ctx: Ctx) -> list[Item]:
         return []
     doc = rows[-1]
     return [Item("selfupdate.failed", "selfupdate.failed", "warning", "The last self-update did not finish",
-                 f"The last self-update ended {doc['state']}.", None, _iso_ts(doc["ts"]),
+                 str(doc.get("message") or f"The last self-update ended {doc['state']}."), None, _iso_ts(doc["ts"]),
                  ("Open StackHull updates", "/system/self-update"))]  # fmt: skip
 
 
@@ -624,7 +647,8 @@ for _n, _f in (("app.unhealthy", _app_unhealthy), ("app.exited", _app_exited), (
                ("net.segment", _net_segment), ("docker.unreachable", _docker_unreachable),
                ("jobs.stalled", _jobs_stalled), ("jobs.overdue", _jobs_overdue),
                ("jobs.interrupted", _jobs_interrupted), ("update.interrupted", _update_interrupted),
-               ("rotation.interrupted", _rotation_interrupted)):  # fmt: skip
+               ("rotation.interrupted", _rotation_interrupted),
+               ("restore.interrupted", _restore_interrupted)):  # fmt: skip
     register(_n, _f)
 
 

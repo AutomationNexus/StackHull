@@ -32,6 +32,7 @@ from stackhull.lifecycle import (
 from stackhull.lifecycle import startup as startup_reconcile
 from stackhull.observe import loki_login, loki_netns, prometheus_login
 from stackhull.observe import upgrade as observe_upgrade
+from stackhull.backups import cut_off
 from stackhull.backups import run as backups_run
 from stackhull.links import reconcile as links_reconcile
 from stackhull.links import restart_watch as links_restart_watch
@@ -126,6 +127,7 @@ def _start(app: FastAPI) -> Scheduler:
     bind_runtime(app, rt)
     ensure_local_token(rt.paths)
     _recover_secret_deletes(rt)  # before the workers: see the function
+    cut_off.recover(rt)  # before the workers too: a folder a cut-off restore moved goes back before any app starts
     rt.runner.start()
     for index, hook in enumerate(STARTUP_HOOKS):
         held = STARTUP_HOOKS[index + 1 :]

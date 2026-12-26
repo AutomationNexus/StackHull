@@ -74,11 +74,17 @@ def link(opt, monkeypatch=None, name="venv-1.0.0"):
     try:
         os.symlink(name, opt / "current")
     except OSError:
-        pytest.skip("symlinks need privileges on this host")
+        if monkeypatch is None:
+            pytest.skip("symlinks need privileges on this host")
+        # The finisher's steps matter on every host: a plain file stands in for the link where links need privileges.
+        (opt / "current").write_text(name)
+        monkeypatch.setattr(su, "_swap", lambda o, n: (o / "current").write_text(n))
+        monkeypatch.setattr(su, "installed_version", lambda o: target(o).removeprefix("venv-"))
 
 
 def target(opt) -> str:
-    return os.readlink(opt / "current")
+    link = opt / "current"
+    return os.readlink(link) if link.is_symlink() else link.read_text()
 
 
 def plan(wheel=None, find_links=None):
@@ -298,8 +304,8 @@ class Host:
     def start(self, unit):
         self.calls.append("start:" + target(self.opt))
         if target(self.opt) == "venv-1.1.0":  # the new version migrates the database before it dies or lives
-            with sqlite3.connect(self.paths.db) as c:
-                c.execute("INSERT INTO schema_version VALUES (9990, '2026-01-01T00:00:00Z')")
+            with contextlib.closing(sqlite3.connect(self.paths.db)) as c, c:
+                c.execute("INSERT OR IGNORE INTO schema_version VALUES (9990, '2026-01-01T00:00:00Z')")
 
     def is_active(self, unit):
         return True
@@ -326,7 +332,7 @@ def host(opt, state_dir, monkeypatch):
 
 
 def schema_ids(path) -> list[int]:
-    with sqlite3.connect(path) as c:
+    with contextlib.closing(sqlite3.connect(path)) as c:
         return [r[0] for r in c.execute("SELECT version FROM schema_version ORDER BY version")]
 
 
@@ -396,10 +402,88 @@ def test_an_undo_that_fails_still_starts_the_unit_and_records_the_error(host, op
 
     monkeypatch.setattr(su, "_restore_db", broken)
     assert host.run() == "failed"
-    assert host.calls == ["stop", "start:venv-1.1.0", "stop", "start:venv-1.0.0"]
+    # The database stayed migrated, which the old version refuses to open: the new one is the one to start.
+    assert host.calls == ["stop", "start:venv-1.1.0", "stop", "start:venv-1.1.0"]
     doc = su.results(host.paths)[0]
     assert (doc["state"], doc["reason"], doc["rollback_reason"], doc["swapped"]) == (
         "failed", "timeout", "PermissionError", True)  # fmt: skip
+
+
+def test_an_undo_without_a_migration_goes_back_even_when_the_restore_fails(host, opt, monkeypatch):
+    """Without a new migration the old version runs on the live database, so a full disk does not keep it away."""
+    monkeypatch.setattr(host, "start", lambda unit: host.calls.append("start:" + target(opt)))
+
+    def broken(paths, ts, had_db):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(su, "_restore_db", broken)
+    assert host.run() == "failed"
+    assert target(opt) == "venv-1.0.0" and host.calls[-1] == "start:venv-1.0.0"
+
+
+def test_putting_back_restores_the_database_before_the_program(host, opt, monkeypatch):
+    seen, real = [], su._restore_db
+
+    def restore(*a):
+        seen.append(target(opt))
+        real(*a)
+
+    monkeypatch.setattr(su, "_restore_db", restore)
+    assert host.run() == "rolled_back"
+    assert seen == ["venv-1.1.0"]  # the new version was still the installed one
+
+
+def test_the_copy_is_on_disk_before_the_live_database_is_touched(state_dir, monkeypatch):
+    """The order inside the restore: write, force to disk, drop the side files, move."""
+    db = Database(state_dir.db)
+    db.migrate()
+    db.close()
+    su.copy_live_db(state_dir, TS)
+    wal = state_dir.db.with_name(state_dir.db.name + "-wal")
+    wal.write_bytes(b"old")
+    steps, fsync, replace = [], os.fsync, os.replace
+
+    def note(name, real):
+        def call(*a):
+            steps.append((name, wal.exists()))
+            return real(*a)
+        return call
+
+    monkeypatch.setattr(os, "fsync", note("fsync", fsync))
+    monkeypatch.setattr(os, "replace", note("replace", replace))
+    su._restore_db(state_dir, TS, True)
+    assert steps[:2] == [("fsync", True), ("replace", False)]
+    assert not wal.exists()
+
+
+def test_a_restore_without_its_copy_leaves_the_live_database_alone(state_dir):
+    state_dir.db.write_bytes(b"live")
+    wal = state_dir.db.with_name(state_dir.db.name + "-wal")
+    wal.write_bytes(b"wal")
+    with pytest.raises(FileNotFoundError):
+        su._restore_db(state_dir, TS, True)
+    assert state_dir.db.read_bytes() == b"live" and wal.read_bytes() == b"wal"
+
+
+def test_an_interrupted_copy_never_carries_the_final_name(state_dir, monkeypatch):
+    db = Database(state_dir.db)
+    db.migrate()
+    db.close()
+    real = su.selftest.copy_db
+
+    def cut(source, dest):
+        dest.write_bytes(b"half")
+        dest.with_name(dest.name + "-journal").write_bytes(b"hot")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(su.selftest, "copy_db", cut)
+    with pytest.raises(KeyboardInterrupt):
+        su.copy_live_db(state_dir, TS)
+    assert not su.db_backup(state_dir, TS).exists()
+    monkeypatch.setattr(su.selftest, "copy_db", real)
+    copy = su.copy_live_db(state_dir, TS)
+    assert [p.name for p in (state_dir.selfupdate / TS).iterdir()] == [state_dir.db.name]
+    assert schema_ids(copy) == schema_ids(state_dir.db)
 
 
 def test_a_second_finisher_is_refused_while_one_holds_the_lock(host, state_dir):

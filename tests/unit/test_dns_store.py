@@ -185,3 +185,12 @@ def test_caa_rows_are_validated_and_normalized(db):
         with pytest.raises(store.DnsStoreError) as exc:
             store.add_manual(db, name="@", kind="caa", value=bad)
         assert exc.value.field == "value", bad
+
+
+def test_the_zone_of_a_backup_goes_with_it(db):
+    ids = [store.add_backup(db, reason="r", record_count=0, payload="[]", zone=None if i == 24 else f"z{i}.example.com")
+           for i in range(25)]  # fmt: skip
+    kept = {b.id for b in store.list_backups(db)}
+    assert store.backup_zone(db, ids[-1]) is None and store.backup_zone(db, ids[-2]) == "z23.example.com"
+    left = {r[0] for r in db.connection().execute("SELECT key FROM dns_state")}
+    assert left == {f"{store.BACKUP_ZONE}{i}" for i in kept if i != ids[-1]}

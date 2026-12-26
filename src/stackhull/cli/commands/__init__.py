@@ -50,7 +50,7 @@ from stackhull.cli.commands import (
 )
 from stackhull.cli.commands._common import api_error, run_job, v1_guard
 from stackhull.cli.commands.adoption import adopt
-from stackhull.cli.commands.backup import restore_manager
+from stackhull.cli.commands.backup import finish_restore, restore_manager
 from stackhull.cli.commands.dns import dns_old_zone
 from stackhull.cli.commands.doctor import doctor_preflight
 from stackhull.cli.commands.migration import migrate
@@ -70,6 +70,7 @@ __all__ = [
     "migrate",
     "migrate_host_cmd",
     "register",
+    "finish_restore",
     "restore_manager",
     "run_job",
     "selftest",

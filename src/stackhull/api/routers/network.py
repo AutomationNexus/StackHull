@@ -15,13 +15,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
-from stackhull.api.routers.apps import AppAddress, AppBind, JobAccepted, accepted, require_no_update
+from stackhull.api.routers.apps import AppAddress, AppBind, JobAccepted, accepted, require_no_update, save_busy
 from stackhull.apps import vpn
 from stackhull.core import naming
 from stackhull.core.jobs import JobConflict
+from stackhull.core.locks import LockBusy
 from stackhull.core.settings import ExtraNetwork
 from stackhull.lifecycle import alloc, net_grants, records, segment, stack_net, status
 from stackhull.lifecycle import network_map as network_map_lib
+from stackhull.lifecycle.options import save_lock
 from stackhull.net import extra, extra_jobs
 from stackhull.net.ports import HostBind, HostListenerProbe, PortAllocator, PortError
 
@@ -391,19 +393,30 @@ def apply(app_id: str, body: dict[str, Any], rt: Runtime, response: Response) ->
     """Store the ``network`` group (other groups untouched) and redeploy an installed app (202)."""
     m = _validated(rt, app_id, body)
     require_no_update(rt, app_id)
-    app = records.get_app(rt.db, app_id)
+    try:
+        with save_lock(rt, app_id):  # one read and write: a save in between would be undone by the older row
+            job_id = _store_network(rt, m, body)
+    except LockBusy:
+        raise save_busy(app_id) from None
+    if job_id is None:
+        return {"app": app_id, "job_id": None}  # applied at install
+    return {"app": app_id, **accepted(response, job_id)}
+
+
+def _store_network(rt: Any, m: Any, body: dict[str, Any]) -> int | None:
+    """Write the ``network`` group and queue the redeploy of an installed app; a refused job puts the row back."""
+    app = records.get_app(rt.db, m.id)
     options = {**(app.options if app else {}), "network": body}
-    records.upsert_app(rt.db, app_id, options=options, exposure=alloc.exposure_of(rt, m),
+    records.upsert_app(rt.db, m.id, options=options, exposure=alloc.exposure_of(rt, m),
                        auth_mode=app.auth_mode if app else m.auth.default)  # fmt: skip
     if not (app and app.installed):
-        return {"app": app_id, "job_id": None}  # applied at install
+        return None
     try:
-        job_id = rt.runner.submit("app.redeploy", {"app": app_id}, app_id=app_id, actor="operator")
+        return rt.runner.submit("app.redeploy", {"app": m.id}, app_id=m.id, actor="operator")
     except JobConflict:
-        records.upsert_app(rt.db, app_id, options=app.options, exposure=app.exposure,
+        records.upsert_app(rt.db, m.id, options=app.options, exposure=app.exposure,
                            auth_mode=app.auth_mode)  # fmt: skip
         raise
-    return {"app": app_id, **accepted(response, job_id)}
 
 
 class FindingOut(BaseModel):

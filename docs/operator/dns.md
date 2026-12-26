@@ -27,10 +27,39 @@ The tag is read with the product name spelled either `Stackhull` or `StackHull` 
 - **AAAA** comes from the host's global IPv6 (for example `2001:db8::10`). Docker bridges are ignored.
 - **A** is published only when the *inside forward check* proved that the NAT forwards the port to this host.
   The public IPv4 is learned from outside; it is cached and marked stale when the last fetch failed. With no
-  proof, a live StackHull A is kept as it is and nothing is created or deleted. `hull dns status` and Settings, DNS show
+  proof, StackHull keeps a live A of its own as it is and creates none by itself. `hull dns status` and Settings, DNS show
   the proof per port: `ok`, `no` or `unknown`.
-- A stale or wrong IPv4 is guarded: an A is never moved to an address the proof does not support
-  (doctor `dns.v4_unproven`).
+- A proof counts only for the address it was made for, for 24 hours. When the public IPv4 changes, the A records
+  of the panel, the apps and the mail host move by themselves as soon as the ports answer at the new one. Until then
+  they keep the old address, and the change waits in the review queue. See
+  [When the public IPv4 changes](#when-the-public-ipv4-changes). An address that could not be learned in this run is
+  never written without your review.
+- A manual row set to `nat` is the exception: its A follows the public IPv4 without a proof, because StackHull
+  cannot test the ports of another host.
+
+### When the public IPv4 changes
+
+The ports are tested from the server itself, through the public address. **That test may never succeed**, even when
+the server can be reached from outside: one required port is closed, or the router does not send traffic from
+inside back in (no hairpin NAT, also called NAT loopback). The A records then keep the old address for as long as
+you do nothing. Doctor `dns.v4_unproven` names them, and each one waits as an update in the review queue; the entry
+says when the old address does not answer for this server either.
+
+1. Run `hull forwards list` and open the ports that are missing. When they answer, the next run moves the records.
+2. If the ports are open (test them from a mobile connection, not from your LAN), approve the change:
+   `hull dns pending`, then `hull dns apply <id>`. This is needed again after every change of the address.
+3. If the address changes often and the router has no hairpin NAT, add a manual row for the name:
+   `hull dns manual add <name> --v4 nat`. Its A follows the public IPv4 without a test. The row takes over the whole
+   name, so add `--v6-suffix` to keep an IPv6 address there. Then approve the delete of the old record: until
+   then both A records stay in the zone, and doctor `dns.v4_unproven` warns. In `review` mode the new record waits
+   too: approve it first, or the name has no address in between. The reason of the delete says so.
+
+An A record that carries the present public IPv4 is never offered for deletion because a test failed, however often
+that happens, so an approved change stays. The same holds for the record of a manual row you removed, while an app
+or StackHull itself still uses the name; when the public IPv4 changes later, that record gets the same change in
+the review queue. An A record with another address can be offered for deletion after
+several failed tests, but only while another address of the name is live at Cloudflare (one that waits
+in the review queue does not count).
 
 ## Modes
 
@@ -58,6 +87,52 @@ vouch for on that run).
 Storing a Cloudflare token does not change the mode. `off` is the default and makes no Cloudflare call at all,
 even with the token and domain set; pick **Review** or **Auto** under Settings, DNS (or `hull dns status` to see
 the current mode) when you want StackHull to plan or write records.
+
+## One install per zone
+
+**Only one StackHull may manage a zone.** The owner comment does not name an install, so a second StackHull on the
+same zone (a restored one, a copied disk, a cloned VM) would take the records for its own. StackHull therefore
+remembers which machine manages the zone: a hash of the machine id and of its network cards' own addresses.
+
+When StackHull runs on a machine that does not match, DNS is **on hold**. In `auto` mode every change then waits in
+the review queue, whatever explains it, and no DNS backup can be restored. The apps go on running. Settings, DNS,
+`hull dns status` and doctor `dns.machine` say why.
+
+| What happened | Hold? |
+|---|---|
+| The IPv6 prefix changed | No. The records move by themselves. |
+| The public IPv4 changed | No. The records move once the ports answer there; until then [the change waits for review](#when-the-public-ipv4-changes). |
+| A network card was added, renamed or put in a bond | No. |
+| The real network card appeared after a virtual one (a VPN or bridge) | No. The real card counts from then on. |
+| The only network card, or the machine id, was replaced; the system was installed again | Yes, until you release it. |
+| StackHull was restored from a set of another machine, or its disk was copied | Yes, until you release it. |
+| StackHull was restored on the machine it runs on | Normally no; yes if the set names another machine or would make DNS more active, or if StackHull cannot tell from the set. |
+| The machine id or the cards cannot be read | Yes, for as long as that lasts. |
+| The first run after an update from a version that did not remember the machine | No. This machine is remembered. |
+
+A restore on the same machine normally needs no release. DNS goes on hold when the set names another machine (also
+this one before its network card was replaced), when it would make DNS more active than it is now, for example from
+`off` to `auto` or from `review` to `auto`, or when StackHull cannot tell which machine the set is from. Then run
+`hull dns release`. One exception: when StackHull was installed again on this machine and DNS has not been
+switched on since, its own set brings DNS back without a hold. So it does when the old database cannot be read.
+
+**To release it**, first stop the other install, or set its DNS mode to `off`. **The other install does not learn of the
+release**: on its own machine it is not on hold, so it goes on writing its own addresses, and the two would overwrite
+each other. Then run `hull dns release` (it asks; `--yes` skips that and is needed without a terminal), or choose
+**Release the hold** under Settings, DNS (asks for your password). From then on this machine manages the zone, and
+in `auto` mode a run starts at once.
+
+While the hold lasts:
+
+- You can still approve single changes with `hull dns apply <id>`. Each one writes the live zone.
+- Certificates that use the DNS challenge go on renewing: the challenge record is written by the certificate order
+  itself, not by a DNS run. A new name gets no record, so its certificate order fails and says so.
+- Certificates that use the HTTP challenge renew only while their names point to this machine.
+- A mail key change waits for its TLSA pin, and the renewal goes on with the present key.
+
+**What StackHull cannot see:** a copy that keeps both the machine id and the card address of the original looks like
+the same machine. Give a cloned VM a new card address and a new machine id, or set the DNS mode to `off` in it
+before it reaches the network. The same goes for copies made before StackHull remembered its machine.
 
 ## Changing the domain
 
@@ -106,7 +181,7 @@ A manual row (`hull dns manual add`, or Settings, DNS, Manual) is named relative
 the apex):
 
 - **host**: an IPv6 *suffix* such as `::20`. StackHull joins it to the host's current /64, so a prefix change moves
-  the record with it. The A is `nat` (the public IPv4, only while proven), `none`, or a fixed IPv4. An optional
+  the record with it. The A is `nat` (the public IPv4; it follows a new address at once, without a port proof), `none`, or a fixed IPv4. An optional
   **LAN address** (for example `192.168.1.20`) feeds the LAN rewrites below.
 - **cname, txt, mx, srv, caa**: a fixed value (`srv`: `<weight> <port> <target>` plus a priority; `caa`:
   `<flags> <tag> "<value>"`).
@@ -115,9 +190,10 @@ the apex):
 ## The review queue
 
 Everything StackHull will not do by itself waits in the queue (Settings, DNS, Review; `hull dns pending`): deletes,
-adopts and changes that touch a foreign record. A queued item is tied to the exact live record, so an approval
+adopts, changes that touch a foreign record, and the move of an A record to a public IPv4 that is not proven yet. A queued item is tied to the exact live record, so an approval
 never moves to a record that changed since. Approving in the panel needs a recent re-auth; the CLI on the host does not ask for one. Doctor `dns.pending_review`
-counts the waiting items.
+counts the waiting items. After an approval that deleted an A or AAAA record a DNS run starts at once. In `auto` mode it
+writes the record that takes its place, in `review` mode it only refreshes the queue.
 
 ### Records a previous owner's note marks
 
@@ -159,9 +235,20 @@ Run `--apply` only when you mean it: it writes your zone.
 ## Backups and restore
 
 Before each apply StackHull stores a snapshot of its own records (the newest 20 are kept). List them with
-`hull dns backups`; restore with `hull dns restore <id>` (re-auth; past the write cap it needs `--force`). A
-restore puts back StackHull-owned records only, and it never deletes a DKIM record or a TLSA pin that an approval could
-not delete either (those are skipped, with the reason in the log).
+`hull dns backups`; restore with `hull dns restore <id>`, or under Settings, DNS, Backups (asks for your password).
+
+A restore makes StackHull's records equal to the backup, so **it deletes every StackHull record that was added after
+the backup was made**: an app published since then loses its name until the next run creates it again (in `review`
+mode only after you approve it). Foreign records are never touched. A DKIM record, or a TLSA pin that an approval
+could not delete either, is kept, with the reason.
+
+- Before it writes, the panel and the command say how many records it creates, changes and deletes, and name each
+  one it deletes. `hull dns restore <id> --dry-run` shows only that. The numbers are computed again when it starts.
+- The command then asks. `--yes` skips the question; without a terminal `--yes` is required (exit 2).
+- More writes than `dns.write_cap` need `--force`.
+- A backup of another zone is refused, and `--force` does not change that. A backup made before StackHull kept the
+  zone is judged by its names: each must be in the present domain. An old backup without any record is refused.
+- While DNS is [on hold](#one-install-per-zone), no backup is restored. Release the hold first.
 
 ## Mail: DKIM, MTA-STS, PTR
 
@@ -241,12 +328,13 @@ Cloudflare call is made for this.
 | `dns.token_scope` | No token, an invalid token, the zone not visible (Zone:Read), or a 403 on a write (DNS:Edit). Store a valid token and run `hull dns verify`. |
 | `dns.drift` | The last run failed or left automatic changes unapplied. Run `hull dns run` and read `hull dns plan`. |
 | `dns.pending_review` | Items wait for you: `hull dns pending`. |
-| `dns.v4_unproven` | A name has no proven IPv4 forward (and no IPv6: it is unreachable). Fix the router's port forward; see [networking.md](../networking.md). |
+| `dns.v4_unproven` | A name has no proven IPv4 forward (and no IPv6: it is unreachable). Fix the router's port forward; see [networking.md](../networking.md). Or an A record still points to an old address: see [When the public IPv4 changes](#when-the-public-ipv4-changes). |
 | `dns.ptr` | The reverse DNS of the mail host is not `mail.<zone>`. Set it at your provider. |
 | `dns.dnssec` | Live probe: the zone does not validate (no AD bit; usually the DS at the registrar is missing or stale), validation fails outright (fail), or the zone is unsigned while TLSA is on (warn; TLSA stays unpublished). Falls back to the cached Cloudflare fact when no resolver answers. |
 | `dns.tlsa` | Live probe of `_25._tcp.mail.<zone>`: no served pin matches the served mail key (fail), the record is absent or invalid (fail), the next rotation pin is not published (warn), or a key change is held (warn). See the rollover above. |
 | `dns.lan_rewrites` | Unscoped legacy rewrites from StackHull still exist (the next run removes them), the LAN subnet is unknown, the rules are not in sync, or a foreign rewrite conflicts. |
 | `dns.mail` | A mail record does not follow Stalwart (a DKIM read failed, MTA-STS not served). |
 | `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn; silent while DNS is `off`). List them with `hull dns old-zone`, remove what you no longer want in Cloudflare, then `hull dns old-zone --forget`. |
+| `dns.machine` | DNS is on hold because another machine may manage the zone. See [One install per zone](#one-install-per-zone). |
 
 A check that says the DNS run is stale or has not run means the schedule has not fired yet: `hull dns run`.

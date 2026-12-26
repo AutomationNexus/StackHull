@@ -191,13 +191,14 @@ masked names (`<label>.<zone>`) and counts only, never the token, an address or 
 | `dns.token_scope` | No Cloudflare token, an invalid one, or one that does not see the zone (fail); a write refused with 403 in the last run (warn) | A token with Zone:Read and DNS:Edit for the zone: `hull cert cloudflare-token`. |
 | `dns.drift` | Writes failed, or automatic changes were held for review by a rail (stale facts, a family move, the write cap) in the last run (warn) | Read the `dns.reconcile` job log; held items wait under pending review. |
 | `dns.pending_review` | DNS changes wait for review (warn) | `hull dns pending`, then `hull dns apply` or `hull dns reject`; or Settings, DNS. |
-| `dns.v4_unproven` | A name is IPv6 only because its IPv4 forward is not proven or failed (warn); a name with neither family is unreachable (fail) | `hull forwards`. |
+| `dns.v4_unproven` | A name is IPv6 only because its IPv4 forward is not proven or failed, or its A record still points to an old address because the ports have not answered at the present public IPv4, or an old A record still stands beside the new one until its delete is approved (warn); a name with neither family is unreachable (fail) | `hull forwards list`. For an old address that may never settle by itself: approve the waiting change (`hull dns pending`, `hull dns apply <id>`), or use a manual row with `--v4 nat`; see [When the public IPv4 changes](operator/dns.md#when-the-public-ipv4-changes). |
 | `dns.ptr` | With Stalwart: the PTR of the host IPv6 or the public IPv4 is not `mail.<zone>` (warn) | Set it at your provider; it cannot be set in Cloudflare. |
 | `dns.dnssec` | The live probe shows the zone does not validate (the DS at the registrar is missing or stale), validation fails outright (fail), or the zone is unsigned while TLSA is on (warn) | Publish the DS record Cloudflare shows at your registrar. |
 | `dns.tlsa` | Live probe of what the zone serves, independent of Cloudflare: no served pin matches the served mail key (fail), the record is absent or invalid (fail), the next rotation pin is not published (warn), or a key change is held (warn); TLSA off with pins still published (warn) | `hull dns run`; approve every pin delete together under pending review. |
 | `dns.lan_rewrites` | With AdGuard: unscoped legacy StackHull rewrites, an unknown LAN subnet, conflicts with foreign rewrites at StackHull names, or failed writes (warn). The wildcard is never a LAN rewrite. | Remove the foreign rewrite in AdGuard. |
 | `dns.mail` | With Stalwart: the DKIM read failed, another MX sits at the apex, or Stalwart still serves the old MTA-STS mode (warn) | Check Stalwart's admin credentials, remove the stray MX by hand, or `hull redeploy stalwart`. |
 | `dns.old_zone` | A domain change left a zone behind that may still hold StackHull records (warn). | `hull dns old-zone` lists them; remove what you no longer want in Cloudflare, then `hull dns old-zone --forget`. |
+| `dns.machine` | DNS is on hold: this is not the machine that last managed the zone, or that cannot be told (warn) | Only if no other install manages the zone: `hull dns release`, or Settings, DNS. |
 
 ## Backups, auth and development
 
@@ -315,7 +316,9 @@ stopped part way and was not restored since; `hull update <app> --rollback` or t
 clears it, as does a later update that applies, a redeploy of the app that succeeds, or the
 stack being back on its recorded render; see [updates and backups](updates-and-backups.md)), `rotation.interrupted`
 (the manager stopped while it changed a password, so StackHull and the app may hold different ones; rotating it
-again clears it, as does a check that the app accepts the stored one), `jobs.interrupted`
+again clears it, as does a check that the app accepts the stored one), `restore.interrupted`
+(a restore of an app, or the rollback of an update, was cut off; it names the folder with the data from before it
+and the way out), `jobs.interrupted`
 (a job a manager stop or restart cut off in the last 24 hours, grouped by kind and app; it says whether the job
 had started and how to repeat it, and clears once the same kind succeeds for that app, or for an interrupted
 update once a rollback of that app succeeds; a started update or
@@ -339,6 +342,124 @@ A later change adds a kind by calling `stackhull.lifecycle.attention.register(na
 where `fn(ctx)` returns a list of `attention.Item` (`ctx.rt`, `ctx.now`). A source that raises becomes one
 `source.error` item and the other sources still report.
 
+## A StackHull update was cut off
+
+A power cut, a killed process or a server restart can stop an update of StackHull itself part way. Your apps are not
+part of it and keep running. Give it a few minutes first, then look at the version and the last result on the
+StackHull updates page, for example "Updated (interrupted)" or "Failed (interrupted)". The table uses the words of the
+result file, `/var/lib/stackhull/selfupdate/<time>.json` (`selfupdate/rollback/<time>.json` for a rollback).
+
+| What was cut off | What you find | What you do |
+|---|---|---|
+| Only the finisher (the helper process that switches the version) was killed | systemd starts it again and it goes on where it stopped. If it dies at every start, systemd gives up after five and starts StackHull, which closes the record as after a server restart. | Nothing, or as in the rows below |
+| The server restarted **before** the switch | The old version runs. The update reads `failed`, reason `interrupted`. | Update again |
+| The server restarted **after** the switch | The new version runs. The update reads `ok`, reason `interrupted`. | Nothing; a [rollback](updates-and-backups.md#rolling-back-an-update) is possible |
+| The server restarted **during a rollback** | Before its switch: the newer version still runs and the rollback reads `failed`, reason `interrupted`. After it: the older version runs. | If the newer version runs, start the rollback again. Read the note below first |
+| The new version does not start | See [the way back by hand](#stackhull-does-not-start-after-an-update). | The steps there |
+
+A record is closed only while StackHull runs, at its start or within 15 minutes. A `failed` one is reported like any
+other failed update. When you updated again before an earlier try was closed, the earlier one is closed as `failed`.
+
+**After a rollback that was cut off, changes can be missing.** When the server restarted between "database put back" and
+"switched", the newer version runs on the database from before the update. Everything changed since the update is then
+missing. The notification, "Needs attention" and the `message` of the record say so and name the only copy that still has
+it: `selfupdate/<rollback time>/hull.db` in the state folder. The clean-up keeps the newest such copy; delete its folder
+when you no longer need it. Starting the rollback again does not bring the changes back. To stay on the newer version
+with them, put that copy back: steps 1, 3, 4 and 6 of
+[the way back by hand](#stackhull-does-not-start-after-an-update), with the time of the rollback in step 4. "Needs
+attention" keeps saying that the changes are missing until the next update or rollback, also when the steps worked: look
+at your settings or at Activity instead. The drill does not test this one.
+
+**When the clock of the server was set back,** StackHull may take an older update for the newest one. A cut-off update
+that works can then read `failed`, and a rollback can be refused. The version that runs is still the right one.
+
+**The first update from 2.5.0 or older** is still done by the old version's finisher, and nothing starts that one
+again. When the panel does not answer some minutes after such an update was cut off, run:
+
+```bash
+systemctl start stackhull
+```
+
+If the new version comes up, it closes the record as in the table. If the old one comes up, the update did not happen:
+the old version does not close the record, so wait 15 minutes and update again.
+
+## StackHull does not start after an update
+
+Normally the finisher sees that the new version does not come up and puts the old one back by itself. It cannot do
+that after a **server restart**: the finisher is gone then, and nothing takes its place. A new version that crashes at
+every start after such a restart stays down until you go back by hand. This is a known limit.
+
+Go back by hand only when all of this is true:
+
+- `systemctl status stackhull` shows that the service keeps failing, and `journalctl -u stackhull -n 100` shows why;
+- `systemctl list-units 'hull-self*'` lists no unit. If it does, the finisher still works: wait for it;
+- `readlink /opt/stackhull/current` names the **new** version. If it names the old one, these steps are not for you,
+  with one exception: when the log says `database has unknown migrations`, the way back of an old finisher was cut off
+  half way. Then do steps 1 to 4 and 6.
+
+One other case uses these steps while StackHull runs: a cut-off rollback left
+[changes missing](#a-stackhull-update-was-cut-off), and you want them back. Then only the second point must be true. Do
+steps 1, 3, 4 and 6, with the time of the rollback in step 4; the version stays the newer one.
+
+Run the steps as root, one after the other, and stop when one fails. The paths are those of a default install: when
+`state_dir` in `/etc/stackhull/hull.toml` names another folder, use that one instead of `/var/lib/stackhull`.
+
+1. Stop the service, so that nothing writes to the database:
+
+    ```bash
+    systemctl stop stackhull
+    ```
+
+2. Find the old version and the database copy. The first list must show a `venv-<old version>` next to the new one. In
+   the second, the newest `<time>.json` is the update (the time is in UTC, such as `20260102T030405Z`). The folder with
+   the same name must hold `hull.db`, the copy made right before the switch, and its size must not be 0.
+
+    ```bash
+    ls -l /opt/stackhull
+    ls -l /var/lib/stackhull/selfupdate
+    ls -l /var/lib/stackhull/selfupdate/<time>
+    ```
+
+   If the copy is missing or has 0 bytes, never put it back: leave out step 4 and do the others. The old version then
+   starts only if the new one did not change the database yet. If the log says `database has unknown migrations`,
+   [restore a backup](updates-and-backups.md#restore-the-manager) made before the update.
+
+3. Keep the present database. The folder must not exist yet; take another name if it does.
+
+    ```bash
+    mkdir -m 700 /root/stackhull-before
+    cp -a /var/lib/stackhull/hull.db* /root/stackhull-before/
+    ```
+
+4. Put the copy back. Do this only when step 3 worked and the copy is there. Settings, jobs and activity since the
+   update are lost; they stay in `/root/stackhull-before`.
+
+    ```bash
+    rm -f /var/lib/stackhull/hull.db-wal /var/lib/stackhull/hull.db-shm /var/lib/stackhull/hull.db-journal
+    cp /var/lib/stackhull/selfupdate/<time>/hull.db /var/lib/stackhull/hull.db
+    chmod 600 /var/lib/stackhull/hull.db
+    ```
+
+5. Switch back to the old version. The database must be back first: the old version refuses one that the new version
+   has changed.
+
+    ```bash
+    ln -sfn venv-<old version> /opt/stackhull/current
+    ```
+
+6. Start it:
+
+    ```bash
+    systemctl start stackhull
+    ```
+
+The panel then shows the old version. Turn off `updates.self_update_auto` (Settings, Updates) until a fixed version is
+out, or the same version may be installed again. Delete `/root/stackhull-before` when you no longer need it: it holds
+the whole database.
+
+The self-update drill ([testing](development/testing.md#the-self-update-drill-testsdrill)) runs the commands of steps
+1 to 6 on a test machine.
+
 ## Common problems
 
 - **The panel does not load:** `systemctl status stackhull` and
@@ -351,3 +472,5 @@ where `fn(ctx)` returns a list of `attention.Item` (`ctx.rt`, `ctx.now`). A sour
 - **Links look stale after a domain change:** `hull links sync`.
 - **An update keeps failing:** the app is quarantined between attempts; read the job in Jobs,
   then `hull update <app>` once the cause is fixed (see [updates-and-backups.md](updates-and-backups.md)).
+- **StackHull does not start after its own update:** see
+  [the way back by hand](#stackhull-does-not-start-after-an-update).

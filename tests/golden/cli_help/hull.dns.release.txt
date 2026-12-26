@@ -1,0 +1,5 @@
+usage: hull dns release [-h] [--yes]
+
+options:
+  -h, --help  show this help message and exit
+  --yes       do not ask for confirmation
