@@ -1,10 +1,11 @@
-"""Back up and restore a real app, and update it and go back, with StackHull's own jobs on a real daemon.
+"""Back up and restore a real app, update it and go back, and open it behind the proxy, with StackHull's own jobs.
 
 Needs Linux, root, Docker, the internet and a host without StackHull; it is marked ``docker_heavy``, so it runs in
 the weekly Docker workflow only. The workflow starts it once per app:
 
 ``HULL_RESTORE_APP``
-    the bundled app. It is installed without a domain, so an app that needs one, a VPN or a GPU is not for this test.
+    the bundled app. Its domain is ``example.com``, which only this host resolves, so an app that needs a real one, a
+    VPN or a GPU is not for this test.
 ``HULL_RESTORE_OLD``, ``HULL_RESTORE_NEW``
     the tags the update goes from and to. Empty: the tag in ``app.yml`` (for the old one ``OLD_TAGS`` comes first).
     A tag alone is the main container's; ``3.6.3,gotenberg=8.40.0`` moves a sidecar with it. A new tag above the
@@ -21,6 +22,7 @@ import re
 import stat
 import subprocess
 import tarfile
+import threading
 import time
 from importlib import resources
 from pathlib import Path
@@ -30,10 +32,12 @@ import pytest
 import yaml
 from _app_data import AppData, data_of
 
+from stackhull.api.app import create_app
+from stackhull.api.listeners import _bridge_server, bind_socket
 from stackhull.apps.registry import Registry
 from stackhull.backups import restore, run
 from stackhull.core import naming
-from stackhull.core.runtime import BootstrapConfig, open_runtime
+from stackhull.core.runtime import BootstrapConfig, bridge_endpoint, open_runtime
 from stackhull.docker.controller import MANAGED_LABEL, Docker, ProjectName
 from stackhull.lifecycle import credentials_verify, records
 from stackhull.lifecycle.health import container_name, probe_once
@@ -47,6 +51,8 @@ MARKER = "hull-test"  # beside the folders the app mounts, so only StackHull eve
 STRANGER = 1234  # an owner that is neither root nor the media user
 JOB_WAIT = 900.0
 LIMIT_WAITS = (30, 60, 120)  # seconds before asking a registry again that said: too many requests
+# files of an app that need not be there after a restore, because the app makes them new:
+MADE_NEW = re.compile(r"-(?:wal|shm|journal)$")  # SQLite's own, beside a database (a backup copies the database whole)
 
 
 # conftest.py fakes these waits for the unit tests; here they are part of what is tested
@@ -137,6 +143,7 @@ class Host:
     def __init__(self, tmp: Path, state: Path) -> None:
         self.tmp, self.state, self.config = tmp, state, tmp / "config"
         self.rt: Any = None
+        self.api: tuple[Any, threading.Thread] | None = None
 
     def open(self, name: str, tags: dict[str, str]) -> None:
         """Start StackHull with a catalog that pins ``tags``; one that runs is stopped first, as an update of it does."""
@@ -146,7 +153,12 @@ class Host:
         self.rt.runner.start()
 
     def close(self) -> None:
-        """Stop the job workers and close the database."""
+        """Stop the API and the job workers and close the database."""
+        if self.api is not None:
+            server, thread = self.api
+            server.should_exit = True
+            thread.join(timeout=30)
+            self.api = None
         if self.rt is not None:
             self.rt.close()
             self.rt = None
@@ -179,16 +191,30 @@ class Host:
         """Return the end of a job's log."""
         return "\n".join(self.rt.runner.read_log(job_id)[0][-80:])
 
-    def install(self) -> AppData:
-        """Set the host up and install the app; return its data."""
+    def serve(self) -> None:
+        """Run the API where Traefik asks it about each request, as ``hull serve`` does."""
+        endpoint = bridge_endpoint(self.rt)
+        assert endpoint is not None
+        sock = bind_socket(*endpoint)
+        server = _bridge_server(create_app(self.rt), sock)
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        self.api = server, thread
+
+    def install(self, exposure: str = "internal") -> AppData:
+        """Set the host up and install the app; return its data. On the ``domain`` StackHull starts Traefik first."""
         self.job(self.rt.runner.submit("system.setup", {
             "config_root": str(self.config), "data_root": str(self.tmp / "data"), "v6_mode": "off"}, actor="operator"))  # fmt: skip
-        # Some apps need the address they are reached at, so they get one, though nothing routes it. No edge runs here:
-        # its ports are ones that nothing on a hosted runner holds, because an install checks that they are free.
+        # Some apps need the address they are reached at, so they get one, also where nothing routes it. The ports of
+        # the edge are ones that nothing on a hosted runner holds, because an install checks that they are free.
         self.rt.store.update("edge", {"domain": "example.com", "http_port": 10080, "https_port": 10443},
                              actor="operator")  # fmt: skip
+        if exposure == "domain":
+            self.serve()
         self.job(self.rt.runner.submit("app.install", {
-            "app": APP, "with_requires": True, "choices": {"exposure": "internal"}}, app_id=APP, actor="operator"))  # fmt: skip
+            "app": APP, "with_requires": True, "acknowledge": [APP],
+            "choices": {"exposure": exposure, "auth_mode": "app"} if exposure == "domain" else {"exposure": exposure},
+        }, app_id=APP, actor="operator"))  # fmt: skip
         self.healthy()
         return data_of(self.rt, self.app)
 
@@ -335,11 +361,22 @@ def _change_marker(host: Host) -> None:
     os.chmod(base / "private" / "key", 0o644)
 
 
-def _same_owners(before: dict[str, tuple[Any, ...]], now: dict[str, tuple[Any, ...]]) -> None:
-    """Every path that was there before and is there now has the type, mode and owner it had."""
-    both = before.keys() & now.keys()
-    assert both
-    assert {p: now[p] for p in both if now[p] != before[p]} == {p: before[p] for p in both if now[p] != before[p]}
+def _owners(host: Host) -> dict[str, tuple[Any, ...]]:
+    return _tree(host.folder, content=False)
+
+
+def _same_owners(before: dict[str, tuple[Any, ...]], after: dict[str, tuple[Any, ...]],
+                 now: dict[str, tuple[Any, ...]]) -> None:  # fmt: skip
+    """Every path that was there ``before`` and ``after`` the backup is there ``now``, with type, mode and owner.
+
+    A path in only one of the two came or went while the backup ran, so the backup may have it or not.
+    """
+    kept = {p: after[p] for p in before.keys() & after.keys()}
+    assert kept
+    missing = sorted(p for p in kept.keys() - now.keys() if not MADE_NEW.search(p))
+    assert not missing, f"{len(missing)} of {len(kept)} paths are not there any more: {missing[:60]}"
+    changed = {p for p in kept.keys() & now.keys() if now[p] != kept[p]}
+    assert {p: now[p] for p in changed} == {p: kept[p] for p in changed}
 
 
 # -- damaged sets
@@ -380,9 +417,10 @@ def test_restore_brings_the_old_data_back(host):
     assert host.tags() == NEW
     _write_marker(host)
     data.add("known")
+    owners_before = _owners(host)
     set_id, setdir = host.backup(encrypted=True)
+    old_marker, owners_after = _marker(host), _owners(host)
     plain_id, plain_dir = host.backup(encrypted=False)
-    old_marker, old_owners = _marker(host), _tree(host.folder, content=False)
 
     _change_marker(host)
     data.add("later")
@@ -406,7 +444,7 @@ def test_restore_brings_the_old_data_back(host):
     _replace(setdir, good[:middle] + bytes([good[middle] ^ 1]) + good[middle + 1 :], fix_index=False)
     assert refused(set_id, "does not match its sha256") == before, "a damaged archive must not stop the app"
     _replace(setdir, good[:middle], fix_index=True)
-    assert refused(set_id, "") == before, "an archive that ends half way must not stop the app"
+    assert refused(set_id, "decryption failed: wrong key, or the archive was changed") == before, "an archive that ends half way must not stop the app"
     archive.write_bytes(good)
     index.write_bytes(good_index)
 
@@ -419,7 +457,7 @@ def test_restore_brings_the_old_data_back(host):
     host.healthy()
     assert _marker(host) == old_marker
     assert data.names() == {"known"}
-    _same_owners(old_owners, _tree(host.folder, content=False))
+    _same_owners(owners_before, owners_after, _owners(host))
     assert host.leftovers() == []
     data.add("afterwards")  # the app can still write
     assert data.names() == {"known", "afterwards"}
@@ -435,11 +473,12 @@ def test_update_and_the_way_back(host):
     _write_marker(host)
     data.add("known")
     old_refs, old_images = host.refs(), host.images()
-    old_marker, old_owners = _marker(host), _tree(host.folder, content=False)
+    old_marker, owners_before = _marker(host), _owners(host)
 
     host.open("new", NEW)
     data = data_of(host.rt, host.app)
     host.check_updates()
+    owners_after = _owners(host)  # the update makes its backup right after this
     host.job(apply.apply_update(host.rt, APP, actor="operator", manual=True, allow_major=True))
     assert host.tags() == NEW
     host.healthy()
@@ -457,4 +496,14 @@ def test_update_and_the_way_back(host):
     host.healthy()
     assert _marker(host) == old_marker
     assert data.names() == {"known"}
-    _same_owners(old_owners, _tree(host.folder, content=False))
+    _same_owners(owners_before, owners_after, _owners(host))
+
+
+if "domain" in _manifest(APP)["exposure"]["allowed"] and (_manifest(APP).get("auth") or {}).get("default") == "app":
+
+    def test_it_answers_behind_the_proxy(host):
+        """On the domain the app answers through StackHull's Traefik, and its own login works there."""
+        host.open("new", NEW)
+        data = host.install("domain")
+        assert host.tags() == NEW
+        data.behind_proxy()

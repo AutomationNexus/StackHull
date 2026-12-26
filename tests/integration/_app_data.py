@@ -9,11 +9,15 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import socket
+import ssl
 import time
 import zipfile
+from http.cookies import Morsel, SimpleCookie
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin, urlsplit
 
+from stackhull.lifecycle import edge
 from stackhull.lifecycle.health import _address, container_name
 
 PREFIX = "hull-test-"
@@ -57,6 +61,51 @@ class AppData:
         finally:
             conn.close()
 
+    @property
+    def url(self) -> str:
+        """Return the address a browser has for the app on the domain."""
+        return f"https://{edge.app_fqdn(self.rt, self.m)}:{self.rt.settings.edge.https_port}/"
+
+    def visit(self, url: str, *, form: dict[str, str] | None = None, cookie: str = "") -> tuple[int, Any, bytes]:
+        """Open ``url`` through StackHull's Traefik on this host, as a browser whose DNS names this host does.
+
+        Traefik has no certificate for the name here and shows its own, so that is not checked.
+        """
+        to = urlsplit(url)
+        assert to.scheme == "https" and to.hostname and to.port == self.rt.settings.edge.https_port, url
+        context = ssl.create_default_context()
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        conn = http.client.HTTPSConnection(to.hostname, to.port, timeout=60, context=context)
+        plain = socket.create_connection(("127.0.0.1", to.port), timeout=60)
+        try:
+            conn.sock = context.wrap_socket(plain, server_hostname=to.hostname)
+            headers = {"Accept": "text/html", **({"Cookie": cookie} if cookie else {})}
+            path = (to.path or "/") + (f"?{to.query}" if to.query else "")
+            if form is None:
+                conn.request("GET", path, headers=headers)
+            else:
+                headers |= {"Content-Type": "application/x-www-form-urlencoded", "Origin": f"https://{to.netloc}"}
+                conn.request("POST", path, body=urlencode(form).encode(), headers=headers)
+            answer = conn.getresponse()
+            return answer.status, answer.headers, answer.read()
+        finally:
+            conn.close()
+            plain.close()
+
+    def behind_proxy(self) -> None:
+        """The app answers under its name, and a name that no app has gets nothing."""
+        deadline = time.monotonic() + 60
+        while True:  # Traefik reads a new route within a moment
+            status, headers, body = self.visit(self.url)
+            if status < 400:
+                break
+            assert time.monotonic() < deadline, f"{self.url} answers {status}: {body[:300]!r}"
+            time.sleep(2)
+        to = urlsplit(urljoin(self.url, headers.get("Location") or ""))
+        assert to.hostname == urlsplit(self.url).hostname, f"{self.url} sends the browser to {to.hostname}"
+        nobody = self.url.replace("https://", "https://no-such-", 1)
+        assert self.visit(nobody)[0] == 404
+
 
 class Files(AppData):
     """Files in the first config folder of the main container, written and read inside it."""
@@ -75,6 +124,46 @@ class Files(AppData):
         out = self.exec("main", "sh", "-c", f'for f in "$0"/{PREFIX}*; do [ -f "$f" ] && cat "$f" && echo; done; true',
                         self.folder)  # fmt: skip
         return {line.removeprefix(PREFIX) for line in out.split()}
+
+
+class CodeServer(Files):
+    """Files, and the login page as a browser uses it behind the proxy."""
+
+    COOKIE = "code-server-session"
+
+    def login(self, password: str) -> tuple[int, Morsel[str] | None, str]:
+        """Send the login form; return the status, the session cookie if one is set, and the page."""
+        page = urljoin(self.url, "login")
+        status, headers, body = self.visit(page, form={"password": password, "base": ".", "href": page})
+        cookies: SimpleCookie = SimpleCookie()
+        for line in headers.get_all("Set-Cookie") or []:
+            cookies.load(line)
+        return status, cookies.get(self.COOKIE), body.decode(errors="replace")
+
+    def landing(self, cookie: str) -> tuple[int, str]:
+        """Open the app with a cookie and follow where it sends the browser; return the last status and path."""
+        url = self.url
+        for _ in range(5):
+            status, headers, _ = self.visit(url, cookie=cookie)
+            if not 300 <= status < 400:
+                return status, urlsplit(url).path
+            url = urljoin(url, headers["Location"])
+        raise AssertionError(f"{self.url} sends the browser in a circle, last to {url}")
+
+    def behind_proxy(self) -> None:
+        """A wrong password gives no session; the right one gives a cookie that opens the editor."""
+        super().behind_proxy()
+        assert self.landing("") == (200, "/login")
+        status, cookie, page = self.login("not-" + self.secret("password"))
+        assert (status, cookie) == (200, None) and "incorrect password" in page.lower(), f"{status}: {page[:300]}"
+        assert self.landing(f"{self.COOKIE}=made-up") == (200, "/login")
+
+        status, cookie, page = self.login(self.secret("password"))
+        assert 300 <= status < 400 and cookie is not None, f"the login answered {status}: {page[:300]}"
+        # a browser keeps the cookie for this host only, sends it over https only and hides it from scripts
+        assert cookie["domain"] in ("", urlsplit(self.url).hostname) and cookie["path"] == "/"
+        assert cookie["secure"] and cookie["httponly"]
+        assert self.landing(f"{self.COOKIE}={cookie.coded_value}") == (200, "/")
 
 
 class Immich(AppData):
@@ -183,7 +272,9 @@ class Paperless(AppData):
             if time.monotonic() > deadline:
                 tasks = json.loads(self.api("GET", "/api/tasks/"))
                 tasks = tasks["results"] if isinstance(tasks, dict) else tasks  # 3.6 answers in pages
-                raise AssertionError(f"{filename} was not taken in: {[t for t in tasks if 'mail' not in str(t)[:200]]}")
+                converter = "\n".join(self.rt.docker.logs(container_name(self.m.id, "gotenberg"), tail=40))
+                raise AssertionError(f"{filename} was not taken in: {[t for t in tasks if 'mail' not in str(t)[:200]]}"
+                                     f"\nGotenberg says:\n{converter}")  # fmt: skip
             time.sleep(3)
 
     def documents(self) -> dict[str, dict[str, Any]]:
@@ -215,7 +306,8 @@ class Paperless(AppData):
 
 
 KINDS: dict[str, type[AppData]] = {
-    "immich": Immich, "vaultwarden": Vaultwarden, "sabnzbd": Sabnzbd, "paperless": Paperless,
+    "code-server": CodeServer, "immich": Immich, "vaultwarden": Vaultwarden, "sabnzbd": Sabnzbd,
+    "paperless": Paperless,
 }  # fmt: skip
 
 
