@@ -1,0 +1,6 @@
+usage: hull backup finish-restore [-h] (--go-back | --go-on)
+
+options:
+  -h, --help  show this help message and exit
+  --go-back   put the parts from before the restore back
+  --go-on     move the rest of the set in and start the service on it

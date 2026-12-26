@@ -727,6 +727,17 @@ class JobRunner:
                     _unlock(owned_fd)
         return swept
 
+    def is_alive(self, job_id: int) -> bool:
+        """Return whether a process, this one or another, still runs the job: it holds the job's lock file."""
+        path = self.paths.jobs / f"{job_id}.lock"
+        if not path.exists():
+            return False
+        fd = _take_file_lock(path)
+        if fd is None:
+            return True
+        _unlock(fd)
+        return False
+
     def _append_log(self, job_id: int, line: str) -> None:
         fd = _open_log(self.log_path(job_id))
         try:

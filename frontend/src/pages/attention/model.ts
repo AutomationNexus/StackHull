@@ -57,6 +57,7 @@ const KIND_ICONS: ReadonlyMap<string, NavIcon> = new Map<string, NavIcon>([
   ['selfupdate.failed', RefreshCw],
   ['cert.expiring', Globe],
   ['backup.stale', Database],
+  ['restore.interrupted', Database],
   ['doctor.failing', CircleCheck],
   ['disk.low', HardDrive],
   ['net.segment', Network],

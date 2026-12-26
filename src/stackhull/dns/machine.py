@@ -17,9 +17,11 @@ any other card the machine id decides alone. No mark yet (a new install, or one 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -30,6 +32,7 @@ from typing import Any
 from stackhull.core import activity, naming, state_migration
 from stackhull.core.checks import SystemHostProbe
 from stackhull.core.db import Database
+from stackhull.core.settings import SettingsStore
 from stackhull.dns import store
 from stackhull.dns.facts import BRIDGE_PREFIXES
 
@@ -46,7 +49,8 @@ WHY = {
            "or machine id was replaced)",
     UNSURE: "the machine id or the network cards could not be read, so StackHull cannot tell whether this is the "
             "machine that manages the zone",
-    "restored": "this install was restored from a set that does not say which machine made it",
+    "restored": "this install was restored from a set that does not say which machine made it, or that would make DNS "
+                "more active than it was here",
 }  # fmt: skip
 WAY_OUT = (f"No DNS change is written without your review. If no other install manages the zone, release the hold with "
            f"`{naming.cmd('dns', 'release')}` or under Settings, DNS.")  # fmt: skip
@@ -116,8 +120,7 @@ def compare(was: Machine, now: Machine) -> str:
     return UNSURE
 
 
-def _stored(db: Any) -> Machine | None:
-    raw = store.get_state(db, MARK)
+def _parse(raw: str | None) -> Machine | None:
     if not raw:
         return None
     try:
@@ -127,14 +130,19 @@ def _stored(db: Any) -> Machine | None:
         return Machine()  # unreadable: matches nothing, so it is held and not overwritten
 
 
-def _state(rt: Any) -> str | None:
-    if store.get_state(rt.db, HOLD):
+def _judge(mark: str | None, hold: str | None, host: Any) -> str | None:
+    """Return the key in ``WHY`` for a stored mark and hold on ``host``, or ``None`` when nothing is held."""
+    if hold:
         return "restored"
-    was = _stored(rt.db)
+    was = _parse(mark)
     if was is None:
         return None
-    got = compare(was, present(rt.host))
+    got = compare(was, present(host))
     return None if got == SAME else got
+
+
+def _state(rt: Any) -> str | None:
+    return _judge(store.get_state(rt.db, MARK), store.get_state(rt.db, HOLD), rt.host)
 
 
 def held(rt: Any) -> str | None:
@@ -147,7 +155,7 @@ def note(rt: Any) -> None:
     """Record the mark where there is none and follow an added or removed card; a held machine changes nothing."""
     if _state(rt) is not None:
         return
-    was, now = _stored(rt.db) or Machine(), present(rt.host)
+    was, now = _parse(store.get_state(rt.db, MARK)) or Machine(), present(rt.host)
     new = Machine(now.id or was.id, now.cards or was.cards, now.real if now.cards else was.real)
     if new != was:
         store.set_state(rt.db, MARK, new.dump())
@@ -180,25 +188,69 @@ def _replaced(root: Path) -> tuple[dict[int, str], str | None, str | None]:
     return history, state.get(MARK), state.get(HOLD)
 
 
+def _mode(path: Path) -> str | None:
+    """Return the DNS mode in the database at ``path``; ``None`` when it cannot be read."""
+    with contextlib.suppress(Exception), closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        db: Any = SimpleNamespace(connection=lambda: conn)
+        return SettingsStore(db).get("dns").mode
+    return None
+
+
+def _more_active(now: str | None, was: str | None) -> bool:
+    """Say whether the DNS mode ``now`` does more than ``was``; a mode that could not be read counts as more."""
+    order = {"off": 0, "review": 1, "auto": 2}
+    return now not in order or was not in order or order[now] > order[was]
+
+
+def _same_install(was: dict[int, str], mine: dict[int, str], replaced: Path) -> bool:
+    """Say whether two schema histories are of one install: no two installs share theirs.
+
+    The restore has migrated the set's database by now, so the versions an older set lacked carry the time of the
+    restore. Those say nothing; the restore's start is in the name of ``replaced``. The oldest version must agree.
+    """
+    m = re.fullmatch(r"\.pre-restore-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z", replaced.name)
+    since = "{}-{}-{}T{}:{}:{}Z".format(*m.groups()) if m else None  # as ``applied_at`` is written
+    both = sorted(was.keys() & mine.keys())
+    return bool(both) and was[both[0]] == mine[both[0]] and all(
+        was[v] == mine[v] or (since is not None and mine[v] >= since) for v in both)
+
+
 def after_restore(path: Path, replaced: Path) -> str | None:
     """Settle the hold of a database just restored to ``path``; return what to tell the operator, if held.
 
     ``replaced`` is the directory with the state it replaced. When that was the same install (the two databases
-    share their schema history, which no two installs do), this machine keeps what it had: its mark, or its hold.
-    A set of any other install keeps the mark it carries, which decides at the next run; a set without one, from
-    an install that did manage a zone, is held here.
+    share their schema history, see ``_same_install``), a machine that was on hold stays on hold. Otherwise the mark
+    of another machine in the set decides, and a set that would make DNS more active than it was here is held, with
+    or without a mark (a VM cloned before the mark existed shares the history too). So is a set that is not ``off``
+    when neither side has a mark. In any other case the machine keeps its mark.
+    A set of another install keeps the mark it carries, which decides at the next run; one without a mark is held,
+    and so is one that would make DNS more active where DNS was managed before (a mark or a hold): a set from before
+    an earlier restore looks like one of another install. A StackHull installed again has neither, so its own set
+    is not held. A hold counts as ``review`` here, since it writes only what the operator approves.
+    Only a set that did manage a zone is held here. Settling twice ends the same (``finish-restore --go-on``).
     """
     history, mark, hold = _replaced(replaced)
     db = Database(path)
     try:
         mine = dict(tuple(r) for r in db.connection().execute("SELECT version, applied_at FROM schema_version"))
-        both = history.keys() & mine.keys()
-        if both and all(history[v] == mine[v] for v in both):
-            if mark or hold:
+        rt, ran = SimpleNamespace(db=db, host=SystemHostProbe()), store.has_state(db, "last_run")
+        own = {k: store.get_state(db, k) for k in (MARK, HOLD)}
+        same = _same_install(history, mine, replaced)
+        was, now = _mode(state_migration.existing_db(replaced)), _mode(path)
+        if was == "auto" and _judge(mark, hold, rt.host) in ("restored", OTHER):
+            was = "review"
+        more = bool(same or mark or hold) and _more_active(now, was)
+        with db.transaction():
+            if same and (mark or hold):
                 store.set_states(db, {MARK: mark, HOLD: hold})
-        elif not store.get_state(db, MARK) and store.has_state(db, "last_run"):
-            store.set_state(db, HOLD, "restored")
-        why = held(SimpleNamespace(db=db, host=SystemHostProbe()))
-        return f"DNS is on hold: {why}. {WAY_OUT}" if why and store.has_state(db, "last_run") else None
+                if _state(rt) not in ("restored", OTHER) and own[MARK] not in (None, mark):
+                    store.set_states(db, own)
+            if ran and _state(rt) not in ("restored", OTHER):
+                nobody = not own[MARK] and not (same and mark)  # neither side says which machine it is
+                if (nobody and not (same and now == "off")) or more:
+                    store.set_states(db, {MARK: None, HOLD: "restored"})
+        why = held(rt)
+        return f"DNS is on hold: {why}. {WAY_OUT}" if why and ran else None
     finally:
         db.close()

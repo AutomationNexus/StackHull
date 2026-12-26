@@ -140,6 +140,7 @@ const ACTIONS: ReadonlyMap<string, ActionWords> = new Map([
   ['backup.restore', act('Backup restored', 'ok')],
   ['backup.restore_failed', act('Restoring a backup failed', 'fail')],
   ['backup.restore_manager', act('StackHull restored from a backup', 'ok')],
+  ['backup.restore_undone', act('Undid a restore of {s} that was cut off')],
   ['backup.verify', act('Backup checked', 'ok')],
   ['backups.encryption', act('Backup encryption changed')],
   ['backups.recovery_key_saved', act('Recovery key saved', 'ok')],
