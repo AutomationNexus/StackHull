@@ -112,7 +112,7 @@ def host():
     h = Released(old, new)
     h.on(OLD)
     d.sh(HULL, "setup", "--yes", "--config-root", d.WHEELS / "config", "--data-root", d.WHEELS / "data", "--v6-mode", "off")
-    d.sh(HULL, "install", "heimdall", "--yes", timeout=1200)
+    d.sh(HULL, "install", "heimdall", "--yes", "--exposure", "internal", timeout=1200)
     return h
 
 
