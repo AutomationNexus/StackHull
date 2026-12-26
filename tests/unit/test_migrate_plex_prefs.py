@@ -145,7 +145,8 @@ def test_an_unparsable_live_file_is_left_alone(x):
 
 
 def test_a_live_file_in_a_linked_folder_is_left_alone(x, tmp_path):
-    x.path.write_bytes(CS)
+    live = prefs(PlexOnlineToken="tok", customCertificateKey="FAKE-other")
+    x.path.write_bytes(live)
     archive(x)
     folder, elsewhere = x.path.parent, tmp_path / "elsewhere"
     folder.rename(elsewhere)
@@ -154,7 +155,7 @@ def test_a_live_file_in_a_linked_folder_is_left_alone(x, tmp_path):
     except OSError:
         pytest.skip("no symlink privilege")
     assert plex_prefs.restore(x.env, x.app) is False
-    assert x.path.read_bytes() == CS
+    assert x.path.read_bytes() == live
     assert any("could not be rewritten" in c for c in x.led.data["checklist"])
 
 

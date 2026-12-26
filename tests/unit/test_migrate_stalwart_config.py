@@ -191,7 +191,8 @@ def test_an_uneditable_file_is_left_alone(x, side):
 
 
 def test_a_live_file_in_a_linked_folder_is_left_alone(x, tmp_path):
-    x.path.write_bytes(cs_of(V1))
+    live = V1.replace(b"2001:db8:0:1::/80", b"10.0.0.0/24")
+    x.path.write_bytes(live)
     archive(x)
     folder, elsewhere = x.path.parent, tmp_path / "elsewhere"
     folder.rename(elsewhere)
@@ -200,7 +201,7 @@ def test_a_live_file_in_a_linked_folder_is_left_alone(x, tmp_path):
     except OSError:
         pytest.skip("no symlink privilege")
     assert stalwart_config.restore(x.env, x.app) is False
-    assert x.path.read_bytes() == cs_of(V1)
+    assert x.path.read_bytes() == live
     assert any("could not be rewritten" in c for c in x.led.data["checklist"])
 
 
