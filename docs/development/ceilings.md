@@ -28,7 +28,7 @@ A ceiling that proves wrong is fixed the same way; the emergency off-switch for 
 
 ```
 gh workflow run docker-tests.yml --ref <branch> -f app=vaultwarden -f new=1.38.0
-gh workflow run docker-tests.yml --ref <branch> -f app=paperless -f new=3.6.3,gotenberg=8.40.0
+gh workflow run docker-tests.yml --ref <branch> -f app=paperless -f new=<tag>,gotenberg=<tag>
 ```
 
 Only `tests/integration/test_backup_restore_real.py` runs then. It installs the new version, makes a backup and
