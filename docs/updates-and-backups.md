@@ -601,7 +601,8 @@ addresses. Then run `hull dns release`, or choose **Release the hold** under Set
 A restore on the same machine normally needs no release. DNS goes on hold when the set names another machine (also
 this one before its network card was replaced), when it would make DNS more active than it is now, for example from
 `off` to `auto` or from `review` to `auto`, or when StackHull cannot tell which machine the set is from. Then run
-`hull dns release`. See
+`hull dns release`. One exception: when StackHull was installed again on this machine and DNS has not been
+switched on since, its own set brings DNS back without a hold. So it does when the old database cannot be read. See
 [One install per zone](operator/dns.md#one-install-per-zone).
 
 If the restore itself is cut off, its parts can be mixed. The service then does not start; its log

@@ -410,12 +410,13 @@ def judge(tmp_path, monkeypatch):
     old.mkdir()
     paths = tmp_path / naming.DB_FILE, old / naming.DB_FILE
 
-    def do(in_set, live, modes, spoil=None):
-        for path, state, mode in zip(paths, (in_set, live), modes, strict=True):
+    def do(in_set, live, modes, spoil=None, history="2026-01-01T00:00:00Z"):
+        for path, state, mode, since in zip(
+                paths, (in_set, live), modes, ("2026-01-01T00:00:00Z", history), strict=True):  # fmt: skip
             db = Database(path)
             db.migrate()
             db.close()
-            _edit(path, state, "2026-01-01T00:00:00Z", mode=mode)
+            _edit(path, state, since, mode=mode)
         if spoil is not None:
             db = Database(paths[spoil])
             db.connection().execute("UPDATE settings SET value_json='{\"mode\": 7}' WHERE key='dns'")
@@ -460,6 +461,33 @@ def test_a_set_with_other_cards_of_this_machine_does_not_switch_dns_on(judge, wa
     more = {machine.MARK: machine.present(Box(cards={**Box().cards, "eth9": C2})).dump()}
     assert more != fewer
     assert judge({**RAN, **more}, fewer, ("auto", was)) == why
+
+
+@pytest.mark.parametrize(("live", "modes", "waits"), [
+    ({machine.MARK: HERE}, ("auto", "off"), True),  # switched off here since the set was made
+    ({machine.MARK: HERE}, ("auto", "review"), True),
+    ({machine.HOLD: "restored"}, ("review", "off"), True),
+    ({machine.HOLD: "restored"}, ("auto", "auto"), True),  # a hold ends only with a release
+    ({machine.MARK: THERE}, ("auto", "auto"), True),
+    ({machine.MARK: THERE}, ("review", "auto"), False),  # the set's own mark is right, and review writes nothing
+    ({machine.MARK: HERE}, ("auto", "auto"), False),
+    ({}, ("auto", "off"), False)])  # fmt: skip  # StackHull was installed again: its own set brings DNS back
+def test_another_history_does_not_hide_that_a_set_makes_dns_more_active(judge, live, modes, waits):
+    """A set from before an earlier restore has another history than the install it comes back to."""
+    got = judge({**RAN, machine.MARK: HERE}, live, modes, history="2026-02-02T00:00:00Z")
+    assert got == (machine.WHY["restored"] if waits else None)
+
+
+def test_an_old_database_that_cannot_be_read_does_not_hold_the_set_of_this_machine(tmp_path, monkeypatch):
+    monkeypatch.setattr(machine, "SystemHostProbe", Box)
+    old, path = tmp_path / ".pre-restore-20260601T100000Z", tmp_path / naming.DB_FILE
+    old.mkdir()
+    (old / naming.DB_FILE).write_bytes(b"not a database" * 100)
+    db = Database(path)
+    db.migrate()
+    db.close()
+    _edit(path, {**RAN, machine.MARK: HERE}, mode="auto")
+    assert machine.after_restore(path, old) is None
 
 
 @pytest.mark.parametrize("spoil", [0, 1], ids=["set", "replaced"])

@@ -120,8 +120,7 @@ def compare(was: Machine, now: Machine) -> str:
     return UNSURE
 
 
-def _stored(db: Any) -> Machine | None:
-    raw = store.get_state(db, MARK)
+def _parse(raw: str | None) -> Machine | None:
     if not raw:
         return None
     try:
@@ -131,14 +130,19 @@ def _stored(db: Any) -> Machine | None:
         return Machine()  # unreadable: matches nothing, so it is held and not overwritten
 
 
-def _state(rt: Any) -> str | None:
-    if store.get_state(rt.db, HOLD):
+def _judge(mark: str | None, hold: str | None, host: Any) -> str | None:
+    """Return the key in ``WHY`` for a stored mark and hold on ``host``, or ``None`` when nothing is held."""
+    if hold:
         return "restored"
-    was = _stored(rt.db)
+    was = _parse(mark)
     if was is None:
         return None
-    got = compare(was, present(rt.host))
+    got = compare(was, present(host))
     return None if got == SAME else got
+
+
+def _state(rt: Any) -> str | None:
+    return _judge(store.get_state(rt.db, MARK), store.get_state(rt.db, HOLD), rt.host)
 
 
 def held(rt: Any) -> str | None:
@@ -151,7 +155,7 @@ def note(rt: Any) -> None:
     """Record the mark where there is none and follow an added or removed card; a held machine changes nothing."""
     if _state(rt) is not None:
         return
-    was, now = _stored(rt.db) or Machine(), present(rt.host)
+    was, now = _parse(store.get_state(rt.db, MARK)) or Machine(), present(rt.host)
     new = Machine(now.id or was.id, now.cards or was.cards, now.real if now.cards else was.real)
     if new != was:
         store.set_state(rt.db, MARK, new.dump())
@@ -220,7 +224,10 @@ def after_restore(path: Path, replaced: Path) -> str | None:
     of another machine in the set decides, and a set that would make DNS more active than it was here is held, with
     or without a mark (a VM cloned before the mark existed shares the history too). So is a set that is not ``off``
     when neither side has a mark. In any other case the machine keeps its mark.
-    A set of another install keeps the mark it carries, which decides at the next run; one without a mark is held.
+    A set of another install keeps the mark it carries, which decides at the next run; one without a mark is held,
+    and so is one that would make DNS more active where DNS was managed before (a mark or a hold): a set from before
+    an earlier restore looks like one of another install. A StackHull installed again has neither, so its own set
+    is not held. A hold counts as ``review`` here, since it writes only what the operator approves.
     Only a set that did manage a zone is held here. Settling twice ends the same (``finish-restore --go-on``).
     """
     history, mark, hold = _replaced(replaced)
@@ -231,6 +238,9 @@ def after_restore(path: Path, replaced: Path) -> str | None:
         own = {k: store.get_state(db, k) for k in (MARK, HOLD)}
         same = _same_install(history, mine, replaced)
         was, now = _mode(state_migration.existing_db(replaced)), _mode(path)
+        if was == "auto" and _judge(mark, hold, rt.host) in ("restored", OTHER):
+            was = "review"
+        more = bool(same or mark or hold) and _more_active(now, was)
         with db.transaction():
             if same and (mark or hold):
                 store.set_states(db, {MARK: mark, HOLD: hold})
@@ -238,7 +248,7 @@ def after_restore(path: Path, replaced: Path) -> str | None:
                     store.set_states(db, own)
             if ran and _state(rt) not in ("restored", OTHER):
                 nobody = not own[MARK] and not (same and mark)  # neither side says which machine it is
-                if (nobody and not (same and now == "off")) or (same and _more_active(now, was)):
+                if (nobody and not (same and now == "off")) or more:
                     store.set_states(db, {MARK: None, HOLD: "restored"})
         why = held(rt)
         return f"DNS is on hold: {why}. {WAY_OUT}" if why and ran else None

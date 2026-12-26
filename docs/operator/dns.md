@@ -113,7 +113,8 @@ the review queue, whatever explains it, and no DNS backup can be restored. The a
 A restore on the same machine normally needs no release. DNS goes on hold when the set names another machine (also
 this one before its network card was replaced), when it would make DNS more active than it is now, for example from
 `off` to `auto` or from `review` to `auto`, or when StackHull cannot tell which machine the set is from. Then run
-`hull dns release`.
+`hull dns release`. One exception: when StackHull was installed again on this machine and DNS has not been
+switched on since, its own set brings DNS back without a hold. So it does when the old database cannot be read.
 
 **To release it**, first stop the other install, or set its DNS mode to `off`. **The other install does not learn of the
 release**: on its own machine it is not on hold, so it goes on writing its own addresses, and the two would overwrite
