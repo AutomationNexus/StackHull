@@ -15,7 +15,7 @@ services:
       io.stackhull.app: loki
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:48fa73831999cdfe59291c44745875ce6c2fb47b8d985d83dd6187d55145fdf3
+      io.stackhull.render-hash: sha256:9f0cb626913f80be4484579fe9526cbb1a1125f8b5c45ca2037aff9568628e36
       io.stackhull.rev: '1'
       io.stackhull.service: loki
       io.stackhull.tag: 3.7.11
@@ -72,10 +72,10 @@ services:
       io.stackhull.app: loki
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:48fa73831999cdfe59291c44745875ce6c2fb47b8d985d83dd6187d55145fdf3
+      io.stackhull.render-hash: sha256:9f0cb626913f80be4484579fe9526cbb1a1125f8b5c45ca2037aff9568628e36
       io.stackhull.rev: '1'
       io.stackhull.service: loki-gateway
-      io.stackhull.tag: v3.7.19
+      io.stackhull.tag: v3.7.23
     logging:
       driver: json-file
       options:

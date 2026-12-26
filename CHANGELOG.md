@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Loki: new installs get Traefik v3.7.23 for the gateway in front of Loki, with its publisher's security fixes.
+
 ## [2.6.0] - 2026-12-26
 
 ### Added
