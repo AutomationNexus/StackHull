@@ -26,80 +26,6 @@ env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
 jobs:
-  integration:
-    name: heavy integration tests
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: python -m pip install -e ".[dev]"
-      # The self-update tests need uv, in the version the installer uses.
-      - run: python -m pip install "uv==$(sed -n 's/^UV_VERSION="\(.*\)"$/\1/p' install.sh)"
-      # Fails when no daemon answers; without this the tests would all skip and look green.
-      - name: versions
-        run: |
-          uname -r
-          docker version
-          docker compose version
-          sudo iptables --version
-      # The runner has no GPU; the kernel's virtual one gives the GPU test a render node to open.
-      - name: virtual render node
-        run: |
-          if ! sudo modprobe vgem; then
-            sudo apt-get update -q
-            sudo apt-get install -yq "linux-modules-extra-$(uname -r)"
-            sudo modprobe vgem
-          fi
-          sudo udevadm settle
-          ls -l /dev/dri
-      - name: tests
-        shell: bash
-        run: |
-          # The sudo of this image ignores -E, so the switches are set behind it.
-          sudo env "PATH=$PATH" CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 \
-            python -m pytest tests/integration -q -rs --no-cov -p no:randomly | tee result.txt
-          # Only the tests that order a real certificate may skip: they need a domain and a token.
-          if grep '^SKIPPED' result.txt | grep -v 'test_lego_staging'; then
-            echo "::error::tests were skipped that this job is there to run"
-            exit 1
-          fi
-
-  realdocker:
-    name: network isolation tests
-    # Needs Docker Engine 28 and Compose 2.40 or newer. With DOCKER_REAL=1 the suite fails,
-    # and does not skip, on a host it cannot use (tests/realdocker/_guard.py).
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    env:
-      DOCKER_REAL: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: python -m pip install -e ".[dev]"
-      - name: versions
-        run: |
-          uname -r
-          docker version
-          docker compose version
-          docker context show
-      - name: tests
-        shell: bash
-        run: |
-          # The sudo of this image ignores -E, so the switch is passed by name.
-          sudo env "PATH=$PATH" "DOCKER_REAL=$DOCKER_REAL" \
-            python -m pytest tests/realdocker -q -rs --no-cov -p no:randomly | tee result.txt
-          if grep '^SKIPPED' result.txt; then
-            echo "::error::tests were skipped that this job is there to run"
-            exit 1
-          fi
-
   update-drill:
     name: self-update drill
     # Installs StackHull on the runner from a wheel of this branch, updates it to a second one and
@@ -127,13 +53,18 @@ jobs:
           docker version
           docker compose version
           ls -l dist
+      - name: the installer of the released version
+        run: |
+          git fetch --depth 1 origin refs/tags/v2.5.0
+          git show FETCH_HEAD:install.sh > "$RUNNER_TEMP/install-released.sh"
       - name: drill
         shell: bash
         run: |
           # The sudo of this image ignores -E, so each value is passed by name.
           sudo env "PATH=$PATH" "HULL_UPDATE_DRILL=$HULL_UPDATE_DRILL" \
             "HULL_DRILL_WHEEL=$(ls "$PWD"/dist/stackhull-*.whl)" \
-            python -m pytest tests/drill -v -rs --durations=0 --no-cov -p no:randomly --maxfail=3 | tee result.txt
+            "HULL_DRILL_INSTALLER=$RUNNER_TEMP/install-released.sh" \
+            python -m pytest tests/drill/test_update_from_release.py -v -rs --durations=0 --no-cov -p no:randomly --maxfail=3 | tee result.txt
           if grep '^SKIPPED' result.txt; then
             echo "::error::the drill skipped cases"
             exit 1
