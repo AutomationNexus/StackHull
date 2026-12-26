@@ -1,0 +1,431 @@
+"""Tests for ``tools/version_watch.py``: saved example answers, no network."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import sys
+import tomllib
+import urllib.error
+import urllib.request
+from datetime import date
+from email.message import Message
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from stackhull.apps.registry import Registry
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOL = ROOT / "tools" / "version_watch.py"
+TODAY = date(2026, 6, 30)
+
+
+def _load_tool():
+    spec = importlib.util.spec_from_file_location("version_watch_under_test", TOOL)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses resolve the class's module through sys.modules
+    spec.loader.exec_module(module)
+    return module
+
+
+watch = _load_tool()
+
+
+# An answer of GET /repos/{owner}/{repo}/security-advisories, cut to the fields the tool reads.
+ANSWER = json.loads("""[
+  {"ghsa_id": "GHSA-aaaa-aaaa-aaaa", "severity": "high", "state": "published", "withdrawn_at": null,
+   "vulnerabilities": [{"package": {"ecosystem": "go", "name": "example"}, "vulnerable_version_range": ">= 1.0.0, <= 1.2.3",
+                        "patched_versions": "1.2.4", "vulnerable_functions": []}]},
+  {"ghsa_id": "GHSA-bbbb-bbbb-bbbb", "severity": "critical", "state": "published", "withdrawn_at": null,
+   "vulnerabilities": [{"package": {"ecosystem": "", "name": ""}, "vulnerable_version_range": "< 1.0.0",
+                        "patched_versions": "1.0.0", "vulnerable_functions": []},
+                       {"package": {"ecosystem": "", "name": ""}, "vulnerable_version_range": ">= 1.2.0, < 1.2.9",
+                        "patched_versions": "1.2.9", "vulnerable_functions": []}]},
+  {"ghsa_id": "GHSA-cccc-cccc-cccc", "severity": "low", "state": "published", "withdrawn_at": null,
+   "vulnerabilities": [{"package": {"ecosystem": "", "name": ""}, "vulnerable_version_range": "< 1.2.0",
+                        "patched_versions": "1.2.0", "vulnerable_functions": []}]},
+  {"ghsa_id": "GHSA-dddd-dddd-dddd", "severity": "high", "state": "published", "withdrawn_at": "2026-01-02T00:00:00Z",
+   "vulnerabilities": [{"package": {"ecosystem": "", "name": ""}, "vulnerable_version_range": "All",
+                        "patched_versions": "", "vulnerable_functions": []}]}
+]""")
+
+
+def _advisory(text, patched="", ghsa="GHSA-aaaa-aaaa-aaaa"):
+    return {"ghsa_id": ghsa, "severity": "high", "withdrawn_at": None,
+            "vulnerabilities": [{"vulnerable_version_range": text, "patched_versions": patched}]}
+
+
+def _container(tag="1.2.3", repo="example/app", image="example.com/app", scheme="semver"):
+    update = SimpleNamespace(scheme=scheme, series=r"^v?\d+\.\d+\.\d+", notes=SimpleNamespace(repo=repo) if repo else None)
+    return SimpleNamespace(image=image, tag=tag, update=update)
+
+
+class FakeRegistry:
+    """The three registry methods the tool uses, one generation per app."""
+
+    def __init__(self, **apps):
+        self._apps = {name: SimpleNamespace(id=name, all_containers=containers) for name, containers in apps.items()}
+
+    def all(self):
+        return tuple(self._apps.values())
+
+    def generations_of(self, app_id):
+        return (0,)
+
+    def get_generation(self, app_id, generation):
+        return self._apps[app_id]
+
+
+class FakeWeb:
+    """Answers from a table; an exception in it is raised, as an API that is down."""
+
+    def __init__(self, advisories, pages=None):
+        self._advisories, self._pages, self.asked = advisories, pages or {}, []
+
+    def advisories(self, repo):
+        self.asked.append(repo)
+        answer = self._advisories[repo]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer, False
+
+    def get(self, url):
+        return self._pages[url]
+
+
+def _run(tmp_path, capsys, registry, advisories, accepted=""):
+    path = tmp_path / "accepted.toml"
+    path.write_text(accepted, encoding="utf-8")
+    web = FakeWeb(advisories)
+    code = watch.main(["--accepted", str(path)], registry=registry, web=web, lock_day=lambda: TODAY, today=TODAY)
+    return code, capsys.readouterr().out, web.asked
+
+
+ACCEPT = '[[accepted]]\nadvisory = "{}"\napp = "{}"\nreason = "The feature is off."\ndate = 2026-01-31\n'
+
+
+# --- ranges ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("pin", "text", "expected"), [
+    ("2.18.2", "<= 2.18.2", True),
+    ("2.18.3", "<= 2.18.2", False),
+    ("1.0.0", ">= 1.0.0, < 1.3.2", True),
+    ("1.3.2", ">= 1.0.0, < 1.3.2", False),
+    ("1.10.0", "< 1.9.0", False),
+    ("1.3.0", "= 1.3.0", True),
+    ("1.3.0", "1.3.0", True),
+    ("1.3.1", "1.3.0", False),
+    ("1.3.1", "1.3.0, 1.3.1", True),
+    ("3.7.20", ">= v3.0.0, <= v3.7.20", True),
+    ("1.16.0", ">= 1.15.0 && <= 1.23.16", True),
+    ("9.2.9", ">=9.2.0 <9.2.10 >=9.3.0 <9.3.4", True),
+    ("9.2.11", ">=9.2.0 <9.2.10 >=9.3.0 <9.3.4", False),
+    ("9.3.3", ">=9.2.0 <9.2.10 >=9.3.0 <9.3.4", True),
+    ("9.3.3", "<9.2.10, >=9.3.0 <9.3.4", True),
+    ("9.2.11", "<9.2.10 || >=9.3.0 <9.3.4", False),
+    ("2.5.0", "< 2.0.0, >= 1.0.0", False),
+    ("1.5.0", "< 2.0.0, >= 1.0.0", True),
+    ("9.3.1", "6.3.0-beta1 - 9.3.1", True),
+    ("9.3.2", "6.3.0-beta1 - 9.3.1", False),
+    ("7.4.12", "All", True),
+    ("7.4.12", "*", True),
+    ("9.0.0", ">=8.1", True),
+    ("8.0.9", ">=8.1", False),
+    # a pre-release comes before its release
+    ("3.8.0", ">= v3.8.0-rc.1, <= v3.8.0", True),
+    ("3.8.0", "< 3.8.0-rc.1", False),
+    ("5.1.3", "<=5.2.0b2", True),
+    ("3.7.19", ">= v3.7.0-ea.1, <= v3.7.0-ea.2", False),
+    # a short bound says nothing about the releases that extend it, but still about all others
+    ("2.18.5", "<= 2.18", None),
+    ("2.18.0", "<= 2.18", True),
+    ("2.17.5", "<= 2.18", True),
+    ("2.19.0", "<= 2.18", False),
+    # not guessed
+    ("9.1.0", "<9.x, <8.x", None),
+    ("9.1.0", "<= 9.+,  <= 8.+", None),
+    ("9.1.0", "< 9.4.0, < 8.5.0", None),
+    ("9.1.0", "> main@0a1b2c3d", None),
+    ("9.1.0", "versions before the fix", None),
+    ("9.1.0", "", None),
+])
+def test_a_range_is_read_or_named_unreadable(pin, text, expected):
+    assert watch.affected(tuple(int(p) for p in pin.split(".")), text, "") is expected
+
+
+@pytest.mark.parametrize(("pin", "text", "patched", "expected"), [
+    ("7.4.12", "All", "6.2.20, 7.2.11, 7.4.6, 8.0.4, 8.2.2", False),  # fixed in its own line
+    ("7.4.5", "All", "6.2.20, 7.2.11, 7.4.6, 8.0.4, 8.2.2", True),
+    ("7.3.9", "All", "6.2.20, 7.2.11, 7.4.6, 8.0.4, 8.2.2", True),  # a line without a fix
+    ("8.4.0", ">= 7.0.0", "8.2.2", False),
+    ("8.4.0", ">= 7.0.0", "TBD", True),
+    ("9.3.4", "<9.x, <8.x", ">= 9.3.4", False),
+    ("9.3.3", "<9.x, <8.x", ">= 9.3.4", None),  # below the fix, but the range is still not readable
+    ("1.2.3", "<= 1.2.3", "1.2.0", True),  # a clear range wins over the list of fixes
+])
+def test_the_fixed_versions_count_where_the_range_has_no_end(pin, text, patched, expected):
+    assert watch.affected(tuple(int(p) for p in pin.split(".")), text, patched) is expected
+
+
+@pytest.mark.parametrize(("tag", "expected"), [
+    ("v1.2.3", (1, 2, 3)), ("1.2.3-alpine", (1, 2, 3)), ("12.4.20261026-211555", (12, 4)),
+    ("14-extension0.4.3", None), ("latest", None), ("14", None),
+])
+def test_only_a_full_version_is_compared(tag, expected):
+    assert watch.pin_parts(_container(tag)) == expected
+    assert watch.pin_parts(SimpleNamespace(tag=tag, update=None)) == expected
+
+
+# --- the check ------------------------------------------------------------------------------------
+
+
+def test_an_affected_pin_ends_red_and_stands_first(tmp_path, capsys):
+    code, out, asked = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container(), "b": _container("1.2.4")}),
+                            {"example/app": ANSWER})
+    assert code == 1
+    assert asked == ["example/app"]  # once for both containers
+    assert out.index("3 findings on 2 pinned versions") < out.index("| critical |") < out.index("| high |") < out.index("## ")
+    assert ("| alpha | 0 | main | 1.2.3 | [GHSA-aaaa-aaaa-aaaa](https://github.com/example/app/security/advisories/"
+            "GHSA-aaaa-aaaa-aaaa) | high | &gt;= 1.0.0, &lt;= 1.2.3 | 1.2.4 |") in out
+    assert "GHSA-cccc" not in out  # fixed before the pin
+    assert "GHSA-dddd" not in out  # withdrawn
+
+
+def test_an_unaffected_pin_ends_green(tmp_path, capsys):
+    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container("1.3.0")}), {"example/app": ANSWER})
+    assert code == 0
+    assert "No open finding." in out and "1 of 1 containers were compared" in out and "GHSA-" not in out
+
+
+def test_an_accepted_finding_is_green_for_its_app_only(tmp_path, capsys):
+    accepted = ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha")
+    answers = {"example/app": [ANSWER[0]]}
+    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}), answers, accepted)
+    assert code == 0
+    assert "## Accepted" in out and "| The feature is off. | 2026-01-31 |" in out
+    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}, beta={"main": _container()}),
+                        answers, accepted)  # fmt: skip
+    assert code == 1
+    assert "1 findings on 1 pinned versions" in out
+
+
+def test_an_accepted_entry_that_no_longer_matches_is_listed(tmp_path, capsys):
+    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container("1.3.0")}), {"example/app": ANSWER},
+                        ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha"))
+    assert code == 0
+    assert "| GHSA-aaaa-aaaa-aaaa | alpha | 2026-01-31 |" in out.partition("no longer found")[2]
+
+
+@pytest.mark.parametrize(("answer", "why"), [
+    ([], "no published advisories"),
+    ([_advisory("All") | {"withdrawn_at": "2026-01-02T00:00:00Z"}], "no published advisories"),
+    (TimeoutError("private detail"), "no answer (TimeoutError)"),
+    (urllib.error.HTTPError("https://example.com", 403, "private detail", Message(), None), "no answer (HTTP 403)"),
+    ([_advisory("<9.x, <8.x")], "the affected range cannot be read (&lt;9.x, &lt;8.x)"),
+    ([_advisory("")], "the affected range cannot be read (none given)"),
+    ([_advisory("All") | {"vulnerabilities": []}], "the affected range cannot be read (none given)"),
+    ([_advisory("All", ghsa="](https://example.com)")], "an advisory without a readable id"),
+    (["nonsense"], "an advisory without a readable id"),
+    (None, "no answer (TypeError)"),
+])
+def test_what_cannot_be_judged_is_listed_and_stays_green(tmp_path, capsys, answer, why):
+    code, out, _ = _run(tmp_path, capsys, FakeRegistry(alpha={"main": _container()}), {"example/app": answer})
+    assert code == 0
+    assert "| alpha (main, 1.2.3) |" in out.partition("## Not checked")[2]
+    assert why in out and "private detail" not in out
+
+
+def test_a_source_that_is_down_does_not_hide_a_finding(tmp_path, capsys):
+    registry = FakeRegistry(alpha={"main": _container(repo="example/down")}, beta={"main": _container()},
+                            gamma={"main": _container("latest")}, delta={"main": _container(repo=None)})
+    code, out, asked = _run(tmp_path, capsys, registry, {"example/down": TimeoutError(), "example/app": ANSWER})
+    assert code == 1 and asked == ["example/down", "example/app"]
+    assert "gamma (main, latest) | the pin is not a full version" in out
+    assert "delta (main, 1.2.3) | no public source repository is known" in out
+
+
+def test_text_from_outside_cannot_write_markup_into_the_summary():
+    text = watch.cell('<img src=x>|`[a](b)`\n# head')
+    assert not set('<>`[]|\n"#') & set(text)
+    assert len(watch.cell("a" * 5000)) < 200
+
+
+@pytest.mark.parametrize("text", [
+    '[[accepted]]\nadvisory = "GHSA-aaaa-aaaa-aaaa"\napp = "alpha"\ndate = 2026-01-31\n',
+    ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha").replace("The feature is off.", " "),
+    ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha").replace("2026-01-31", '"soon"'),
+    ACCEPT.format("GHSA-aaaa-aaaa-aaaa", "alpha") + 'apps = "beta"\n',
+    'accept = "all"\n',
+    "[[accepted]\n",
+])
+def test_an_incomplete_accepted_list_is_refused(tmp_path, capsys, text):
+    path = tmp_path / "accepted.toml"
+    path.write_text(text, encoding="utf-8")
+    assert watch.main(["--accepted", str(path)], registry=FakeRegistry(), web=FakeWeb({})) == 2
+    assert "version watch:" in capsys.readouterr().err
+
+
+def test_the_shipped_accepted_list_is_valid_and_names_bundled_apps():
+    apps = {app.id for app in Registry.load().all()}
+    assert {entry.app for entry in watch.load_accepted(watch.ACCEPTED)} <= apps
+
+
+def test_every_bundled_container_has_a_source_or_a_reason_why_not():
+    pins = watch.pins_of(Registry.load())
+    images = {pin.image for pin in pins}
+    assert [pin for pin in pins if pin.repo is None and pin.image not in watch.NO_SOURCE] == []
+    assert set(watch.SOURCES) | set(watch.NO_SOURCE) <= images  # no entry for an image that is gone
+
+
+# --- pinned tools ---------------------------------------------------------------------------------
+
+INSTALLER = 'UV_VERSION="0.9.2"\nPYTHON_VERSION="3.12"\nPYTHON_FLOOR="3.12.11"\n'
+UV = f"{watch.API}/repos/astral-sh/uv/releases/latest"
+TAGS = f"{watch.API}/repos/python/cpython/git/matching-refs/tags/v3.12."
+PAGES = {UV: {"tag_name": "0.10.0"},
+         TAGS: [{"ref": f"refs/tags/v3.12.{n}"} for n in ("0rc1", "9", "13", "2")],
+         watch.PYTHON_LINES: {"3.12": {"status": "security", "end_of_life": "2028-10"}}}
+
+
+def _tools(pages=PAGES, lock=TODAY, today=TODAY, installer=INSTALLER):
+    rows = watch.tools(installer, FakeWeb({}, pages).get, lambda: lock, today)
+    return {row.name: (row.pinned, row.newest, row.state) for row in rows}
+
+
+def test_the_pinned_tools_are_shown_against_their_newest():
+    assert _tools() == {
+        "uv": ("0.9.2", "0.10.0", "newer release"),
+        "Python": ("3.12, at least 3.12.11", "3.12.13", "supported until 2028-10"),
+        "requirements.lock": ("-", "-", "0 days old")}
+    assert _tools({**PAGES, UV: {"tag_name": "0.9.2"}})["uv"][2] == "current"
+    assert _tools(today=date(2028, 10, 1))["Python"][2] == "out of support since 2028-10"
+
+
+def test_a_lock_file_older_than_a_month_asks_for_a_rebuild():
+    assert _tools(lock=date(2026, 5, 30))["requirements.lock"][2] == "31 days old"
+    assert _tools(lock=date(2026, 5, 29))["requirements.lock"][2] == "32 days old; rebuild it before the next release"
+
+
+def test_a_tool_that_cannot_be_looked_up_is_a_line():
+    rows = _tools({TAGS: [], watch.PYTHON_LINES: {}})
+    assert {name: row[2] for name, row in rows.items()} == {
+        "uv": "not checked (KeyError)", "Python": "not checked (KeyError)", "requirements.lock": "0 days old"}
+
+
+def test_the_pins_are_found_in_the_real_installer():
+    rows = _tools(installer=(ROOT / "install.sh").read_text(encoding="utf-8"))
+    assert "?" not in rows["uv"][0] + rows["Python"][0]
+
+
+def test_a_shallow_clone_does_not_date_the_lock_file(monkeypatch):
+    answers = {"rev-parse": "true\n", "log": "2026-06-01T23:30:00-05:00\n"}
+    monkeypatch.setattr(watch.subprocess, "run", lambda argv, **kw: SimpleNamespace(stdout=answers[argv[1]]))
+    with pytest.raises(watch.ShallowClone):
+        watch._lock_day()
+    answers["rev-parse"] = "false\n"
+    assert watch._lock_day() == date(2026, 6, 2)
+
+
+# --- GitHub ---------------------------------------------------------------------------------------
+
+
+class FakeOpener:
+    """Serves (status, body, link) by URL and records which requests carried a token."""
+
+    def __init__(self, answers):
+        self._answers, self.seen = answers, []
+
+    def open(self, request, timeout):
+        token = request.get_header("Authorization")
+        self.seen.append((request.full_url, token))
+        status, body, link = self._answers[request.full_url]
+        if status == "token refused":
+            if token:
+                raise urllib.error.HTTPError(request.full_url, 403, "no", Message(), None)
+        elif status != 200:
+            raise urllib.error.HTTPError(request.full_url, status, "no", Message(), None)
+        answer = io.BytesIO(body)
+        answer.headers = {"Link": link} if link else {}
+        return answer
+
+
+FIRST = f"{watch.API}/repos/example/app/security-advisories?per_page=100&state=published"
+NEXT = f"{watch.API}/repositories/1/security-advisories?after=x"
+
+
+def test_all_pages_are_read_with_the_token():
+    opener = FakeOpener({FIRST: (200, b"[1]", f'<{NEXT}>; rel="next"'), NEXT: (200, b"[2]", None)})
+    assert watch.Web("t0ken", opener).advisories("example/app") == ([1, 2], False)
+    assert opener.seen == [(FIRST, "Bearer t0ken"), (NEXT, "Bearer t0ken")]
+
+
+def test_a_next_page_on_another_host_is_not_followed():
+    opener = FakeOpener({FIRST: (200, b"[1]", '<https://example.com/next>; rel="next"')})
+    assert watch.Web("t0ken", opener).advisories("example/app") == ([1], False)
+
+
+def test_an_endless_list_is_cut_and_said_so():
+    opener = FakeOpener({FIRST: (200, b"[1]", f'<{FIRST}>; rel="next"')})
+    items, cut = watch.Web(None, opener).advisories("example/app")
+    assert len(items) == watch.PAGES_MAX and cut
+    assert watch._ask(lambda repo: ([ANSWER[0]], True), "example/app")[1] == "the list of advisories was cut short"
+
+
+def test_a_refused_token_is_dropped_for_public_data():
+    opener = FakeOpener({FIRST: ("token refused", b"[1]", None)})
+    assert watch.Web("t0ken", opener).advisories("example/app") == ([1], False)
+    assert [token for _, token in opener.seen] == ["Bearer t0ken", None]
+
+
+def test_the_token_goes_to_github_only():
+    opener = FakeOpener({watch.PYTHON_LINES: (200, b"{}", None)})
+    assert watch.Web("t0ken", opener).get(watch.PYTHON_LINES) == {}
+    assert opener.seen == [(watch.PYTHON_LINES, None)]
+    request = urllib.request.Request(FIRST, headers={"Authorization": "Bearer t0ken"})  # noqa: S310
+    follow = watch._SameHost().redirect_request
+    assert follow(request, None, 301, "", Message(), NEXT).full_url == NEXT
+    for elsewhere in ("https://example.com/x", "http://api.github.com/x"):
+        with pytest.raises(urllib.error.HTTPError):
+            follow(request, None, 301, "", Message(), elsewhere)
+
+
+def test_an_answer_that_is_too_large_or_no_list_is_an_error(monkeypatch):
+    monkeypatch.setattr(watch, "ANSWER_MAX", 8)
+    for body in (b'["123456789"]', b"{}"):
+        with pytest.raises(watch.Unreadable):
+            watch.Web(None, FakeOpener({FIRST: (200, body, None)})).advisories("example/app")
+
+
+# --- where it runs --------------------------------------------------------------------------------
+
+
+def test_the_weekly_job_reads_only_and_shows_the_findings_first():
+    doc = yaml.safe_load((ROOT / ".github" / "workflows" / "app-pack-versions.yml").read_text(encoding="utf-8"))
+    assert doc["permissions"] == {"contents": "read"}
+    [job] = doc["jobs"].values()
+    steps = job["steps"]
+    [watching] = [n for n, s in enumerate(steps) if "version_watch.py" in s.get("run", "")]
+    [listing] = [n for n, s in enumerate(steps) if "ceiling_report.py" in s.get("run", "")]
+    assert watching < listing
+    assert steps[watching]["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
+    assert "continue-on-error" not in steps[watching] and "||" not in steps[watching]["run"]  # a finding has to end red
+    assert steps[listing]["if"] == "${{ !cancelled() }}"
+    assert steps[0]["with"]["fetch-depth"] == 0
+
+
+def test_the_release_steps_rebuild_the_lock_with_the_command_in_its_head():
+    head = (ROOT / watch.LOCK).read_text(encoding="utf-8").splitlines()[1].lstrip("# ")
+    assert head.startswith("uv pip compile pyproject.toml ")
+    wanted = head.replace("pyproject.toml ", "pyproject.toml --upgrade ", 1)
+    assert wanted in (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+
+
+def test_the_tool_stays_outside_the_package():
+    build = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]
+    assert build["targets"]["wheel"]["packages"] == ["src/stackhull"]
+    assert [p for p in (ROOT / "src").rglob("*.py") if "version_watch" in p.read_text(encoding="utf-8")] == []

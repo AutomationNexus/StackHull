@@ -1,0 +1,8 @@
+# Security advisories a maintainer looked at and accepts for a pinned version, read by version_watch.py.
+# An entry holds for one app. Without it the weekly check ends red while the pin is affected.
+#
+# [[accepted]]
+# advisory = "GHSA-xxxx-xxxx-xxxx"
+# app = "example"
+# reason = "The affected feature is off in this pack."
+# date = 2026-01-31
