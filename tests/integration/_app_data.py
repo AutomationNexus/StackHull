@@ -180,7 +180,10 @@ class Paperless(AppData):
         self.api("POST", "/api/documents/post_document/", body, f"multipart/form-data; boundary={edge}")
         deadline = time.monotonic() + 240
         while title not in self.documents():
-            assert time.monotonic() < deadline, f"{filename} was not taken in: {self.api('GET', '/api/tasks/')[:2000]!r}"
+            if time.monotonic() > deadline:
+                tasks = json.loads(self.api("GET", "/api/tasks/"))
+                tasks = tasks["results"] if isinstance(tasks, dict) else tasks  # 3.6 answers in pages
+                raise AssertionError(f"{filename} was not taken in: {[t for t in tasks if 'mail' not in str(t)[:200]]}")
             time.sleep(3)
 
     def documents(self) -> dict[str, dict[str, Any]]:

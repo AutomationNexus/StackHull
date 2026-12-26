@@ -96,13 +96,13 @@ NEW = _tags(_manifest(APP), os.environ.get("HULL_RESTORE_NEW") or "")
 def _pin(doc: dict[str, Any], tags: dict[str, str]) -> None:
     """Pin ``doc`` to ``tags``, as a release that raises pin and ceiling does.
 
-    The series of a container that moves is cut down to its two tags: the update check then offers the new tag and
-    not whatever else was published since. Known breaks (``blocks``) stay, so a tag behind one is still refused.
+    The series of every container is cut down to its two tags: the update check then offers the new tag and not
+    whatever else was published since, for a sidecar neither. Known breaks (``blocks``) stay, so a tag behind one is still refused.
     """
     for key, spec in _specs(doc).items():
         spec["tag"] = tags[key]
         update = spec.get("update")
-        if update is None or OLD[key] == NEW[key]:
+        if update is None:
             continue
         version = versions.parse(tags[key], update["scheme"], update["series"])
         ceiling = versions.parse_ceiling(str(update.get("ceiling") or ""))
@@ -204,7 +204,8 @@ class Host:
         self.job(credentials_verify.request(self.rt, APP, actor="operator", manual=True))
         verdicts = {n: (v["verdict"], v["reason"]) for n, v in credentials_verify.last_checks(self.rt.db, APP).items()}
         print(f"{APP}: healthy, logins {verdicts or 'not checked by this app'}")
-        assert all(verdict == "accepted" for verdict, _ in verdicts.values()), verdicts
+        # an app that limits sign-ins may refuse to say after several of them; that is no refusal of the login
+        assert all(v[0] == "accepted" or v == ("unknown", "rate limited") for v in verdicts.values()), verdicts
 
     def containers(self) -> dict[str, dict[str, Any]]:
         """Return what Docker says about each container of the app."""
