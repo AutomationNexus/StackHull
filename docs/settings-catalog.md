@@ -616,7 +616,7 @@ Set by StackHull, not tunable:
 
 ## Vaultwarden (`vaultwarden`)
 
-Reviewed image: `1.38.0`.
+Reviewed image: `1.37.5`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|

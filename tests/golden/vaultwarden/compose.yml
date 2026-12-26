@@ -23,10 +23,10 @@ services:
       io.stackhull.app: vaultwarden
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:72aac960e2e4a9585a8c32e2134ad2edd5b72133056fc04478a2923711e05e8f
+      io.stackhull.render-hash: sha256:b55946af2a5ec07a8496d3474ab136eee27a9d12591f36d8df573744d5e81ff1
       io.stackhull.rev: '1'
       io.stackhull.service: vaultwarden
-      io.stackhull.tag: 1.38.0
+      io.stackhull.tag: 1.37.5
     logging:
       driver: json-file
       options:

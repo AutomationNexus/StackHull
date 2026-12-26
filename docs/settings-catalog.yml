@@ -257,7 +257,7 @@ apps:
     fixed:
       DOMAIN: the route's public URL; push and links must match it
       ROCKET_PORT: the listen port its health probe and route expect
-    reviewed_image: 1.38.0
+    reviewed_image: 1.37.5
   wg-easy:
     fixed:
       DISABLE_IPV6: part of the VPN's address plan

@@ -47,6 +47,9 @@ Test these again only when there is a newer release or the pack has changed.
   as refused, on a new install and after the update.
 - **Gotenberg (Paperless) stays on 8.7.0:** with 8.38.1 and 8.40.0 Paperless 3.6.3 could not turn a mail into a
   PDF (`Error while converting email to PDF`); a Word file still worked, and the cause is not known.
+- **Vaultwarden stays on 1.37:** the official arm64 image of 1.38.0 does not start on a kernel with 16 KiB pages, the
+  default of a Raspberry Pi 5. The fix is merged upstream (dani-garcia/vaultwarden#8118) but in no release yet, so take
+  the first release after 1.38.0. The runner is amd64: 1.38.0 passes there and shows nothing of this.
 
 ## Wizarr (calendar versions)
 
