@@ -33,11 +33,15 @@ gh workflow run docker-tests.yml --ref <branch> -f app=paperless -f new=<tag>,go
 
 Only `tests/integration/test_backup_restore_real.py` runs then. It installs the new version, makes a backup and
 restores it. It also installs the old version (`old`, by default the pin), updates it to the new one, checks health,
-stored logins and data, and rolls back. `app.yml` does not have to change first. Read `2 passed` in the job's log.
+stored logins and data, and rolls back. Last it installs the new version on the domain `example.com` and opens it
+through StackHull's own Traefik; for code-server it also signs in there, with a wrong and with the right password.
+`app.yml` does not have to change first. `old` and `new` need `app`. Read `3 passed` in the job's log (`2 passed` for
+an app that cannot be on the domain with a login of its own).
 
 Its limits: the data is small and fresh, and only the apps in `tests/integration/_app_data.py` have data written
-through the app itself; for the others the test writes plain files. It opens no browser and tries no proxy, client,
-domain, VPN or GPU, so a change that the notes name there still needs the gate host.
+through the app itself; for the others the test writes plain files. Behind the proxy it only sees that the app
+answers, and code-server's login; the certificate is Traefik's own. It runs no browser and tries no client app, public
+domain, VPN, GPU or arm64, so a change that the notes name there still needs the gate host.
 
 ### Tried and not raised
 

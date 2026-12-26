@@ -36,7 +36,7 @@ CS_TEST_DOCKER=1 CS_TEST_DOCKER_HEAVY=1 PYTHONPATH=./src python -m pytest tests/
 ```
 
 `test_backup_restore_real.py` installs a bundled app, backs it up, damages the backup, restores it, updates the app
-and rolls it back. In the weekly workflow it has a job of its own for each app, one with plain files and one with a
+and rolls it back, and opens it on a domain through StackHull's own Traefik. In the weekly workflow it has a job of its own for each app, one with plain files and one with a
 database. `HULL_RESTORE_APP`, `HULL_RESTORE_OLD` and `HULL_RESTORE_NEW` choose another app and its tags; `ceilings.md`
 shows how to start it for a new version. It refuses a host on which StackHull already runs containers.
 
