@@ -265,7 +265,7 @@ def test_a_settings_file_above_the_limit_is_refused_and_not_read(rt):
     path = Path(pf.data_dir(rt)) / "etc" / "config.toml"
     with open(path, "wb") as f:
         f.truncate(pf.CONFIG_MAX)
-    assert pf.macro_refusals(path) == []
+    assert pf.macro_refusals(path.parent.parent) == []
     with open(path, "wb") as f:
         f.truncate(pf.CONFIG_MAX + 1)
     assert _unread(rt).endswith("etc/config.toml is larger than 4 MiB, the most StackHull reads of this file")
@@ -279,7 +279,18 @@ def test_a_linked_settings_file_is_refused_and_not_followed(rt, tmp_path):
         os.symlink(tmp_path / "elsewhere.toml", path)
     except OSError:
         pytest.skip("no symlink privilege")
-    assert "etc/config.toml is a link" in _unread(rt)
+    assert "etc/config.toml or its folder is a link" in _unread(rt)
+
+
+def test_a_linked_settings_folder_is_refused_and_not_followed(rt, tmp_path):
+    etc = Path(pf.data_dir(rt)) / "etc"
+    etc.rename(tmp_path / "elsewhere")
+    (tmp_path / "elsewhere" / "config.toml").write_text('x.key = "%{env:HOME}%"\n')
+    try:
+        os.symlink(tmp_path / "elsewhere", etc, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlink privilege")
+    assert "etc/config.toml or its folder is a link" in _unread(rt)
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs pipes")

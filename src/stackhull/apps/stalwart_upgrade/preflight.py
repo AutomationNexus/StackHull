@@ -24,7 +24,7 @@ from stackhull.apps.generation_upgrade import preflight as gpf
 from stackhull.apps.stalwart.hooks import FALLBACK_SECRET
 from stackhull.apps.stalwart_upgrade import APP
 from stackhull.apps.stalwart_upgrade.steps import MACRO, MACRO_FIX, classify_macro
-from stackhull.core.limitedread import FileTooLarge, open_regular, read_fd
+from stackhull.core.limitedread import FileTooLarge, open_below, read_fd
 from stackhull.docker.images import HELPER_IMAGES, pin_parts
 from stackhull.docker.registry_client import RegistryError
 from stackhull.lifecycle import records
@@ -148,15 +148,15 @@ def _unread(exc: OSError) -> str:
     """Say in plain words why ``etc/config.toml`` was not read, without its place on the host."""
     if isinstance(exc, FileTooLarge):
         return str(exc)
-    if exc.errno == errno.ELOOP:
-        return f"{CONFIG} is a link, and StackHull follows no links in an app's folder"
+    if exc.errno in (errno.ELOOP, errno.ENOTDIR):  # ENOTDIR: what a linked folder gives
+        return f"{CONFIG} or its folder is a link, and StackHull follows no links in an app's folder"
     if exc.errno == errno.EINVAL:
         return f"{CONFIG} is not a regular file"
     return f"{CONFIG} cannot be opened ({exc.strerror or type(exc).__name__})"
 
 
-def macro_refusals(config: Path) -> list[Refusal]:
-    """Return a ``stalwart_macro`` refusal for each 0.15 ``etc/config.toml`` macro the job's convert would refuse.
+def macro_refusals(data: Path) -> list[Refusal]:
+    """Return a ``stalwart_macro`` refusal for each macro in ``data``'s 0.15 settings the job's convert would refuse.
 
     Same rules as ``steps.guard_macros`` (one classifier). The file holds flat dotted keys; settings kept only in
     the 0.15 database are not visible here, so a ``%{cfg:...}%`` is flagged only when it points at itself.
@@ -164,7 +164,7 @@ def macro_refusals(config: Path) -> list[Refusal]:
     macros are unknown.
     """
     try:
-        lines = read_fd(open_regular(config), CONFIG_MAX, CONFIG).decode("utf-8", "replace").splitlines()
+        lines = read_fd(open_below(data, CONFIG), CONFIG_MAX, CONFIG).decode("utf-8", "replace").splitlines()
     except FileNotFoundError:
         return []
     except OSError as exc:
@@ -223,7 +223,7 @@ def preflight(rt: Any) -> Report:
         refusals.append(Refusal("data_dir", "the Stalwart data directory is missing",
                                 "redeploy Stalwart so its data directory exists"))  # fmt: skip
     if path and Path(path).is_dir():
-        refusals.extend(macro_refusals(Path(path) / "etc" / "config.toml"))
+        refusals.extend(macro_refusals(Path(path)))
     missing = [n for n in PINS if n not in HELPER_IMAGES]
     if missing:
         refusals.append(Refusal("pin_missing", f"helper pins missing: {', '.join(missing)}",

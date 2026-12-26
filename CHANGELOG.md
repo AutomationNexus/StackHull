@@ -8,7 +8,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
-- The check before a Stalwart upgrade, and the rollback steps of a v1 migration for Plex, Stalwart and Cross-Seed, no longer follow a link, wait on a pipe or read a file of any size in the config folder of the app. The Stalwart check now refuses such an `etc/config.toml` and says why; before, it passed or hung.
+- The check before a Stalwart upgrade, and the rollback steps of a v1 migration for Plex, Stalwart and Cross-Seed, no longer follow a link (to a file or to a folder), wait on a pipe or read a file of any size in the config folder of the app. The Stalwart check now refuses such an `etc/config.toml` and says why; before, it passed or hung.
 - Tautulli on a domain now sees the address of each visitor instead of Traefik's, so wrong passwords from a stranger no longer lock everybody out. StackHull sets `http_proxy` in Tautulli's `config.ini` only while Traefik is the only way in: not on `lan` or `internal`, and not with a host port or an extra network of your own. A value you set yourself for another proxy stays. An installed Tautulli gets it when it is redeployed.
 
 ## [2.6.0] - 2026-12-26

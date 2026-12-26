@@ -190,6 +190,20 @@ def test_an_uneditable_file_is_left_alone(x, side):
     no_secret(x)
 
 
+def test_a_live_file_in_a_linked_folder_is_left_alone(x, tmp_path):
+    x.path.write_bytes(cs_of(V1))
+    archive(x)
+    folder, elsewhere = x.path.parent, tmp_path / "elsewhere"
+    folder.rename(elsewhere)
+    try:
+        folder.symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlink privilege")
+    assert stalwart_config.restore(x.env, x.app) is False
+    assert x.path.read_bytes() == cs_of(V1)
+    assert any("could not be rewritten" in c for c in x.led.data["checklist"])
+
+
 def test_a_live_file_that_grows_after_its_size_was_read_is_left_alone(x, monkeypatch):
     x.path.write_bytes(V1.replace(b"2001:db8:0:1::/80", b"10.0.0.0/24"))
     archive(x)

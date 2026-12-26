@@ -144,6 +144,20 @@ def test_an_unparsable_live_file_is_left_alone(x):
     assert any("could not be rewritten" in c for c in x.led.data["checklist"])
 
 
+def test_a_live_file_in_a_linked_folder_is_left_alone(x, tmp_path):
+    x.path.write_bytes(CS)
+    archive(x)
+    folder, elsewhere = x.path.parent, tmp_path / "elsewhere"
+    folder.rename(elsewhere)
+    try:
+        folder.symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlink privilege")
+    assert plex_prefs.restore(x.env, x.app) is False
+    assert x.path.read_bytes() == CS
+    assert any("could not be rewritten" in c for c in x.led.data["checklist"])
+
+
 def test_a_live_file_that_grows_after_its_size_was_read_is_left_alone(x, monkeypatch):
     x.path.write_bytes(prefs(PlexOnlineToken="tok", customCertificateKey="FAKE-other"))
     archive(x)

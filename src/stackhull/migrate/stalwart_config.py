@@ -30,7 +30,7 @@ from typing import Any
 
 from stackhull.core import naming
 from stackhull.core.atomic import atomic_write
-from stackhull.core.limitedread import read_regular
+from stackhull.core.limitedread import open_below, read_fd
 from stackhull.docker.controller import ProjectName
 from stackhull.lifecycle.health import container_name
 from stackhull.links.formats import toml_del, toml_get, toml_set
@@ -140,7 +140,8 @@ def restore(env: Env, app: dict[str, Any]) -> bool:
         return False
     try:
         st = os.lstat(path)
-        raw, (v1, v1_mode) = read_regular(path, CFG_MAX), found_v1
+        raw = read_fd(open_below(app["config_mounts"][key], CFG), CFG_MAX, CFG)
+        v1, v1_mode = found_v1
         if raw == v1:
             return False
         new, changed = _render(raw.decode("utf-8", "replace"), v1.decode("utf-8", "replace"))
