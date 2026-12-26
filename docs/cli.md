@@ -153,7 +153,7 @@ See [certificates.md](certificates.md).
 | Command | What it does |
 |---|---|
 | `hull app settings <app> [--json]` | List the app's editable settings: key, env, type and value (a default is marked) |
-| `hull app settings <app> --set KEY=VALUE [--reset KEY] [--env NAME=VALUE [--secret]] [--unset-env NAME]` | Change settings or extra environment variables; follows the redeploy job (`--no-wait` to skip). `NAME=-` reads the value from stdin |
+| `hull app settings <app> --set KEY=VALUE [--reset KEY] [--env NAME=VALUE [--secret]] [--unset-env NAME]` | Change settings or extra environment variables; follows the redeploy job (`--no-wait` to skip). `NAME=-` reads the value from stdin. A name the app declares as a secret is stored as one without `--secret` |
 | `hull app settings <app> --exposure internal\|lan\|domain [--yes-risk]` | Move the app between internal, a LAN port and its domain ([apps.md](apps.md#moving-an-installed-app)); asks before a risky landing, `--yes-risk` off a terminal; follows the job |
 | `hull app upgrade <app> [--json]` | Print the cheap state: the generation, the offered hop (keeps, loses, notes, release-notes link), the newest run and its rollback window. Changes nothing |
 | `hull app upgrade <app> --dry-run [--json]` | Run the full preflight; every refusal with its fix. Exit 2 when it refuses |
@@ -194,6 +194,7 @@ See [operator/switch.md](operator/switch.md).
 | `hull backup list [--json]` | List the backup sets |
 | `hull backup restore <set> --app APP [--dry-run] [--yes]` | Restore one app's config (a job) |
 | `hull backup restore <set> --manager [--dry-run] [--yes] [--key-file FILE]` | Restore the manager's state (offline, stops and starts the service) |
+| `hull backup finish-restore --go-back`, `hull backup finish-restore --go-on` | End a restore of the manager that was cut off: put the previous state back, or finish it (root, offline; works while the service cannot start) |
 | `hull backup verify <set> [--key-file FILE] [--no-wait]` | Read every archive back and check it end to end (a job) |
 | `hull backup export <set> [--out FILE] [--yes]` | Write the whole set as one tar for an off-site copy |
 | `hull backup encryption status`, `hull backup encryption on`, `hull backup encryption off` | Show or switch at-rest encryption of new sets |
@@ -208,7 +209,8 @@ See [updates-and-backups.md](updates-and-backups.md).
 | `hull dns status [--json]`, `hull dns plan [--json] [--fresh]`, `hull dns pending [--json]`, `hull dns run` | Show the state, compute a plan, list the review queue, or start a reconcile |
 | `hull dns apply [--all] [id ...]`, `hull dns accept <id>...`, `hull dns reject <id>...` | Apply, accept or reject queued changes |
 | `hull dns verify [--json]`, `hull dns import [--json]` | Verify the records against the resolver, or import existing ones |
-| `hull dns backups [--json]`, `hull dns restore <id> [--force]` | List the backups taken before changes and restore one |
+| `hull dns backups [--json]`, `hull dns restore <id> [--dry-run] [--force] [--yes]` | List the backups taken before changes, and restore one: it shows what it creates, changes and deletes, then asks (`--yes` skips that and is needed without a terminal) |
+| `hull dns release [--yes]` | End a DNS hold: this machine manages the zone from now on (see [One install per zone](operator/dns.md#one-install-per-zone)) |
 | `hull dns old-zone [--export FILE] [--forget]` | Show the previous zone StackHull remembers and the records still in it, export them as JSON, or forget it |
 | `hull dns restamp [--apply] [--yes]` | Rewrite the ownership note on records StackHull already owns to the current spelling (a dry run unless `--apply`; nothing else in the zone changes) |
 | `hull dns manual add <name> [--kind host\|cname\|txt\|mx\|srv\|caa] [--value V] [--priority N] [--v4 nat\|none\|IPV4] [--v6-suffix IID] [--lan ADDR] [--enable\|--disable]` | Add a manual record |

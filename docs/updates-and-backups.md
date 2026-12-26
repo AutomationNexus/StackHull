@@ -262,6 +262,11 @@ Or from the panel (Updates; asks for re-auth). An update installs exactly the ve
 4. It waits for the panel to report the new version. On failure it switches back, **restores the
    database backup**, restarts and removes the failed venv.
 
+When the finisher is killed, systemd starts it again and it goes on where it stopped. After a server restart it is
+gone; StackHull then closes the record by the version that runs, with the reason `interrupted`: `ok` when it is the new
+one, `failed` when it is the old one. What to do in each case, and the way back by hand when the new version does not
+start, is in [troubleshooting](troubleshooting.md#a-stackhull-update-was-cut-off).
+
 Two venvs are kept. A target that is not newer than the running version is refused, and a
 self-update is refused while a migration is running.
 
@@ -346,9 +351,15 @@ step back**: to the version the last successful update replaced, whose venv is k
   `failed` with the reason and nothing is touched.
 - The old version must come up healthy. If it does not, the newer version and its live database come back.
   If putting them back fails, the service is started all the same and the error is recorded.
+- An update that ended `ok` with the reason `interrupted` can be rolled back too. All refusals above apply to it, and
+  one more: when its database copy is damaged. Then restore a [backup](#restore-the-manager) made before the update.
+- A rollback that a server restart cut off before its switch ends `failed`, reason `interrupted`, and the newer version
+  runs. Start the rollback again. If the old database was put back already, the changes made since the update are only
+  in `selfupdate/<rollback time>/hull.db`; see [troubleshooting](troubleshooting.md#a-stackhull-update-was-cut-off).
 - It is recorded as `system.self_rollback`.
 
-The last three `hull.db` backups under `selfupdate/` are kept, plus the one a rollback needs.
+The last three `hull.db` backups under `selfupdate/` are kept, plus the one a rollback needs and
+the newest one that holds changes a cut-off rollback lost.
 
 ## The stack network migration
 
@@ -537,6 +548,16 @@ hull backup restore <set> --app <app>
 The restore is a job (asks for re-auth in the panel). It stops the app, puts the config back,
 restarts the apps that mount it, runs the app's setup steps again and re-syncs its links.
 
+If StackHull stops in the middle of a restore (a power cut, for example), the next start puts the previous config
+folder back when the restore was still moving folders. The app is not started then: start it yourself, and restart
+the apps that use its folder. If the restored data was already in place, or something wrote to the app's folder since
+(or StackHull cannot rule that out), nothing is moved: **Needs attention** names the folder with the data from before
+the restore (`.hull-pre-restore-<App>-<time>`, beside the app's folder, or inside it when that is a mount point).
+It is also kept and named there when the disk reports a write error at the end of a restore: check the disk then.
+Delete it when you no longer need it. While an app's own folder is missing and such a folder is there, StackHull does
+not start, redeploy, update or restore the app; the message says how to put the folder back. A folder that ends in a
+number instead of a time comes from a rollback of an update that was cut off: run `hull update <app> --rollback`.
+
 ### Mail
 
 Stalwart keeps the mailboxes, calendars and contacts in its config, so a backup of the app holds them. A restore puts
@@ -571,6 +592,32 @@ manager does not come up, the previous state is put back. It keeps a copy of the
 set's directory name is its id: a copied set under another name is refused, with the name to rename
 it to. After the restore, `hull doctor` shows the apps whose running state differs from the restored
 definitions (`apps.drift`); redeploy them.
+
+**On another machine, DNS is on hold after the restore.** Only one install may manage a DNS zone, so StackHull does
+not move the live records to the new machine by itself. The restore says so when DNS management was in use. Stop the
+old install first, or set its DNS mode to `off`: it does not learn of the release and would go on writing its own
+addresses. Then run `hull dns release`, or choose **Release the hold** under Settings, DNS. Until then every DNS change waits for your review, and the names keep pointing where they point now.
+
+A restore on the same machine normally needs no release. DNS goes on hold when the set names another machine (also
+this one before its network card was replaced), when it would make DNS more active than it is now, for example from
+`off` to `auto` or from `review` to `auto`, or when StackHull cannot tell which machine the set is from. Then run
+`hull dns release`. One exception: when StackHull was installed again on this machine and DNS has not been
+switched on since, its own set brings DNS back without a hold. So it does when the old database cannot be read. See
+[One install per zone](operator/dns.md#one-install-per-zone).
+
+If the restore itself is cut off, its parts can be mixed. The service then does not start; its log
+(`journalctl -u stackhull`) names the folder with the previous parts. The apps are not affected. Run one of these as
+root; both work without the service:
+
+```
+hull backup finish-restore --go-back   # put the state from before the restore back
+hull backup finish-restore --go-on     # finish the restore with the parts of the set
+```
+
+`--go-on` first checks that all parts of the set are still there and that its database and secrets are whole. If they
+are not, it changes nothing and names `--go-back`. The check needs free space for a copy of the database; when there
+is not enough, it says so, and you can free some and run `--go-on` again. DNS is judged as after any other restore, so
+it can be on hold then too; `--go-back` leaves it as it was.
 
 A set holds no app packs. On a new host, the restore lists the installed apps that no bundled app,
 custom app or pack on this host defines. Add the pack that provides each with `hull pack add`, then

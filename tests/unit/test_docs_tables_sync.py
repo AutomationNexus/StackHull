@@ -157,6 +157,7 @@ DNS_REAUTH = {
     "/api/dns/import": "reading the zone for records to import",
     "/api/dns/import/accept": "importing them",
     "/api/dns/backups/{backup_id}/restore": "restoring a DNS backup",
+    "/api/dns/release": "releasing a DNS hold",
 }
 
 

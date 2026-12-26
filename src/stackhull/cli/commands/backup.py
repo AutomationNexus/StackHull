@@ -185,6 +185,18 @@ def restore_manager(a: Any) -> int:
     return _restore.restore_manager(a.set, dry_run=a.dry_run, confirm=None if a.yes else confirm, host=host, out=say)
 
 
+def finish_restore(a: Any) -> int:
+    """``hull backup finish-restore``: end a manager restore that was cut off; the service cannot run meanwhile."""
+    from stackhull.backups import restore as _restore
+
+    cfg = _common.load_bootstrap_config()
+    host = _restore.ManagerHost(state=cfg.state_dir, is_root=_common.is_root, healthy=_restore.health_probe(cfg.port),
+                                defined=lambda state: _restore.defined_ids(state, cfg))  # fmt: skip
+    with contextlib.suppress(Exception):
+        host.docker = _common.make_docker()
+    return _restore.finish_manager(go_on=a.go_on, host=host, out=say)
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     """Add the ``hull backup`` parser and its actions."""
     s = sub.add_parser("backup", help="back up the manager and the apps' config")
@@ -211,6 +223,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     r.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     r.add_argument("--key-file", help="file holding the recovery key of an encrypted set (with --manager)")
     r.add_argument("--no-wait", action="store_true", help="print the job id and return")
+    f = act.add_parser("finish-restore", help="end a restore of the manager that was cut off (offline)")
+    way = f.add_mutually_exclusive_group(required=True)
+    way.add_argument("--go-back", action="store_true", help="put the parts from before the restore back")
+    way.add_argument("--go-on", action="store_true", help="move the rest of the set in and start the service on it")
     v = act.add_parser("verify", help="restore drill: read every archive of a set back and check it")
     v.add_argument("set", help="the backup set id")
     v.add_argument("--key-file", help="file holding the recovery key of an encrypted set")

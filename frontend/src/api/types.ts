@@ -1686,6 +1686,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dns/backups/{backup_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dns Restore Plan
+         * @description Say what a restore of the backup would do now: reads the zone, writes nothing. 409 when it cannot be restored.
+         */
+        get: operations["dns_restore_plan_api_dns_backups__backup_id__plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dns/backups/{backup_id}/restore": {
         parameters: {
             query?: never;
@@ -1893,6 +1913,26 @@ export interface paths {
         get: operations["dns_plan_api_dns_plan_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dns/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dns Release
+         * @description Let this machine manage the zone: end the hold in one step and queue a run; needs a recent re-auth.
+         */
+        post: operations["dns_release_api_dns_release_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6675,6 +6715,14 @@ export interface components {
             rejected: number;
         };
         /**
+         * DnsReleased
+         * @description Whether a hold was released (``False``: nothing was held).
+         */
+        DnsReleased: {
+            /** Released */
+            released: boolean;
+        };
+        /**
          * DnsRestampOut
          * @description A re-stamp approval: the counts plus each approved item's outcome.
          */
@@ -6704,6 +6752,24 @@ export interface components {
              * @default false
              */
             force: boolean;
+        };
+        /**
+         * DnsRestorePlan
+         * @description What a restore of one backup would write now; ``deletes`` names each record it removes.
+         */
+        DnsRestorePlan: {
+            /** Change */
+            change: number;
+            /** Create */
+            create: number;
+            /** Delete */
+            delete: number;
+            /** Deletes */
+            deletes: string[];
+            /** Over Cap */
+            over_cap: boolean;
+            /** Skipped */
+            skipped: string[];
         };
         /**
          * DnsRowOut
@@ -6835,6 +6901,8 @@ export interface components {
             /** Domain Set */
             domain_set: boolean;
             facts: components["schemas"]["DnsFacts"];
+            /** Hold */
+            hold?: string | null;
             last_run: components["schemas"]["DnsLastRun"] | null;
             /** Mode */
             mode: string;
@@ -7590,6 +7658,22 @@ export interface components {
             lines: string[];
             /** Name */
             name: string;
+        };
+        /**
+         * ExtraSecretOut
+         * @description One extra variable the pack declares as a secret; its value is never returned.
+         */
+        ExtraSecretOut: {
+            /** Env */
+            env: string;
+            /** Help */
+            help?: string | null;
+            /** Label */
+            label: string;
+            /** Plain Text */
+            plain_text: boolean;
+            /** Set */
+            set: boolean;
         };
         /**
          * FederationSettings
@@ -9253,6 +9337,8 @@ export interface components {
         OptionsOut: {
             /** App */
             app: string;
+            /** Extra Env Declared */
+            extra_env_declared?: components["schemas"]["ExtraSecretOut"][];
             /**
              * Extra Env Enabled
              * @default false
@@ -9281,6 +9367,8 @@ export interface components {
             app: string;
             /** Changed */
             changed: string[];
+            /** Extra Env Declared */
+            extra_env_declared?: components["schemas"]["ExtraSecretOut"][];
             /**
              * Extra Env Enabled
              * @default false
@@ -14389,6 +14477,37 @@ export interface operations {
             };
         };
     };
+    dns_restore_plan_api_dns_backups__backup_id__plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                backup_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsRestorePlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     dns_restore_api_dns_backups__backup_id__restore_post: {
         parameters: {
             query?: never;
@@ -14741,6 +14860,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dns_release_api_dns_release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsReleased"];
                 };
             };
         };

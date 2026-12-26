@@ -50,6 +50,12 @@ APPS = {
         "  - { key: note, env: NOTE, type: string, max_length: 8, label: Note }\n"
         "settings_extra_env: { enabled: true }"
     ),
+    "declared": (
+        "settings:\n  - { key: retries, env: RETRIES, type: int, min: 0, max: 10, label: Retries }\n"
+        "settings_extra_env:\n  secrets:\n"
+        "    - { env: TRAKT_SECRET, label: Trakt client secret, help: From your Trakt API app. }\n"
+        "    - { env: TMDB_KEY, label: TMDB key }"
+    ),
     "ssoonly": "auth: { default: sso, allowed: [sso] }\nexposure_note: x" if False else "auth: { default: sso, allowed: [sso] }",
     # an app with bypass paths has ONE SSO mode (sso+bypass); app is the only other choice
     "bypass": "own_login: true\nauth: { default: sso+bypass, bypass_paths: [/api] }\nlogin_check: hook",

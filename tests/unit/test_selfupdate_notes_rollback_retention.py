@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import shutil
 import sqlite3
@@ -14,8 +15,8 @@ import tomllib
 import urllib.request
 import urllib.response
 import zipfile
-from email.message import Message
 from datetime import UTC, datetime, timedelta
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -393,6 +394,17 @@ def test_prune_backups_keeps_the_newest_three_and_the_rollback_point(state_dir):
     gone = su.prune_backups(state_dir)
     assert gone == names[1:4]
     assert sorted(d.name for d in state_dir.selfupdate.iterdir() if d.is_dir()) == [names[0], *names[4:]]
+
+
+def test_prune_backups_keeps_the_newest_copy_with_missing_changes_and_no_other_rollback(state_dir):
+    """A normal rollback's copy is cleaned up as before; of the ones that hold missing changes, one is kept."""
+    names = [f"2026102{i}T100000Z" for i in range(7)]
+    for n in names:
+        (state_dir.selfupdate / n).mkdir(parents=True)
+    for i, n in enumerate(names[:4]):
+        changes = {"changes_in": f"selfupdate/{n}/hull.db"} if i in (0, 1) else {}
+        su.save_rollback(state_dir, n, **{"from": "1.1.0", "to": "1.0.0", "state": "failed", **changes})
+    assert su.prune_backups(state_dir) == [names[0], names[2], names[3]]
 
 
 @pytest.fixture
@@ -775,6 +787,19 @@ def test_an_undo_that_fails_still_starts_the_unit_and_records_the_error(host, mo
     assert sd.calls == ["stop", "start", "stop", "start"]
     doc = su.results(host.paths, rollback=True)[0]
     assert (doc["state"], doc["reason"], doc["rollback_reason"]) == ("failed", "wrong_version", "PermissionError")
+
+
+def test_an_undone_rollback_puts_the_program_back_before_its_database(host, monkeypatch):
+    migrate_live(host)
+    order, real = [], su._restore_db
+
+    def restore(paths, ts, had_db):
+        order.append((ts, host.current["venv"]))
+        real(paths, ts, had_db)
+
+    monkeypatch.setattr(su, "_restore_db", restore)
+    assert run_finisher(host, lambda venv: "1.1.0") == "rolled_back"
+    assert order == [(TS, "venv-1.1.0"), (RTS, "venv-1.1.0")]
 
 
 def queued(db):
@@ -1171,3 +1196,55 @@ def test_a_staged_install_switch_that_finished_setup_is_risky_like_a_verified_lo
     ran(host, "auth.login_policy", app__auth_mode=[detail])
     p = preview(host)
     assert not p.available and p.refused_reason.startswith("risky_jobs: auth.login_policy (")
+
+
+# --- an update that was interrupted ------------------------------------------------------------------------------
+
+
+def interrupted(host, **fields):
+    """Close the update as the start check does when the finisher of 2.5.0 was cut off after the switch."""
+    from stackhull.updates import self_interrupted
+
+    path = su.result_file(host.paths, TS)
+    path.write_text(json.dumps({"from": "1.0.0", "to": "1.1.0", "state": "running", "collected": False, "auto": False,
+                                "had_db": True, "finisher": 1.0, "swapped": True, **fields}))  # fmt: skip
+    gone = SimpleNamespace(show=lambda unit, *props: {"ActiveState": "inactive"})
+    assert not preview(host).available  # before: there is no successful update to go back from
+    assert self_interrupted.close_interrupted(host.rt, gone, running="1.1.0") == 1
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_an_interrupted_update_can_be_rolled_back(host, restore):
+    if restore:
+        migrate_live(host)
+    interrupted(host)
+    p = preview(host)
+    assert p.available and p.db_restore is restore and p.to_version == "1.0.0"
+
+
+@pytest.mark.parametrize("tables", [False, True])
+def test_an_empty_database_copy_is_damaged(host, tables):
+    """SQLite opens a file of 0 bytes, and one with other tables only, without an error."""
+    copy = host.paths.selfupdate / TS / "hull.db"
+    copy.write_bytes(b"")
+    if tables:
+        conn = sqlite3.connect(copy)
+        conn.execute("CREATE TABLE other (id INTEGER)")
+        conn.close()
+    interrupted(host)
+    assert su.last_ok_update(host.paths)["copy_damaged"] is True
+    assert "copy is damaged" in preview(host).refused_reason
+    su._save(host.paths, TS, copy_damaged=False)  # an update its finisher ended itself, before the power went
+    assert "copy is damaged" in preview(host).refused_reason
+
+
+def test_an_interrupted_update_without_a_whole_database_copy_is_not_rolled_back(host):
+    copy = host.paths.selfupdate / TS / "hull.db"
+    data = copy.read_bytes()
+    copy.write_bytes(data[: len(data) // 2])  # the power went before it was on disk
+    interrupted(host)
+    p = preview(host)
+    assert not p.available and "damaged" in p.refused_reason and "restore a backup" in p.refused_reason
+    copy.unlink()
+    su._save(host.paths, TS, copy_damaged=False)
+    assert "backup is gone" in preview(host).refused_reason

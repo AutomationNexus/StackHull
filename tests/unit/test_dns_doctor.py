@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from _dns_helpers import TOKEN, V4, Z, Zone, client, go, setup, tag
+from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, contents, go, setup, tag
 from _forward_helpers import A6, widen
 from _panel_helpers import install
 
@@ -19,7 +19,7 @@ from stackhull.core import activity
 from stackhull.core.checks import CheckContext, run_checks
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobConflict, JobEvent
-from stackhull.dns import doctor, lan, mail, reconcile, store
+from stackhull.dns import doctor, lan, machine, mail, reconcile, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient, CloudflareError
 
 CUR, NXT = "aa" * 32, "bb" * 32
@@ -192,6 +192,74 @@ def test_v4_unproven_ok_warn_fail(rt):
     assert "hull forwards" in res.hint
     health(rt, unknown_a=["plex.<zone>"], unreachable=["plex.<zone>"])
     assert doctor.check_v4_unproven(ctx(rt)).status == "fail"
+
+
+def test_v4_unproven_tells_an_old_address_from_ipv6_only_and_names_both_ways_out(rt, monkeypatch):
+    zone = Zone()
+    go(rt, zone)
+    go(rt, zone, ok=False, v4="198.51.100.60")  # a new address where no port answers
+    monkeypatch.setattr(machine, "held", lambda c: None)
+    res = doctor.check_v4_unproven(ctx(rt))
+    assert res.status == "warn" and "still points to an old address" in res.summary
+    assert "IPv6 only" not in res.summary and res.summary.count("<zone>") == 1
+    assert "hull dns apply" in res.hint and "--v4 nat" in res.hint
+    monkeypatch.setattr(machine, "held", lambda c: "x")
+    assert "hull dns release" in doctor.check_v4_unproven(ctx(rt)).hint
+    monkeypatch.setattr(machine, "held", lambda c: None)
+    rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    go(rt, zone, ok=False, v4="198.51.100.60")
+    res = doctor.check_v4_unproven(ctx(rt))
+    assert res.status == "fail" and "unreachable" in res.summary and "still points to an old address" in res.summary
+    assert "hull dns apply" in res.hint
+
+
+def test_v4_unproven_warns_while_an_old_a_stands_beside_the_one_of_a_manual_row(rt, monkeypatch):
+    monkeypatch.setattr(machine, "held", lambda c: None)
+    zone, new = Zone(), "198.51.100.60"
+    go(rt, zone)
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+    go(rt, zone, ok=False, v4=new)
+    go(rt, zone, ok=False, v4=new)
+    assert [c for t, c in contents(zone) if t == "A"] == [V4, new]
+    res = doctor.check_v4_unproven(ctx(rt))
+    assert res.status == "warn" and "an old A record still stands beside the new one: stackhull.<zone>" in res.summary
+    assert "approve the delete" in res.hint and "approve the delete" in doctor.OLD_A_FIX
+    rows = [p.id for p in store.list_pending(rt.db) if p.action == "delete" and V4 in p.record_json]
+    assert reconcile.apply_pending(rt, rows, client=client(zone)).applied == 1
+    go(rt, zone, ok=False, v4=new)
+    assert [c for t, c in contents(zone) if t == "A"] == [new]
+    assert doctor.check_v4_unproven(ctx(rt)).status == "ok"
+
+
+def test_v4_unproven_names_an_old_a_beside_a_new_one_only_while_the_new_one_is_live(rt, monkeypatch):
+    monkeypatch.setattr(machine, "held", lambda c: None)
+    zone, new = Zone(), "198.51.100.60"
+    go(rt, zone)
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+
+    def waiting(action, content):
+        go(rt, zone, ok=False, v4=new)
+        return [p.id for p in store.list_pending(rt.db) if p.action == action and content in p.record_json]
+
+    create = waiting("create", new)
+    res = doctor.check_v4_unproven(ctx(rt))  # the new record waits too: no advice to delete the only address
+    assert "beside" not in res.summary and "approve the delete" not in (res.hint or "")
+    assert "approve the new A record first" in doctor.OLD_A_FIX
+    assert reconcile.apply_pending(rt, create, client=client(zone)).applied == 1
+    delete = waiting("delete", V4)
+    assert "beside the new one" in doctor.check_v4_unproven(ctx(rt)).summary
+    assert reconcile.reject_pending(rt, delete) == 1
+    assert waiting("delete", V4) == []  # the user keeps the old record: nothing is left to approve
+    assert "beside" not in doctor.check_v4_unproven(ctx(rt)).summary
+
+
+def test_v4_unproven_says_that_a_right_but_untested_a_stays(rt):
+    zone = Zone()
+    zone.add("c1", "A", PANEL, V4, tag("panel"))
+    go(rt, zone, ok=False)
+    res = doctor.check_v4_unproven(ctx(rt))
+    assert res.status == "warn" and "stays as it is" in res.summary and "IPv6 only" not in res.summary
 
 
 def test_a_real_run_stores_the_doctor_view(rt):
@@ -796,7 +864,7 @@ def test_no_token_address_or_zone_in_any_result(tlsa_rt, monkeypatch):
                         reason=f"delete A at {Z}")  # fmt: skip
     results = [r for r in run_checks(ctx(rt), phase="doctor") if r.id.startswith("dns.")]
     assert {r.id for r in results} == {doctor.MODE, doctor.TOKEN, doctor.DRIFT, doctor.PENDING, doctor.V4, doctor.PTR,
-                                       doctor.DNSSEC, doctor.TLSA, doctor.LAN, doctor.MAIL}  # fmt: skip
+                                       doctor.DNSSEC, doctor.TLSA, doctor.LAN, doctor.MAIL, doctor.MACHINE}  # fmt: skip
     text = json.dumps([[r.summary, r.hint, r.data] for r in results])
     for bad in (TOKEN, V4, A6, Z, "2001:db8"):
         assert bad not in text

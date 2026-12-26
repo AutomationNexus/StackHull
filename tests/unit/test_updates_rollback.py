@@ -367,6 +367,19 @@ def test_a_scheduled_update_skips_an_app_whose_update_was_interrupted(upd):
     assert job.status == "succeeded"
 
 
+@pytest.mark.parametrize("manual", [True, False])
+def test_an_update_waits_while_a_cut_off_restore_left_the_config_aside(upd, manual):
+    live = Path(upd.rt.settings.paths.config_root) / upd.rt.registry.get("web").name
+    old = live.with_name(f".hull-pre-restore-{live.name}-20260101T000000Z")
+    live.rename(old)
+    before, actor = (upd.snaps(), upd.deployments()), "operator" if manual else "scheduler"
+    job = upd.rt.runner.run_inline(apply.KIND, {"app": "web", "manual": manual, "actor": actor}, app_id="web", actor=actor)
+    assert job.status == ("failed" if manual else "succeeded") and (upd.snaps(), upd.deployments()) == before
+    assert not live.exists() and (str(old) in job.error if manual else job.error is None)
+    old.rename(live)
+    assert upd.run().status == "succeeded"
+
+
 @pytest.mark.parametrize("params", [{}, {"attach_cert": True}, {"create_only": True}])
 def test_a_redeploy_after_an_interrupted_update_is_refused_and_runs_after_the_rollback(upd, params):
     """The old program never starts on data the new version changed, and the way back stays open."""
@@ -858,14 +871,16 @@ def test_a_pending_snapshot_of_an_ended_job_reads_as_interrupted(upd, status, wa
 
 # -- a rollback by hand keeps the folder it replaces ------------------------------------------------
 
+import errno  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
+import shutil  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import yaml  # noqa: E402
 
-from stackhull.backups import archive, restore, run  # noqa: E402
+from stackhull.backups import archive, cut_off, restore, run  # noqa: E402
 from stackhull.updates.rollback_network import BY_HAND  # noqa: E402
 
 
@@ -1289,3 +1304,31 @@ def test_a_state_with_an_item_keeps_the_copy_and_has_a_way_out(upd, tmp_path, na
     assert interrupted_items(upd) == [] and apply.interrupted_refusal(upd.rt, "web") is None
     if way != "removal":
         assert redeploy(upd).status == "succeeded"
+
+
+@pytest.mark.parametrize("error", [0, errno.EIO], ids=["written", "write-error"])
+def test_the_updates_own_rollback_deletes_the_replaced_folder_only_once_the_restored_files_are_on_the_disk(
+        upd, monkeypatch, error):  # fmt: skip
+    before, seen, rmtree = tree_hash(upd.cfg), [], shutil.rmtree
+
+    def flush(folder):
+        seen.append("flush")
+        assert tree_hash(upd.cfg) == before  # the restored files are in place by then
+        return error
+
+    def delete(path, *a, **k):
+        if ".hull-pre-restore-" in str(path):
+            seen.append("delete")
+        return rmtree(path, *a, **k)
+
+    monkeypatch.setattr(cut_off, "_syncfs", flush)
+    monkeypatch.setattr(shutil, "rmtree", delete)
+    upd.script_gate("boom", True)
+    rec = upd.run()
+    assert rec.status == "failed" and "was rolled back" in rec.error and tree_hash(upd.cfg) == before
+    left = [p for p in upd.cfg.parent.iterdir() if p.name.startswith(".hull-pre-restore-")]
+    if error:
+        assert seen == ["flush"] and len(left) == 1
+        assert str(left[0]) in upd.rt.runner.log_path(rec.id).read_text(encoding="utf-8")
+    else:
+        assert seen == ["flush", "delete"] and left == []

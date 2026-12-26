@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import urllib.error
 import logging
 from types import SimpleNamespace
 
@@ -11,10 +13,12 @@ from _dns_helpers import PANEL, TOKEN, V4, Z, Zone, client, contents, go, proven
 from _forward_helpers import A6, Host, widen
 
 from stackhull.core import naming
-from stackhull.core.jobs import JobEvent
+from stackhull.core.jobs import JobConflict, JobEvent
 from stackhull.core.scheduler import Interval
+from stackhull.dns import facts as F
 from stackhull.dns import reconcile, store
 from stackhull.dns.cloudflare import TOKEN_SECRET, CloudflareClient
+from stackhull.net import forward
 
 
 @pytest.fixture(autouse=True)
@@ -74,6 +78,240 @@ def test_second_run_is_a_no_op(rt):
     before = len(zone.writes())
     res = go(rt, zone)
     assert len(zone.writes()) == before and res.applied == 0 and res.backup_id is None and res.queued == 0
+
+
+def test_the_same_machine_moves_its_records_only_after_a_good_test_at_the_new_address(rt):
+    zone, new = Zone(), "198.51.100.60"
+    go(rt, zone)
+    go(rt, zone, v4=new, ok=False)  # the test at the new address gives no answer
+    assert ("A", V4) in contents(zone) and ("A", new) not in contents(zone)
+    go(rt, zone, v4=new)
+    assert contents(zone) == [("A", new), ("AAAA", A6)]
+
+
+def at(rt, *good):
+    """A prober whose ports answer only at the ``good`` addresses."""
+    return type("P", (forward.Prober,), {"inside": lambda self, t, addrs, *a: any(x in good for x in addrs) or None})(
+        rt, rt.host)  # fmt: skip
+
+
+def moved_run(rt, zone, v4, *good):
+    return reconcile.run(rt, client=client(zone), prober=at(rt, *good), fetch=lambda url: f"ip={v4}\n")
+
+
+NEW = "198.51.100.60"
+
+
+@pytest.mark.parametrize("v6", [True, False])
+def test_a_new_address_that_never_answers_waits_for_review_and_can_be_approved(rt, monkeypatch, v6):
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    monkeypatch.setattr(forward, "expected_leaves", lambda rt: {"leaf"})
+    if not v6:
+        rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    rest = [("AAAA", A6)] if v6 else []
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    first = None
+    for n in range(5):  # unknown at first, a failed proof from the third miss on
+        res = moved_run(rt, zone, NEW, *([V4] if n == 0 else []))  # the old line goes away after the first run
+        assert res.applied == 0 and contents(zone) == [("A", V4), *rest]
+        [row] = store.list_pending(rt.db)
+        assert row.action == "update" and json.loads(row.record_json)["record"]["content"] == NEW
+        assert "Not done by itself" in row.reason and ("of no use" in row.reason) == (n > 0)
+        first = first or row.id
+        assert row.id == first  # one row for the whole time, with the text of the last run
+    assert PANEL in res.survey.want.v6_only
+    assert reconcile.apply_pending(rt, [first], client=client(zone)).applied == 1
+    for _ in range(3):  # the test goes on failing: what was approved is not offered for deletion
+        moved_run(rt, zone, NEW)
+        assert store.list_pending(rt.db) == [] and contents(zone) == [("A", NEW), *rest]
+    moved_run(rt, zone, "198.51.100.61")  # and the next change of the address is offered as before
+    assert [p.action for p in store.list_pending(rt.db)] == ["update"]
+
+
+def test_review_mode_never_offers_the_only_live_address_while_the_aaaa_waits(rt, monkeypatch):
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    zone = Zone()
+    zone.add("c1", "A", PANEL, V4, tag("app:old"))  # an old address under another source: a delete, not an update
+
+    def queued():
+        for _ in range(3):
+            res = moved_run(rt, zone, NEW)
+        assert PANEL in res.survey.want.v6_only and zone.writes() == []
+        rows = [(p.action, json.loads(p.record_json)["record"]) for p in store.list_pending(rt.db)]
+        return sorted((a, r["type"]) for a, r in rows if r["name"] == PANEL)
+
+    assert queued() == [("create", "AAAA")]
+    zone.add("c2", "AAAA", PANEL, A6, tag("panel"))
+    assert queued() == [("delete", "A")]
+
+
+def test_a_new_address_that_answers_later_moves_by_itself_and_one_that_changes_back_leaves_nothing(rt):
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    moved_run(rt, zone, NEW)
+    assert len(store.list_pending(rt.db)) == 1
+    moved_run(rt, zone, V4)  # back, with no answer either: the record is right as it is
+    assert store.list_pending(rt.db) == [] and contents(zone) == [("A", V4), ("AAAA", A6)]
+    moved_run(rt, zone, NEW)
+    assert len(store.list_pending(rt.db)) == 1
+    moved_run(rt, zone, NEW, NEW)
+    assert store.list_pending(rt.db) == [] and contents(zone) == [("A", NEW), ("AAAA", A6)]
+
+
+def test_a_manual_nat_row_takes_the_name_over_from_an_unproven_a(rt):
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+    moved_run(rt, zone, NEW)
+    assert ("A", NEW) in contents(zone)
+    rows = [(p.action, json.loads(p.record_json)["record"]["content"]) for p in store.list_pending(rt.db)]
+    assert ("delete", V4) in rows  # the old record is offered for removal, not kept beside the new one
+
+
+def test_the_reason_of_a_waiting_delete_follows_the_new_record_and_the_queue_row_stays(rt):
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    rt.store.update("dns", {"mode": "review"}, actor="operator")
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+
+    def row(action, content):
+        moved_run(rt, zone, NEW)
+        [p] = [p for p in store.list_pending(rt.db) if p.action == action and content in p.record_json]
+        return p
+
+    was = row("delete", V4)
+    store.set_pending_reason(rt.db, was.id, "delete A: no longer wanted")  # queued before the text was added
+    now = row("delete", V4)
+    assert now.id == was.id and now.record_json == was.record_json and "approve the new record first" in now.reason
+    assert reconcile.apply_pending(rt, [row("create", NEW).id], client=client(zone)).applied == 1
+    now = row("delete", V4)
+    assert now.id == was.id and "approve" not in now.reason
+
+
+class Strict(Zone):
+    """Refuses an identical address record as Cloudflare does; ``keep``: record ids whose delete fails."""
+
+    keep = ()
+
+    def __call__(self, req, timeout=None):
+        method, body = req.get_method(), json.loads(req.data) if req.data else {}
+        twin = any((r["type"], r["name"], r["content"]) == (body.get("type"), body.get("name"), body.get("content"))
+                   for r in self.records.values())  # fmt: skip
+        if (method == "POST" and twin) or (method == "DELETE" and req.full_url.rsplit("/", 1)[-1] in self.keep):
+            self.calls.append((method, "refused", None))
+            raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(b'{"success": false, "errors": []}'))
+        return super().__call__(req, timeout)
+
+
+def identical(rt, mode="review"):
+    """An IPv4-only name whose A a new ``nat`` row takes over at the same address; the zone and the queue rows."""
+    rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    zone = Strict()
+    moved_run(rt, zone, V4, V4)
+    rt.store.update("dns", {"mode": mode}, actor="operator")
+    store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+    moved_run(rt, zone, V4, V4)
+    zone.calls.clear()
+    return zone, {p.action: p for p in store.list_pending(rt.db) if V4 in p.record_json}
+
+
+def test_an_identical_record_is_replaced_when_its_delete_and_the_create_are_approved_together(rt):
+    zone, rows = identical(rt)
+    assert "together with the new record" in rows["delete"].reason
+    res = reconcile.apply_pending(rt, [p.id for p in rows.values()], client=client(zone))
+    assert (res.applied, res.skipped, res.failed) == (2, 0, 0)
+    assert [c[0] for c in zone.writes()] == ["DELETE", "POST"] and contents(zone) == [("A", V4)]
+    [rec] = [r for r in zone.records.values() if r["name"] == PANEL]
+    assert "[manual:" in rec["comment"]
+    moved_run(rt, zone, V4, V4)
+    assert store.list_pending(rt.db) == []
+
+
+def test_in_auto_mode_a_run_follows_the_approved_delete_and_writes_the_new_record(rt, monkeypatch):
+    submitted = []
+    monkeypatch.setattr(rt.runner, "submit", lambda kind, params, *, actor: submitted.append((kind, params, actor)))
+    zone, rows = identical(rt, mode="auto")
+    assert list(rows) == ["delete"]  # the create was tried and refused: it does not wait in the queue
+    assert reconcile.apply_pending(rt, [rows["delete"].id], client=client(zone)).applied == 1
+    assert submitted == [(reconcile.KIND, {"source": "trigger"}, "system")] and contents(zone) == []
+    moved_run(rt, zone, V4, V4)
+    assert contents(zone) == [("A", V4)] and store.list_pending(rt.db) == []
+
+
+def test_only_a_deleted_address_record_starts_a_run(rt, monkeypatch):
+    submitted = []
+
+    def busy(kind, params, *, actor):
+        submitted.append(kind)
+        raise JobConflict("a run is queued", 1)
+
+    monkeypatch.setattr(rt.runner, "submit", busy)
+    zone, rows = identical(rt)
+    [old] = zone.records
+    zone.keep = (old,)
+    assert reconcile.apply_pending(rt, [rows["delete"].id], client=client(zone)).failed == 1 and submitted == []
+    zone.keep = ()
+    zone.add("t1", "TXT", f"old.{Z}", "x", tag("panel"))
+    moved_run(rt, zone, V4, V4)
+    [txt] = [p for p in store.list_pending(rt.db) if p.live_id == "t1"]
+    assert reconcile.apply_pending(rt, [txt.id], client=client(zone)).applied == 1 and submitted == []
+    [gone] = [p for p in store.list_pending(rt.db) if p.action == "delete"]
+    assert reconcile.apply_pending(rt, [gone.id], client=client(zone)).applied == 1  # a queued run is no failure
+    assert submitted == [reconcile.KIND]
+
+
+@pytest.mark.parametrize("how", ["fails", "skipped"])
+def test_an_identical_record_that_was_not_deleted_keeps_its_place_and_the_create_waits(rt, how):
+    zone, rows = identical(rt)
+    [old] = [i for i, r in zone.records.items() if r["name"] == PANEL]
+    if how == "fails":
+        zone.keep = (old,)
+    else:
+        zone.records[old]["ttl"] = 1234  # changed since review
+    res = reconcile.apply_pending(rt, [p.id for p in rows.values()], client=client(zone))
+    assert res.applied == 0 and "POST" not in [c[0] for c in zone.calls] and contents(zone) == [("A", V4)]
+    assert {p.id for p in rows.values()} <= {p.id for p in store.list_pending(rt.db)}
+    assert len(res.rows) == 2 and all(r["status"] in ("failed", "skipped") and r["reason"] for r in res.rows)
+
+
+def test_an_identical_record_makes_a_create_approved_alone_stale(rt):
+    zone, rows = identical(rt)
+    res = reconcile.apply_pending(rt, [rows["create"].id], client=client(zone))
+    assert [r["reason"] for r in res.rows] == ["changed since review"] and zone.writes() == []
+
+
+def test_a_removed_nat_row_never_costs_an_ipv4_only_name_its_last_address(rt, monkeypatch):
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    zone = Zone()
+    moved_run(rt, zone, V4, V4)
+    row = store.add_manual(rt.db, name=PANEL.split(".")[0], kind="host", v4_mode="nat")
+    moved_run(rt, zone, NEW)
+    store.remove_manual(rt.db, row.id)
+    for _ in range(4):
+        moved_run(rt, zone, NEW)
+    reconcile.apply_pending(rt, [p.id for p in store.list_pending(rt.db)], client=client(zone))  # approve all
+    assert contents(zone) == [("A", NEW)]
+
+
+def test_the_record_of_a_removed_nat_row_moves_with_the_public_address_after_an_approval(rt, monkeypatch):
+    monkeypatch.setattr(F, "FAIL_GAP_S", 0)
+    rt.store.update("network", {"v6_mode": "off"}, actor="operator")
+    zone, last = Zone(), "198.51.100.61"
+    zone.add("m1", "A", PANEL, NEW, tag("manual:1"))  # the row is gone, its record is the only one
+    for _ in range(5):  # unknown at first, then a failed proof
+        res = moved_run(rt, zone, last)
+        [row] = store.list_pending(rt.db)
+        assert (row.action, row.live_id) == ("update", "m1") and contents(zone) == [("A", NEW)]
+    assert PANEL in res.survey.want.v6_only
+    assert reconcile.apply_pending(rt, [row.id], client=client(zone)).applied == 1
+    assert contents(zone) == [("A", last)] and "[panel]" in zone.records["m1"]["comment"]
+    for good in ((), (), (last,)):  # quiet while the test fails, and once it succeeds
+        writes = len(zone.writes())
+        moved_run(rt, zone, last, *good)
+        assert store.list_pending(rt.db) == [] and contents(zone) == [("A", last)] and len(zone.writes()) == writes
 
 
 def test_an_srv_row_does_not_replan_forever_against_cloudflares_readonly_content(rt):

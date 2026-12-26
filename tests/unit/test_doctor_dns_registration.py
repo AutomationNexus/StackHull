@@ -28,6 +28,7 @@ IDS = (
     "dns.lan_rewrites",
     "dns.mail",
     "dns.old_zone",
+    "dns.machine",
 )
 
 

@@ -28,6 +28,7 @@ MAIL_ALIASES = mail.MAIL_ALIASES  # the one list: these are CNAMEs to ``mail``
 class DesiredSet:
     """``unknown_a``: names whose A is unknown (none created, a live one kept); ``v6_only``: A proven absent.
 
+    ``unproven``: by name, the A such a name would get at the fresh public IPv4; offered for review only.
     ``keep_sources``: source prefixes whose live StackHull records stay exactly as they are (no create, no delete),
     such as ``mail:dkim:`` while the DKIM read is unknown.
     """
@@ -37,6 +38,7 @@ class DesiredSet:
     v6_only: set[str] = field(default_factory=set)
     notes: list[str] = field(default_factory=list)
     keep_sources: set[str] = field(default_factory=set)
+    unproven: dict[str, Record] = field(default_factory=dict)
 
 
 def _in_zone(name: str, zone: str) -> bool:
@@ -197,10 +199,13 @@ def desired_records(rt: Any, facts: F.Facts, dkim: mail.DkimRead | None = None,
             add("AAAA", name, str(facts.host_v6), source)
         if fam["A"] is True and facts.public_v4.value:
             add("A", name, str(ipaddress.IPv4Address(facts.public_v4.value)), source)
-        elif fam["A"] is False:
-            res.v6_only.add(name)
-        elif fam["A"] is None:
-            res.unknown_a.add(name)
+        elif ("A", name) in taken:
+            continue  # a manual row owns the name: a StackHull A there is no longer wanted, proven or not
+        elif fam["A"] is not True or not facts.public_v4.value:
+            (res.v6_only if fam["A"] is False else res.unknown_a).add(name)
+            if facts.public_v4.fresh:
+                v4 = str(ipaddress.IPv4Address(facts.public_v4.value))
+                res.unproven.setdefault(name, Record("A", name, v4, ttl, source=source))
     if _stalwart(rt):
         _add_mail(rt, zone, res, manual, dkim)
     _add_extras(rt, zone, res, manual, dnssec)

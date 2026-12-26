@@ -6,7 +6,7 @@ import { PhraseDialog } from '../PhraseDialog'
 import { modalProps, useModal } from '../useModal'
 import { Button } from './Button'
 
-export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Cancel', tone = 'danger', phrase, onConfirm, onCancel }: {
+export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Cancel', tone = 'danger', phrase, confirmDisabled = false, onConfirm, onCancel }: {
   /** The question: "Remove this channel?" */
   title: string
   /** What happens, and what is kept. */
@@ -16,6 +16,8 @@ export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Ca
   cancelLabel?: string
   tone?: 'danger' | 'primary'
   phrase?: string
+  /** The action cannot run yet, or not at all; the children say why. */
+  confirmDisabled?: boolean
   /** A rejected promise keeps the dialog open and shows its message; closing after success is the caller's. */
   onConfirm: () => void | Promise<void>
   onCancel: () => void
@@ -27,15 +29,16 @@ export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Ca
       </PhraseDialog>
     )
   }
-  return <Question {...{ title, children, confirmLabel, cancelLabel, tone, onConfirm, onCancel }} />
+  return <Question {...{ title, children, confirmLabel, cancelLabel, tone, confirmDisabled, onConfirm, onCancel }} />
 }
 
-function Question({ title, children, confirmLabel, cancelLabel, tone, onConfirm, onCancel }: {
+function Question({ title, children, confirmLabel, cancelLabel, tone, confirmDisabled, onConfirm, onCancel }: {
   title: string
   children?: ReactNode
   confirmLabel: string
   cancelLabel: string
   tone: 'danger' | 'primary'
+  confirmDisabled: boolean
   onConfirm: () => void | Promise<void>
   onCancel: () => void
 }) {
@@ -63,7 +66,7 @@ function Question({ title, children, confirmLabel, cancelLabel, tone, onConfirm,
       {error && <p role="alert">{error}</p>}
       <div className="actions">
         <Button onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
-        <Button variant={tone} busy={busy} onClick={() => void confirm()}>{confirmLabel}</Button>
+        <Button variant={tone} busy={busy} disabled={confirmDisabled} onClick={() => void confirm()}>{confirmLabel}</Button>
       </div>
     </dialog>
   )

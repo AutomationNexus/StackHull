@@ -4924,6 +4924,20 @@
         "title": "DnsRejected",
         "type": "object"
       },
+      "DnsReleased": {
+        "description": "Whether a hold was released (``False``: nothing was held).",
+        "properties": {
+          "released": {
+            "title": "Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "released"
+        ],
+        "title": "DnsReleased",
+        "type": "object"
+      },
       "DnsRestampOut": {
         "description": "A re-stamp approval: the counts plus each approved item's outcome.",
         "properties": {
@@ -4989,6 +5003,51 @@
           }
         },
         "title": "DnsRestoreBody",
+        "type": "object"
+      },
+      "DnsRestorePlan": {
+        "description": "What a restore of one backup would write now; ``deletes`` names each record it removes.",
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "integer"
+          },
+          "create": {
+            "title": "Create",
+            "type": "integer"
+          },
+          "delete": {
+            "title": "Delete",
+            "type": "integer"
+          },
+          "deletes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deletes",
+            "type": "array"
+          },
+          "over_cap": {
+            "title": "Over Cap",
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "create",
+          "change",
+          "delete",
+          "deletes",
+          "skipped",
+          "over_cap"
+        ],
+        "title": "DnsRestorePlan",
         "type": "object"
       },
       "DnsRowOut": {
@@ -5290,6 +5349,17 @@
           },
           "facts": {
             "$ref": "#/components/schemas/DnsFacts"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold"
           },
           "last_run": {
             "anyOf": [
@@ -7242,6 +7312,46 @@
           "lines"
         ],
         "title": "ExtraPreview",
+        "type": "object"
+      },
+      "ExtraSecretOut": {
+        "description": "One extra variable the pack declares as a secret; its value is never returned.",
+        "properties": {
+          "env": {
+            "title": "Env",
+            "type": "string"
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "plain_text": {
+            "title": "Plain Text",
+            "type": "boolean"
+          },
+          "set": {
+            "title": "Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "env",
+          "label",
+          "set",
+          "plain_text"
+        ],
+        "title": "ExtraSecretOut",
         "type": "object"
       },
       "FederationSettings": {
@@ -11437,6 +11547,13 @@
             "title": "App",
             "type": "string"
           },
+          "extra_env_declared": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraSecretOut"
+            },
+            "title": "Extra Env Declared",
+            "type": "array"
+          },
           "extra_env_enabled": {
             "default": false,
             "title": "Extra Env Enabled",
@@ -11489,6 +11606,13 @@
               "type": "string"
             },
             "title": "Changed",
+            "type": "array"
+          },
+          "extra_env_declared": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraSecretOut"
+            },
+            "title": "Extra Env Declared",
             "type": "array"
           },
           "extra_env_enabled": {
@@ -21183,6 +21307,46 @@
         "summary": "Dns Backups"
       }
     },
+    "/api/dns/backups/{backup_id}/plan": {
+      "get": {
+        "description": "Say what a restore of the backup would do now: reads the zone, writes nothing. 409 when it cannot be restored.",
+        "operationId": "dns_restore_plan_api_dns_backups__backup_id__plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsRestorePlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dns Restore Plan"
+      }
+    },
     "/api/dns/backups/{backup_id}/restore": {
       "post": {
         "description": "Restore the StackHull records of a backup; needs a recent re-auth. Over the write cap is a 409 unless ``force``.",
@@ -21640,6 +21804,26 @@
           }
         },
         "summary": "Dns Plan"
+      }
+    },
+    "/api/dns/release": {
+      "post": {
+        "description": "Let this machine manage the zone: end the hold in one step and queue a run; needs a recent re-auth.",
+        "operationId": "dns_release_api_dns_release_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsReleased"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dns Release",
+        "x-sensitive": true
       }
     },
     "/api/dns/run": {
