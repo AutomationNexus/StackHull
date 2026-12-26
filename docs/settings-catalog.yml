@@ -156,7 +156,7 @@ apps:
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: the Gotenberg sidecar's name on the StackHull
         network
       PAPERLESS_URL: the route's public URL; CSRF and links must match it
-    reviewed_image: 3.5.1
+    reviewed_image: 3.6.3
   plex:
     fixed:
       VERSION: the image pin; StackHull updates the image, not this

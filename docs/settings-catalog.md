@@ -358,7 +358,7 @@ Set by StackHull, not tunable:
 
 ## Paperless (`paperless`)
 
-Reviewed image: `3.5.1`.
+Reviewed image: `3.6.3`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|
