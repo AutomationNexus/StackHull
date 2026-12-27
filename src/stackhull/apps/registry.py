@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from graphlib import CycleError, TopologicalSorter
 import threading
 from importlib import resources
+import posixpath
 import re
 from pathlib import Path
 from typing import Any
@@ -82,6 +83,12 @@ SIDECAR_LINK_NETWORK_ALLOWED: frozenset[tuple[str, str]] = frozenset(
     (app, "exporter") for app in ("sonarr", "radarr", "lidarr", "prowlarr", "sabnzbd", "qbittorrent"))
 
 
+def _reaches_fuse(device: str) -> bool:
+    """Return True for ``/dev/fuse`` in any spelling, and for a folder that holds it."""
+    path = "/" + posixpath.normpath(device.split(":", 1)[0]).strip("/")
+    return FUSE_DEVICE == path or FUSE_DEVICE.startswith(path.rstrip("/") + "/")
+
+
 def _privilege_problems(m: AppManifest) -> Iterable[str]:
     custom = m.group == "custom"  # its cap_add goes through the custom-app guardrails, never this allowlist
     for key, c in m.all_containers.items():
@@ -92,8 +99,9 @@ def _privilege_problems(m: AppManifest) -> Iterable[str]:
         for name in c.sysctls:
             if name not in SYSCTLS_ALLOWED.get(where, frozenset()):
                 yield f"{m.id}: containers.{key}.sysctls {name!r} is not allowed"
-        if FUSE_DEVICE in c.devices and not custom and where not in FUSE_ALLOWED:
-            yield f"{m.id}: containers.{key}.devices {FUSE_DEVICE!r} is not allowed"
+        for device in () if custom or where in FUSE_ALLOWED else c.devices:
+            if _reaches_fuse(device):
+                yield f"{m.id}: containers.{key}.devices {device!r} is not allowed"
         if c.apparmor is not None and (custom or where not in APPARMOR_OFF_ALLOWED):
             yield f"{m.id}: containers.{key}.apparmor {c.apparmor!r} is not allowed"
         if c.docker_socket and where not in DOCKER_SOCKET_ALLOWED:

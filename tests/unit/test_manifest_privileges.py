@@ -135,11 +135,12 @@ def test_only_the_allowlisted_bundled_apps_declare_privileges():
     for m in Registry.load().all():
         for key, c in m.all_containers.items():
             got = tuple(f for f in ("cap_add", "sysctls", "docker_socket", "docker_api", "apparmor") if getattr(c, f))
+            got += tuple(d for d in c.devices if registry._reaches_fuse(d))
             if got:
                 found[(m.id, key)] = got
     assert found == {
         ("wg-easy", "main"): ("cap_add", "sysctls"),
-        ("clyde", "main"): ("cap_add", "apparmor"),  # its FUSE mount
+        ("clyde", "main"): ("cap_add", "apparmor", "/dev/fuse"),  # its FUSE mount
         ("portainer", "main"): ("docker_socket",),
         ("alloy", "main"): ("docker_api",),  # the first bundled reader of the Docker API
         ("homepage", "main"): ("docker_api",),  # the second, stats only
@@ -156,3 +157,21 @@ def test_none_of_the_infra_apps_declares_vpn_gpu_or_certs():
     for app in ("adguard", "wg-easy"):  # portainer and heimdall take a VPN; these two say why not
         m = reg.get(app)
         assert "vpn" not in m.capabilities and m.vpn_unsupported, app
+
+
+@pytest.mark.parametrize("device", ["/dev/fuse", "/dev//fuse", "//dev/fuse", "/dev/./fuse", "/dev/x/../fuse",
+                                    "/dev/fuse:/dev/fuse", "/dev", "/"])  # fmt: skip
+def test_no_other_app_gets_the_fuse_device_in_any_spelling(tmp_path, device):
+    write(tmp_path, "other", devices=[device])
+    with pytest.raises(Exception, match="other: containers.main.devices .* is not allowed"):
+        Registry.load(tmp_path)
+
+
+def test_another_device_is_no_fuse():
+    assert not any(registry._reaches_fuse(d) for d in ("/dev/dri", "/dev/fuse2", "/dev/net/tun"))
+
+
+def test_no_other_app_runs_without_apparmor(tmp_path):
+    write(tmp_path, "other", apparmor="unconfined", hardening_note="x")
+    with pytest.raises(Exception, match="other: containers.main.apparmor 'unconfined' is not allowed"):
+        Registry.load(tmp_path)

@@ -8,8 +8,9 @@ Read in the source of build dev-1.0.13; not yet proven against a running contain
   lost: the hook stops it, reads the file again, writes and starts it. It does that only when a value differs.
 * ``CLI_DEBRID_CONFIG_JSON`` (``app.yml``) is merged over Clyde's defaults only while the file does not exist. The secrets
   are not in it, because an environment variable stays readable in ``docker inspect``.
-* ``Debrid Provider.api_key`` ships as ``demo_key``. An operator may have to replace the key in Clyde (TorBox changes it
-  after a warning), so a real key found in the file wins over the stored one.
+* ``Debrid Provider.api_key`` ships as ``demo_key``. A key entered at an install goes into the file at once. Later an
+  operator may have to replace the key in Clyde (TorBox changes it after a warning), so a real key found in the file wins
+  over the stored one, except after a restore: the file is then the older of the two.
 * An empty ``Webhooks.token`` accepts every call to ``/webhook``.
 * The program needs ``Plex.url`` and ``Plex.token``; ``Debug.auto_run_program`` starts it with the container.
 
@@ -19,16 +20,20 @@ writes a Seerr key, a Prowlarr or a Jackett entry.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 
 import stackhull.core.naming as naming
-from stackhull.lifecycle.hooks import LinkFailed
+from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed
 
 CONTAINER = naming.container("clyde")
 CONFIG = "config.json"
 DEBRID, WEBHOOKS, PLEX, DEBUG = "Debrid Provider", "Webhooks", "Plex", "Debug"
 PLACEHOLDERS = ("", "demo_key")
+PLEX_ONLY = "media-server-plex-only"
+# a clean stop takes the mount down first (40 seconds), and Clyde needs a while to start
+TIMEOUTS = {"harvest": 300, "link_media_server": 180, "unlink_media_server": 180}
 
 
 def _secret(ctx, name):
@@ -63,30 +68,30 @@ def _section(conf, name):
 
 
 def _apply(ctx, change):
-    """Apply ``change(conf)`` with Clyde stopped; do nothing when it changes nothing. A stopped Clyde stays stopped."""
+    """Apply ``change(conf)`` with Clyde stopped; do nothing when it changes nothing. A stopped Clyde stays stopped.
+
+    Return True when Clyde was started again.
+    """
     conf = _load(ctx)
     if _edited(conf, change) == conf:
         return False
     running = bool(((ctx.docker.inspect(CONTAINER) or {}).get("State") or {}).get("Running"))
-    if running:
-        ctx.docker.stop(CONTAINER)
-    try:
+    with ctx.docker.stopped(CONTAINER) if running else contextlib.nullcontext():
         conf = _load(ctx)  # again: Clyde may have saved something since the first read
         ctx.files.write("config", CONFIG, json.dumps(_edited(conf, change), indent=4), secret=True)
-    finally:
-        if running:
-            ctx.docker.start(CONTAINER)  # a failed write must not leave it stopped
-    return True
+    return running
 
 
 def harvest(ctx):
-    """Keep the TorBox key given at install; the one-time input itself is deleted after the install."""
+    """Keep the TorBox key given at install and write it over any older one; the input is deleted after the install."""
     if ctx.stage != "readback":
         return
     key = _secret(ctx, "torbox_input")
     if key:
         ctx.remember(key)
         ctx.secrets.put("torbox_key", key)
+        if _apply(ctx, lambda conf: _section(conf, DEBRID).update(api_key=key)):
+            ctx.http.wait_ready("/login")
 
 
 def configure(ctx):
@@ -94,7 +99,7 @@ def configure(ctx):
     key, token = _secret(ctx, "torbox_key"), ctx.secrets.get("webhook_token").reveal()
     ctx.remember(token)
     current = str((_load(ctx).get(DEBRID) or {}).get("api_key") or "").strip()
-    if current not in PLACEHOLDERS and current != key:  # changed in Clyde: that one is right
+    if current not in PLACEHOLDERS and current != key and not (key and ctx.mode == "restore"):  # changed in Clyde
         ctx.remember(current)
         ctx.secrets.put("torbox_key", current)
         key = current
@@ -112,6 +117,8 @@ def configure(ctx):
 
 def link_media_server(ctx, provider):
     """Give Clyde the Plex server and let its program start with the container."""
+    if provider.id != "plex":  # Clyde signs in with a Plex token; Jellyfin has none
+        raise ChecklistPending(PLEX_ONLY, f"Clyde works with Plex only, so {provider.name} is not connected")
     token = provider.secret("token").reveal()
     ctx.remember(token)
     url = f"http://{provider.alias}:{provider.port}"

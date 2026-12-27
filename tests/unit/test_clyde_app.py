@@ -35,6 +35,7 @@ def test_it_is_pinned_never_updates_by_itself_and_is_no_part_of_a_one_click_stac
 def test_it_is_internal_with_its_own_login_and_never_on_a_lan_port(manifest):
     assert (manifest.exposure.default, manifest.exposure.allowed) == ("internal", ("internal", "domain"))
     assert manifest.own_login and manifest.auth.default == "app"
+    assert manifest.private_config  # its config.json holds the keys
 
 
 def test_the_container_has_the_mount_rights_and_nothing_of_the_physical_disk(manifest):

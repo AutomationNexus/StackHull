@@ -36,6 +36,7 @@ def clyde_env(pilot, monkeypatch):
         if key:
             env.rt.secrets.set("clyde.torbox_input", key, kind="api_key", owner_app="clyde")
             assert phase(env, "harvest", stage="readback", mode="install").ok
+            env.calls.clear()
         return env
 
     return build
@@ -85,6 +86,57 @@ def test_a_stopped_clyde_stays_stopped_and_a_failed_write_starts_it_again(clyde_
         m.setattr(hookctx.Files, "write", broken)
         assert not phase(env, "configure", mode="install").ok
     assert env.calls == ["stop", "start"]
+    env.rt.docker.stop_container("hull-clyde")
+    env.calls.clear()
+    configure(env)
+    assert env.calls == [] and env.clyde.conf["Debrid Provider"]["api_key"] == TORBOX  # written, never started
+
+
+def test_clyde_starts_again_when_the_hook_runs_out_of_time(clyde_env, monkeypatch):
+    env = clyde_env(key=None)
+    monkeypatch.setattr(hookctx.HookContext, "live", _expires_after_stop(env, hookctx.HookContext.live))
+    assert not phase(env, "configure", mode="install").ok
+    assert env.calls == ["stop", "start"]
+
+
+def _expires_after_stop(env, live):
+    def check(self):
+        if "stop" in env.calls:
+            raise TimeoutError("the hook ran out of time")
+        return live(self)
+
+    return check
+
+
+def test_a_key_entered_at_an_install_replaces_the_one_in_a_kept_config(clyde_env):
+    env = clyde_env(key=None)
+    env.clyde.set("Debrid Provider", api_key="fake-old-key")
+    env.rt.secrets.set("clyde.torbox_input", TORBOX, kind="api_key", owner_app="clyde")
+    assert phase(env, "harvest", stage="readback", mode="install").ok
+    env.rt.secrets.delete("clyde.torbox_input")  # what the install does next
+    configure(env)
+    assert env.clyde.conf["Debrid Provider"]["api_key"] == env.key("clyde", "torbox_key") == TORBOX
+
+
+def test_a_restored_older_config_gets_the_stored_key_back(clyde_env):
+    env = clyde_env()
+    configure(env)
+    env.clyde.set("Debrid Provider", api_key="fake-old-key")
+    assert phase(env, "configure", mode="restore").ok
+    assert env.clyde.conf["Debrid Provider"]["api_key"] == env.key("clyde", "torbox_key") == TORBOX
+
+
+def test_plex_is_chosen_over_jellyfin(clyde_env):
+    env = clyde_env("jellyfin", "plex")
+    (res,) = [r for r in sync(LinkCtx(env.rt), {"consumer": "clyde"}).results]
+    assert (res.provider, res.status) == ("plex", "ok")
+
+
+def test_jellyfin_alone_gets_a_note(clyde_env):
+    alone = clyde_env("jellyfin")
+    assert hookctx.run_phase(LinkCtx(alone.rt), "jellyfin", "harvest", stage="readback", mode="install").ok
+    (res,) = [r for r in sync(LinkCtx(alone.rt), {"consumer": "clyde"}).results]
+    assert (res.provider, res.status) == ("jellyfin", "checklist") and alone.clyde.conf["Plex"]["url"] == ""
 
 
 @pytest.mark.parametrize("raw", ["", "{broken", "[]"])

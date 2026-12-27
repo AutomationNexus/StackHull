@@ -1455,6 +1455,8 @@ class AppManifest(_Model):
     sidecars: dict[str, SidecarSpec] = Field(default_factory=dict)
     exposure: ExposureSpec
     own_login: bool = False
+    # its config holds secrets in files the image opens to every user: the app's config folder is closed to others
+    private_config: bool = False
     # its own login is not set up until someone does it: whoever opens the app first creates the administrator (or its
     # first API key), and StackHull does not preseed one. On a LAN port that someone can be anyone on the network,
     # so a LAN install must be acknowledged

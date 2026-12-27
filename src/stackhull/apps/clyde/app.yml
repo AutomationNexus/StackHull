@@ -48,11 +48,13 @@ containers:
 exposure: { default: internal, allowed: [internal, domain] }
 auth: { default: app }
 own_login: true
+# config.json holds the TorBox key and the Plex token, and the image makes it readable for everybody at each start
+private_config: true
 # without a session, a program gets 401 from every route that is not public (a browser gets the login page)
 login_check: { path: /api/health, expect: [401] }
 health: { http: { container: main, port: 5000, path: /login, expect: [200] }, timeout: 300 }
 consumes:
-  - { capability: media-server, need: optional, cardinality: one }
+  - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only
 secrets:
   # used once, when Clyde makes its first account; a later change belongs in Clyde
   - { name: admin_password, kind: password, harvest: preseed, env: DEFAULT_ADMIN_PASSWORD, rotatable: false }

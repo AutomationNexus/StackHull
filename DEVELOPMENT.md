@@ -134,6 +134,6 @@ returned `True` runs once more with it (see `docs/app-packs.md`).
 - `ctx.activity.log(action, detail)` writes an activity row; `ctx.progress(msg)` writes a job log line.
   Secret values the context handed out are replaced by `<redacted>` in both and in failure messages.
 
-**Modes.** `ctx.mode` is `install`, `redeploy`, `reconcile`, `renew`, `adopt` or `check`. `adopt` and
+**Modes.** `ctx.mode` is `install`, `redeploy`, `restore` (after a config restore), `reconcile`, `renew`, `adopt` or `check`. `adopt` and
 `check` are read-only: any file write, docker stop/start/restart or mutating `ctx.http` request raises
 `ScopeError` (an `auth=True` request and `sqlite_query` still work). `login_check` always runs in `check`.

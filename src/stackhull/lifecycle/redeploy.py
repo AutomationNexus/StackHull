@@ -72,6 +72,7 @@ from stackhull.storage.layout import (
     DeclaredMount,
     MountUnavailableError,
     declared_mounts,
+    close_app_config,
     ensure_app_config_dirs,
     ensure_virtual_root,
     mount_problem,
@@ -972,6 +973,8 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
             result.managed_config_dirs, *owner, config_root=s.paths.config_root,
             mounts=getattr(s.paths, "mounts", None) or {},
         )  # fmt: skip
+        if m.private_config:
+            close_app_config(s.paths.config_root, m.id)
         if s.paths.virtual_root and any(mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts):
             provider = any(mo.role == "provider" for c in m.all_containers.values() for mo in c.mounts
                            if mo.kind == "virtual")  # fmt: skip
