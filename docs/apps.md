@@ -392,7 +392,10 @@ Install one of the two; both together work, but [Local files first](storage.md#l
   Clyde comes first when both are new; choose the other one under Links on the Connections page.
 - **Updates** are off by default and stay within 0.6. A redeploy gives the container a new address; the mount follows
   within about a minute, and a film that plays at that moment stops.
-- TorBox removes files that nobody opens for some time. Mycelium adds such a title again when it is played.
+- Mycelium takes a title out of TorBox when nobody opened it for 7 days, and adds it again when it is opened. Its
+  `CATBOX_IDLE_MINUTES` setting changes that. A short time is a poor choice: a player checks a file before it plays, and when
+  many titles have to be added again at once, some of those checks fail and Plex shows the title as unavailable for a while.
+- TorBox itself also removes files that nobody opens for some time. Mycelium adds such a title again in the same way.
 
 ## Music, Usenet and download cleanup: Lidarr, SABnzbd and Cleanuparr
 

@@ -28,7 +28,8 @@ containers:
       CATBOX_MODE: "true"
       CATBOX_LAZY_ADD: "true"
       CATBOX_PRELOAD: "false"
-      CATBOX_IDLE_MINUTES: "60"
+      # 7 days. With a short time Plex finds many titles gone at once, and Mycelium refuses to add them all again
+      CATBOX_IDLE_MINUTES: "10080"
       SPORE_ENABLED: "true"
       # its NFS server crashes when a player reads in parallel; the SMB server does not
       SPORE_NFS_ENABLED: "false"
