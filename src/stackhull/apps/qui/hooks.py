@@ -23,10 +23,27 @@ Read in the source and docs of the pinned release (v1.40.0), not measured on a r
 * Deleting an instance deletes what qui keeps for it (rules, backups list), never a torrent. So only an entry that is
   both in this link's refs and still under StackHull's name is changed or deleted, and an operator's own entry for the
   same address is never taken over.
+* ``hasLocalFilesystemAccess`` (``POST`` and ``PUT``, a field left out keeps its value) lets qui read, and by its own
+  view write, the files at the torrents' paths. It is on only for the instance of this link, and only while the running
+  container has the read-only view of the data folder (option ``data_access``). Saving it starts no scan and builds no
+  hardlink index: the orphan scan has its own switch (off by default), and the index is built when an automation that
+  asks for it is evaluated. A rule the operator had already enabled and that qui skipped for want of file access is
+  evaluated from then on. Hardlink and reflink mode need this access, so qui refuses to switch it off while one is on:
+  they are switched off with it (hardlink mode stays when the instance writes over SSH).
+* qui reads a path it cannot find as "missing files", and its automations run seconds after a start: local access
+  without the view would let a rule on that condition match every torrent. So ``before_start`` and ``before_update``
+  turn it off through the still-running container before one without the view replaces it, and stop the job when that
+  cannot be confirmed. ``naming.QUI_LOCAL_ACCESS`` beside ``qui.db`` (a backup holds both) says access may be on.
+* qui prefers local access over SSH, so while there is a view, access stays as it is on an instance with SSH set up.
 """
 
 from __future__ import annotations
 
+import http.client
+import posixpath
+from dataclasses import replace
+
+from stackhull.core import naming
 from stackhull.lifecycle.hooks import ChecklistPending, ExistsUnmanaged, LinkFailed, ManagedRef
 from stackhull.links.markers import CURRENT, NAMES, is_ours_name, strip_suffix, with_suffix
 from stackhull.links.servarr import _check
@@ -42,6 +59,10 @@ PERMISSIONS = [{"area": "instances", "level": "write"}]
 KEY_REFUSED = (401, 403, 428)  # an unknown key, one without the permission, a qui without an account
 SIGNIN_REFUSED = (400, 401, 403, 428)
 KIND = "instance"
+CONTAINER = naming.container("qui")
+DATA = "/homeserver/data"  # the ``data`` mount of the container, the path qBittorrent sees
+LOCAL = "hasLocalFilesystemAccess"
+MARK = naming.QUI_LOCAL_ACCESS  # in the config folder
 
 
 def _json(resp, what, kind):
@@ -161,12 +182,135 @@ def _norm(url):
     return str(url or "").strip().rstrip("/").lower()
 
 
-def _managed(ctx, item):
+def _managed(refs, item):
     """Return True for an entry this link made: in its refs AND under StackHull's name.
 
     The name is needed too: a qui that lost its database counts from 1 again, so an old ref can name an operator's entry.
     """
-    return is_ours_name(item.get("name")) and any(r.kind == KIND and r.id == str(item.get("id")) for r in ctx.link.managed_refs)
+    return is_ours_name(item.get("name")) and any(r.kind == KIND and r.id == str(item.get("id")) for r in refs)
+
+
+def _info(ctx):
+    """Return the inspect of the qui container, or None when there is none."""
+    if CONTAINER not in ctx.docker.containers():
+        return None
+    info = ctx.docker.inspect(CONTAINER)
+    if info is None:
+        raise LinkFailed("the container could not be inspected")
+    return info
+
+
+def _view(info):
+    """Return the read-only data mount of a container, or None."""
+    return next((m for m in (info or {}).get("Mounts") or [] if m.get("Destination") == DATA and m.get("RW") is False), None)
+
+
+def _same_files(ctx, mine, theirs):
+    if not (mine and theirs):
+        return False
+    return posixpath.normpath(mine) == posixpath.normpath(theirs) or replace(ctx.paths, data_dir=mine).same_data_dir(theirs)
+
+
+def _clear(ctx, info, *, others):
+    """Turn local access off on the managed instance through the running qui; raise when that cannot be confirmed.
+
+    ``others``: also refuse while an instance StackHull does not manage has it on (it is never changed here).
+    """
+    how = ("start qui, then redeploy" if _view(info) else
+           "turn the option data_access on and redeploy, then turn it off and redeploy again")  # fmt: skip
+    stop = f"qui may have local filesystem access on and would see every torrent as missing files; {how}"
+    if not ((info or {}).get("State") or {}).get("Running"):
+        raise LinkFailed(f"qui is not running: {stop}")
+    try:
+        ctx.http.wait_ready("/health")
+        if _with_key(ctx) is None and _setup_open(ctx):
+            return  # no account, so no instance
+        items = [i for i in _connect(ctx) if isinstance(i, dict)]
+        for item in [i for i in items if _managed(ctx.own_refs, i) and i.get(LOCAL)]:
+            body = {"name": item["name"], "host": item["host"], "username": item.get("username"), **_access_change(item, False)}
+            _check(ctx, ctx.http.request("PUT", f"{INSTANCES}/{item['id']}", json=body), f"PUT {INSTANCES}/{item['id']}")
+            ctx.progress(f"qui: local filesystem access is off for {item['name']!r}")
+        left = [i for i in _connect(ctx) if isinstance(i, dict) and i.get(LOCAL)]
+    except ChecklistPending:
+        raise LinkFailed(f"qui refuses StackHull, so its instances cannot be checked (see the checklist): {stop}") from None
+    except (OSError, LookupError, http.client.HTTPException) as exc:
+        raise LinkFailed(f"qui does not answer ({type(exc).__name__}): {stop}") from None
+    if any(_managed(ctx.own_refs, i) for i in left):
+        raise LinkFailed(f"qui kept local filesystem access on: {stop}")
+    if others and left:
+        names = ", ".join(repr(i.get("name")) for i in left)
+        raise LinkFailed(f"the instance(s) {names}, not managed by StackHull, have local filesystem access on; switch it off "
+                         "in qui, then redeploy")  # fmt: skip
+
+
+def before_start(ctx):
+    """Never let qui run with local access on and no view of the files it would judge by."""
+    info = _info(ctx)
+    marked = ctx.files.exists("config", MARK)
+    on = bool(_view(info)) if ctx.keeps_containers else ctx.app.options.get("data_access") is True
+    if not on:
+        if marked or _view(info):
+            _clear(ctx, info, others=True)
+        return
+    source = _view(info).get("Source") if ctx.keeps_containers else ctx.paths.data_dir
+    provider = ctx.providers.get("qbittorrent")
+    if marked and any(r.kind == KIND for r in ctx.own_refs) and not _same_files(ctx, source, provider and provider.data_dir):
+        _clear(ctx, info, others=False)
+    ctx.files.write("config", MARK, "local filesystem access may be on in qui.db\n")
+
+
+def before_update(ctx):
+    """Gate an update like a redeploy: it recreates the container from the options as they are saved now."""
+    before_start(ctx)
+
+
+def configure(ctx):
+    """Drop the note once the running qui has no view and no instance has local access on."""
+    if ctx.dry_run or not ctx.files.exists("config", MARK) or _view(_info(ctx)):
+        return
+    try:
+        items = _with_key(ctx)
+    except (LinkFailed, OSError, LookupError, http.client.HTTPException):
+        return  # the note stays, and the next redeploy checks again
+    if items is not None and not any(i.get(LOCAL) for i in items if isinstance(i, dict)):
+        ctx.files.remove("config", MARK)
+
+
+def _wanted_access(ctx, provider, cur):
+    """Return what local access of the managed instance should be, or None to leave it as it is.
+
+    On only with the option AND the read-only view in the running container (the option reaches it with a redeploy),
+    over the same host folder as the torrent client's, after ``before_start`` left its note.
+    """
+    view = _view(_info(ctx))
+    if view is None:
+        return False  # also with SSH set up: local access wins over it, and there is nothing to read
+    if (cur or {}).get("sshHost"):
+        ctx.progress("qui: SSH is set up on the StackHull instance, so local filesystem access is left as it is")
+        return None
+    if ctx.app.options.get("data_access") is not True:
+        return False
+    if not _same_files(ctx, view.get("Source"), provider.data_dir):
+        ctx.progress(f"qui: local filesystem access stays off: qui sees {view.get('Source')} at {DATA}, "
+                     f"{provider.name} uses {provider.data_dir}")  # fmt: skip
+        return False
+    if not ctx.files.exists("config", MARK):
+        ctx.progress("qui: redeploy qui to switch local filesystem access on")
+        return False
+    return True
+
+
+def _access_change(cur, local):
+    """Return the fields of a ``PUT`` that move the instance to ``local``; empty when it is there or ``local`` is None."""
+    if local is None or bool(cur.get(LOCAL)) == local:
+        return {}
+    change = {LOCAL: local}
+    if not local:  # qui refuses the change while a link mode would be left without write access
+        if cur.get("useReflinks"):
+            change["useReflinks"] = False
+        if cur.get("useHardlinks") and not (cur.get("sshHost") and cur.get("sshHostKeyPinned")):
+            change["useHardlinks"] = False
+    return change
 
 
 def link_torrent_client(ctx, provider):
@@ -177,21 +321,24 @@ def link_torrent_client(ctx, provider):
     name = with_suffix(provider.name)
     want = {"name": name, "host": provider.url, "username": provider.secret("webui_username").reveal()}
     base = strip_suffix(name)  # an entry of ours may carry an older spelling
-    cur = next((i for i in items if _managed(ctx, i)), None)
+    cur = next((i for i in items if _managed(ctx.link.managed_refs, i)), None)
     cur = cur or next((i for i in items if is_ours_name(i.get("name")) and strip_suffix(i["name"]) == base), None)
+    local = _wanted_access(ctx, provider, cur)
     if cur is None:
         twin = next((i for i in items if _norm(i.get("host")) == _norm(provider.url)), None)
         if twin is not None:  # also on "Take over": an unlink would then delete the operator's entry with its rules
             raise ExistsUnmanaged(f"qui already has the instance {twin.get('name')!r} for {provider.url}. It works as it is, and "
                                   "StackHull never changes it; delete it in qui if StackHull should manage the connection")  # fmt: skip
-        made = _json(_check(ctx, ctx.http.post(INSTANCES, json={**want, "password": password}), f"POST {INSTANCES}"),
+        made = _json(_check(ctx, ctx.http.post(INSTANCES, json={**want, "password": password, **({LOCAL: True} if local else {})}),
+                            f"POST {INSTANCES}"),
                      f"POST {INSTANCES}", dict)  # fmt: skip
         if made.get("id") is None:
             raise LinkFailed("qui did not return the id of the instance it was asked to create")
         return [ManagedRef(KIND, str(made["id"]), name)]
     drift = cur.get("name") != name or _norm(cur.get("host")) != _norm(provider.url) or cur.get("username") != want["username"]
-    if drift or cur.get("hasApiKey") or cur.get("hasDecryptionError") or ctx.link.force_secrets:
-        body = {**want, "password": password}
+    access = _access_change(cur, local)
+    if drift or access or cur.get("hasApiKey") or cur.get("hasDecryptionError") or ctx.link.force_secrets:
+        body = {**want, "password": password, **access}
         if cur.get("hasApiKey"):
             body["apiKey"] = ""  # with one set, qui ignores the username and password
         _check(ctx, ctx.http.request("PUT", f"{INSTANCES}/{cur['id']}", json=body), f"PUT {INSTANCES}/{cur['id']}")
@@ -205,7 +352,7 @@ def unlink_torrent_client(ctx, provider):
     if _with_key(ctx) is None and _setup_open(ctx):
         return  # a qui without an account has no instance, and an unlink does not claim it
     for item in _connect(ctx):
-        if isinstance(item, dict) and _managed(ctx, item):
+        if isinstance(item, dict) and _managed(ctx.link.managed_refs, item):
             gone = ctx.http.request("DELETE", f"{INSTANCES}/{item['id']}")
             if gone.status != 404:
                 _check(ctx, gone, f"DELETE {INSTANCES}/{item['id']}")

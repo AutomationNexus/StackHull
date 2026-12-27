@@ -176,6 +176,21 @@ any container of the app is started.
 A StackHull older than 2.6.1 does not know `before_start` and refuses to load a `hooks.py` that defines it, so
 none of that app's hooks run. A pack that ships it sets `min_manager: 2.6.1` in `pack.yml`.
 
+An update runs `before_update(ctx)` instead, after it has written the new stack files and while the old containers
+are still there. When it fails, the update stops and nothing is recreated. A pack that ships it sets
+`min_manager: 2.7.1`.
+
+## Data mounts that options change
+
+A `kind: data` mount takes two flags that an app option acts on:
+
+- `read_only_option: true` lets the operator mount that folder read-only with the option `data_read_only`.
+- `optional: true` (it needs `read_only: true`) leaves the mount out until the operator turns on the option
+  `data_access`. The view is always read-only.
+
+A pack that uses `optional` or `data_access` sets `min_manager: 2.7.1` in `pack.yml`: an older StackHull refuses the
+field, and this gives the clearer message.
+
 ## Extra settings that are secret
 
 An app can read a key from an environment variable that only some users need, such as an API key of another service.

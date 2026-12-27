@@ -6,6 +6,7 @@ root-owned, so the 1.1.1 image could not open ``/var/lib/stalwart//LOG``. The ma
 
 from __future__ import annotations
 
+import json
 import hashlib
 import os
 import stat
@@ -128,6 +129,24 @@ def test_a_custom_app_has_no_owner_and_its_hash_is_unchanged():
     assert custom.definition_hash(plain) == "b5c856595d42113ec891eaddc13e5c789908dcf200052b94281ef81c2b062eda"
     with pytest.raises(ValidationError):  # extra="forbid" refuses the field outright
         definition(owner="2000:2000")
+
+
+def test_a_data_mounts_hash_is_the_one_from_before_2_7_0_and_the_2_7_0_one_still_counts():
+    mount = {"kind": "data", "target": "/data"}
+    d = definition(mounts=[mount])
+    # literals computed on the trees before 2.7.0 (no read_only_option) and on 2.7.0 (read_only_option: false)
+    before = "38bd2d271448c7bf97fc53d5b2d8ea244d76670df0c86475f01c49eb4f72aeaa"
+    in_2_7_0 = "508df460b7b4d39059649b7e46bab706b5c8b75beb3dd3118dd488553cadb79d"
+    assert custom.definition_hash(d) == before and "optional" not in custom.dump(d) and "read_only_option" not in custom.dump(d)
+
+    def row(value):
+        return {"acknowledged_json": json.dumps({"ids": ["lan"], "definition_hash": value})}
+
+    for stored in (before, in_2_7_0):
+        assert custom.acknowledged(row(stored), d) == {"lan"}
+        for changed in ({"mounts": [{**mount, "target": "/other"}]}, {"mounts": [{**mount, "read_only": True}]},
+                        {"mounts": [{**mount, "read_only_option": True}]}, {"mounts": [mount], "privileged": True}):
+            assert custom.acknowledged(row(stored), definition(**changed)) == set(), changed
 
 
 # -- the real Stalwart manifests

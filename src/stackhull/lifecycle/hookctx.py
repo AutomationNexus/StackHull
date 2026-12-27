@@ -163,6 +163,8 @@ class HookContext:
     def __init__(self, app: AppView, settings: SettingsView, paths: PathsView, *, mode: str,
                  stage: str | None, dry_run: bool, link: Any, log: Callable[[str], None],
                  record: Callable[[str, dict[str, Any]], None]) -> None:  # fmt: skip
+        self.keeps_containers = False  # a start of the existing containers: their mounts stay, whatever the options say
+        self.own_refs: tuple[Any, ...] = ()  # what the app's links as consumer manage, for a phase without ``link``
         self.app, self.settings, self.paths, self.mode = app, settings, paths, mode
         self.stage, self.dry_run, self.link, self._log, self._record = stage, dry_run, link, log, record
         self._deadline, self._revoked, self._seen = float("inf"), False, set[str]()
@@ -957,6 +959,7 @@ class ProviderView:
     # can see which of them a program parses strictly. Empty when the manifest was not looked up.
     secret_specs: Mapping[str, Any] = field(default_factory=dict)
     webhook: Any = None  # the provide's webhook payload spec (``ProvideWebhook``), when it declares one
+    data_dir: str | None = None  # the host source of its ``data`` mount, to tell whether a consumer sees the same files
 
 
 def _bridge(rt: Any, app_id: str, port: int | None, container: str = "main") -> Callable[[], str]:
@@ -1042,7 +1045,8 @@ def _forwarded(jctx: Any, app_id: str) -> int | None:
 def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None, dry_run: bool = False,
                   link: Any = None, provider: str | None = None, pfx: str | None = None,
                   pending: tuple[str, str] | None = None, is_linked: Callable[[str, str], bool] | None = None,
-                  transport: Any = None, source: Path | None = None) -> HookContext:  # fmt: skip
+                  transport: Any = None, source: Path | None = None,
+                  keeps_containers: bool = False) -> HookContext:  # fmt: skip
     """Build the scoped context for one hook run of ``app_id`` (``provider`` for a link hook).
 
     ``source`` (a switch's retained config dir) becomes the read-only ``files`` root ``source``.
@@ -1057,7 +1061,7 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     m = vpn.effective(m, options)  # as rendered: the shared VPN's fixed alternate ports
     cfg = render_config_dir(m, s.paths.config_root, dict(options))
     paths = PathsView(rt.paths.stacks / app_id / "files", Path(cfg) if cfg else None,
-                      render_data_dir(m, s.paths))  # fmt: skip
+                      render_data_dir(m, s.paths, options))  # fmt: skip
     from stackhull.lifecycle.edge import app_fqdn, route_domain  # edge imports the lifecycle
 
     dep = records.active_deployment(rt.db, app_id)
@@ -1079,6 +1083,7 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     ctx.secrets = Secrets(ctx, rt.secrets, {x.name: x for x in m.secrets},
                           is_linked or _db_linked(rt.db), pfx, pending)  # fmt: skip
     ctx.docker = Docker(ctx, rt.docker)
+    ctx.keeps_containers, ctx.own_refs = keeps_containers, _own_refs(rt.db, app_id)
     ctx.checklist = _Checklist(ctx, lambda item: checklist.is_done(rt, app_id, item))
     ctx.files = Files(ctx, {"stack": paths.stack_files, "config": paths.config_dir, "source": source},
                       load_templates(app_id, rt.registry.app_root(app_id)),
@@ -1096,8 +1101,21 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     return ctx
 
 
+def _own_refs(db: Any, consumer: str) -> tuple[Any, ...]:
+    from stackhull.links.reconcile import stored_refs  # the link layer imports this module
+
+    try:
+        rows = db.connection().execute("SELECT * FROM links WHERE consumer=?", (consumer,)).fetchall()
+    except sqlite3.OperationalError:  # the links table may not exist yet
+        return ()
+    return tuple(ref for row in rows for ref in stored_refs(row))
+
+
 def _view(ctx: HookContext, rt: Any, provider: str, transport: Any) -> ProviderView:
+    from stackhull.lifecycle import records  # records imports nothing from here
+
     p = running(rt, rt.registry.get(provider))  # a provider on the shared VPN serves its moved port
+    rec = records.get_app(rt.db, provider)
     cap = str(ctx.link.capability) if ctx.link else None
     entry = next((e for e in parse_provides(p) if e.capability == cap), None)
     side = entry.container if entry else None  # a provide served by a sidecar: its own alias, port and address
@@ -1110,6 +1128,7 @@ def _view(ctx: HookContext, rt: Any, provider: str, transport: Any) -> ProviderV
              transport=transport, get_only=True), entry,
         {s.name: s for s in p.secrets},
         webhook=entry.webhook if entry else None,
+        data_dir=render_data_dir(p, rt.settings.paths, rec.options if rec else None),
     )  # fmt: skip
 
 

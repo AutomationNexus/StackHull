@@ -29,12 +29,12 @@ EXPOSURE = {"audiobookshelf": "domain", "plex": "lan", "tautulli": "domain", "se
              "qui": "internal"}
 
 
-def render(app_id, settings=None):
+def render(app_id, settings=None, options=None):
     m = load_manifest(BUNDLED / app_id / "app.yml")
     settings = settings or Settings.model_validate(
         {**SETTINGS, "paths": {"virtual_root": "/mnt/virtual"}} if app_id == "clyde" else SETTINGS)  # it needs the folder
     ctx = RenderContext(
-        settings=settings, state=STATE, digests={"main": DIGEST, "redis": DIGEST}, rev=1, options={},
+        settings=settings, state=STATE, digests={"main": DIGEST, "redis": DIGEST}, rev=1, options=options or {},
         binds=desired_binds(m, {}, EXPOSURE[app_id], settings), addresses={}, exposure=EXPOSURE[app_id],
         cert="default" if m.certs else None, app_names={"qbittorrent": "Qbittorrent"},
     )  # fmt: skip
@@ -130,8 +130,23 @@ def test_autobrr_has_a_config_mount_only_and_no_vpn_wiring():
     assert "gluetun" not in text and "network_mode" not in text and "CS_SECRET" not in text
 
 
-def test_qui_has_a_config_mount_only_and_never_a_lan_port():
-    """No data mount: qui's orphan scan deletes files no torrent uses, hardlinked library files included."""
+def test_qui_golden_with_the_data_view():
+    golden("qui-data-access", render("qui", options={"data_access": True}).compose_yaml)
+
+
+def test_the_qui_data_view_is_one_read_only_mount_and_off_changes_nothing():
+    off, on = render("qui").compose_yaml, render("qui", options={"data_access": True}).compose_yaml
+    assert render("qui", options={"data_access": False, "data_read_only": False}).compose_yaml == off
+    assert render("qui", options={"data_access": True, "data_read_only": False}).compose_yaml == on  # nothing opens it
+    volumes = lambda text: yaml.safe_load(text)["services"]["qui"]["volumes"]  # noqa: E731
+    (added,) = [v for v in volumes(on) if v not in volumes(off)]
+    qbit = yaml.safe_load((HERE / "qbittorrent-vpn-off" / "compose.yml").read_text(encoding="utf-8"))
+    (theirs,) = [v for v in qbit["services"]["qbittorrent"]["volumes"] if v["target"] == added["target"]]
+    assert added == {**theirs, "read_only": True}  # the same folder at the same path as qBittorrent's
+
+
+def test_qui_has_a_config_mount_only_by_default_and_never_a_lan_port():
+    """The data folder is only there with the option data_access, and then read-only."""
     text = render("qui").compose_yaml.decode()
     assert "target: /config" in text and "/homeserver/data" not in text and "docker.sock" not in text
     assert "ports:" not in text and "user: 911:911" in text and "network_mode" not in text

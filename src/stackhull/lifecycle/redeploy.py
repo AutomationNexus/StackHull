@@ -198,11 +198,12 @@ def mount_consumers(m: AppManifest, options: Mapping[str, Any] | None = None,
         parts = split_app_key(key)
         spec = m.all_containers.get(parts[1]) if parts and parts[0] == m.id else None
         if spec is not None and any(
-            mo.kind in ("config", "data") and mo.target == parts[2] for mo in spec.mounts
+            (mo.kind == "config" or (mo.kind == "data" and mo.is_mounted(options or {}))) and mo.target == parts[2]
+            for mo in spec.mounts
         ):
             out[key] = [parts[1]]
     for key, spec in sorted(m.all_containers.items()):
-        data_mounts = [mo for mo in spec.mounts if mo.kind == "data"]
+        data_mounts = [mo for mo in spec.mounts if mo.kind == "data" and mo.is_mounted(options or {})]
         if any(f"app:{m.id}:{key}:{mo.target}" not in declared_set for mo in data_mounts):
             out.setdefault("data_root", []).append(key)
         if spec.mounts_from or any(
@@ -332,6 +333,20 @@ def _hold_containers(
     return stopped
 
 
+def bound_options(rt: Any, m: AppManifest, options: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """Return ``options`` as the main container still binds: an option turned off keeps its mount until a redeploy.
+
+    The gate and the startup sweep must see that bind: a start of the old container would create a missing source.
+    """
+    targets = {mo.target for mo in m.containers.main.mounts if mo.kind == "data" and mo.optional}
+    if not targets or (options or {}).get("data_access") is True:
+        return options
+    info = rt.docker.inspect_container(container_name(m.id, "main")) or {}
+    if any(mo.get("Destination") in targets for mo in info.get("Mounts") or []):
+        return {**(options or {}), "data_access": True}
+    return options
+
+
 def require_app_mounts(
     ctx: JobContext,
     app_id: str,
@@ -351,7 +366,7 @@ def require_app_mounts(
     rt = ctx.runtime
     m = m if m is not None else manifest_for(rt, app_id)
     app = app if app is not None else records.get_app(rt.db, app_id)
-    options = app.options if app is not None else None
+    options = bound_options(rt, m, app.options if app is not None else None)
     extra = app_declared_mounts(m, options, rt.settings.paths)
     consumers = mount_consumers(m, options, [d.key for d in extra])
     states = app_mount_states(rt, consumers, table=table, extra=extra)
@@ -633,7 +648,8 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
         refuse_interrupted(ctx.runtime, app_id)  # it would make containers, not only start them
     require_app_mounts(ctx, app_id, m=m)  # before the hook too: it may edit files in the app's folders
     # a restored config dir can be older than the exposure; a pack whose hooks do not load still starts, as ever
-    _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy")
+    keeps = not (missing or namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False)
+    _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy", keeps_containers=keeps)
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose start` / `compose up`
     ctx.step("start")
     if missing:  # `compose start` has no container to start: create it from the active render
@@ -1138,6 +1154,9 @@ def redeploy_app(
     plan = alloc.Plan()
     listening = vpn_listeners.snapshot(rt, app_id)  # the shared namespace's live listeners, before it moves
     checked = False
+    # an optional data mount the next render may drop: a refused before_start puts this file back
+    view = (stack / "compose.yml").read_bytes() if (stack / "compose.yml").is_file() and any(
+        mo.kind == "data" and mo.optional for mo in m.containers.main.mounts) else None
     try:
         ctx.step("assign ports and IPs")  # install step 3; the caller holds the network lock
         try:  # the render declares hull-observe external, so it must exist before the up
@@ -1190,7 +1209,12 @@ def redeploy_app(
         if pre_up is not None:
             ctx.step("pre_up")
             pre_up(ctx)
-        _hook(ctx, app_id, "before_start", mode=mode)  # `configure` comes after the gate, and only when that passes
+        try:
+            _hook(ctx, app_id, "before_start", mode=mode)  # `configure` comes after the gate, and only when that passes
+        except BaseException:
+            if view is not None:  # a later `compose up` (a rotation, a network change) must not drop the mount either
+                (stack / "compose.yml").write_bytes(view)
+            raise
         # the last check before the first mutating compose call (`pull`/`up`/`restart`):
         # the mount can vanish while a hook runs, so this is the gate the compose call sees.
         require_app_mounts(ctx, app_id, m=m, app=app)

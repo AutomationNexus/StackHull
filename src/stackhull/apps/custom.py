@@ -218,6 +218,15 @@ def definition_hash(d: CustomAppDefinition) -> str:
     return hashlib.sha256(dump(d).encode()).hexdigest()
 
 
+def _hash_2_7_0(d: CustomAppDefinition) -> str:
+    """Return the hash 2.7.0 stored: its dump wrote ``read_only_option`` on every data mount, also while false."""
+    data = d.model_dump(mode="json")
+    for mount in data["mounts"]:
+        if mount["kind"] == "data":
+            mount.setdefault("read_only_option", False)
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def _auth_default(auth: str) -> str:
     """Return the auth default; a custom app has no ``bypass_paths``, so ``sso+bypass`` is plain ``sso``."""
     return "sso" if auth == "sso+bypass" else auth
@@ -301,7 +310,7 @@ def acknowledged(row: Any, d: CustomAppDefinition) -> set[str]:
         ack = json.loads(row["acknowledged_json"])
     except ValueError:
         return set()
-    if isinstance(ack, dict) and ack.get("definition_hash") == definition_hash(d):
+    if isinstance(ack, dict) and ack.get("definition_hash") in (definition_hash(d), _hash_2_7_0(d)):
         return {str(i) for i in ack.get("ids", [])}
     return set()
 

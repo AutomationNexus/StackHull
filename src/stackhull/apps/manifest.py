@@ -190,12 +190,27 @@ class DataMount(_Model):
 
     ``read_only_option``: the app also works without write access, so the operator may turn it off with the app option
     ``data_read_only`` (off by default).
+
+    ``optional``: the app works without the folder, so it is mounted only with the app option ``data_access`` (off by
+    default). Such a mount is a view: it must say ``read_only``, and nothing makes it writable.
     """
 
     kind: Literal["data"]
     target: Target
     read_only: bool = False
-    read_only_option: bool = False
+    # left out of every dump while false: a custom app's acknowledged guardrails compare a hash of its definition
+    read_only_option: bool = Field(False, exclude_if=lambda v: v is False)
+    optional: bool = Field(False, exclude_if=lambda v: v is False)
+
+    @model_validator(mode="after")
+    def _optional_is_a_view(self) -> DataMount:
+        if self.optional and not self.read_only:
+            raise ValueError("an optional data mount must be read_only")
+        return self
+
+    def is_mounted(self, options: Mapping[str, Any]) -> bool:
+        """Say whether the container gets the bind with the app's stored ``options``."""
+        return not self.optional or options.get("data_access") is True
 
     def is_read_only(self, options: Mapping[str, Any]) -> bool:
         """Say whether the bind is read-only with the app's stored ``options``."""
