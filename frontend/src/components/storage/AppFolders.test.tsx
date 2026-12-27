@@ -54,3 +54,12 @@ test('a custom app points to its definition, and an app with no folders says so'
   expect(screen.getByText('This app uses none of your folders.')).toBeInTheDocument()
   expect(screen.queryByRole('link')).toBeNull()
 })
+
+test('a player with no virtual media folder is fine, a streaming app is not', () => {
+  const { unmount } = show([folder({ kind: 'virtual', target: '/virtual', source: null, read_only: true })])
+  expect(screen.getByText('not set, not used')).toBeInTheDocument()
+  expect(screen.getByText(/Only the virtual media folder can change/)).toBeInTheDocument()
+  unmount()
+  show([folder({ kind: 'virtual', target: '/virtual', source: null })])
+  expect(screen.getByText('no folder set')).toBeInTheDocument()
+})

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import sys
+from pathlib import PurePosixPath
 
 import pytest
 from _api_helpers import make_api
@@ -47,7 +48,7 @@ def test_every_read_only_field_carries_a_reason_on_get_and_put(api):
     records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "base", 1)
     paths = c.get("/api/settings/paths").json()
-    assert set(paths["read_only_reasons"]) == set(GROUPS["paths"].model_fields)
+    assert set(paths["read_only_reasons"]) == set(GROUPS["paths"].model_fields) - {"virtual_root", "virtual_library"}
     assert all("Apps are installed" in v for v in paths["read_only_reasons"].values())
     assert c.get("/api/settings/media").json()["read_only_reasons"] == {}
 
@@ -137,7 +138,7 @@ def test_paths_are_read_only_once_an_app_is_installed(api):
     assert c.put("/api/settings/paths", json=other).status_code == 200
     records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "base", 1)
-    assert set(c.get("/api/settings/paths").json()["read_only"]) == set(GROUPS["paths"].model_fields)
+    assert set(c.get("/api/settings/paths").json()["read_only"]) == set(GROUPS["paths"].model_fields) - {"virtual_root", "virtual_library"}
     r = c.put("/api/settings/paths", json={"config_root": "/srv/third/config"})
     assert r.status_code == 409 and r.json()["code"] == "read_only"
     assert r.json()["detail"] == {"fields": ["config_root"]}
@@ -290,7 +291,8 @@ def test_the_settings_hook_fires_once_after_commit_and_a_raising_listener_is_har
 
 def test_storage_check_returns_the_storage_checks(api):
     body = api.client().post("/api/settings/storage/check").json()
-    assert {c["id"] for c in body["checks"]} == set(settings_router.STORAGE_CHECKS)
+    assert {c["id"] for c in body["checks"]} == set(settings_router.STORAGE_CHECKS) - {
+        "storage.virtual_mount", "storage.virtual_library"}  # silent without a streaming app
     assert set(body) == {"version", "checks", "summary"}
 
 
@@ -371,8 +373,10 @@ def test_a_second_ownership_job_is_409_job_conflict(api):
 
 
 @pytest.mark.usefixtures("cheap_hash")
-@pytest.mark.parametrize("route", ["/api/settings/storage/layout", "/api/settings/storage/ownership"])
+@pytest.mark.parametrize("route", ["/api/settings/storage/layout", "/api/settings/storage/ownership",
+                                   "/api/settings/storage/virtual-library"])  # fmt: skip
 def test_the_storage_jobs_need_a_fresh_reauth(api, monkeypatch, route):
+    assert api.client().put("/api/settings/paths", json={"virtual_root": "/mnt/virtual", "virtual_library": True}).status_code == 200
     clock = freeze(monkeypatch)
     setup_admin(api)
     b = Browser(api)
@@ -574,6 +578,116 @@ def test_observe_agents_have_their_own_route_and_are_not_read_only(api):
 
 
 @pytest.mark.usefixtures("cheap_hash")
+def test_the_virtual_folder_can_be_set_beside_installed_apps_after_a_reauth(api, monkeypatch):
+    clock = freeze(monkeypatch)
+    setup_admin(api)
+    records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
+    records.mark_installed(api.rt.db, "base", 1)
+    b = Browser(api)
+    assert b.login().status_code == 200
+    clock.advance(seconds=400)
+    r = b.request("PUT", "/api/settings/paths", json={"virtual_root": "/mnt/virtual"})
+    assert (r.status_code, r.json()["code"]) == (403, "reauth_required")
+    assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+    r = b.request("PUT", "/api/settings/paths", json={"virtual_root": "/mnt/virtual"})
+    assert r.status_code == 200, r.text
+    # the app that mounts into it keeps it in place
+    monkeypatch.setattr(settings_router, "VIRTUAL_PROVIDER_ALLOWED", frozenset({("base", "main")}))
+    r = b.request("PUT", "/api/settings/paths", json={"virtual_root": None})
+    assert (r.status_code, r.json()["code"], r.json()["detail"]) == (409, "read_only", {"fields": ["virtual_root"]})
+    assert api.rt.store.get("paths").virtual_root == "/mnt/virtual"
+
+
+def test_a_virtual_folder_that_a_deploy_would_refuse_is_refused_when_it_is_saved(api, monkeypatch):
+    c = api.client()
+
+    def refused(path):
+        r = c.put("/api/settings/paths", json={"virtual_root": path})
+        assert r.status_code == 422 and api.rt.settings.paths.virtual_root is None, r.text
+        return r.text
+
+    records.upsert_app(api.rt.db, "base", options={"mount_sources": {"main:/data": "/mnt/disk/media"}}, exposure="lan",
+                       auth_mode="none")  # fmt: skip
+    assert "overlaps the app folder" not in refused("/etc/virtual")
+    records.mark_installed(api.rt.db, "base", 1)
+    assert "overlaps the app folder /mnt/disk/media" in refused("/mnt/disk")
+    monkeypatch.setattr(settings_router, "install_root", lambda: PurePosixPath("/srv/app/hull"))
+    assert "overlaps the install root" in refused("/srv/app")
+    monkeypatch.setattr(settings_router, "virtual_root_path_problem", lambda p, owned: f"{p} is not empty")
+    assert "/mnt/virtual is not empty" in refused("/mnt/virtual")
+
+
+def test_the_virtual_library_is_off_and_needs_the_virtual_folder(api):
+    c = api.client()
+    assert api.rt.settings.paths.virtual_library is False
+    r = c.put("/api/settings/paths", json={"virtual_library": True})
+    assert r.status_code == 422 and "virtual_library needs a virtual_root" in r.text
+    assert c.put("/api/settings/paths", json={"virtual_root": "/mnt/virtual", "virtual_library": True}).status_code == 200
+    r = c.put("/api/settings/paths", json={"virtual_root": None})  # not while the library is on
+    assert r.status_code == 422 and api.rt.settings.paths.virtual_root == "/mnt/virtual"
+
+
+@pytest.mark.usefixtures("cheap_hash")
+def test_switching_the_virtual_library_needs_a_fresh_reauth(api, monkeypatch):
+    clock = freeze(monkeypatch)
+    setup_admin(api)
+    b = Browser(api)
+    assert b.login().status_code == 200
+    for value in (True, False):
+        clock.advance(seconds=400)
+        patch = {"virtual_root": "/mnt/virtual", "virtual_library": value}
+        r = b.request("PUT", "/api/settings/paths", json=patch)
+        assert (r.status_code, r.json()["code"]) == (403, "reauth_required")
+        assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+        assert b.request("PUT", "/api/settings/paths", json=patch).status_code == 200
+        clock.advance(seconds=400)
+        assert b.request("PUT", "/api/settings/paths", json=patch).status_code == 200  # nothing changes
+
+
+def test_the_switch_of_the_virtual_library_tells_an_installed_clyde(api, monkeypatch):
+    from stackhull.links import reconcile
+
+    synced = []
+    monkeypatch.setattr(reconcile, "request_sync", lambda rt, params=None, *, actor="": synced.append((params, actor)) or 7)
+    c = api.client()
+
+    def put(**values):
+        r = c.put("/api/settings/paths", json=values)
+        assert r.status_code == 200, r.text
+
+    put(virtual_root="/mnt/virtual", virtual_library=True)
+    assert synced == []  # Clyde is not installed
+    put(virtual_library=False)
+    records.upsert_app(api.rt.db, "clyde", options={}, exposure="internal", auth_mode="none")
+    records.mark_installed(api.rt.db, "clyde", 1)
+    put(virtual_library=True)
+    put(virtual_library=True)  # unchanged
+    assert synced == [({"app": "clyde"}, "operator")]
+
+    def broken(*_a, **_k):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(reconcile, "request_sync", broken)
+    put(virtual_library=False)  # the setting is saved all the same
+
+
+def test_a_run_of_the_virtual_library_by_hand(api, monkeypatch):
+    c, route = api.client(), "/api/settings/storage/virtual-library"
+    queued = []
+    monkeypatch.setattr(api.rt.runner, "submit", lambda kind, params, **kw: queued.append((kind, params, kw)) or 5)
+    assert c.post(route, json={"preview": True}).status_code == 409  # no virtual folder
+    assert c.put("/api/settings/paths", json={"virtual_root": "/mnt/virtual"}).status_code == 200
+    assert c.post(route).status_code == 409 and queued == []  # off
+    r = c.post(route, json={"preview": True})  # a preview works before it is on
+    assert (r.status_code, r.json()) == (202, {"job_id": 5}), r.text
+    assert c.put("/api/settings/paths", json={"virtual_library": True}).status_code == 200
+    assert c.post(route).status_code == 202 and c.post(route, json={"accept": True}).status_code == 202
+    assert [(k, p, kw) for k, p, kw in queued] == [
+        ("storage.virtual_library", {"preview": preview, "accept": accept}, {"actor": "operator"})
+        for preview, accept in ((True, False), (False, False), (False, True))]
+    assert c.post(route, json={"force": True}).status_code == 422
+
+
 def test_a_federation_change_needs_a_fresh_reauth(api, monkeypatch):
     # the role and the hub URL decide where this site sends its push token and its logs
     clock = freeze(monkeypatch)

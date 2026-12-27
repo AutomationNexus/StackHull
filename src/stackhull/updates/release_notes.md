@@ -4,6 +4,17 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.7.0
+
+- New: the app Clyde plays films and series from a TorBox account in Plex, without filling your disks. It needs the new storage setting "Virtual media folder" and more rights than other apps. Read "Virtual media" in docs/storage.md and "Clyde" in docs/apps.md first.
+- New: the storage setting "Local files first". Plex then sees a streamed title only while you have no local file of it. It is off by default; `hull storage library --preview` shows what it would do.
+- New: the app qui, a web interface for qBittorrent. StackHull connects it and turns on none of its automations.
+- New: Seerr sends approved requests to Clyde too, next to Sonarr and Radarr. Seerr has one webhook: one you entered yourself stays and shows as a conflict.
+- New: Maintainerr is linked to Seerr by StackHull. A different Seerr that you entered there stays and shows as a conflict.
+- New: Plex has the option `data_read_only`, off by default. While Plex reads the virtual media folder, StackHull keeps its automatic trash emptying and media deletion off.
+- New: the doctor tells how full the data folder is, from 70 % on, and warns when the mount of a streaming app is away. Neither blocks anything.
+- Nothing changes for Plex and your storage until you set the virtual media folder.
+
 ## 2.6.1
 
 - New: BetterDesk has the setting "Calls from devices that share an address", off as before. With 3.6.80 a call can also be refused after the UDP port of a device has changed. The update warns about it and says when to turn the setting on.

@@ -24,7 +24,9 @@ containers:
     mounts:
       - { kind: config, subpath: library, target: /config }
       - { kind: config, subpath: transcode, target: /transcode }
-      - { kind: data, target: /homeserver/data }
+      # Plex only plays from it; the operator may make it read-only (option data_read_only)
+      - { kind: data, target: /homeserver/data, read_only_option: true }
+      - { kind: virtual, role: consumer, target: /mnt/virtual }  # only with paths.virtual_root set
       - { kind: certs, target: /ssl }
     ports:
       - { container: 32400, proto: tcp, default_host: 64209, forward: optional, probe: tcp }

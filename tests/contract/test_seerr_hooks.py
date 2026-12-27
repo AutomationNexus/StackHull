@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from _links_helpers import LinkCtx
+from _links_helpers import LinkCtx, rows
 from asserts import assert_literal_secret
+from fakes.clyde import FakeClyde
 from goldens_util import golden
 
 from stackhull.apps.manifest import load_manifest
 from stackhull.lifecycle import hookctx
-from stackhull.links.reconcile import sync
+from stackhull.links.reconcile import sync, unlink
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 APPS = ("seerr", "plex", "sonarr", "radarr")
@@ -43,7 +45,7 @@ def test_manifest_shape():
     m = load_manifest(BUNDLED / "seerr" / "app.yml")
     assert m.own_login and m.auth.allowed == ("app",) and m.snapshot.sqlite == ("config/db/db.sqlite3",)
     assert [c.id for c in m.checklist] == ["plex-signin"]
-    assert {str(c.capability) for c in m.consumes} == {"media-server", "arr:tv", "arr:movies"}
+    assert {str(c.capability) for c in m.consumes} == {"media-server", "arr:tv", "arr:movies", "request-sink"}
     # Seerr reads its server from the Plex sign-in, so Plex is the provider it is given when both exist
     media = next(c for c in m.consumes if str(c.capability) == "media-server")
     assert media.prefer == ("plex",)
@@ -187,3 +189,79 @@ def test_readback_still_fails_with_the_old_message_after_the_bounded_wait(pilot,
     env = pilot("seerr")
     res = hookctx.run_phase(LinkCtx(env.rt), "seerr", "harvest", stage="readback", mode="install")
     assert not res.ok and "settings.json is not there yet" in str(res.error) and fake_config_wait[0] >= 60
+
+
+# -- the request-sink (Clyde) webhook --------------------------------------------------------------
+SINK_URL = "http://clyde:5000/webhook"
+
+
+def sink(env):
+    return by_cap(run(env))["request-sink"]
+
+
+def sink_env(pilot, monkeypatch):
+    env = pilot("seerr", "clyde")
+    clyde, others = FakeClyde(env.dir("clyde")), hookctx._transport
+
+    def transport(method, url, headers, body, timeout):
+        u = urlsplit(url)
+        return clyde.handle(method, u.path, headers, body) if u.hostname == "clyde" else others(method, url, headers, body, timeout)
+
+    monkeypatch.setattr(hookctx, "_transport", transport)
+    env.rt.secrets.set("clyde.webhook_token", "fake-webhook-token", kind="token", owner_app="clyde")
+    env.seerr.initialized = True
+    return env
+
+
+def test_only_approved_requests_go_to_clyde_with_its_key_and_no_personal_data(pilot, monkeypatch):
+    env = sink_env(pilot, monkeypatch)
+    assert sink(env).status == "ok"
+    hook, options = env.seerr.webhook, env.seerr.webhook["options"]
+    assert (hook["enabled"], hook["types"], hook["embedPoster"]) == (True, 4 + 128, True)
+    assert options["webhookUrl"] == SINK_URL
+    assert options["customHeaders"] == [{"key": "X-Api-Key", "value": "fake-webhook-token"}]
+    payload = json.loads(options["jsonPayload"])
+    assert payload["{{media}}"]["tmdbId"] == "{{media_tmdbid}}" and payload["{{extra}}"] == []  # extra: the seasons
+    assert not any(word in options["jsonPayload"].lower() for word in ("email", "username", "avatar"))
+    writes = env.seerr.writes
+    assert sink(env).status == "ok" and env.seerr.writes == writes  # nothing differs: no second write
+
+
+def test_a_changed_webhook_token_is_written_again(pilot, monkeypatch):
+    env = sink_env(pilot, monkeypatch)
+    sink(env)
+    env.rt.secrets.set("clyde.webhook_token", "fake-webhook-token-2", kind="token", owner_app="clyde")
+    assert sink(env).status == "ok"
+    assert env.seerr.webhook["options"]["customHeaders"][0]["value"] == "fake-webhook-token-2"
+
+
+def test_the_webhook_waits_for_seerrs_setup(pilot, monkeypatch):
+    env = sink_env(pilot, monkeypatch)
+    env.seerr.initialized = False
+    assert sink(env).status == "checklist" and env.seerr.writes == 0
+
+
+def test_an_operators_webhook_is_a_conflict_that_does_not_show_its_address(pilot, monkeypatch):
+    env = sink_env(pilot, monkeypatch)
+    env.seerr.webhook["options"]["webhookUrl"] = "https://hooks.example.com/fake-secret-path"
+    res = sink(env)
+    assert res.status == "conflict" and env.seerr.writes == 0
+    assert "fake-secret-path" not in str(res)
+
+
+def test_unlink_empties_only_a_webhook_that_still_names_clyde(pilot, monkeypatch):
+    env = sink_env(pilot, monkeypatch)
+    sink(env)
+    (row,) = [r for r in rows(env.rt) if r["capability"] == "request-sink"]
+    assert unlink(LinkCtx(env.rt), row) is None
+    options = env.seerr.webhook["options"]
+    assert (env.seerr.webhook["enabled"], options["webhookUrl"], options["customHeaders"]) == (False, "", [])
+
+
+def test_unlink_leaves_a_webhook_the_operator_moved(pilot, monkeypatch):
+    env = sink_env(pilot, monkeypatch)
+    sink(env)
+    env.seerr.webhook["options"]["webhookUrl"] = "https://hooks.example.com/x"
+    writes = env.seerr.writes
+    (row,) = [r for r in rows(env.rt) if r["capability"] == "request-sink"]
+    assert unlink(LinkCtx(env.rt), row) is None and env.seerr.writes == writes

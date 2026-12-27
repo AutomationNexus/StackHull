@@ -94,6 +94,8 @@ class SettingsView:
     mta_sts_mode: str = "testing"  # ``dns.mta_sts_mode`` (stalwart writes its MTA-STS policy with it)
     dns_mode: str = "off"  # ``dns.mode``: stalwart writes the MTA-STS policy only when it is not ``off``
     forwarded_port: int | None = None  # the VPN provider's forwarded port, handed over by the reconcile
+    virtual_root: str | None = None  # the setting; a running container has the mount only after its next redeploy
+    virtual_library: bool = False  # ``paths.virtual_library``: hidden titles must not be fetched again (clyde)
 
 
 @dataclass(frozen=True)
@@ -416,6 +418,23 @@ class Docker:
         self._c.writable("docker.start")
         self._d.start_container(self._own(name))
         self.cycled = self.cycled or self._stopped
+
+    @contextlib.contextmanager
+    def stopped(self, name: str) -> Iterator[None]:
+        """Keep one own container stopped for the block, then start it again.
+
+        The start goes to the daemon directly, not through the hook's context: a hook that fails, runs out of time
+        or is revoked inside the block still leaves the app running.
+        """
+        self._c.writable("docker.stop")
+        own = self._own(name)
+        try:
+            self._d.stop_container(own)  # inside: a stop that times out may still have stopped it
+            self._stopped = True
+            yield
+        finally:
+            self._d.start_container(own)
+            self.cycled = True
 
     def restart(self, name: str | None = None) -> Any:
         """Really restart (``StartedAt`` must move, else ``RestartNotObserved``)."""
@@ -1049,7 +1068,8 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     sview = SettingsView(s.edge.domain or "", s.paths.config_root, s.paths.data_root,
                          s.media.puid, s.media.pgid, s.media.umask, own_net,
                          tuple(s.media.categories), _trusted(own_view, s.network), tuple(s.media.libraries),
-                         s.dns.mta_sts_mode, s.dns.mode, _forwarded(jctx, app_id))  # fmt: skip
+                         s.dns.mta_sts_mode, s.dns.mode, _forwarded(jctx, app_id), s.paths.virtual_root,
+                         bool(s.paths.virtual_root and s.paths.virtual_library))  # fmt: skip
 
     def record(action: str, detail: dict[str, Any]) -> None:
         activity.record(rt.db, actor="system", action=action, target=app_id, detail=detail)  # actor is a closed set

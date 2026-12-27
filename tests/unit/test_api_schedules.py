@@ -17,7 +17,7 @@ from stackhull.updates import apply as update_apply
 # Hardcoded on purpose: a new schedule must change this list.
 NAMES = [
     "adguard.dot_reconcile", "app.pcd_check", "auth.login_guard", "auth.login_policy", "backups.run", "certs.check", "certs.record_retry", "certs.safety_net",
-    "credentials.verify", "dns.reconcile", "docker.watch", "edge.reconcile", "health.sweep", "jobs.prune", "links.restart_watch", "links.sync", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment.retry", "net.stack_reconcile", "observe.loki_netns", "observe.receipts_flush", "observe.sync_retry", "switch.expiry",
+    "credentials.verify", "dns.reconcile", "docker.watch", "edge.reconcile", "health.sweep", "jobs.prune", "links.restart_watch", "links.sync", "mounts.reconcile", "net.forward_check", "net.grant_expire", "net.segment.retry", "net.stack_reconcile", "observe.loki_netns", "observe.receipts_flush", "observe.sync_retry", "storage.virtual_library", "switch.expiry",
     "system.drift_check", "system.stats_sample", "updates.auto_apply", "updates.check",
     "updates.digest", "updates.self_auto_apply", "vpn.ipv6_watch", "vpn.self_heal",
 ]  # fmt: skip
@@ -65,7 +65,9 @@ def test_the_list_has_all_registered_schedules_with_trigger_and_next_run(live):
     assert [x["name"] for x in rows] == NAMES
     by = {x["name"]: x for x in rows}
     assert "federation.logs" not in by  # 2.0: spokes push their logs; the hub no longer pulls them
-    for x in rows:
+    off = by.pop("storage.virtual_library")  # its setting is off by default
+    assert (off["enabled"], off["trigger"], off["next_run"]) == (False, None, None)
+    for x in by.values():
         assert x["enabled"] is True and x["last_job"] is None and x["live"] is False, x
         assert x["trigger"]["kind"] in ("interval", "daily"), x
         assert datetime.fromisoformat(x["next_run"]).utcoffset() is not None, x

@@ -1,0 +1,6 @@
+usage: hull storage library [-h] [--preview | --accept]
+
+options:
+  -h, --help  show this help message and exit
+  --preview   show what a run would do; change nothing
+  --accept    let one unusually large change pass

@@ -1,11 +1,12 @@
-"""Maintainerr 3.x hooks: the media-server, media-stats, Sonarr and Radarr slots in its settings API.
+"""Maintainerr 3.x hooks: the media-server, media-stats, request-manager, Sonarr and Radarr slots in its settings API.
 
 Notes
 -----
 Maintainerr has no API key and no login (SSO fronts it), so ``ctx.http`` needs no header. Each slot is
 single: it is ours when empty or when it names the provider alias; anything else is the operator's
-(``SlotConflict``) unless the link is taken over: then the media-server and media-stats slots are rewritten as
-ours, and a Sonarr/Radarr entry of ours is added next to the operator's, which stay untouched. Shapes (sources: Maintainerr ``apps/server/src/modules/settings/*``; a real host proved
+(``SlotConflict``) unless the link is taken over: then the media-server, media-stats and request-manager slots are
+rewritten as ours, and a Sonarr/Radarr entry of ours is added next to the operator's, which stay untouched.
+Shapes (sources: Maintainerr ``apps/server/src/modules/settings/*``; a real host proved
 the create envelope against the pinned 3.x image):
 
 - media server: ``GET /api/settings`` -> ``plex_hostname`` / ``plex_port`` / ``plex_ssl`` / ``plex_auth_token``;
@@ -20,6 +21,12 @@ the create envelope against the pinned 3.x image):
   trailing slashes stripped, and a non-empty ``api_key``; sources ``apps/server/src/modules/settings/
   settings.controller.ts`` and ``packages/contracts/src/settings/tautulli/tautulliSetting.ts``) and ``DELETE
   /api/settings/tautulli`` clears both columns;
+- request manager (Seerr): ``GET /api/settings/seerr`` -> ``{url, api_key}`` (the raw key, as for Tautulli); ``POST
+  /api/settings/seerr`` takes both (``seerrSettingSchema`` at the pinned v3.33.0: an http(s) ``url``, its trailing
+  slashes stripped, and a non-empty ``api_key``), answers ``{status: "OK"|"NOK", ...}`` and does not test the
+  connection; ``DELETE /api/settings/seerr`` clears both columns (sources ``apps/server/src/modules/settings/
+  {settings.controller,settings-operations.service}.ts`` and ``packages/contracts/src/settings/seerr/
+  seerrSetting.ts``);
 - arrs: ``GET /api/settings/{sonarr,radarr}`` -> ``[{id, serverName, url, apiKey}]``; ``POST`` creates,
   ``PUT /{id}`` updates, ``DELETE /{id}`` removes; a write answers ``{status: "OK"|"NOK", code, message, data}``
   (a failure can be HTTP 2xx with ``status: "NOK"``) and the created entity, id included, is under ``data``;
@@ -104,29 +111,56 @@ def unlink_media_server(ctx, provider):
 
 
 TAUTULLI = "/api/settings/tautulli"
+SEERR = "/api/settings/seerr"
+SEERR_KEY = "request-manager-key"
+
+
+def _link_pair(ctx, provider, path, label, key):
+    """Fill a single ``{url, api_key}`` slot: a URL that names another host is the operator's."""
+    ctx.remember(key)
+    cur = _ok(ctx.http.get(path), f"GET {path}").json()
+    if not isinstance(cur, dict):
+        raise LinkFailed(f"maintainerr GET {path} returned no settings", 200)
+    url = str(cur.get("url") or "").strip()
+    if url and not _same(url, provider.url) and not ctx.link.takeover:
+        raise SlotConflict(f"maintainerr's {label} settings point at {url}")
+    if not (_same(url, provider.url) and cur.get("api_key") == key):
+        # one POST carries both: the schema requires url and api_key together, so "only what differs" is not an option
+        _written(ctx.http.post(path, json={"url": provider.url, "api_key": key}), f"POST {path}")
+
+
+def _unlink_pair(ctx, provider, path):
+    """Clear a ``{url, api_key}`` slot only while it still names the provider (never an operator's other server)."""
+    cur = _ok(ctx.http.get(path), f"GET {path}").json()
+    if isinstance(cur, dict) and _same(cur.get("url"), provider.url):
+        _written(ctx.http.request("DELETE", path), f"DELETE {path}")
 
 
 def link_media_stats(ctx, provider):
-    """Fill the Tautulli slot: a URL that names another host is the operator's."""
-    key = provider.secret("api_key").reveal()
-    ctx.remember(key)
-    cur = _ok(ctx.http.get(TAUTULLI), f"GET {TAUTULLI}").json()
-    if not isinstance(cur, dict):
-        raise LinkFailed(f"maintainerr GET {TAUTULLI} returned no settings", 200)
-    url = str(cur.get("url") or "").strip()
-    if url and not _same(url, provider.url) and not ctx.link.takeover:
-        raise SlotConflict(f"maintainerr's Tautulli settings point at {url}")
-    if not (_same(url, provider.url) and cur.get("api_key") == key):
-        # one POST carries both: the schema requires url and api_key together, so "only what differs" is not an option
-        _written(ctx.http.post(TAUTULLI, json={"url": provider.url, "api_key": key}), f"POST {TAUTULLI}")
+    """Fill the Tautulli slot."""
+    _link_pair(ctx, provider, TAUTULLI, "Tautulli", provider.secret("api_key").reveal())
     return [ManagedRef("config", "tautulli", "Tautulli")]
 
 
 def unlink_media_stats(ctx, provider):
-    """Clear the Tautulli slot only while it still names the provider (never an operator's other Tautulli)."""
-    cur = _ok(ctx.http.get(TAUTULLI), f"GET {TAUTULLI}").json()
-    if isinstance(cur, dict) and _same(cur.get("url"), provider.url):
-        _written(ctx.http.request("DELETE", TAUTULLI), f"DELETE {TAUTULLI}")
+    """Clear the Tautulli slot only while it still names the provider."""
+    _unlink_pair(ctx, provider, TAUTULLI)
+
+
+def link_request_manager(ctx, provider):
+    """Fill the Seerr slot; until Seerr's key is read back the link waits instead of failing."""
+    try:
+        key = provider.secret("api_key").reveal()
+    except KeyError:  # SecretNotFound
+        raise ChecklistPending(SEERR_KEY, f"{provider.name}: its API key is not stored in StackHull yet (redeploy "
+                                          f"{provider.id}), then this syncs") from None  # fmt: skip
+    _link_pair(ctx, provider, SEERR, "Seerr", key)
+    return [ManagedRef("config", "seerr", "Seerr")]
+
+
+def unlink_request_manager(ctx, provider):
+    """Clear the Seerr slot only while it still names the provider."""
+    _unlink_pair(ctx, provider, SEERR)
 
 
 def _link(ctx, provider, kind, label):

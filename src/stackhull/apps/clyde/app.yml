@@ -1,0 +1,80 @@
+id: clyde
+name: Clyde
+group: media
+manifest_version: 1
+containers:
+  main:
+    # Clyde (formerly CLI Debrid) publishes development builds only: no stable release and no licence file. The tag is an
+    # exact build and StackHull never moves it by itself (no update block: Docker Hub's `latest` is the same dev line)
+    image: godver3/clyde
+    tag: dev-1.0.13
+    # the image starts as root, takes over /user and drops to PUID/PGID
+    runs_as: lsio
+    web_port: 5000
+    env:
+      MALLOC_ARENA_MAX: "2"
+      # read once, while there is no user yet: the image's own default is a public admin/admin
+      DEFAULT_ADMIN_USER: admin
+      DISABLE_ONBOARDING: "true"
+      # merged over Clyde's own defaults while it has no config.json, and never read again: TorBox only, cached
+      # releases only, no scripts, a cache with a limit, and the mount one folder below the shared one. Clyde drops
+      # every webhook request while it has no enabled source of the type Overseerr, so there is one, without an address
+      CLI_DEBRID_CONFIG_JSON: >-
+        {"Debrid Provider": {"provider": "Torbox"},
+        "Plex": {"mounted_file_location": "/mnt/virtual/clyde/__all__", "update_plex_on_file_discovery": true},
+        "File Management": {"file_collection_management": "Plex", "original_files_path": "/mnt/virtual/clyde/__all__"},
+        "Built-in Mount": {"enabled": true, "mount_path": "/mnt/virtual/clyde", "cache_dir": "/user/cache/engine",
+        "cache_size_gb": 30, "webdav_enabled": false},
+        "Scraping": {"uncached_content_handling": "None", "hybrid_mode": false, "accept_uncached_within_hours": 0},
+        "Custom Post-Processing": {"enable_custom_script": false},
+        "Plex Reported Issues": {"enabled": false},
+        "Content Sources": {"Overseerr_1": {"enabled": true, "display_name": "Seerr", "versions": {"Default": true},
+        "media_type": "All", "allow_partial_requests": true, "allowed_requesters": ["__all__"]}},
+        "Debug": {"auto_run_program": false}}
+    mounts:
+      - { kind: config, subpath: config, target: /user/config }
+      - { kind: config, subpath: db_content, target: /user/db_content }
+      - { kind: config, subpath: logs, target: /user/logs }
+      - { kind: config, subpath: cache, target: /user/cache }
+      - { kind: virtual, role: provider, target: /mnt/virtual }
+    devices: [/dev/fuse]
+    cap_add: [SYS_ADMIN]
+    apparmor: unconfined
+    no_new_privileges: false
+    hardening_note: >-
+      Clyde mounts TorBox as a FUSE filesystem inside the container. mount(2) needs SYS_ADMIN and is refused by Docker's
+      AppArmor profile, and its unprivileged process mounts through the setuid fusermount3, which no-new-privileges stops.
+    mem_limit: 4g
+    # the mount is taken down on a clean stop; upstream asks for 40 seconds
+    stop_grace_seconds: 40
+    auto_update: false  # with no series to follow, nothing else keeps an automatic update off this image
+# it runs with SYS_ADMIN and holds the TorBox and Plex credentials: never on a LAN port, and a hostname is the operator's choice
+exposure: { default: internal, allowed: [internal, domain] }
+auth: { default: app }
+own_login: true
+# config.json holds the TorBox key and the Plex token, and the image makes it readable for everybody at each start
+private_config: true
+# without a session, a program gets 401 from every route that is not public (a browser gets the login page)
+login_check: { path: /api/health, expect: [401] }
+health: { http: { container: main, port: 5000, path: /login, expect: [200] }, timeout: 300 }
+provides:
+  # no path: /webhook takes POSTs only, so a link test does not call it. Never a webhook-sink: that is for torrents
+  - { capability: request-sink, port: 5000, auth: { header: X-Api-Key, secret: webhook_token } }
+consumes:
+  - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only
+secrets:
+  # used once, when Clyde makes its first account; a later change belongs in Clyde
+  - { name: admin_password, kind: password, harvest: preseed, env: DEFAULT_ADMIN_PASSWORD, rotatable: false }
+  # an empty token would leave /webhook open to the whole network
+  - { name: webhook_token, kind: token, harvest: preseed, rotatable: false }
+  # asked for at install. The variable means nothing to Clyde: the hook puts the key into config.json
+  - { name: torbox_input, kind: api_key, harvest: none, env: HULL_TORBOX_INPUT, one_shot: true, unless_secret: torbox_key, label: TorBox API key }
+  - { name: torbox_key, kind: api_key, harvest: none }
+checklist:
+  - { id: sources, title: "Clyde: choose where it looks for releases (Settings, Scrapers). Never add an indexer that uses a private tracker account" }
+  - { id: lists, title: "Clyde: add content sources, small lists first, and check TorBox's fair-use limits before you grow them" }
+  - { id: libraries, title: "Clyde: give it test libraries in Plex first (folders /mnt/virtual/clyde/Movies and /mnt/virtual/clyde/TV Shows; with Local files first on, the same two below /mnt/virtual/library)" }
+snapshot:
+  exclude: ["cache/**", "logs/**"]
+  sqlite: ["db_content/*.db"]
+auto_update: { default: false }

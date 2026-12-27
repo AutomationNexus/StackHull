@@ -10,9 +10,10 @@ import shutil
 import stat
 from typing import Any
 
+from stackhull.core import naming
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.mountinfo import find_mount, observe, parse_mounts, read_table
-from stackhull.storage import ownership
+from stackhull.storage import ownership, virtual_probe
 from stackhull.storage.layout import (
     DIR_MODE,
     REQUIRED,
@@ -28,6 +29,12 @@ MIB = 1 << 20
 _DATA_WARN, _DATA_FAIL, _DATA_PCT = 10 * GIB, 1 * GIB, 5.0
 _OTHER_WARN, _OTHER_FAIL = 2 * GIB, 200 * MIB
 _TRANSCODE_WARN_PCT, _TRANSCODE_CRIT_PCT = 75.0, 90.0
+_USED_LEVELS = (  # storage.data_usage: from % used, level, status, what to do
+    (90, "critical", "warn", "free up space now, before downloads and app updates fail; StackHull deletes nothing by itself"),
+    (85, "protect", "warn", "protect the space that is left: pause large downloads, then free up space or add a disk"),
+    (80, "warning", "warn", "free up space or plan a bigger disk"),
+    (70, "candidates", "info", "a good time to look for media you no longer need"),
+)  # fmt: skip
 _TRANSCODE = ("Plex", "transcode")  # the config subpath Plex mounts at /transcode
 _MOUNT_HINT = (
     "mount the declared filesystem at the path in the message, or change the declaration in "
@@ -114,6 +121,12 @@ def check_roots(ctx: CheckContext) -> CheckResult:
                        data={"roots": facts})  # fmt: skip
 
 
+def _data_level(free: int, total: int) -> str:
+    """Return ``storage.free_space``'s verdict on ``data_root``."""
+    pct = 100.0 * free / total if total else 100.0
+    return "fail" if free < _DATA_FAIL else "warn" if free < _DATA_WARN or pct < _DATA_PCT else "ok"
+
+
 def check_free_space(ctx: CheckContext) -> CheckResult:
     """``storage.free_space``: free bytes per root against fixed thresholds."""
     cid, facts, levels = "storage.free_space", {}, {}
@@ -122,9 +135,7 @@ def check_free_space(ctx: CheckContext) -> CheckResult:
         free, total = _free(probe)
         facts[label] = {"checked": probe, "free": free, "total": total}
         if label == "data_root":
-            pct = 100.0 * free / total if total else 100.0
-            level = ("fail" if free < _DATA_FAIL
-                     else "warn" if free < _DATA_WARN or pct < _DATA_PCT else "ok")  # fmt: skip
+            level = _data_level(free, total)
         else:
             level = "fail" if free < _OTHER_FAIL else "warn" if free < _OTHER_WARN else "ok"
         levels[label] = level
@@ -133,6 +144,37 @@ def check_free_space(ctx: CheckContext) -> CheckResult:
     summary = "enough free space" if status == "ok" else f"low free space on {low}"
     return CheckResult(cid, status, summary, None if status == "ok" else "free up space",  # type: ignore[arg-type]
                        {"roots": facts})  # fmt: skip
+
+
+def check_data_usage(ctx: CheckContext) -> CheckResult | None:
+    """``storage.data_usage``: how full ``data_root`` is, at 70, 80, 85 and 90 % used. Advice only.
+
+    ``storage.free_space`` judges what is left in bytes and can block an install; this one speaks up earlier, never
+    blocks and never changes anything. The status is at most ``warn`` (90 % of a large disk still leaves room), with
+    the level in ``data``. While ``storage.free_space`` raises its own alarm on ``data_root`` the status is ``info``,
+    so one full disk is not counted twice. Silent while a declared external ``data_root`` is not mounted: the number
+    would be another filesystem's, and ``storage.mountpoint`` reports it.
+    """
+    declared = [d for d in declared_mounts(ctx.settings.paths) if d.key == "data_root"]
+    if declared:
+        table = read_table(ctx.host.read_text)
+        if not all(observe(d.path, d.requirement, table, resolve=False).ok for d in declared):
+            return None
+    cid, probe = "storage.data_usage", _nearest(_real(_roots(ctx)["data_root"]))
+    try:
+        free, total = _free(probe)
+    except OSError:  # storage.free_space reads the same number and reports it
+        return None
+    used = 100.0 * (total - free) / total if total else 0.0
+    facts = {"checked": probe, "free": free, "total": total, "used_pct": round(used, 1)}
+    row = next((r for r in _USED_LEVELS if used >= r[0]), None)
+    if row is None:
+        return CheckResult(cid, "ok", f"data_root is {int(used)}% full", data={**facts, "level": "ok"})
+    _, level, status, advice = row
+    summary = f"{'critical: ' if level == 'critical' else ''}data_root is {int(used)}% full"
+    if status == "warn" and _data_level(free, total) != "ok":
+        status, summary = "info", f"{summary}; see storage.free_space"
+    return CheckResult(cid, status, summary, advice, {**facts, "level": level})  # type: ignore[arg-type]
 
 
 def mount_for(path: str, mounts: str) -> tuple[str, str] | None:
@@ -467,11 +509,56 @@ def check_transcode_capacity(ctx: CheckContext) -> CheckResult:
                        data={**facts, "level": "ok"})  # fmt: skip
 
 
+def _virtual_providers(ctx: CheckContext) -> list[Any]:
+    """Return the manifests of the installed apps that stream into ``paths.virtual_root``."""
+    from stackhull.lifecycle import records  # lazy: lifecycle imports storage
+
+    installed = set(records.installed_apps(ctx.db))
+    return [m for m in ctx.registry.all() if m.id in installed
+            and any(mo.kind == "virtual" and mo.role == "provider" for c in m.all_containers.values() for mo in c.mounts)]  # fmt: skip
+
+
+def check_virtual_mount(ctx: CheckContext) -> CheckResult | None:
+    """``storage.virtual_mount``: each streaming app's mount is there and its folder can be listed.
+
+    The mount is ``<virtual_root>/<app id>``. The mount table comes first: without a mount there the folder is an
+    ordinary empty one, which would read fine. The look itself is bounded and opens no file (``virtual_probe``).
+    Never a ``fail``, and in the doctor only: a dead mount concerns the app that streams, and holds no other app.
+    """
+    cid, root = "storage.virtual_mount", getattr(ctx.settings.paths, "virtual_root", None)
+    if not root or ctx.db is None or ctx.registry is None or ctx.paths is None:
+        return None
+    providers = _virtual_providers(ctx)
+    if not providers:
+        return None
+    table = read_table(ctx.host.read_text)
+    if not table.available:
+        return CheckResult(cid, "warn", "the mount table is unavailable; the streaming mounts are unverified",
+                           data={"skipped": True})  # fmt: skip
+    mounted, dead = {r.mount_point for r in table.records}, {}
+    for m in providers:
+        folder = posixpath.join(str(root), m.id)
+        why = (virtual_probe.problem(folder, str(ctx.paths.locks / f"virtual-mount-{m.id}.lock")) if folder in mounted
+               else "nothing is mounted there")  # fmt: skip
+        if why:
+            dead[m.id] = f"{m.name} ({folder}): {why}"
+    if not dead:
+        return CheckResult(cid, "ok", f"the streaming mount of {', '.join(m.name for m in providers)} can be read")
+    return CheckResult(
+        cid, "warn", "a streaming mount is away: " + "; ".join(dead.values()),
+        "; ".join(f"read `{naming.cmd('logs', i)}`, then `{naming.cmd('restart', i)}`" for i in dead) +
+        ". Its files cannot be played until then; other apps and your own media are not affected",
+        {"apps": sorted(dead)},
+    )  # fmt: skip
+
+
 _ALL = ["setup", "install", "doctor"]
 register_check("storage.mountpoint", check_mountpoint, order=50, phases=_ALL)
 register_check("storage.app_mountpoint", check_app_mountpoint, order=59, phases=["doctor"])
+register_check("storage.virtual_mount", check_virtual_mount, order=59, phases=["doctor"])
 register_check("storage.roots", check_roots, order=50, phases=_ALL)
 register_check("storage.free_space", check_free_space, order=51, phases=_ALL)
+register_check("storage.data_usage", check_data_usage, order=51, phases=["doctor"])
 register_check("storage.fs_type", check_fs_type, order=52, phases=["doctor"])
 register_check("storage.same_device", check_same_device, order=53, phases=_ALL)
 register_check("storage.hardlink", check_hardlink, order=54, phases=_ALL)

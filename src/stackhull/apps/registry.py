@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from graphlib import CycleError, TopologicalSorter
 import threading
 from importlib import resources
+import posixpath
 import re
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,14 @@ from stackhull.links.capabilities import Capability
 
 # The privilege allowlist (SECURITY section 8): the only bundled
 # containers that may add capabilities, set sysctls or bind the Docker socket.
-CAP_ADD_ALLOWED = {("wg-easy", "main"): frozenset({"NET_ADMIN"})}
+# Clyde mounts a FUSE filesystem inside its container: that takes SYS_ADMIN, /dev/fuse and no AppArmor profile
+CAP_ADD_ALLOWED = {
+    ("wg-easy", "main"): frozenset({"NET_ADMIN"}),
+    ("clyde", "main"): frozenset({"SYS_ADMIN"}),
+}
+FUSE_DEVICE = "/dev/fuse"
+FUSE_ALLOWED = frozenset({("clyde", "main")})
+APPARMOR_OFF_ALLOWED = frozenset({("clyde", "main")})
 SYSCTLS_ALLOWED = {
     ("wg-easy", "main"): frozenset({"net.ipv4.ip_forward", "net.ipv4.conf.all.src_valid_mark"}),
 }
@@ -49,6 +57,12 @@ LOGIN_DEFAULT_EXCEPTIONS = {
 }
 LAN_LOGIN_EXCEPTIONS: dict[str, str] = {}  # every bundled app with a web port and no login is internal/domain-only
 CONFIG_ROOT_ALLOWED = frozenset({("code-server", "main")})  # the option-gated config_root mount
+# the containers that may mount a streaming filesystem below ``paths.virtual_root`` (a read-write, shared bind), and
+# those that may read it. A consumer is listed too: its bind is read-only, but a filesystem mounted below it later keeps
+# its own rights, so only the provider's filesystem refuses its writes.
+VIRTUAL_PROVIDER_ALLOWED: frozenset[tuple[str, str]] = frozenset({("clyde", "main")})
+VIEW_FOLDER = "library"  # beside the providers' mounts, ``<virtual_root>/<app id>``, so no provider may have this id
+VIRTUAL_CONSUMER_ALLOWED: frozenset[tuple[str, str]] = frozenset({("plex", "main")})
 # the bundled apps that may join a link network (hull-observe) or leave the StackHull network. Any other
 # app that declares link_networks or on_default_network is a load error, so a custom or lsio app never joins.
 # homepage: its metrics widget reads Prometheus, which is on hull-observe only
@@ -70,6 +84,12 @@ SIDECAR_LINK_NETWORK_ALLOWED: frozenset[tuple[str, str]] = frozenset(
     (app, "exporter") for app in ("sonarr", "radarr", "lidarr", "prowlarr", "sabnzbd", "qbittorrent"))
 
 
+def _reaches_fuse(device: str) -> bool:
+    """Return True for ``/dev/fuse`` in any spelling, and for a folder that holds it."""
+    path = "/" + posixpath.normpath(device.split(":", 1)[0]).strip("/")
+    return FUSE_DEVICE == path or FUSE_DEVICE.startswith(path.rstrip("/") + "/")
+
+
 def _privilege_problems(m: AppManifest) -> Iterable[str]:
     custom = m.group == "custom"  # its cap_add goes through the custom-app guardrails, never this allowlist
     for key, c in m.all_containers.items():
@@ -80,12 +100,21 @@ def _privilege_problems(m: AppManifest) -> Iterable[str]:
         for name in c.sysctls:
             if name not in SYSCTLS_ALLOWED.get(where, frozenset()):
                 yield f"{m.id}: containers.{key}.sysctls {name!r} is not allowed"
+        for device in () if custom or where in FUSE_ALLOWED else c.devices:
+            if _reaches_fuse(device):
+                yield f"{m.id}: containers.{key}.devices {device!r} is not allowed"
+        if c.apparmor is not None and (custom or where not in APPARMOR_OFF_ALLOWED):
+            yield f"{m.id}: containers.{key}.apparmor {c.apparmor!r} is not allowed"
         if c.docker_socket and where not in DOCKER_SOCKET_ALLOWED:
             yield f"{m.id}: containers.{key}.docker_socket is not allowed"
         if c.docker_api is not None and (custom or where not in DOCKER_API_ALLOWED):  # a custom app never rides it
             yield f"{m.id}: containers.{key}.docker_api is not allowed"
         if any(mo.kind == "config_root" for mo in c.mounts) and where not in CONFIG_ROOT_ALLOWED:
             yield f"{m.id}: containers.{key}.mounts config_root is not allowed"
+        for role, allow in (("provider", VIRTUAL_PROVIDER_ALLOWED), ("consumer", VIRTUAL_CONSUMER_ALLOWED)):
+            if any(mo.kind == "virtual" and mo.role == role for mo in c.mounts) and (
+                    custom or m.id == VIEW_FOLDER or where not in allow):
+                yield f"{m.id}: containers.{key}.mounts virtual {role} is not allowed"
         if getattr(c, "netns", None) is not None and (custom or where not in NETNS_ALLOWED):
             yield f"{m.id}: containers.{key}.netns is not allowed"
         if c.link_networks or not c.on_default_network:

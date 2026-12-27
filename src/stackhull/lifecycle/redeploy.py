@@ -18,7 +18,7 @@ from typing import Any
 from stackhull.apps import custom, vpn
 from stackhull.apps.generations import clear_generation, manifest_for, pin_fresh_generation
 from stackhull.apps.manifest import AppManifest
-from stackhull.apps.registry import RegistryError
+from stackhull.apps.registry import VIEW_FOLDER, RegistryError
 from stackhull.backups import cut_off
 from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
@@ -73,11 +73,15 @@ from stackhull.storage.layout import (
     DeclaredMount,
     MountUnavailableError,
     declared_mounts,
+    close_app_config,
     ensure_app_config_dirs,
+    ensure_virtual_root,
     mount_problem,
     read_host_mount_table,
     require_mounted,
+    virtual_root_path_problem,
 )
+from stackhull.storage.ownership import PathEscapeError
 from stackhull.updates import running as running_release
 from stackhull.updates import versions
 
@@ -979,6 +983,18 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
             result.managed_config_dirs, *owner, config_root=s.paths.config_root,
             mounts=getattr(s.paths, "mounts", None) or {},
         )  # fmt: skip
+        if m.private_config:
+            close_app_config(s.paths.config_root, m.name)  # the folder has the app's name
+        if s.paths.virtual_root and any(mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts):
+            provider = any(mo.role == "provider" for c in m.all_containers.values() for mo in c.mounts
+                           if mo.kind == "virtual")  # fmt: skip
+            try:
+                ensure_virtual_root(s.paths.virtual_root)  # never gated on the mount below it
+                # a provider gets the folder read-write and shared: nothing of anybody else's may be in there
+                if provider and (why := virtual_root_path_problem(s.paths.virtual_root, owned={m.id, VIEW_FOLDER})):
+                    raise PathEscapeError(why)
+            except PathEscapeError as exc:
+                raise LifecycleError(f"{m.id}: the virtual media folder: {exc}") from None
     except MountUnavailableError as exc:
         raise LifecycleError(f"{m.id}: {exc}") from None
     sw = replace(write_stack(result, m, secrets or rt.secrets, rt.paths, files_gid=s.media.pgid), render=result)

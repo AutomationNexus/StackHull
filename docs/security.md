@@ -86,6 +86,8 @@ confirmed it within `auth.reauth_window`:
 - **DNS and certificates:** any change of the DNS settings; applying held changes; adding, changing or deleting a
   manual record; reading the zone for records to import, and importing them; marking existing records as StackHull's
   own again; restoring a DNS backup; releasing a DNS hold; adding or removing a certificate.
+- **The host's folders:** changing the virtual media folder while an app is installed, switching **Local files
+  first** on or off, and running it by hand.
 - **Backups:** any restore, turning encryption on or off, checking a backup set, and downloading one.
 - **Updates:** rolling an app back; a major update, one above the tested version, or any while a migration is not
   finalized; skipping or holding a version, or ending a hold; starting or rolling back a self-update; turning the
@@ -176,6 +178,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Sonarr | Arr automation | Yes | StackHull sign-in, then own login | Own login, once verified | /api, /ping | Login switch |
 | Whisparr | Arr automation | Yes | StackHull sign-in, then own login | Own login, once verified | /api | Login switch |
 | Audiobookshelf | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /api, /login, /logout, /auth/refresh, /status, /ping, /socket.io, /hls, /public/session | Login switch |
+| Clyde | Media servers | Yes | Own login | Own login | — | Login switch |
 | Jellyfin | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /System/Info/Public, /Users | Login switch |
 | Plex | Media servers | Yes | Own login | Own login | — | Locked to its own login |
 | Stash | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
@@ -188,6 +191,7 @@ Every installable app is one of four login classes. The class comes from the app
 | CrossSeed | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | FlareSolverr | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | Qbittorrent | Downloads | Yes | Own login | Own login | — | Login switch |
+| qui | Downloads | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
 | SABnzbd | Downloads | Yes | Own login | Own login | /api | Login switch |
 | Trawl | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | SnappyMail | Mail | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
@@ -313,7 +317,8 @@ unit that needs them, and the goal here is to stop a compromised process from be
 the image's own user, not to sandbox the image. A custom app that is privileged or on the host network gets
 neither default, because a privileged container ignores both and a host-network one is already outside the
 model. A bundled manifest may opt an app out with `no_new_privileges: false` or `pids_limit: null` and a
-`hardening_note` stating the reason and the evidence, and no bundled app opts out of the new defaults today.
+`hardening_note` stating the reason and the evidence. Only Clyde does so today (see
+"Documented exceptions"); it also runs without Docker's AppArmor profile, which no other app may ask for.
 The one pre-existing sidecar exception is Immich's postgres, which sets `hardened: false` (it keeps the
 image's capabilities to chown its data dir and drop to postgres) and records the reason as a manifest comment.
 
@@ -377,6 +382,13 @@ fails that app's backup.
 These are deliberate. Each is a place where StackHull does something with more privilege or wider access
 than its general rules, because the feature needs it.
 
+- **Clyde** mounts a filesystem, so it runs with `SYS_ADMIN`, `/dev/fuse`, without Docker's AppArmor profile and without
+  no-new-privileges. Treat whoever takes it over as root on the host. What it mounts in the virtual media folder also
+  appears on the host and in the apps that read that folder. Its `config.json` holds the TorBox key and the Plex token,
+  and the image makes that file readable for everybody at each start, so StackHull closes Clyde's config folder at
+  every deploy to host users outside the media group; members of that group can still read the file. The key you enter at the install is an environment variable of the container until
+  the install succeeds; after a failed one, `docker inspect` shows it until the container is recreated or removed. No
+  other bundled app may ask for these rights.
 - **Portainer** gets the Docker socket. Installing it is the same as giving it root on the host.
 - **Alloy** (the Observe app stack's log shipper) reads the Docker API: it lists the StackHull containers and follows their
   logs. It never holds the socket: a sibling `hull-alloy-dockerapi` container holds it read-only, sits on no network,

@@ -955,7 +955,8 @@
               "config",
               "data",
               "host",
-              "config_root"
+              "config_root",
+              "virtual"
             ],
             "title": "Kind",
             "type": "string"
@@ -3872,7 +3873,7 @@
       },
       "DataMount": {
         "additionalProperties": false,
-        "description": "The whole ``data_root``; never a subpath.",
+        "description": "The whole ``data_root``; never a subpath.\n\n``read_only_option``: the app also works without write access, so the operator may turn it off with the app option\n``data_read_only`` (off by default).",
         "properties": {
           "kind": {
             "const": "data",
@@ -3882,6 +3883,11 @@
           "read_only": {
             "default": false,
             "title": "Read Only",
+            "type": "boolean"
+          },
+          "read_only_option": {
+            "default": false,
+            "title": "Read Only Option",
             "type": "boolean"
           },
           "target": {
@@ -11855,7 +11861,7 @@
       },
       "PathsSettings": {
         "additionalProperties": false,
-        "description": "Where config and data live, and what kind of mount each declared path needs.\n\n``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the\nproduct creates it and owns it, exactly as before. Declaring an identity never changes how the\npath itself is stored; it only states what the mount table must show for it.",
+        "description": "Where config and data live, and what kind of mount each declared path needs.\n\n``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the\nproduct creates it and owns it, exactly as before. Declaring an identity never changes how the\npath itself is stored; it only states what the mount table must show for it.\n\n``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.\nIt is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links\nin it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).",
         "properties": {
           "backup_target": {
             "anyOf": [
@@ -11885,6 +11891,22 @@
             "default": {},
             "title": "Mounts",
             "type": "object"
+          },
+          "virtual_library": {
+            "default": false,
+            "title": "Virtual Library",
+            "type": "boolean"
+          },
+          "virtual_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Virtual Root"
           }
         },
         "title": "PathsSettings",
@@ -11939,6 +11961,28 @@
               }
             ],
             "title": "Mounts"
+          },
+          "virtual_library": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Virtual Library"
+          },
+          "virtual_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Virtual Root"
           }
         },
         "title": "PathsSettingsPatch",
@@ -17274,6 +17318,24 @@
           }
         },
         "title": "VerifyBody",
+        "type": "object"
+      },
+      "VirtualLibraryRequest": {
+        "additionalProperties": false,
+        "description": "How the virtual library runs: ``preview`` changes nothing, ``accept`` lets one unusually large change pass.",
+        "properties": {
+          "accept": {
+            "default": false,
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "preview": {
+            "default": false,
+            "title": "Preview",
+            "type": "boolean"
+          }
+        },
+        "title": "VirtualLibraryRequest",
         "type": "object"
       },
       "VpnProblem": {
@@ -25329,6 +25391,49 @@
           }
         },
         "summary": "Ownership Preview"
+      }
+    },
+    "/api/settings/storage/virtual-library": {
+      "post": {
+        "description": "Queue one run of the virtual library (re-auth needed); a preview works while it is switched off.",
+        "operationId": "storage_virtual_library_api_settings_storage_virtual_library_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VirtualLibraryRequest",
+                "default": {
+                  "accept": false,
+                  "preview": false
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Storage Virtual Library",
+        "x-sensitive": true
       }
     },
     "/api/settings/updates": {

@@ -55,7 +55,7 @@ def test_prefer_entries_provide_the_capability():
 def test_the_media_stack_is_complete():
     reg = Registry.load()
     media = {m.id for m in reg.all() if m.group == "media"}
-    assert media == {"audiobookshelf", "jellyfin", "plex", "stash", "tautulli", "threadfin", "wizarr"}
+    assert media == {"audiobookshelf", "clyde", "jellyfin", "plex", "stash", "tautulli", "threadfin", "wizarr"}
 
 
 def test_the_own_login_pack_declares_logins():
@@ -94,6 +94,7 @@ def test_an_app_sets_own_login_only_when_it_has_a_login_to_check():
 # verified key, never to make the test pass.
 _UPSTREAM_ENV = {
     "byparr": {"LOG_LEVEL"},  # v3.1.1 src/consts.py: log_level, port, proxy_*, block_media, ... (extra="ignore")
+    "qui": {"QUI__DISABLE_SELF_UPDATE"},  # v1.40.0 internal/config/config.go: BindEnv("disableSelfUpdate", ...)
 }
 
 

@@ -1,0 +1,8 @@
+usage: hull storage [-h] {library} ...
+
+positional arguments:
+  {library}
+    library   bring the virtual library up to date now
+
+options:
+  -h, --help  show this help message and exit

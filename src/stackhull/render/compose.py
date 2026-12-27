@@ -327,14 +327,53 @@ def _mount_sources(manifest: AppManifest, ctx: RenderContext) -> dict[str, str]:
 _DOCKER_SOCK = "/var/run/docker.sock"
 
 
-def _bind(source: str, target: str, read_only: bool) -> dict[str, Any]:
+def _bind(source: str, target: str, read_only: bool, propagation: str | None = None) -> dict[str, Any]:
     return {
         "type": "bind",
         "source": source,
         "target": target,
         "read_only": read_only,
-        "bind": {"create_host_path": False},
+        "bind": {"create_host_path": False} | ({"propagation": propagation} if propagation else {}),
     }
+
+
+def virtual_root_problems(paths: Any, *, state_root: str, install_root: str, sources: Iterable[str] = (),
+                          resolve: bool = False) -> list[str]:  # fmt: skip
+    """Return why ``paths.virtual_root`` may not be mounted; empty when it may.
+
+    It may not overlap StackHull's own directories, the other roots or an app's own folder (``sources``), in either
+    direction: the provider writes to it, and a consumer would show what is in it. ``resolve`` also compares the other
+    paths with their symlinks resolved, when the setting is saved. A render never does: a hung network mount behind one
+    of them would block the job.
+    """
+    root = paths.virtual_root
+    named = [("the state root", state_root), ("the install root", install_root), ("config_root", paths.config_root),
+             ("data_root", paths.data_root), ("backup_target", getattr(paths, "backup_target", None)),
+             *(("the app data source", r.path) for r in (getattr(paths, "mounts", None) or {}).values()),
+             *(("the app folder", p) for p in sources)]  # fmt: skip
+    roots = {posixpath.normpath(root), _real(root)}
+    out = []
+    for what, p in named:
+        others = {posixpath.normpath(p), *([_real(p)] if resolve else [])} if p else set()
+        if any(_under(a, b) or _under(b, a) for a in roots for b in others):
+            out.append(f"virtual_root {root} overlaps {what} {p}")
+    return out
+
+
+def _virtual_bind(manifest: AppManifest, m: Any, ctx: RenderContext) -> dict[str, Any] | None:
+    """Return the bind of a ``virtual`` mount: ``rshared`` for the provider, read-only ``rslave`` for a consumer."""
+    from stackhull.updates.selfupdate import install_root  # deferred: selfupdate imports the render stack
+
+    paths = ctx.settings.paths
+    if paths.virtual_root is None:
+        if m.role == "consumer":
+            return None
+        raise RenderError(f"app {manifest.id}: set the virtual media folder (paths.virtual_root) first")
+    if bad := virtual_root_problems(paths, state_root=ctx.state.root.as_posix(), install_root=install_root().as_posix(),
+                                    sources=_mount_sources(manifest, ctx).values()):  # fmt: skip
+        raise RenderError(f"app {manifest.id}: {bad[0]}")
+    provider = m.role == "provider"
+    return _bind(paths.virtual_root, m.target, not provider, "rshared" if provider else "rslave")
 
 
 def config_mount_source(manifest: AppManifest, key: str, mount: Any, config_root: str,
@@ -368,21 +407,23 @@ def app_folders(manifest: AppManifest, settings: Settings, options: Mapping[str,
     for key, spec in manifest.all_containers.items():
         for m in spec.mounts:
             source: str | None
-            origin = "default"
+            origin, read_only = "default", bool(getattr(m, "read_only", False))
             if m.kind == "config":
                 source = config_mount_source(manifest, key, m, paths.config_root, overrides)
                 origin = "migrated" if f"{key}:{m.target}" in overrides else "default"
             elif m.kind == "data":
                 source, declared = data_mount_source(manifest.id, key, m.target, paths)
-                origin = "declared" if declared else "default"
+                origin, read_only = "declared" if declared else "default", m.is_read_only(opts)
             elif m.kind == "host":
                 source = m.source
             elif m.kind == "config_root" and opts.get("workspace_configs") is True:
                 source = paths.config_root
+            elif m.kind == "virtual":
+                source, read_only = paths.virtual_root, m.role == "consumer"
             else:
                 continue
             out.append({"container": key, "target": m.target, "source": source, "kind": m.kind,
-                        "read_only": bool(getattr(m, "read_only", False)), "origin": origin})  # fmt: skip
+                        "read_only": read_only, "origin": origin})  # fmt: skip
     return out
 
 
@@ -434,7 +475,7 @@ def _mounts(
                     f"app {manifest.id}: mounts entry {app_mount_key(manifest.id, key, m.target)} "
                     "declares no path for its data mount"
                 )
-            mounts.append(_bind(data_source, m.target, m.read_only))
+            mounts.append(_bind(data_source, m.target, m.is_read_only(ctx.options)))
             continue
         if m.kind == "host":  # custom apps only; the custom-app guardrails judged the source
             mounts.append(_bind(m.source, m.target, m.read_only))
@@ -444,6 +485,10 @@ def _mounts(
                 _config_root_guard(manifest, ctx)
                 mounts.append(_bind(paths.config_root, m.target, False))
                 config_binds.append((paths.config_root, m.target))
+            continue
+        if m.kind == "virtual":
+            if (bind := _virtual_bind(manifest, m, ctx)) is not None:
+                mounts.append(bind)
             continue
         if m.kind == "state":
             mounts.append(_bind(f"{ctx.state.root.as_posix()}/{m.subpath}", m.target, True))
@@ -864,6 +909,10 @@ def _service(
             c["security_opt"] = ["no-new-privileges:true"]
         if spec.pids_limit is not None:
             c["pids_limit"] = spec.pids_limit
+    if spec.apparmor:  # registry allowlist
+        c.setdefault("security_opt", []).append(f"apparmor:{spec.apparmor}")
+    if spec.stop_grace_seconds is not None:
+        c["stop_grace_period"] = f"{spec.stop_grace_seconds}s"
     if spec.sysctls:
         c["sysctls"] = dict(sorted(spec.sysctls.items()))
     if spec.mem_limit:
