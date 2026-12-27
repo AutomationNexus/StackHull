@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET  # noqa: S405 - Plex's own /identity answer on the bridge
 
+import stackhull.core.naming as naming
 from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed, ManagedRef, SlotConflict
 from stackhull.links.formats import edit_config, ini_get, ini_set, wait_for_config
 from stackhull.links.harvest import ensure_secret, tautulli_pbkdf2, tautulli_verify, tautulli_verify_legacy
@@ -37,7 +38,9 @@ _META = re.compile(r"<meta[^>]*>", re.IGNORECASE)
 _NAME = re.compile(r"""name\s*=\s*["']csrf-token["']""", re.IGNORECASE)
 _CONTENT = re.compile(r"""content\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 CFG = "config.ini"  # relative to the /config mount
-PROXY_OURS = "http_proxy_on"  # there while the ``http_proxy = 1`` in config.ini is StackHull's, not the operator's
+# There while the ``http_proxy = 1`` in config.ini is StackHull's, not the operator's. It lies beside config.ini, so a
+# backup holds both and a restore never brings back a 1 without the note whose it is.
+PROXY_OURS = naming.TAUTULLI_PROXY_ON
 FREE_IPS = ("", "127.0.0.1", "localhost")
 
 
@@ -94,8 +97,8 @@ def _edit_with_proxy(ctx, edit):
     """
     traefik_only = _only_through_traefik(ctx)
     if traefik_only and not _proxied(_text(ctx)):  # noted first: a run cut off here must not leave a 1 nobody owns
-        ctx.files.write("stack", PROXY_OURS, "1\n", reread=True)
-    take_back = not traefik_only and ctx.files.exists("stack", PROXY_OURS)
+        ctx.files.write("config", PROXY_OURS, "1\n", reread=True)
+    take_back = not traefik_only and ctx.files.exists("config", PROXY_OURS)
 
     def both(text):
         if traefik_only:
@@ -106,7 +109,7 @@ def _edit_with_proxy(ctx, edit):
 
     edit_config(ctx, CFG, both)
     if take_back:
-        ctx.files.remove("stack", PROXY_OURS)
+        ctx.files.remove("config", PROXY_OURS)
 
 
 def configure(ctx):

@@ -180,6 +180,47 @@ def test_an_operators_own_proxy_setting_survives_a_move_to_a_domain_and_back(pil
     assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
 
 
+def saved(env):
+    """Return what a backup holds of the config folder: every file with its bytes."""
+    root = cfg(env).parent
+    return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def restore(env, files):
+    """Put it back the way ``backups/restore.py`` does: the whole folder is swapped, nothing of the old one stays."""
+    root = cfg(env).parent
+    for old in [p for p in root.rglob("*") if p.is_file()]:
+        old.unlink()
+    for rel, data in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(data)
+
+
+def test_a_backup_from_a_domain_restored_on_lan_is_turned_off_again(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+    backup = saved(env)
+    expose(env, "lan")
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "0"
+    restore(env, backup)
+    assert proxied(env) == "1"
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "0"
+
+
+def test_a_backup_with_the_operators_own_proxy_setting_stays_his(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 1"))
+    backup = saved(env)
+    put(env)  # he takes it out again and StackHull sets its own
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+    restore(env, backup)
+    expose(env, "lan")
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+
+
 def test_an_update_brings_the_proxy_setting_to_an_older_install_once(pilot):
     """An install from before StackHull set it: neither an update nor an unchanged redeploy runs ``configure``."""
     env = pilot("tautulli")
