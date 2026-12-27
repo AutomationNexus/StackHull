@@ -297,6 +297,20 @@ def test_a_lower_pin_keeps_the_running_tag(prt, tmp_path, capsys):
     assert records.active_deployment(prt.db, APP).image_refs["main"]["tag"] == "1.2.3"
 
 
+@pytest.mark.parametrize("release", ["1.1.0", None])
+def test_the_report_compares_the_pin_with_the_release_a_1x_image_was_found_to_be(prt, tmp_path, capsys, release):
+    deployed(prt, versioned_pack(tmp_path, "v1", version="0.1.0", tag="1.2.3"))
+    dep = records.active_deployment(prt.db, APP)
+    ref = {**dep.image_refs["main"], "v1": True, "release": {"tag": release, "final": True} if release else None}
+    with prt.db.transaction() as conn:  # the row names 1.2.3, which is not the release that runs
+        conn.execute("UPDATE deployments SET image_refs_json = ? WHERE id = ?", (json.dumps({"main": ref}), dep.id))
+    code, out, err = replace(prt, versioned_pack(tmp_path, "v2", version="0.2.0", tag="1.2.3"), capsys)
+    assert code == 0, err
+    said = [line for line in out.splitlines() if line.startswith(f"{APP}/main:")]
+    assert said == ([f"{APP}/main: the pack pins 1.2.3, above the running 1.1.0; it is offered as an update"]
+                    if release else [])  # fmt: skip
+
+
 def test_restart_calls_systemd_and_skips_the_notice(prt, tmp_path, capsys, monkeypatch):
     calls = []
 

@@ -141,14 +141,14 @@ def adopted(refs: Mapping[str, Mapping[str, Any]]) -> bool:
 def render_tags(manifest: AppManifest, refs: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
     """Return the ``tags`` context field for ``image_refs``: a running tag that differs from the manifest's pin.
 
-    Only a container with an ``update:`` block: its ref keeps the running tag, so the label follows it.
-    Every other container is labelled with the manifest's tag, as before. The deploy render (``_prepare``) and
-    the dry render (``options._hash``) both use this, so an applied version update leaves nothing pending.
+    A ref keeps the tag its digest was pulled under when the catalog raises the pin, so the label follows the ref.
+    Only a builtin app is labelled with the manifest's tag: its images move with StackHull. The deploy render
+    (``_prepare``) and the dry render (``options._hash``) both use this, so an applied update leaves nothing pending.
     """
+    if manifest.group == "builtin":
+        return {}
     specs = manifest.all_containers
-    return {k: str(r["tag"]) for k, r in refs.items()
-            if k in specs and (specs[k].update is not None or specs[k].follows is not None)
-            and r.get("tag") and r["tag"] != specs[k].tag}  # fmt: skip
+    return {k: str(r["tag"]) for k, r in refs.items() if k in specs and r.get("tag") and r["tag"] != specs[k].tag}
 
 
 def v1_image_fields(manifest: AppManifest, refs: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:

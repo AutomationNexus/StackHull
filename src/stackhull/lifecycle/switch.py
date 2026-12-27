@@ -62,6 +62,7 @@ from stackhull.lifecycle.transfer import apply_recipe, hash_files
 from stackhull.links import reconcile
 from stackhull.notify import emit
 from stackhull.render.traefik import app_hosts
+from stackhull.updates import running
 
 KIND = "app.switch"
 DEFAULT_KEEP_DAYS = 7  # the Phase E rollback window
@@ -822,9 +823,10 @@ def _pin_note(rt: Any, app_id: str, images: dict[str, Any]) -> list[str]:
     out = []
     for key, ref in sorted(images.items()):
         spec = m.all_containers.get(key)
-        tag = ref.get("tag") if isinstance(ref, dict) else None
+        tag = running.tag_of(rt, app_id, key, ref) if isinstance(ref, dict) else None
         if spec is not None and tag and spec.tag and spec.tag != tag:
-            out.append(f"{app_id} {key} came back on its recorded {tag}; the bundled pin is {spec.tag} "
+            came = "image, whose version is unknown" if tag == running.UNKNOWN else tag
+            out.append(f"{app_id} {key} came back on its recorded {came}; the bundled pin is {spec.tag} "
                        "(an update moves it)")  # fmt: skip
     return out
 
