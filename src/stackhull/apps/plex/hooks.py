@@ -125,16 +125,16 @@ def configure(ctx):
     """Create the ``movies``/``tvshows`` library sections on a Plex that has none; never touch an existing one.
 
     The preferences come after ``_sections``, which waits out a fresh claim's sign-in, so they ride the same wait.
-    The library protection goes first, so no other step can keep it from running. A failure of either group is
+    The library protection goes before every step that can fail, so none of them can keep it from running. A failure of either group is
     logged and shown by the doctor rather than raised: a failed ``configure`` fails the deploy job although Plex runs
     fine, and a streaming mount that hangs can make Plex slow to answer. It must not hold a deploy of Plex.
     """
     if not _sign_in(ctx):
         return
     got = _sections(ctx)
+    _logged(ctx, _protect_library, "library protection", LIBRARY, LIBRARY_FAILED)
     if got.status != 200:
         raise LinkFailed(f"GET /library/sections answered {got.status}")
-    _logged(ctx, _protect_library, "library protection", LIBRARY, LIBRARY_FAILED)
     if not (got.json().get("MediaContainer") or {}).get("Directory"):
         _create_libraries(ctx)
     _logged(ctx, _remote_access, "remote-access", REMOTE_ACCESS, VPN_FAILED)
@@ -284,8 +284,8 @@ def _put_back(ctx, name, saved):
 
 
 def _prefs(ctx):
-    """``GET /:/prefs`` as ``{id: value}`` (values as strings)."""
-    got = ctx.http.get("/:/prefs")
+    """``GET /:/prefs`` as ``{id: value}`` (values as strings); waits out the sign-in refusals after a start."""
+    got = _signed_in_get(ctx, "/:/prefs")
     if got.status != 200:
         raise LinkFailed(f"GET /:/prefs answered {got.status}")
     return {s.get("id"): _str(s.get("value")) for s in (got.json().get("MediaContainer") or {}).get("Setting", [])}
@@ -314,11 +314,15 @@ def _str(value):
 
 
 def _sections(ctx):
-    """``GET /library/sections``, polled while it answers 401/403 (a fresh claim still signing in); the last answer."""
+    return _signed_in_get(ctx, "/library/sections")
+
+
+def _signed_in_get(ctx, path):
+    """``GET path``, polled while it answers 401/403 (Plex still signing in); the last answer."""
     last = []
 
     def fetch():
-        last[:] = [ctx.http.get("/library/sections")]
+        last[:] = [ctx.http.get(path)]
         return None if last[0].status in SIGNING_IN else last[0]
 
     got = poll_until(fetch, timeout=SIGNIN_WAIT_S)
