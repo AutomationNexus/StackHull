@@ -385,7 +385,8 @@ in the Downloads stack. It shows and manages the torrents of qBittorrent, which 
   points at the same qBittorrent, StackHull adds no second one, and **Take over** changes nothing here. An instance
   you rename so that it no longer ends in `(StackHull)` counts as yours too.
 - **StackHull's API key** can manage instances only. It cannot reach torrents, automations, the orphan scan or
-  cross-seeding. If the account is not the one StackHull made, make a key in qui (Settings, API keys) with the
+  cross-seeding. It can change qBittorrent's own preferences, among them the limits that remove torrents. StackHull never
+  does that, and qui has no narrower permission, so guard the key like qBittorrent's login. If the account is not the one StackHull made, make a key in qui (Settings, API keys) with the
   permission Instances: write and no instance limit, and save it as the app's API key under Credentials.
 - **Automations, orphan scan and cross-seed are off**, and StackHull never turns one on. Before you do:
   - **Run now** runs an automation even while it is disabled, and a rule can delete torrents with their files.

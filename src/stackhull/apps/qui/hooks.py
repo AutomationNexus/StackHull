@@ -14,7 +14,9 @@ Read in the source and docs of the pinned release (v1.40.0), not measured on a r
   changes something needs an ``X-Requested-With`` header. ``X-API-Key`` is looked at before the cookie, and a bad one is
   a 401.
 * The key gets the one permission ``instances: write``: it cannot reach torrents, automations, the orphan scan or
-  cross-seeding, so nothing here can turn one of them on.
+  cross-seeding, so nothing here can turn one of them on. That permission also covers
+  ``PATCH /api/instances/{id}/preferences``, which changes qBittorrent's own preferences (share limits that remove
+  torrents, the run-a-program setting). Nothing here calls it, and qui has no narrower permission.
 * ``GET /api/instances`` is a list without the passwords; ``POST`` creates (201 and the object), ``PUT /{id}`` changes,
   ``DELETE /{id}`` removes (404 when it is gone). A field left out of a ``PUT`` keeps its value, an ``apiKey`` of ``""``
   clears that one. ``hasDecryptionError`` says qui can no longer read the stored password.
