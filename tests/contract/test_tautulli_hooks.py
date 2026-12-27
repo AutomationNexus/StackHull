@@ -13,6 +13,8 @@ from _links_helpers import LinkCtx, rows
 from goldens_util import golden
 
 from stackhull.apps.manifest import load_manifest
+from stackhull.core import naming
+from stackhull.docker.controller import DockerError
 from stackhull.lifecycle import alloc, hookctx, login_guard, records
 from stackhull.links.formats import ini_get
 from stackhull.links.harvest import tautulli_pbkdf2, tautulli_verify, tautulli_verify_legacy
@@ -169,6 +171,100 @@ def test_opening_a_way_past_traefik_turns_stackhulls_value_off_again(pilot, expo
     put(env, text(env).replace("http_proxy = 0", "http_proxy = 1"))  # now the operator's, for a proxy of his own
     assert phase(env, "configure", mode="reconcile").ok
     assert proxied(env) == "1" and stops(env) == before
+
+
+WAYS_IN = [("lan", {}), ("internal", {}), ("domain", {"binds": [WEB]}), ("domain", {"attach": [{"network": "other"}]})]
+
+
+def behind_traefik(pilot):
+    """A Tautulli that only Traefik reaches, with the value and the note StackHull sets there."""
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert proxied(env) == "1" and note(env).exists()
+    return env
+
+
+def note(env):
+    return cfg(env).parent / naming.TAUTULLI_PROXY_ON
+
+
+@pytest.mark.parametrize(("exposure", "network"), WAYS_IN)
+@pytest.mark.parametrize("mode", ["redeploy", "install"])
+def test_the_value_is_off_before_containers_start_with_another_way_in(pilot, exposure, network, mode):
+    env = behind_traefik(pilot)
+    before = stops(env)
+    expose(env, exposure, **network)
+    res = phase(env, "before_start", mode=mode)
+    assert res.ok and res.status == "ok"
+    assert proxied(env) == "0" and not note(env).exists() and stops(env) == before + 1
+    assert phase(env, "before_start", mode=mode).ok and stops(env) == before + 1  # nothing left to do
+
+
+def test_the_value_stays_on_before_a_start_while_traefik_is_the_only_way_in(pilot):
+    env = behind_traefik(pilot)
+    held, before = text(env), stops(env)
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert text(env) == held and note(env).exists() and stops(env) == before
+
+
+def test_before_a_start_an_operators_own_proxy_setting_is_left_alone(pilot):
+    env = pilot("tautulli")
+    expose(env, "lan")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 1"))
+    held = text(env)
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert text(env) == held and stops(env) == 0
+
+
+def test_a_domain_backup_put_back_on_a_stopped_lan_app_is_off_before_it_starts(pilot):
+    env = behind_traefik(pilot)
+    backup = saved(env)
+    expose(env, "lan")
+    assert phase(env, "before_start", mode="redeploy").ok and proxied(env) == "0"
+    env.rt.docker.stop_container("hull-tautulli")
+    restore(env, backup)
+    assert proxied(env) == "1"
+    starts = len([c for c in env.rt.docker.calls if c.method == "start_container"])
+    assert phase(env, "before_start", mode="redeploy").ok and proxied(env) == "0"
+    assert len([c for c in env.rt.docker.calls if c.method == "start_container"]) == starts  # still stopped
+
+
+def test_before_a_first_start_without_a_config_file_nothing_is_waited_for_or_written(pilot):
+    env = behind_traefik(pilot)
+    cfg(env).unlink()
+    before = stops(env)
+    expose(env, "lan")
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert not cfg(env).exists() and not note(env).exists() and stops(env) == before
+
+
+@pytest.mark.parametrize("mode", ["redeploy", "install"])
+def test_the_value_is_off_before_a_start_while_there_is_no_container(pilot, mode):
+    """An install onto a kept config folder, or a container somebody removed."""
+    env = behind_traefik(pilot)
+    expose(env, "lan")
+    env.rt.docker.remove_container("hull-tautulli", force=True)
+    before = len(env.rt.docker.calls)
+    res = phase(env, "before_start", mode=mode)
+    assert res.ok and res.status == "ok"
+    assert proxied(env) == "0" and not note(env).exists()
+    assert not {"stop_container", "start_container"} & {c.method for c in env.rt.docker.calls[before:]}
+
+
+def test_a_start_docker_refuses_fails_configure_but_not_the_step_before_the_start(pilot):
+    """On a shared VPN the tunnel is replaced first: only the `up` after the hook moves the app onto the new one."""
+    env = behind_traefik(pilot)
+    gone = DockerError(500, "joining network namespace of container: No such container: 0a1b2c")
+    expose(env, "lan")
+    env.rt.docker.fail_next("start_container", gone)
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert proxied(env) == "0" and not note(env).exists()
+    env.rt.docker.start_container("hull-tautulli")
+    expose(env, "domain")
+    env.rt.docker.fail_next("start_container", gone)
+    assert not phase(env, "configure", mode="reconcile").ok  # nothing comes after it: the app would stay down
 
 
 def test_an_operators_own_proxy_setting_survives_a_move_to_a_domain_and_back(pilot):

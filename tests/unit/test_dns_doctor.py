@@ -590,7 +590,7 @@ def render(rt, mode, files):
         settings=SimpleNamespace(subnets=_subnets(rt.settings.network), domain=Z, mta_sts_mode=mode,
                                  dns_mode="review"),
         files=SimpleNamespace(read=lambda kind, rel: files.get(rel), write=lambda kind, rel, data: files.__setitem__(rel, data)),
-        docker=SimpleNamespace(inspect=lambda name: {"State": {"Running": False}, "Mounts": []}),
+        docker=SimpleNamespace(containers=lambda: ["stalwart"], inspect=lambda name: {"State": {"Running": False}, "Mounts": []}),
         secrets=SimpleNamespace(applied=lambda name: True),
     )  # fmt: skip
     stalwart_hooks.configure(ctx)
