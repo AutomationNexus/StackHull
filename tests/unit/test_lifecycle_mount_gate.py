@@ -148,6 +148,29 @@ def test_a_blocked_start_says_exactly_what_the_doctor_says(box):
     assert box.rt.docker.inspect_container("hull-web")["State"]["Status"] == "exited"
 
 
+def test_a_blocked_start_never_reaches_the_hook_that_may_edit_app_files(box, monkeypatch):
+    """`before_start` may write into the app's folders: never while a declared mount is gone."""
+    phases = []
+    monkeypatch.setattr(redeploy, "_hook", lambda ctx, app_id, phase, **opts: phases.append(phase))
+    stop_app(box.ctx, "web")
+    box.absent()
+    with pytest.raises(LifecycleError):
+        start_app(StubCtx(box.rt), "web")
+    assert phases == []
+    box.mounted()
+    start_app(StubCtx(box.rt), "web")
+    assert phases == ["before_start"]
+
+
+def test_a_mount_that_goes_away_during_the_hook_still_blocks_the_start(box, monkeypatch):
+    """The gate runs again after the hook, right before the mutating compose call."""
+    stop_app(box.ctx, "web")
+    monkeypatch.setattr(redeploy, "_hook", lambda *args, **opts: box.absent())
+    with pytest.raises(LifecycleError):
+        start_app(StubCtx(box.rt), "web")
+    assert "compose_start" not in methods(box.rt)
+
+
 def test_a_blocked_restart_refuses_before_compose_restart(box):
     before = box.rt.docker.inspect_container("hull-web")["State"]["StartedAt"]
     box.absent()
