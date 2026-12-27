@@ -86,6 +86,7 @@ Custom apps never get hooks.
 |---|---|---|
 | `harvest(ctx)` (`ctx.stage` is `preseed`, `readback` or `rotate`) | install step 4 and step 9 | 120 s |
 | `pre_install(ctx)` | step 5, before pull and up | 120 s |
+| `before_start(ctx)` | right before containers are pulled or started: at an install, at every redeploy and when a stopped app is started | 120 s |
 | `health(ctx)` | step 8, after the manifest probe | 30 s |
 | `post_install(ctx)`, `configure(ctx)` | step 9; `configure` also after every redeploy | 300 s |
 | `link_<cap>(ctx, provider)`, `unlink_<cap>(ctx, provider)` | link reconciler | 60 s |
@@ -96,6 +97,8 @@ Custom apps never get hooks.
 A module constant `TIMEOUTS = {"configure": 600}` overrides a default (capped at 900 s). A failed
 `pre_install`, preseed `harvest` or `health` hook aborts the install; a failed `post_install`,
 readback or `configure` fails the job and leaves the app running (re-run it with redeploy).
+A failed `before_start` fails the job before anything is pulled, created or started. Use it for what must be
+true before the app can be reached: `configure` comes after the health gate, and only when that passes.
 A failed `rotate` hook fails the rotation: the old value is rendered and started again and a hook that had
 returned `True` runs once more with it (see `docs/app-packs.md`).
 

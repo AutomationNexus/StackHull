@@ -21,6 +21,8 @@ come from Traefik, so a stranger's wrong passwords lock the owner out too. With 
 of that header from anyone who reaches it, so it is on only while Traefik is the only way in from outside the
 StackHull networks: exposure ``domain`` (which publishes no web port), no host port the operator bound himself and no
 extra network. Traefik drops the header a client sends (``render/traefik.py``, ``trustedIPs``).
+A change that opens another way in takes it back before the containers start (``before_start``), not only after the
+health gate (``configure``): a gate that fails leaves them running.
 """
 
 from __future__ import annotations
@@ -110,6 +112,19 @@ def _edit_with_proxy(ctx, edit):
     edit_config(ctx, CFG, both)
     if take_back:
         ctx.files.remove("config", PROXY_OURS)
+
+
+def before_start(ctx):
+    """Take StackHull's ``http_proxy = 1`` back before containers start that are reachable past Traefik.
+
+    ``configure`` runs only after the health gate: a gate that fails would leave the new way in open with it.
+    """
+    if _only_through_traefik(ctx) or not ctx.files.exists("config", PROXY_OURS):
+        return
+    if not ctx.files.exists("config", CFG):  # no config.ini, so no flag either: Tautulli writes its own without it
+        ctx.files.remove("config", PROXY_OURS)
+        return
+    _edit_with_proxy(ctx, lambda text: text)
 
 
 def configure(ctx):

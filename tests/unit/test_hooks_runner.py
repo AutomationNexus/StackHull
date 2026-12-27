@@ -136,7 +136,8 @@ def pipe(life, monkeypatch):
 
     def fake(ctx, app_id, phase, **opts):
         methods = [c.method for c in rt.docker.calls]
-        box.calls.append((phase, opts.get("stage"), opts.get("mode"), "compose_up" in methods))
+        started = "compose_up" in methods or "compose_start" in methods
+        box.calls.append((phase, opts.get("stage"), opts.get("mode"), started))
         box.seen[phase] = ctx.runtime is rt
         return box.fail.get((phase, opts.get("stage")), HookResult(True, "ok"))
 
@@ -153,23 +154,65 @@ def test_install_runs_the_hooks_in_pipeline_order(pipe):
     pipe.rt.secrets.set("web.key", "key-value-1", kind="api_key", owner_app="web")
     ctx = StubCtx(pipe.rt)
     install_app(ctx, "web")
-    assert phases(pipe) == [("harvest", "preseed"), ("pre_install", None), ("health", None),
+    assert phases(pipe) == [("harvest", "preseed"), ("pre_install", None), ("before_start", None), ("health", None),
                             ("harvest", "readback"), ("post_install", None), ("configure", None)]  # fmt: skip
     up_before = {(p, s): up for p, s, _, up in pipe.calls}
     assert up_before[("harvest", "preseed")] is False and up_before[("pre_install", None)] is False
+    assert up_before[("before_start", None)] is False
     assert up_before[("harvest", "readback")] is True  # readback runs after up and the gate
     assert {m for _, _, m, _ in pipe.calls} == {"install"}
 
 
-def test_a_redeploy_runs_health_and_configure_only(pipe):
+def installed(pipe):
+    """Install ``web`` and forget the calls; return its runtime."""
     pipe.rt.secrets.set("web.key", "key-value-1", kind="api_key", owner_app="web")
     install_app(StubCtx(pipe.rt), "web")
     pipe.calls.clear()
-    rt = pipe.rt
+    pipe.rt.docker.calls.clear()
+    return pipe.rt
+
+
+def touched(rt):
+    return {c.method for c in rt.docker.calls} & {"compose_pull", "compose_up", "compose_start"}
+
+
+def test_a_redeploy_runs_before_start_health_and_configure_only(pipe):
+    rt = installed(pipe)
     (rt.paths.stacks / "web" / "compose.yml").unlink()  # the next render has something to write
     redeploy_app(StubCtx(rt), "web")
-    assert set(phases(pipe)) <= {("health", None), ("configure", None)}
-    assert {m for _, _, m, _ in pipe.calls} <= {"redeploy"}
+    assert pipe.calls[0] == ("before_start", None, "redeploy", False)  # nothing was started yet
+    assert set(phases(pipe)) == {("before_start", None), ("health", None), ("configure", None)}
+    assert {m for _, _, m, _ in pipe.calls} == {"redeploy"}
+    assert "compose_up" in touched(rt)
+
+
+def test_a_failed_before_start_ends_a_redeploy_before_any_container_is_touched(pipe):
+    rt = installed(pipe)
+    (rt.paths.stacks / "web" / "compose.yml").unlink()
+    pipe.fail[("before_start", None)] = HookResult(False, "failed", "boom")
+    with pytest.raises(LifecycleError, match="before_start hook failed: boom"):
+        redeploy_app(StubCtx(rt), "web")
+    assert touched(rt) == set()
+    assert rt.docker.inspect_container("hull-web")["State"]["Running"] is True
+
+
+def test_starting_a_stopped_app_runs_before_start_first(pipe):
+    rt = installed(pipe)
+    redeploy.stop_app(StubCtx(rt), "web")
+    redeploy.start_app(StubCtx(rt), "web")
+    assert pipe.calls[0] == ("before_start", None, "redeploy", False)
+    assert touched(rt) == {"compose_start"}
+    assert rt.docker.inspect_container("hull-web")["State"]["Running"] is True
+
+
+def test_a_failed_before_start_leaves_a_stopped_app_stopped(pipe):
+    rt = installed(pipe)
+    redeploy.stop_app(StubCtx(rt), "web")
+    pipe.fail[("before_start", None)] = HookResult(False, "failed", "boom")
+    with pytest.raises(LifecycleError, match="before_start hook failed: boom"):
+        redeploy.start_app(StubCtx(rt), "web")
+    assert touched(rt) == set()
+    assert rt.docker.inspect_container("hull-web")["State"]["Running"] is False
 
 
 def test_a_pre_install_failure_releases_allocations_and_removes_the_new_stack_dir(pipe):

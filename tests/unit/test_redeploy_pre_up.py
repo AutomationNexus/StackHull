@@ -40,7 +40,8 @@ def test_pre_up_runs_after_pre_install_and_before_up(rt, monkeypatch):
     redeploy_app(ctx, "web", installing=True, pre_up=lambda c: (order.append("pre_up"), None)[1])
     i = order.index("pre_up")
     assert order.index("pre_install") < i
-    assert i < len(order) - 1 - order[::-1].index("mounts")  # the mount re-check after the seam
+    last_mounts = len(order) - 1 - order[::-1].index("mounts")
+    assert i < order.index("before_start") < last_mounts  # the hook sees what the seam did; then the mount re-check
     assert ctx.steps.index("pre_install hook") < ctx.steps.index("pre_up") < ctx.steps.index("up")
     assert records.get_app(rt.db, "web").installed
 

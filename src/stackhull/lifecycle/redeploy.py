@@ -626,6 +626,7 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
     missing, _ = _absent(ctx.runtime, app_id)
     if missing or namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False:
         refuse_interrupted(ctx.runtime, app_id)  # it would make containers, not only start them
+    _hook(ctx, app_id, "before_start", mode="redeploy")  # a restored config dir can be older than the exposure
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose start` / `compose up`
     ctx.step("start")
     if missing:  # `compose start` has no container to start: create it from the active render
@@ -1164,6 +1165,7 @@ def redeploy_app(
         if pre_up is not None:
             ctx.step("pre_up")
             pre_up(ctx)
+        _hook(ctx, app_id, "before_start", mode=mode)  # `configure` comes after the gate, and only when that passes
         # the last check before the first mutating compose call (`pull`/`up`/`restart`):
         # the mount can vanish while a hook runs, so this is the gate the compose call sees.
         require_app_mounts(ctx, app_id, m=m, app=app)
