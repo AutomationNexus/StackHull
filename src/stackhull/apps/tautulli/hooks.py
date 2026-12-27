@@ -87,25 +87,38 @@ def _proxied(text):
     return _bare(ini_get(text, "General", "http_proxy")) == "1"
 
 
-def configure(ctx):
-    """Enable the API, seed the login while none is claimed and follow the exposure with ``http_proxy``.
+def _edit_with_proxy(ctx, edit):
+    """Apply ``edit`` to ``config.ini`` and follow the exposure with ``http_proxy``, in one stop/start.
 
-    One stop/start, none when nothing changes. An ``http_proxy = 1`` the operator set for a proxy of his own stays.
+    An ``http_proxy = 1`` the operator set for a proxy of his own stays.
     """
-    pw = ctx.secrets.get("admin_password").reveal()
     traefik_only = _only_through_traefik(ctx)
     if traefik_only and not _proxied(_text(ctx)):  # noted first: a run cut off here must not leave a 1 nobody owns
         ctx.files.write("stack", PROXY_OURS, "1\n", reread=True)
     take_back = not traefik_only and ctx.files.exists("stack", PROXY_OURS)
 
-    seen = {}
-
-    def edit(text):
-        text = ini_set(text, "General", "api_enabled", "1")
+    def both(text):
         if traefik_only:
             text = ini_set(text, "General", "http_proxy", "1")
         elif take_back and _proxied(text):
             text = ini_set(text, "General", "http_proxy", "0")
+        return edit(text)
+
+    edit_config(ctx, CFG, both)
+    if take_back:
+        ctx.files.remove("stack", PROXY_OURS)
+
+
+def configure(ctx):
+    """Enable the API, seed the login while none is claimed and follow the exposure with ``http_proxy``.
+
+    One stop/start, none when nothing changes.
+    """
+    pw = ctx.secrets.get("admin_password").reveal()
+    seen = {}
+
+    def edit(text):
+        text = ini_set(text, "General", "api_enabled", "1")
         have = _bare(ini_get(text, "General", "http_password"))
         generated = _bare(ini_get(text, "General", "http_generated_password"))
         # unclaimed: an older image writes "", a current one a random hash it also keeps as http_generated_password;
@@ -120,13 +133,19 @@ def configure(ctx):
                 text = ini_set(text, "General", "http_generated_password", "")
         return text
 
-    edit_config(ctx, CFG, edit)
-    if take_back:
-        ctx.files.remove("stack", PROXY_OURS)
+    _edit_with_proxy(ctx, edit)
     if seen.get("ours", True):  # ours, or seeded now
         ctx.secrets.applied("admin_password")
     else:
         ctx.secrets.kept("admin_password")
+
+
+def post_update(ctx, previous):
+    """Follow the exposure with ``http_proxy`` on an install from before StackHull set it.
+
+    ``configure`` does not run at an update, nor at a redeploy that changes no file.
+    """
+    _edit_with_proxy(ctx, lambda text: text)
 
 
 PLEX_ONLY = "media-server-plex-only"

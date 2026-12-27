@@ -180,6 +180,42 @@ def test_an_operators_own_proxy_setting_survives_a_move_to_a_domain_and_back(pil
     assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
 
 
+def test_an_update_brings_the_proxy_setting_to_an_older_install_once(pilot):
+    """An install from before StackHull set it: neither an update nor an unchanged redeploy runs ``configure``."""
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env)
+    assert phase(env, "post_update", {"main": "v2.19.0-ls250"}, mode="update").ok
+    assert proxied(env) == "1" and stops(env) == 1
+    keys = ("api_enabled", "http_username", "http_password")  # nothing but the proxy setting
+    assert [ini_get(text(env), "General", k) for k in keys] == [ini_get(BASE, "General", k) for k in keys]
+    again = phase(env, "post_update", {}, mode="update")
+    assert again.ok and stops(env) == 1 and not again.files_changed
+    expose(env, "lan")  # it is known as StackHull's value: a way past Traefik turns it off again
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "0"
+
+
+def test_an_update_leaves_the_operators_own_proxy_setting(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 1"))
+    before = text(env)
+    assert phase(env, "post_update", {"main": "v2.19.0-ls250"}, mode="update").status == "ok"
+    assert text(env) == before and stops(env) == 0
+    expose(env, "lan")  # still his: not taken back
+    assert phase(env, "post_update", {}, mode="update").status == "ok" and proxied(env) == "1"
+
+
+@pytest.mark.parametrize(("exposure", "network"), [
+    ("lan", {}), ("internal", {}), ("domain", {"binds": [WEB]}), ("domain", {"attach": [{"network": "other"}]})])  # fmt: skip
+def test_an_update_does_not_set_it_while_there_is_a_way_past_traefik(pilot, exposure, network):
+    env = pilot("tautulli")
+    expose(env, exposure, **network)
+    put(env)
+    assert phase(env, "post_update", {"main": "v2.19.0-ls250"}, mode="update").status == "ok"  # it ran
+    assert text(env) == BASE and stops(env) == 0
+
+
 def test_a_fresh_installs_quoted_empty_login_is_seeded_too(pilot):
     # Tautulli writes http_password = "" (two quote characters), which must not read as an operator's password
     env = pilot("tautulli")
