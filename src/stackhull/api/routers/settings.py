@@ -45,7 +45,7 @@ _SENSITIVE: dict[str, Any] = {"dependencies": [Depends(require_recent_reauth)], 
 STORAGE_CHECKS = (
     "storage.roots", "storage.free_space", "storage.fs_type", "storage.same_device",
     "storage.hardlink", "storage.root_squash", "storage.layout", "storage.ownership",
-    "storage.app_mountpoint",
+    "storage.app_mountpoint", "storage.data_usage", "storage.virtual_mount",
 )  # fmt: skip
 _chown: Chown | None = None  # tests inject one; the daemon runs as root and uses os.chown
 # fixed once the network exists; the manager listens on the stored gateways, so they must stay the live bridge's

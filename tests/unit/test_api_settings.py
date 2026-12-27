@@ -291,7 +291,8 @@ def test_the_settings_hook_fires_once_after_commit_and_a_raising_listener_is_har
 
 def test_storage_check_returns_the_storage_checks(api):
     body = api.client().post("/api/settings/storage/check").json()
-    assert {c["id"] for c in body["checks"]} == set(settings_router.STORAGE_CHECKS)
+    assert {c["id"] for c in body["checks"]} == set(settings_router.STORAGE_CHECKS) - {
+        "storage.virtual_mount"}  # silent without a streaming app
     assert set(body) == {"version", "checks", "summary"}
 
 

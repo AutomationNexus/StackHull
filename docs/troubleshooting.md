@@ -149,6 +149,7 @@ See [networking.md](networking.md).
 |---|---|---|
 | `storage.roots` | A root is not a writable directory, or one root is inside another | Fix the paths in Settings, Storage. A missing root is only noted when its nearest parent is writable; setup creates it. |
 | `storage.free_space` | A root is low on free space | Free up space. |
+| `storage.data_usage` | How full `data_root` is: info from 70 %, a warning from 80 % and 85 %, and a warning marked critical from 90 %. Info while `storage.free_space` already reports `data_root` | Free up space. StackHull deletes nothing by itself. See [Free space](storage.md#free-space). |
 | `storage.fs_type` | The filesystem type of each root. A note (a network share, tmpfs or an untested kind) is reported as `info` and never counted as a warning or a failure | Nothing. An unreadable `/proc/mounts` stays a `warn`. |
 | `storage.same_device` | Parts of `data_root` are on different filesystems, so hardlinks between downloads and the library fail | Keep `data_root` on one filesystem, mounted once. |
 | `storage.hardlink` | A test hardlink inside `data_root` failed | As above. |
@@ -157,6 +158,7 @@ See [networking.md](networking.md).
 | `storage.ownership` | Folders are not owned by the media user (`911:911` by default). A config subpath a sidecar running as its own image user owns itself (Immich's `postgres/`) is skipped. | Run the ownership fix in Settings, Storage. |
 | `storage.mountpoint` | A declared external root is not mounted (fail); apps on it are not started | Mount the filesystem, or change the declaration. StackHull never mounts it. |
 | `storage.app_mountpoint` | An app's declared data source is not mounted (fail); that app's deploy and start refuse | Mount the filesystem, or change the declaration. StackHull never mounts it. |
+| `storage.virtual_mount` | The mount of an app that streams into the virtual media folder is missing, cannot be read or does not answer (warn). Silent without the folder or such an app | Read `hull logs <app>`, then `hull restart <app>`. Other apps and your own media are not affected. |
 | `storage.transcode_capacity` | The Plex transcode scratch is nearly full | Check it with `df -h`; give it more space or clear it. |
 
 See [storage.md](storage.md).
