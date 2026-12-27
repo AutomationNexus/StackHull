@@ -984,7 +984,7 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
             mounts=getattr(s.paths, "mounts", None) or {},
         )  # fmt: skip
         if m.private_config:
-            close_app_config(s.paths.config_root, m.id)
+            close_app_config(s.paths.config_root, m.name)  # the folder has the app's name
         if s.paths.virtual_root and any(mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts):
             provider = any(mo.role == "provider" for c in m.all_containers.values() for mo in c.mounts
                            if mo.kind == "virtual")  # fmt: skip

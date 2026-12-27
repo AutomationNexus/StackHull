@@ -7,7 +7,10 @@ root-owned, so the 1.1.1 image could not open ``/var/lib/stalwart//LOG``. The ma
 from __future__ import annotations
 
 import hashlib
+import os
+import stat
 import textwrap
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -182,6 +185,37 @@ def test_fresh_g1_deploy_creates_the_store_owned_by_the_image_user(rt, monkeypat
     assert seen, "ensure_app_config_dirs was never called"
     _args, _kwargs = seen[-1]
     assert _args[1:3] == (2000, 2000)  # (dirs, uid, gid, ...)
+
+
+def test_a_deploy_closes_the_folder_that_holds_the_keys_of_clyde(rt, monkeypatch, tmp_path):
+    """The folder has the app's name, not its id: closing ``<config_root>/clyde`` would close nothing."""
+    made: list[str] = []
+
+    def create(dirs, *_a, **_k):
+        for d in dirs:
+            Path(d).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "cfg" / "Clyde").chmod(0o775)
+        made.extend(dirs)
+        return made
+
+    closed: list[Path] = []
+    real = redeploy.close_app_config
+    monkeypatch.setattr(redeploy, "ensure_app_config_dirs", create)
+    monkeypatch.setattr(redeploy, "ensure_virtual_root", lambda *a: None)
+    monkeypatch.setattr(redeploy, "virtual_root_path_problem", lambda *a, **k: None)
+    monkeypatch.setattr(redeploy, "write_docker_config", lambda *a: None)
+    monkeypatch.setattr(redeploy, "close_app_config", lambda root, name: closed.append(Path(root, name)) or real(root, name))
+    object.__setattr__(rt.settings.paths, "virtual_root", "/mnt/virtual-media")
+    m = rt.registry.get("clyde")
+    records.upsert_app(rt.db, "clyde", options={}, exposure="internal", auth_mode="app")
+    app = records.get_app(rt.db, "clyde")
+    for name, kind in (("admin_password", "password"), ("webhook_token", "token"), ("torbox_key", "api_key")):
+        rt.secrets.set(f"clyde.{name}", "synthetic-value-0123456789", kind=kind)
+    redeploy._prepare(StubCtx(rt), m, app, None, alloc.allocate_app(rt, m, app.options, app.exposure))
+    assert made and closed == [tmp_path / "cfg" / "Clyde"]
+    assert all(closed[0].name in Path(d).parts for d in made)  # every config bind of the app is below it
+    if os.name == "posix":
+        assert stat.S_IMODE(closed[0].stat().st_mode) == 0o770
 
 
 # -- the ownership scan (records.app_config_dirs) follows the same rule

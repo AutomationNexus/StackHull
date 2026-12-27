@@ -291,7 +291,8 @@ def test_raise_mode_refuses_a_swapped_inode(tmp_path):
 def test_a_private_config_folder_is_closed_to_other_users_again(tmp_path):
     folder = tmp_path / "demo"
     folder.mkdir()
-    folder.chmod(0o775)
-    close_app_config(tmp_path, "demo")
-    assert mode_of(folder) == 0o770
+    for before in (0o775, 0o2775):  # a setgid bit goes too: the service may not make a chmod that names it
+        folder.chmod(before)
+        close_app_config(tmp_path, "demo")
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o770
     close_app_config(tmp_path, "absent")
