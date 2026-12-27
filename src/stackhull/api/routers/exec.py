@@ -50,8 +50,8 @@ class TicketOut(BaseModel):
 
     ticket: str
     expires_in: int
-    risky: bool  # privileged, mounts docker.sock or has NET_ADMIN: warn before connecting
-    risks: list[str]  # any of ``privileged``, ``docker_sock``, ``net_admin``
+    risky: bool  # privileged, mounts docker.sock, has NET_ADMIN or SYS_ADMIN: warn before connecting
+    risks: list[str]  # any of ``privileged``, ``net_admin``, ``sys_admin``, ``docker_sock``
 
 
 def _shell_on(rt: Runtime) -> None:
@@ -71,6 +71,7 @@ def _risks(info: dict | None) -> list[str]:
     caps = {str(c).upper().removeprefix("CAP_") for c in host.get("CapAdd") or []}
     mounts = [*((info or {}).get("Mounts") or []), *({"Source": b.split(":")[0]} for b in host.get("Binds") or [])]
     found = {"privileged": bool(host.get("Privileged")), "net_admin": "NET_ADMIN" in caps,
+             "sys_admin": bool(caps & {"SYS_ADMIN", "ALL"}),
              "docker_sock": any(str(m.get("Source", "")).endswith("docker.sock") for m in mounts)}  # fmt: skip
     return [name for name, hit in found.items() if hit]
 

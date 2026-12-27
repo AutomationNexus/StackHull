@@ -32,6 +32,7 @@ from stackhull.core.mountinfo import (
     observe,
     read_table,
 )
+from stackhull.core.safecopy import low_mode
 from stackhull.storage.ownership import Chown, PathEscapeError
 
 DIR_MODE = 0o775
@@ -372,15 +373,15 @@ def virtual_root_path_problem(path: str, *, owned: Iterable[str] | None = None) 
     return None
 
 
-def close_app_config(config_root: str | Path, app_id: str) -> None:
-    """Take every right of other host users from ``<config_root>/<app_id>``; owner and group keep theirs."""
-    path = os.path.join(os.path.realpath(config_root), app_id)
+def close_app_config(config_root: str | Path, name: str) -> None:
+    """Take every right of other host users from ``<config_root>/<Name>``; owner and group keep theirs."""
+    path = os.path.join(os.path.realpath(config_root), name)
     try:
         st = os.lstat(path)
     except FileNotFoundError:
         return  # every config folder of the app is an operator's own
     if stat.S_ISDIR(st.st_mode) and st.st_mode & 0o007:
-        os.chmod(path, stat.S_IMODE(st.st_mode) & ~0o007)
+        os.chmod(path, low_mode(st.st_mode) & ~0o007)  # the service may not set a setgid bit, not even keep one
 
 
 def ensure_app_config_dirs(
