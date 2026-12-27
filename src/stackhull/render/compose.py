@@ -411,7 +411,7 @@ def app_folders(manifest: AppManifest, settings: Settings, options: Mapping[str,
             if m.kind == "config":
                 source = config_mount_source(manifest, key, m, paths.config_root, overrides)
                 origin = "migrated" if f"{key}:{m.target}" in overrides else "default"
-            elif m.kind == "data":
+            elif m.kind == "data" and m.is_mounted(opts):
                 source, declared = data_mount_source(manifest.id, key, m.target, paths)
                 origin, read_only = "declared" if declared else "default", m.is_read_only(opts)
             elif m.kind == "host":
@@ -440,14 +440,14 @@ def config_dir(manifest: AppManifest, config_root: str, options: dict[str, Any] 
     return None
 
 
-def data_dir(manifest: AppManifest, paths: Any) -> str | None:
+def data_dir(manifest: AppManifest, paths: Any, options: Mapping[str, Any] | None = None) -> str | None:
     """Return ``ctx.paths.data_dir``: the host source of the main container's first ``data`` mount.
 
     ``None`` when main has no data mount, or when its declaration names no path (the render refuses that one, so
     there is nothing to fall back to). Hooks that touch the data tree on the host use this, never ``data_root``.
     """
     for m in manifest.containers.main.mounts:
-        if m.kind == "data":
+        if m.kind == "data" and m.is_mounted(options or {}):
             return data_mount_source(manifest.id, "main", m.target, paths)[0]
     return None
 
@@ -469,6 +469,8 @@ def _mounts(
                 mounts.append(_bind(f"{ctx.state.root.as_posix()}/certs/{ctx.cert}", m.target, True))
             continue
         if m.kind == "data":
+            if not m.is_mounted(ctx.options):
+                continue
             data_source, _ = data_mount_source(manifest.id, key, m.target, paths)
             if data_source is None:
                 raise RenderError(

@@ -749,15 +749,14 @@ def test_wait_ready_treats_a_half_answered_request_as_not_ready(monkeypatch):
     monkeypatch.setattr(hookctx.time, "sleep", lambda s: None)
     ctx = SimpleNamespace(live=lambda: None, remaining=lambda: 100.0)
     answers = [http.client.BadStatusLine("x"), http.client.RemoteDisconnected("x"), "ok"]
-    client = hookctx.Http(ctx, lambda: "http://127.0.0.1:1")
 
-    def get(path):
+    def send(method, url, headers, body, timeout):
         item = answers.pop(0)
         if isinstance(item, Exception):
             raise item
-        return item
+        return 200, [], b""
 
-    client.get = get
+    client = hookctx.Http(ctx, lambda: "http://127.0.0.1:1", transport=send)
     client.wait_ready("/", 60.0)
     assert not answers
     answers[:] = [http.client.BadStatusLine("x")] * 50

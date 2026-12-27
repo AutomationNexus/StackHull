@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import tarfile
+from types import SimpleNamespace
 
 import pytest
 from _lifecycle_helpers import write_app
@@ -42,6 +43,25 @@ def test_happy_path(upd):
     assert [j["app_id"] for j in upd.jobs("links.sync")] == ["web"]
     info = upd.rt.docker.inspect_container("hull-web")
     assert info["Config"]["Image"].endswith(NEW)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_before_update_hook_runs_before_the_new_containers_and_can_stop_the_update(upd, monkeypatch, fails):
+    seen = []
+
+    def hook(ctx, app_id, phase, **kw):
+        seen.append((app_id, phase, "compose_up" in upd.methods()))
+        return SimpleNamespace(ok=not fails, status="failed" if fails else "ok", message="qui is not running")
+
+    upd.rt.docker.calls.clear()
+    real = apply.run_phase
+    monkeypatch.setattr(apply, "run_phase", lambda c, a, p, **kw: (hook if p == "before_update" else real)(c, a, p, **kw))
+    rec = upd.run()
+    assert seen == [("web", "before_update", False)]
+    if fails:
+        assert rec.status == "failed" and "qui is not running" in rec.error and "compose_up" not in upd.methods()
+    else:
+        assert rec.status == "succeeded", rec.error
 
 
 def test_nothing_newer_changes_nothing(upd):

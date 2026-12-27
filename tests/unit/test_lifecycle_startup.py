@@ -493,3 +493,31 @@ def test_no_api_model_route_or_cli_verb_exposes_the_intent():
         if "desired_state" in p.read_text(encoding="utf-8")
     ]
     assert offenders == []
+
+
+def test_the_sweep_counts_a_mount_the_old_container_binds_and_fails_one_app_alone(life, server, monkeypatch):
+    """``data_access`` saved off, the container not redeployed yet: the sweep still owns its start."""
+    view = [{"kind": "data", "target": "/data", "read_only": True, "optional": True}]
+    rt = life.build(web={"port": server.port, "mounts": view}, api={"port": server.port, "mounts": DATA_MOUNT})
+    object.__setattr__(rt.settings.paths, "mounts", {"data_root": nfs()})
+    rt.host = Host(DATA_MOUNTED)
+    for app_id in ("web", "api"):
+        install_app(StubCtx(rt), app_id)
+        rt.docker.containers[f"hull-{app_id}"].status = "exited"
+    rt.docker.containers["hull-web"].inspect_extra = {"Mounts": [{"Destination": "/data"}]}
+    reconcile(Ctx(rt))
+    assert status(rt, "hull-web") == "running" and status(rt, "hull-api") == "running"
+
+    for app_id in ("web", "api"):
+        rt.docker.containers[f"hull-{app_id}"].status = "exited"
+    real = rt.docker.inspect_container
+
+    def inspect(name):
+        if name == "hull-web":
+            raise DockerError(500, "boom")
+        return real(name)
+
+    monkeypatch.setattr(rt.docker, "inspect_container", inspect)
+    refusals = reconcile(Ctx(rt))
+    assert len(refusals) == 1 and refusals[0].startswith("web: ") and "boom" in refusals[0]
+    assert status(rt, "hull-api") == "running"

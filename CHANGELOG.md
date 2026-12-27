@@ -6,6 +6,14 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- qui: the option `data_access`, off by default, gives qui a read-only view of the data folder at the path qBittorrent sees, so the hardlink condition of its automations works. StackHull turns Local filesystem access on for the qBittorrent instance it manages, and off again with the option. It turns on no automation or orphan scan, but a rule you had turned on before starts to see the files. [docs/apps.md](docs/apps.md#qui-and-the-media-folder) explains it.
+
+### Changed
+
+- qui: the first link sync after this update turns Local filesystem access **off** on the instance StackHull manages if you had switched it on by hand, because that qui has no data folder. Instances you added yourself stay as they are.
+
 ## [2.7.0] - 2026-12-27
 
 ### Added
