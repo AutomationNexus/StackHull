@@ -34,6 +34,7 @@ const LINES: Record<string, string> = {
   prometheus: 'Collects figures from your apps',
   prowlarr: 'One place for the indexers of your apps',
   qbittorrent: 'Download with torrents',
+  qui: 'A fast web interface for qBittorrent',
   radarr: 'Finds and sorts your films',
   rustdesk: 'Remote desktop server for RustDesk',
   sabnzbd: 'Download from Usenet',

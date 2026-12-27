@@ -188,6 +188,7 @@ Every installable app is one of four login classes. The class comes from the app
 | CrossSeed | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | FlareSolverr | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | Qbittorrent | Downloads | Yes | Own login | Own login | — | Login switch |
+| qui | Downloads | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
 | SABnzbd | Downloads | Yes | Own login | Own login | /api | Login switch |
 | Trawl | Downloads | No | No web login | No web login | — | Locked (internal only) |
 | SnappyMail | Mail | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |

@@ -184,6 +184,10 @@ apps:
       QBITTORRENT_BASE_URL: the app's internal address on the StackHull network
       QBITTORRENT_COOKIE_NAME: names its session cookie after the URL's scheme
     reviewed_image: 5.3.1-libtorrentv1
+  qui:
+    fixed:
+      QUI__DISABLE_SELF_UPDATE: StackHull pins and updates the image, so the app must not replace itself
+    reviewed_image: v1.40.0
   radarr:
     fixed:
       PORT: the listen port its health probe and route expect
