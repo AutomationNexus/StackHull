@@ -391,7 +391,10 @@ than its general rules, because the feature needs it.
   the install succeeds; after a failed one, `docker inspect` shows it until the container is recreated or removed. No
   other bundled app may ask for these rights.
 - **Mycelium** has a network share that asks for no password, and StackHull mounts it on the host. The share is never published on a
-  port, but every app on the `hull-media` network can read it, and so can the list of its titles. The mount is made by
+  port, but every app on the `hull-media` network can read it, and with it the list of its titles: the Media servers apps,
+  every app linked to one of them, and an app with a temporary grant for that network. Without separate stack networks it
+  is wider: on an install whose apps are still on the one shared network (`hull doctor` warns about it, `hull net segment`
+  ends it), **every app there can read the share**. The mount is made by
   systemd outside StackHull's own sandbox, because a mount made inside it would be seen by nobody else. Only this
   one built-in app may ask for it: a pack or a custom app is refused, and the app chooses neither the place nor the options.
   It is read-only, and without devices, programs or setuid. The `cifs` kernel module is loaded for it. The TorBox and
