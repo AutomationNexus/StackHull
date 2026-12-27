@@ -34,6 +34,7 @@ class Capability(StrEnum):
     METRICS_STORE = "metrics-store"  # a Prometheus-compatible query API
     LOG_STORE = "log-store"  # a Loki push and query API
     ALERT_SINK = "alert-sink"  # an HTTP endpoint that takes alert notifications
+    REQUEST_MANAGER = "request-manager"  # a Seerr-compatible request API, its key in ``X-Api-Key``
 
 
 @dataclass(frozen=True)

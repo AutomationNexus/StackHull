@@ -97,6 +97,7 @@ the real app.
 | `indexer-manager` | Prowlarr URL, API key, indexer list | prowlarr → crossseed, homepage |
 | `media-server` | Plex URL and token; Jellyfin URL and API key, sent as `Authorization: MediaBrowser Token="<key>"` | plex → clyde, lidarr, maintainerr, radarr, seerr, sonarr, tautulli, wizarr, homepage; jellyfin → homepage. The consumers that take one media server (Tautulli, Maintainerr, Seerr and Wizarr) `prefer: [plex]` and are Plex-only in code, so with Jellyfin they are pointed at it by hand; the Arrs (sonarr, radarr, lidarr) take `media-server` as `many` with no `prefer` and their hook skips the Plex notification when the provider is not Plex; Homepage takes both (one widget per stored key) |
 | `media-stats` | Tautulli URL and API key (no path: the key is the `apikey` query parameter) | tautulli → maintainerr |
+| `request-manager` | A Seerr-compatible request API: URL and API key, sent as `X-Api-Key` | seerr → maintainerr |
 | `cf-solver` | A FlareSolverr-compatible endpoint URL | flaresolverr, byparr → jackett, prowlarr |
 | `webhook-sink` | A URL and path for "torrent finished" events, with its key | crossseed → qbittorrent |
 | `mail-server` | Stalwart IMAP/SMTP on the bridge | stalwart → snappymail |
@@ -159,6 +160,7 @@ graph LR
   MAI[maintainerr] -->|settings API| PLEX
   MAI -->|settings API| SON
   MAI -->|settings API| RAD
+  MAI -->|settings API| SEE
   PRO[profilarr] -->|arr instance| SON
   PRO -->|arr instance| RAD
   AUT[autobrr] -->|download clients, connections| QBT
@@ -201,6 +203,7 @@ What each link actually creates:
 | Clyde ← Plex | `Plex.url` and `Plex.token` in `config.json`, written while Clyde is stopped, and the program's start with the container |
 | Tautulli ← Plex | `config.ini` server block |
 | Maintainerr ← Plex / Sonarr / Radarr | Its settings API |
+| Maintainerr ← Tautulli / Seerr | The URL and API key in its settings API (single slots; another server you entered is a conflict, not overwritten) |
 | Jackett ← FlareSolverr / Byparr | Solver URL (single slot) |
 | Snappymail ← Stalwart | A domain file with IMAP/SMTP on the bridge |
 | Prometheus ← any `metrics` provider | One scrape file per provider (Traefik, Loki, Alloy, ntfy, Uptime Kuma, and the six exporter sidecars of the Arrs, SABnzbd and qBittorrent); a provider with a credential also gets `scrape/<app>.cred`, and until you save the credential its link is a checklist step; a restart reads them |
@@ -478,7 +481,7 @@ with a deep link and a Done tick; ticking one re-syncs that app's links.
   solver.
 - Creating an autobrr API key on a host adopted with none.
 - Jackett's Torznab feeds, when used alongside Prowlarr.
-- Bazarr's media-server settings, and Maintainerr's Seerr settings (its Tautulli settings are the `media-stats` link).
+- Bazarr's media-server settings.
 - Paperless mail accounts.
 - Uptime Kuma: its admin account, its metrics API key (saved in StackHull so Prometheus can scrape it) and its
   monitors.

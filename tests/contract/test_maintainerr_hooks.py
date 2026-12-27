@@ -1,4 +1,4 @@
-"""Maintainerr 3.x single slots (Plex, Sonarr, Radarr) through its settings API."""
+"""Maintainerr 3.x single slots (Plex, Tautulli, Seerr, Sonarr, Radarr) through its settings API."""
 
 from __future__ import annotations
 
@@ -28,7 +28,9 @@ def status(mine):
 def test_manifest_shape():
     m = load_manifest(BUNDLED / "maintainerr" / "app.yml")
     assert m.containers.main.tag == "3.33.0" and not m.own_login and m.snapshot.sqlite == ("config/maintainerr.sqlite",)
-    assert {str(c.capability) for c in m.consumes} == {"media-server", "media-stats", "arr:tv", "arr:movies"}
+    assert {str(c.capability) for c in m.consumes} == {"media-server", "media-stats", "arr:tv", "arr:movies",
+                                                   "request-manager"}
+    assert m.checklist == ()
 
 
 def test_first_sync_fills_all_three_slots(pilot):
@@ -243,3 +245,72 @@ def test_unlink_media_stats_never_clobbers_a_settings_pair_that_moved(pilot):
     assert unlink(LinkCtx(env.rt), row) is None
     assert [r for r in env.maintainerr.requests if r[0] != "GET"] == []
     assert env.maintainerr.settings["tautulli_url"] == "http://elsewhere.example.com:8181"
+
+
+# -- the request-manager (Seerr) slot --------------------------------------------------------------
+
+SEERR_APPS = ("maintainerr", "seerr")
+SEERR_URL = "http://seerr:5055"
+
+
+def seerr_env(pilot):
+    return pilot(*SEERR_APPS)
+
+
+def seerr_row(env):
+    (row,) = [r for r in rows(env.rt) if r["consumer"] == "maintainerr" and r["capability"] == "request-manager"]
+    return row
+
+
+def test_request_manager_fills_the_seerr_slot_in_one_post_and_never_twice(pilot):
+    env = seerr_env(pilot)
+    mine, _ = run(env)
+    assert status(mine)["request-manager"] == "ok", mine
+    s = env.maintainerr.settings
+    assert (s["seerr_url"], s["seerr_api_key"]) == (SEERR_URL, env.key("seerr", "api_key"))
+    assert [r for r in env.maintainerr.requests if r[0] != "GET"] == [("POST", "/api/settings/seerr")]
+    before = env.maintainerr.writes
+    mine, writes = run(env)
+    assert status(mine)["request-manager"] == "ok" and writes == 0 and env.maintainerr.writes == before
+
+
+def test_request_manager_leaves_an_operators_other_seerr_alone_until_taken_over(pilot):
+    env = seerr_env(pilot)
+    env.maintainerr.settings.update(seerr_url="http://elsewhere.example.com:5055", seerr_api_key="theirs")
+    mine, writes = run(env)
+    assert status(mine)["request-manager"] == "conflict" and writes == 0 and env.maintainerr.writes == 0
+    assert env.maintainerr.settings["seerr_url"] == "http://elsewhere.example.com:5055"
+    mine, _ = run(env, takeover=True)
+    s = env.maintainerr.settings
+    assert status(mine)["request-manager"] == "ok"
+    assert (s["seerr_url"], s["seerr_api_key"]) == (SEERR_URL, env.key("seerr", "api_key"))
+
+
+def test_request_manager_waits_while_seerrs_key_is_not_read_back(pilot):
+    env = seerr_env(pilot)
+    env.rt.secrets.delete("seerr.api_key")
+    mine, writes = run(env)
+    assert status(mine)["request-manager"] == "checklist" and writes == 0 and env.maintainerr.writes == 0
+    assert "API key is not stored" in (mine[0].error or "")
+    env.rt.secrets.set("seerr.api_key", "read-back-key", kind="api_key", owner_app="seerr")
+    mine, _ = run(env)
+    assert status(mine)["request-manager"] == "ok" and env.maintainerr.settings["seerr_api_key"] == "read-back-key"
+
+
+def test_unlink_request_manager_clears_only_our_seerr(pilot):
+    env = seerr_env(pilot)
+    run(env)
+    assert unlink(LinkCtx(env.rt), seerr_row(env)) is None
+    s = env.maintainerr.settings
+    assert (s["seerr_url"], s["seerr_api_key"]) == (None, None)
+    assert env.maintainerr.requests[-1] == ("DELETE", "/api/settings/seerr")
+
+
+def test_unlink_request_manager_never_clobbers_a_seerr_that_moved(pilot):
+    env = seerr_env(pilot)
+    run(env)
+    env.maintainerr.settings.update(seerr_url="http://elsewhere.example.com:5055", seerr_api_key="theirs")
+    env.maintainerr.requests.clear()
+    assert unlink(LinkCtx(env.rt), seerr_row(env)) is None
+    assert [r for r in env.maintainerr.requests if r[0] != "GET"] == []
+    assert env.maintainerr.settings["seerr_url"] == "http://elsewhere.example.com:5055"
