@@ -428,6 +428,8 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
 
 With both installed, StackHull enters Seerr's address and API key in Maintainerr's settings (the `request-manager`
 link). A different Seerr you entered there yourself is shown as a conflict and left alone until you choose **Take over**.
+The same Seerr entered under another address, such as its LAN address or domain, shows as a conflict too. **Take over**
+is safe there: it only switches to the internal address.
 
 ## Remote desktop: three servers, one group
 

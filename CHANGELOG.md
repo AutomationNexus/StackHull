@@ -8,7 +8,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Added
 
-- Maintainerr is linked to Seerr by StackHull: with both installed, Seerr's address and API key are entered in Maintainerr's settings, and the manual step to connect Seerr is gone. A different Seerr that you entered there yourself shows as a conflict and is not overwritten.
+- Maintainerr is linked to Seerr by StackHull: with both installed, Seerr's address and API key are entered in Maintainerr's settings, and the manual step to connect Seerr is gone. A different Seerr that you entered there yourself shows as a conflict and is not overwritten. So does the same Seerr under another address; there **Take over** only switches it to the internal one.
 
 ## [2.6.1] - 2026-12-27
 
