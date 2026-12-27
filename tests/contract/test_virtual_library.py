@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,7 +20,9 @@ import pytest
 from _links_helpers import LinkCtx
 
 from stackhull.core import activity
+from stackhull.core.jobs import JobRunner
 from stackhull.core.mountinfo import MountRecord, MountTable
+from stackhull.core.scheduler import Scheduler
 from stackhull.lifecycle import hookctx, records, virtual_library as vl
 from stackhull.storage import layout, virtual_probe, virtual_view as view
 
@@ -247,6 +250,40 @@ def test_a_local_file_hides_the_stream_and_its_loss_brings_it_back(world):
     Path(world.data, "media/movies/The Matrix/matrix.mkv").unlink()  # Plex still lists it: its trash is not emptied
     world.run()
     assert world.links == {FILM, SHOW} and world.state["counts"]["hidden"] == 0
+
+
+def test_the_whole_way_from_the_schedule_to_the_links(world):
+    """Through the real schedule and the real job runner: on, a local file comes, Plex fails, the file goes again."""
+    rt, scheduler = world.rt, Scheduler(world.rt)
+    rt.runner = JobRunner(rt)
+    vl.register_schedule(scheduler)
+
+    def tick():
+        job = scheduler.run_now(vl.KIND, "operator")
+        end = time.monotonic() + 60
+        while (record := rt.runner.get(job)).status not in ("succeeded", "failed", "cancelled"):
+            assert time.monotonic() < end, record
+            time.sleep(0.02)
+        text = "\n".join(rt.runner.read_log(job)[0])
+        assert record.status == "succeeded", text
+        return text
+
+    rt.runner.start()
+    try:
+        assert "2 linked, 0 hidden because there is a local file, 2 to add" in tick()
+        assert world.links == {FILM, SHOW}
+        local = world.file("media/movies/The Matrix.mkv")
+        world.plex.film(603, local)
+        world.plex.fail = {"/library/sections/2/all": (500, b"")}
+        assert "nothing was changed" in tick() and world.links == {FILM, SHOW}
+        world.plex.fail = {}
+        assert "1 to remove" in tick() and world.links == {SHOW}
+        Path(world.data, "media/movies/The Matrix.mkv").unlink()
+        assert "1 to add" in tick() and world.links == {FILM, SHOW}
+    finally:
+        rt.runner.stop(timeout=5)
+    rows = [r.detail["ok"] for r in activity.list_recent(rt.db, 100) if r.action == vl.KIND]
+    assert rows == [True, True, False, True] and check(world).status == "ok"
 
 
 def test_a_local_file_with_two_episodes_hides_both(world):

@@ -9,6 +9,7 @@ import pytest
 from _links_helpers import LinkCtx, rows
 from fakes.clyde import FakeClyde
 
+from stackhull.core import naming
 from stackhull.lifecycle import hookctx
 from stackhull.links.reconcile import sync, unlink
 
@@ -179,3 +180,50 @@ def test_no_secret_reaches_the_activity_log(clyde_env):
     log = json.dumps([tuple(r) for r in env.rt.db.connection().execute("SELECT * FROM activity")], default=str)
     for secret in (TORBOX, env.key("clyde", "webhook_token"), env.key("plex", "token")):
         assert secret not in log
+
+
+def switch_library(env, on):
+    paths = env.rt.settings.paths
+    update = {"virtual_root": "/mnt/virtual", "virtual_library": on}
+    object.__setattr__(env.rt.settings, "paths", paths.model_copy(update=update))
+
+
+@pytest.mark.parametrize("run", [configure, link])
+def test_the_virtual_library_stops_clyde_from_looking_in_plex_and_gives_the_old_value_back(clyde_env, run):
+    env = clyde_env("plex")
+    configure(env)
+    link(env)
+    env.clyde.set("Plex", disable_plex_library_checks=False)
+    env.calls.clear()
+    switch_library(env, True)
+    run(env)
+    assert env.clyde.conf["Plex"]["disable_plex_library_checks"] is True and env.calls == ["stop", "start"]
+    marker = env.clyde.path.with_name(naming.CLYDE_CHECKS_SAVED)
+    assert json.loads(marker.read_text(encoding="utf-8")) == {"disable_plex_library_checks": False}
+    run(env)
+    assert env.calls == ["stop", "start"]  # nothing differs: no second restart
+    switch_library(env, False)
+    run(env)
+    assert env.clyde.conf["Plex"]["disable_plex_library_checks"] is False and not marker.exists()
+    assert env.calls == ["stop", "start"] * 2
+    run(env)
+    assert env.calls == ["stop", "start"] * 2
+
+
+def test_a_value_the_operator_set_himself_is_never_taken_for_ours(clyde_env):
+    env = clyde_env("plex")
+    configure(env)
+    env.clyde.set("Plex", disable_plex_library_checks=True)
+    env.calls.clear()
+    for on in (True, False):
+        switch_library(env, on)
+        configure(env)
+        assert env.clyde.conf["Plex"]["disable_plex_library_checks"] is True and env.calls == []
+    assert not env.clyde.path.with_name(naming.CLYDE_CHECKS_SAVED).exists()
+
+
+def test_without_the_virtual_library_the_setting_is_not_touched(clyde_env):
+    env = clyde_env("plex")
+    configure(env)
+    assert link(env).status == "ok"
+    assert "disable_plex_library_checks" not in env.clyde.conf["Plex"]
