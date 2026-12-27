@@ -164,7 +164,7 @@ class AppFolder(BaseModel):
     container: str  # ``main`` or the sidecar's key
     target: str  # the folder inside the container; fixed by the manifest
     source: str | None  # the host folder; null when its declaration names no path
-    kind: Literal["config", "data", "host", "config_root"]
+    kind: Literal["config", "data", "host", "config_root", "virtual"]
     read_only: bool
     origin: Literal["default", "declared", "migrated"]  # the roots, the app's own data source, or a v1 migration
 

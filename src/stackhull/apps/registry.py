@@ -49,6 +49,11 @@ LOGIN_DEFAULT_EXCEPTIONS = {
 }
 LAN_LOGIN_EXCEPTIONS: dict[str, str] = {}  # every bundled app with a web port and no login is internal/domain-only
 CONFIG_ROOT_ALLOWED = frozenset({("code-server", "main")})  # the option-gated config_root mount
+# the containers that may mount a streaming filesystem below ``paths.virtual_root`` (a read-write, shared bind), and
+# those that may read it. A consumer is listed too: its bind is read-only, but a filesystem mounted below it later keeps
+# its own rights, so only the provider's filesystem refuses its writes.
+VIRTUAL_PROVIDER_ALLOWED: frozenset[tuple[str, str]] = frozenset()
+VIRTUAL_CONSUMER_ALLOWED: frozenset[tuple[str, str]] = frozenset()
 # the bundled apps that may join a link network (hull-observe) or leave the StackHull network. Any other
 # app that declares link_networks or on_default_network is a load error, so a custom or lsio app never joins.
 # homepage: its metrics widget reads Prometheus, which is on hull-observe only
@@ -86,6 +91,9 @@ def _privilege_problems(m: AppManifest) -> Iterable[str]:
             yield f"{m.id}: containers.{key}.docker_api is not allowed"
         if any(mo.kind == "config_root" for mo in c.mounts) and where not in CONFIG_ROOT_ALLOWED:
             yield f"{m.id}: containers.{key}.mounts config_root is not allowed"
+        for role, allow in (("provider", VIRTUAL_PROVIDER_ALLOWED), ("consumer", VIRTUAL_CONSUMER_ALLOWED)):
+            if any(mo.kind == "virtual" and mo.role == role for mo in c.mounts) and (custom or where not in allow):
+                yield f"{m.id}: containers.{key}.mounts virtual {role} is not allowed"
         if getattr(c, "netns", None) is not None and (custom or where not in NETNS_ALLOWED):
             yield f"{m.id}: containers.{key}.netns is not allowed"
         if c.link_networks or not c.on_default_network:
