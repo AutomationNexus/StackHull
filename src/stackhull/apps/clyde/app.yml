@@ -17,7 +17,8 @@ containers:
       DEFAULT_ADMIN_USER: admin
       DISABLE_ONBOARDING: "true"
       # merged over Clyde's own defaults while it has no config.json, and never read again: TorBox only, cached
-      # releases only, no scripts, a cache with a limit, and the mount one folder below the shared one
+      # releases only, no scripts, a cache with a limit, and the mount one folder below the shared one. Clyde drops
+      # every webhook request while it has no enabled source of the type Overseerr, so there is one, without an address
       CLI_DEBRID_CONFIG_JSON: >-
         {"Debrid Provider": {"provider": "Torbox"},
         "Plex": {"mounted_file_location": "/mnt/virtual/clyde/__all__", "update_plex_on_file_discovery": true},
@@ -27,6 +28,8 @@ containers:
         "Scraping": {"uncached_content_handling": "None", "hybrid_mode": false, "accept_uncached_within_hours": 0},
         "Custom Post-Processing": {"enable_custom_script": false},
         "Plex Reported Issues": {"enabled": false},
+        "Content Sources": {"Overseerr_1": {"enabled": true, "display_name": "Seerr", "versions": {"Default": true},
+        "media_type": "All", "allow_partial_requests": true, "allowed_requesters": ["__all__"]}},
         "Debug": {"auto_run_program": false}}
     mounts:
       - { kind: config, subpath: config, target: /user/config }
@@ -53,6 +56,9 @@ private_config: true
 # without a session, a program gets 401 from every route that is not public (a browser gets the login page)
 login_check: { path: /api/health, expect: [401] }
 health: { http: { container: main, port: 5000, path: /login, expect: [200] }, timeout: 300 }
+provides:
+  # no path: /webhook takes POSTs only, so a link test does not call it. Never a webhook-sink: that is for torrents
+  - { capability: request-sink, port: 5000, auth: { header: X-Api-Key, secret: webhook_token } }
 consumes:
   - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only
 secrets:
