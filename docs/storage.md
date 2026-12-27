@@ -8,6 +8,7 @@
 | `paths.data_root` | `/srv/stackhull/data` | Downloads and media (not backed up) |
 | `paths.backup_target` | `backups/` in the state directory | Backup sets ([updates-and-backups.md](updates-and-backups.md)) |
 | `paths.virtual_root` | not set | The parent folder of streaming mounts. See [Virtual media](#virtual-media) |
+| `paths.virtual_library` | `false` | Plex sees a streamed title only while there is no local file of it. See [Local files first](#local-files-first) |
 
 Choose them in the setup wizard (or `hull setup --config-root DIR --data-root DIR`), and see them in
 Settings, Storage. StackHull's own state is separate, in `/var/lib/stackhull`.
@@ -24,6 +25,7 @@ them before you install it.
 | One app's data folder | Only while that app is not installed. See [An app's own data source](#an-apps-own-data-source) and [Move one app's data](#move-one-apps-data) |
 | One app's config folder | No. It is always under `<config_root>/<Name>`; only a v1 migration can keep an older path |
 | `virtual_root` | At any time (with a recent login once an app is installed), unless the app that mounts into it is installed. An installed app follows with its next redeploy |
+| `virtual_library` | At any time, while `virtual_root` is set |
 | A custom app's mounts | Yes, in the app's own definition ([apps.md](apps.md#custom-apps)) |
 
 ## The data layout and hardlinks
@@ -104,6 +106,59 @@ set by default, and then no app gets anything from it.
   media deletion off. See [Plex and virtual media](apps.md#plex-and-virtual-media).
 - Virtual files are not in `data_root`: the download apps and cross-seed never see them, and they are
   not backed up.
+
+### Local files first
+
+Plex has no rule that a file on your disk comes before a streamed one: with both in a library it shows two versions.
+The setting **Local files first** (Settings, Storage, under the virtual media folder; `paths.virtual_library`) adds that
+rule. It is off by default, and it needs Clyde and Plex, linked and running.
+
+StackHull then keeps the folder `<virtual_root>/library` with `Movies` and `TV Shows` in it. It holds one link per title
+that Clyde has and you have no local file of. When a local file arrives, the link goes; when that file is gone later,
+the link comes back. Use the same Plex library for both, so that Plex joins them by their id and keeps your watch
+history.
+
+**Set it up**
+
+1. See what it would do: `hull storage library --preview`. This works before you turn it on, and changes nothing.
+2. Turn on **Local files first**. Clyde restarts once, because it must stop looking for its titles in Plex: otherwise it
+   would fetch each hidden title again.
+3. In Plex, add `/mnt/virtual/library/Movies` to your film library and `/mnt/virtual/library/TV Shows` to your show
+   library. Take folders below `/mnt/virtual/clyde` out of them, or Plex shows every title twice.
+
+**How a run decides.** It runs every ten minutes, or at once with `hull storage library`.
+
+- **What streams** comes from Clyde's own list: titles it has collected, with a TMDB or IMDb id, whose file is on the mount.
+- **What is local** comes from Plex: a film or episode with a file outside `/mnt/virtual` that is really on the disk. Plex
+  keeps listing a file after it is gone, so StackHull looks.
+- They are compared by id, and by season and episode, never by title. A file with several episodes counts for each of them.
+- A title without a usable id, or with ids that contradict each other, is not linked. It is counted and listed in the
+  job's log, for review.
+- A title that somebody is watching stays as it is until a later run.
+- Plex is asked to scan the changed folders only.
+
+**When something is unknown, nothing changes.** A run holds still, and says why, when Clyde or Plex is stopped or does not
+answer completely; when the streaming mount is away, empty or silent; when the media folder is away or empty; when Clyde still
+looks for its titles in Plex; and when the change is unusually large: more than 25 titles and more than a quarter of them at
+once, or a list that was long and is now empty. If a large change is right, let it pass once with
+`hull storage library --accept`. A local file in a folder that is missing or empty counts as unknown, not as gone, and
+its title stays as it is.
+
+`hull doctor` shows the state as `storage.virtual_library`: the numbers, the last run and why it holds still.
+
+**What it touches.** Only the links it made itself, and empty folders, in `<virtual_root>/library`. It never deletes a
+media file, and never changes a file, folder or link of somebody else there.
+
+**Turn it off.** The links stay as they are, and Clyde gets back the setting it had. Clyde then looks for its titles in Plex
+again, and may fetch those again that Plex shows only as a local file or not at all. So first take the two folders out of your
+Plex libraries and add Clyde's own ones, then turn it off. After that you can delete `<virtual_root>/library`: it holds nothing
+but links.
+
+**Know this**
+
+- TMDB and TVDB sometimes number the episodes of a show differently. If your show library uses another order than TMDB's, the
+  wrong episode can be hidden. Keep the order "TMDB" for shows you stream.
+- Clyde still needs Plex to answer. If Plex is away for the whole time Clyde checks a new title, Clyde may give that title up.
 
 ## An app's own data source
 

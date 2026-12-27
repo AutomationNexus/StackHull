@@ -230,6 +230,7 @@ See [updates-and-backups.md](updates-and-backups.md).
 | `hull schedule list [--json]` | Each schedule's trigger, next run and live job |
 | `hull schedule run <name> [--wait]` | Run a schedule's action now (for example `links.sync`, `certs.check`, `system.drift_check`); the next natural run stays |
 | `hull settings show [group] [--json]` | Show the settings, or one group (`edge`, `certs`, `updates`, `backups`, ...) |
+| `hull storage library [--preview\|--accept]` | Update the virtual library now (see [Local files first](storage.md#local-files-first)); `--preview` changes nothing, `--accept` lets one unusually large change pass |
 
 Settings are changed in the panel (Settings).
 

@@ -332,6 +332,8 @@ hardlink import into a full copy.
   from its configure hook. An arr that already has one is never touched.
 - **Ownership repair** — a scheduled job checks and fixes the tree's ownership and reports on
   `hull doctor`.
+- **Local files first** — with a streaming app, an optional job shows Plex a streamed title only while there is no
+  local file of it ([storage.md](storage.md#local-files-first)). Off by default.
 
 ## 6. Network, certificates and exposure
 
@@ -443,6 +445,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `net.forward_check` | every 6 h | Port-forward proof |
 | `vpn.ipv6_watch` | every 6 h | Tunnel IPv6 loss |
 | `links.restart_watch` | every 5 min | Apps with `auto` links that Docker restarted after a crash: queues one links sync once healthy |
+| `storage.virtual_library` | every 10 min | Links that show Plex a streamed title only while there is no local file; off by default (see [storage.md](storage.md#local-files-first)) |
 | `observe.sync_retry` | every 30 s | Queues one links sync about a minute after an observe section was skipped (lock busy) or a Prometheus restart was deferred; does nothing otherwise |
 | `vpn.self_heal` | every 2 min | Shared-VPN members on a dead namespace: submits the boot check |
 | `health.sweep` | hourly | Failure sweep into notifications |

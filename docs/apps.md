@@ -331,6 +331,10 @@ may use, and within TorBox's terms.
   needs both to work.
 - **Left to you:** where it looks for releases, which lists it follows, and its libraries in Plex. Clyde has no access to
   your Prowlarr, your download clients or `data_root`; never give it an indexer that uses a private tracker account.
+- **A title you also have on disk** shows up twice in Plex. Turn on
+  [Local files first](storage.md#local-files-first) to see the streamed one only while there is no local file. Use the folders
+  below `/mnt/virtual/library` in Plex then, not Clyde's own. While it is on, StackHull keeps Clyde's setting
+  `Plex.disable_plex_library_checks` on, so that Clyde takes a file on its own mount as proof and does not fetch a hidden title again.
 - **Clyde can delete Plex library entries** through its Plex token, in every library. Turn off "Allow media deletion" in
   Plex, and do not give Clyde a Seerr API key: with one it also deletes requests.
 - **It has more rights than other apps:** `SYS_ADMIN`, `/dev/fuse` and no AppArmor profile, because it mounts a filesystem
@@ -796,7 +800,8 @@ to wait for its image's HEALTHCHECK with `wait_healthy: true`.
 
 With a [virtual media folder](storage.md#virtual-media) set, Plex gets it read-only at `/mnt/virtual`. An installed
 Plex gets it with its next redeploy or update. Without the setting nothing changes. Add the folders below it to a Plex
-library yourself. A streaming mount that is away never holds, stops or blocks Plex.
+library yourself; with [Local files first](storage.md#local-files-first) use only the ones below `/mnt/virtual/library`. A
+streaming mount that is away never holds, stops or blocks Plex.
 
 **The library is protected while Plex has the folder.** StackHull switches two settings of Plex (Settings, Library)
 off, because a library entry whose file is away looks deleted to Plex, and because an app that holds the Plex token

@@ -159,6 +159,7 @@ See [networking.md](networking.md).
 | `storage.mountpoint` | A declared external root is not mounted (fail); apps on it are not started | Mount the filesystem, or change the declaration. StackHull never mounts it. |
 | `storage.app_mountpoint` | An app's declared data source is not mounted (fail); that app's deploy and start refuse | Mount the filesystem, or change the declaration. StackHull never mounts it. |
 | `storage.virtual_mount` | The mount of an app that streams into the virtual media folder is missing, cannot be read or does not answer (warn). Silent without the folder or such an app | Read `hull logs <app>`, then `hull restart <app>`. Other apps and your own media are not affected. |
+| `storage.virtual_library` | [Local files first](storage.md#local-files-first): the numbers and the last run. It warns when a run holds still, none ran for an hour, no Plex library shows the folder, or a library still reads the streaming mount itself. While it holds still, nothing changes in Plex | The hint names the step. `hull storage library --preview` shows what a run would do; `hull storage library --accept` lets one unusually large change pass. |
 | `storage.transcode_capacity` | The Plex transcode scratch is nearly full | Check it with `df -h`; give it more space or clear it. |
 
 See [storage.md](storage.md).
