@@ -61,5 +61,30 @@
       "PowerShell(Get-Content .env:*)"
     ],
     "ask": []
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/upstream_waits.py\" start || python3 \"${CLAUDE_PROJECT_DIR}/.claude/hooks/upstream_waits.py\" start",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/upstream_waits.py\" end || python3 \"${CLAUDE_PROJECT_DIR}/.claude/hooks/upstream_waits.py\" end",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
   }
 }
