@@ -177,7 +177,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Sonarr | Arr automation | Yes | StackHull sign-in, then own login | Own login, once verified | /api, /ping | Login switch |
 | Whisparr | Arr automation | Yes | StackHull sign-in, then own login | Own login, once verified | /api | Login switch |
 | Audiobookshelf | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /api, /login, /logout, /auth/refresh, /status, /ping, /socket.io, /hls, /public/session | Login switch |
-| Clyde | Media servers | Yes | Own login | Own login | — | Own login; the StackHull sign-in can be added |
+| Clyde | Media servers | Yes | Own login | Own login | — | Login switch |
 | Jellyfin | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /System/Info/Public, /Users | Login switch |
 | Plex | Media servers | Yes | Own login | Own login | — | Locked to its own login |
 | Stash | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |

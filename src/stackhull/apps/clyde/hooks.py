@@ -20,8 +20,6 @@ writes a Seerr key, a Prowlarr or a Jackett entry.
 
 from __future__ import annotations
 
-import contextlib
-import copy
 import json
 
 import stackhull.core.naming as naming
@@ -56,7 +54,7 @@ def _load(ctx):
 
 
 def _edited(conf, change):
-    new = copy.deepcopy(conf)
+    new = json.loads(json.dumps(conf))
     change(new)
     return new
 
@@ -76,10 +74,16 @@ def _apply(ctx, change):
     if _edited(conf, change) == conf:
         return False
     running = bool(((ctx.docker.inspect(CONTAINER) or {}).get("State") or {}).get("Running"))
-    with ctx.docker.stopped(CONTAINER) if running else contextlib.nullcontext():
-        conf = _load(ctx)  # again: Clyde may have saved something since the first read
-        ctx.files.write("config", CONFIG, json.dumps(_edited(conf, change), indent=4), secret=True)
+    if running:
+        with ctx.docker.stopped(CONTAINER):
+            _write(ctx, _edited(_load(ctx), change))  # read again: Clyde may have saved something since
+    else:
+        _write(ctx, _edited(conf, change))
     return running
+
+
+def _write(ctx, conf):
+    ctx.files.write("config", CONFIG, json.dumps(conf, indent=4), secret=True)
 
 
 def harvest(ctx):

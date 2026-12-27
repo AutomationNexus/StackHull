@@ -47,6 +47,7 @@ containers:
     mem_limit: 4g
     # the mount is taken down on a clean stop; upstream asks for 40 seconds
     stop_grace_seconds: 40
+    auto_update: false  # with no series to follow, nothing else keeps an automatic update off this image
 # it runs with SYS_ADMIN and holds the TorBox and Plex credentials: never on a LAN port, and a hostname is the operator's choice
 exposure: { default: internal, allowed: [internal, domain] }
 auth: { default: app }
