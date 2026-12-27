@@ -6,6 +6,7 @@ import errno
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from types import SimpleNamespace
 
@@ -170,6 +171,53 @@ def test_the_real_look_lists_the_folder_and_opens_no_file(tmp_path):
 
 
 @linux
+def test_which_local_files_exist(tmp_path):
+    root, lock = tmp_path / "data", str(tmp_path / "lock")
+    for name in ("full", "emptied"):
+        (root / name).mkdir(parents=True)
+    (root / "full/film.mkv").write_bytes(b"x")
+    (root / "full/none.mkv").write_bytes(b"")
+    (root / "full/dangling.mkv").symlink_to(root / "nowhere")
+    files = {n: str(root / n) for n in ("full/film.mkv", "full/none.mkv", "full/dangling.mkv", "full/gone.mkv")}
+    folders = [str(root / n) for n in ("full", "emptied", "missing")]
+    state, away = virtual_probe.existing(files.values(), folders, str(root), "/mnt/virtual", lock)
+    assert {n: state[p] for n, p in files.items()} == {"full/film.mkv": "yes", "full/none.mkv": "no",
+                                                       "full/dangling.mkv": "unknown", "full/gone.mkv": "no"}  # fmt: skip
+    assert away == {str(root / "missing")}  # the emptied folder is on the disk of the media folder
+    empty = tmp_path / "empty"
+    (empty / "movies").mkdir(parents=True)
+    (empty / "movies").rmdir()
+    assert virtual_probe.existing([], [], str(empty), "/mnt/virtual", lock)[1] == {str(empty)}
+
+
+@linux
+def test_an_empty_folder_on_another_disk_may_be_unmounted(tmp_path):
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as other:
+        if os.stat(other).st_dev == os.stat(tmp_path).st_dev:
+            pytest.skip("no second filesystem here")
+        (tmp_path / "x").write_bytes(b"x")
+        assert virtual_probe.existing([], [other], str(tmp_path), "/mnt/virtual", str(tmp_path / "lock"))[1] == {other}
+
+
+@linux
+@pytest.mark.parametrize("script", ["_LISTING", "_EXISTING"])
+def test_a_long_look_that_sleeps_is_ended_and_gives_its_lock_back(monkeypatch, tmp_path, script):
+    lock = str(tmp_path / "lock")
+
+    def ask():
+        if script == "_LISTING":
+            return virtual_probe.listing(str(tmp_path), [], lock)
+        return virtual_probe.existing([], [], str(tmp_path), "/mnt/virtual", lock)
+
+    with monkeypatch.context() as m:
+        m.setattr(virtual_probe, script, virtual_probe._LOCKED + "time.sleep(300)\n")
+        m.setattr(virtual_probe, "LONG_LIMIT_S", 1.0)
+        with pytest.raises(virtual_probe.ProbeError, match="within 1 seconds"):
+            ask()
+    assert ask()  # nobody holds the lock any more
+
+
+@linux
 def test_a_stuck_look_keeps_the_next_one_from_starting(tmp_path):
     """The lock lives as long as the stuck process, whichever process started it."""
     lock = tmp_path / "lock"
@@ -215,7 +263,7 @@ def test_a_long_question_ends_too_and_says_why(monkeypatch, tmp_path):
     for code, out, why in ((errno.ENOTCONN, b"", "ENOTCONN"), (200, b"", "earlier check"), (0, b"[1, {", "cut off")):
         ended(code, out)
         with pytest.raises(virtual_probe.ProbeError, match=why):
-            virtual_probe.existing({"/a"}, {"/"}, str(tmp_path), str(tmp_path / "lock"))
+            virtual_probe.existing({"/a"}, {"/"}, "/", str(tmp_path), str(tmp_path / "lock"))
 
 
 @linux
@@ -243,8 +291,8 @@ def test_a_file_is_gone_only_when_that_is_certain(tmp_path):
     (data / "films" / "dead.mkv").symlink_to("/nowhere")
     (data / "films" / "good.mkv").symlink_to("here.mkv")
     names = {n: str(data / "films" / f"{n}.mkv") for n in ("here", "far", "dead", "good", "gone")}
-    state, away = virtual_probe.existing(names.values(), [str(data), str(data / "empty"), str(data / "no")], str(virtual),
+    state, away = virtual_probe.existing(names.values(), [str(data / "empty"), str(data / "no")], str(data), str(virtual),
                                          str(tmp_path / "lock"))  # fmt: skip
     assert {n: state[p] for n, p in names.items()} == {
         "here": "yes", "good": "yes", "gone": "no", "far": "unknown", "dead": "unknown"}
-    assert away == {str(data / "empty"), str(data / "no")}
+    assert away == {str(data / "no")}

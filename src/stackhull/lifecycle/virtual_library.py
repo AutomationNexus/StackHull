@@ -5,8 +5,13 @@ this job keeps a link there for each title Clyde has collected and Plex has no l
 takes the link away; the link comes back when the local file is gone. It is the same Plex library, so Plex joins both
 by their id and keeps the watch history.
 
-Everything is read first and nothing is changed on a guess: ``Hold`` ends a run without a change and says why. Reads of
-the streaming mount and of the media folder run in a child process with a time limit (``storage.virtual_probe``).
+Everything is read first and nothing is changed on a guess: ``Hold`` ends a run without a change and says why. A refusal
+or an unknown may stop a new link, but never takes one away whose file is still on the mount. When too many links would
+go at once, only those stay and the rest of the run goes on. Reads of the streaming mount and of the media folder run in
+a child process with a time limit (``storage.virtual_probe``).
+
+There is no limit on how many links may be added: a first fill, or a long list given to Clyde, looks just like that. Each
+one needs an id, a file on the mount and no local file, and the next run takes a wrong one away.
 """
 
 from __future__ import annotations
@@ -41,7 +46,7 @@ EVERY_S, JITTER_S = 600, 60
 STATE = "virtual-library.json"
 VIRTUAL, DATA = "/mnt/virtual", "/homeserver/data"  # where Plex has the virtual folder and the media folder
 VIEW = f"{VIRTUAL}/{view.LIBRARY}"
-MANY = 10  # an empty answer is suspicious when there were more than this
+MANY = 10  # no local title at all is suspicious when there were more than this
 PAGE = 300  # titles per request: an answer is read up to 8 MiB
 SCANS = 40  # folder scans per run; above that each view folder is scanned once
 STALE_S = 3600
@@ -66,7 +71,7 @@ class Library:
     """What Plex lists."""
 
     local: list[view.Local] = field(default_factory=list)
-    no_ids: list[str] = field(default_factory=list)  # local titles without an id
+    review: dict[str, str] = field(default_factory=dict)  # local titles that can't be compared -> why
     folders: list[str] = field(default_factory=list)  # the local folders of its libraries
     views: list[tuple[str, str]] = field(default_factory=list)  # (section, folder) that show the view
     direct: bool = False  # a library still reads the mount itself
@@ -146,6 +151,9 @@ def _db_folder(rt: Any) -> str:
 
 
 def _read_rows(con: sqlite3.Connection) -> list[dict[str, Any]]:
+    made = con.execute("SELECT type, sql FROM sqlite_master WHERE name = 'media_items'").fetchall()
+    if len(made) != 1 or made[0][0] != "table" or not str(made[0][1]).upper().startswith("CREATE TABLE"):
+        raise Hold("Clyde's list is no plain table: this build of Clyde is not known to StackHull")
     have = {r[1] for r in con.execute("PRAGMA table_info(media_items)")}
     if missing := [c for c in _NEEDED if c not in have]:
         raise Hold(f"Clyde's list has no column {missing[0]}: this build of Clyde is not known to StackHull")
@@ -221,7 +229,9 @@ class _Plex:
         while total is None or len(out) < total:
             box = self.get(f"/library/sections/{quote(section, safe='')}/all?type={kind}&includeGuids=1",
                            **{"X-Plex-Container-Start": str(len(out)), "X-Plex-Container-Size": str(PAGE)})  # fmt: skip
-            page, size = box.get("Metadata") or [], box.get("totalSize", box.get("size"))
+            page, size = box.get("Metadata") or [], box.get("totalSize")
+            if size is None and box.get("size") == len(page) < PAGE:  # no total: only a page that is not full is the last
+                size = len(out) + len(page)
             if not isinstance(size, int) or (total is not None and size != total) or (not page and len(out) < size):
                 raise Hold("Plex gave an incomplete list of its library")
             total = size
@@ -243,8 +253,10 @@ def _below(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder.rstrip("/") + "/")
 
 
-def _files(item: Mapping[str, Any]) -> list[str]:
-    return [p["file"] for m in item.get("Media") or [] for p in m.get("Part") or [] if p.get("file")]
+def _files(item: Mapping[str, Any], *, trashed: bool = False) -> list[str]:
+    """Return the item's files, or only those that Plex has in its trash."""
+    return [p["file"] for m in item.get("Media") or [] for p in m.get("Part") or [] if p.get("file")
+            and (not trashed or item.get("deletedAt") or m.get("deletedAt") or p.get("deletedAt"))]  # fmt: skip
 
 
 def _guids(item: Mapping[str, Any]) -> dict[str, frozenset[str]]:
@@ -261,6 +273,9 @@ def _library(plex: _Plex) -> Library:
             for folder in (loc["path"].rstrip("/") for loc in section.get("Location") or []):
                 if _below(folder, VIEW):
                     out.views.append((key, folder))
+                elif _below(VIEW, folder or "/"):  # a folder around the view, so around the mount too
+                    out.views.append((key, VIEW))
+                    out.direct = True
                 elif _below(folder, VIRTUAL):
                     out.direct = True
                 else:
@@ -287,9 +302,11 @@ def _sort(out: Library, item: Mapping[str, Any], kind: str, ids: view.Ids, title
     if not local:
         return
     if not ids or (kind == "episode" and (not isinstance(season, int) or not isinstance(episode, int))):
-        out.no_ids.append(view.clean(title))
+        out.review[f"{view.clean(title)} (local)"] = "Plex has no id for it" if not ids else "Plex has no episode number for it"
         return
-    out.local.append(view.Local(kind, title, ids, season, episode, local))
+    if ids.keys() == {"tvdb"}:
+        out.review[f"{view.clean(title)} (local)"] = "Plex has only a TVDB id for it, and Clyde has none of those"
+    out.local.append(view.Local(kind, title, ids, season, episode, local, frozenset(_files(item, trashed=True))))
 
 
 def _playing(plex: _Plex, library: Library) -> set[str]:
@@ -313,37 +330,41 @@ def _host_path(path: str, data: str) -> str | None:
     return data.rstrip("/") + path[len(DATA):]
 
 
-def _on_disk(rt: Any, root: str, files: Mapping[str, list[str]], library: Library, data: str) -> tuple[set[str], set[str]]:
-    """Return the titles with a local file that exists, and those where that can't be said.
+def _on_disk(rt: Any, root: str, found: view.Matches, library: Library, data: str) -> tuple[set[str], set[str], set[str]]:
+    """Return the titles with a local file that exists, those where that can't be said, and those of them that lie outside.
 
     Plex keeps listing a file after it is gone, because its trash is not emptied by itself here.
     """
-    if not files:
-        return set(), set()
+    if not found.files and not found.maybe:
+        return set(), set(), set()
     if not data:
         raise Hold("Plex has no media folder StackHull knows")
-    host = {f: _host_path(f, data) for fs in files.values() for f in fs}
+    host = {f: _host_path(f, data) for names in (found.files, found.maybe) for fs in names.values() for f in fs}
     folders = {f: h for f in library.folders if (h := _host_path(f, data))}
     try:
-        state, away = virtual_probe.existing({h for h in host.values() if h}, {data, *folders.values()}, root,
+        state, away = virtual_probe.existing({h for h in host.values() if h}, set(folders.values()), data, root,
                                              str(rt.paths.locks / "virtual-library-local.lock"))  # fmt: skip
     except OSError as exc:
         raise Hold(f"the media folder: {exc}") from None
     if data in away:
         raise Hold("the media folder is missing or empty")
-    hidden, frozen = set(), set()
-    for key, names in files.items():
-        answers = {_answer(host[f], state, away) for f in names}
+    hidden, frozen, outside = set(), set(), set()
+    for key in found.files.keys() | found.maybe.keys():
+        answers = {_answer(host[f], state, away) for f in found.files.get(key, ())}
         if "yes" in answers:
             hidden.add(key)
-        elif "unknown" in answers:
+            continue
+        answers |= {"unknown" if a == "yes" else a for f in found.maybe.get(key, ()) for a in [_answer(host[f], state, away)]}
+        if answers != {"no"}:
             frozen.add(key)
-    return hidden, frozen
+            if "unknown" not in answers:
+                outside.add(key)
+    return hidden, frozen, outside
 
 
 def _answer(path: str | None, state: Mapping[str, str], away: Iterable[str]) -> str:
     if path is None:
-        return "unknown"
+        return "outside"
     got = state.get(path, "unknown")
     return "unknown" if got == "no" and any(_below(path, folder) for folder in away) else got
 
@@ -360,20 +381,33 @@ def _mount(rt: Any, root: str, rows: list[view.Row], current: Mapping[str, str])
     return folders
 
 
-def _suspicious(last: Mapping[str, Any], *, rows: int, links: int, local: int, plan: view.Plan) -> Hold | None:
-    """Return why an odd but complete answer is not acted on without somebody's word."""
-    word = f"when that is right, accept it once: `{naming.cmd('storage', 'library', '--accept')}`"
+_WORD = f"when that is right, accept it once: `{naming.cmd('storage', 'library', '--accept')}`"
+
+
+def _doubt(last: Mapping[str, Any], *, rows: int, links: int, local: int) -> Hold | None:
+    """Return why a complete answer is too odd to act on without somebody's word."""
     seen = int(last.get("local") or 0)
-    if not rows and links > MANY:
-        return Hold(f"Clyde's list is empty, but the view has {links} titles", word)
-    if seen > MANY and (not local or view.is_mass(seen - local, seen * 2)):
-        return Hold(f"Plex lists {local} local titles, and {seen} at the last run", word)
-    if view.is_mass(len(plan.lost), plan.before):
-        return Hold(f"{len(plan.lost)} of {plan.before} titles would leave the view at once", word)
-    hidden = set(last.get("hidden") or [])
-    if view.is_mass(back := len(plan.gained & hidden), len(hidden)):
-        return Hold(f"{back} of {len(hidden)} local titles are gone at once", word)
+    if not rows and links:
+        return Hold(f"Clyde's list is empty, but the view has {links} titles", _WORD)
+    if seen > MANY and (not local or view.is_mass(seen - local, seen)):
+        return Hold(f"Plex lists {local} local titles, and {seen} at the last run", _WORD)
     return None
+
+
+def _hold_back(plan: view.Plan, last: Mapping[str, Any], hidden: set[str]) -> tuple[list[str], set[str]]:
+    """Take a mass change out of the plan; return why, and the titles that count as hidden until somebody accepts it."""
+    why, known = [], set(last.get("hidden") or [])
+    if view.is_mass(len(plan.lost), plan.before):
+        why.append(f"{len(plan.lost)} of {plan.before} titles would leave the view at once")
+        plan.keep(list(plan.lost))
+    elif view.is_most(len(plan.away), plan.before):
+        why.append(f"the files of {len(plan.away)} of {plan.before} links are not on the mount")
+        plan.keep(plan.lost.keys() - hidden)
+    back = plan.gained.keys() & known
+    if not view.is_mass(len(back), len(known)):
+        return why, set()
+    plan.put_off(back)
+    return [*why, f"{len(back)} of {len(known)} local titles are gone at once"], back
 
 
 def _run(ctx: JobContext, *, preview: bool, accept: bool) -> None:
@@ -393,29 +427,33 @@ def _run(ctx: JobContext, *, preview: bool, accept: bool) -> None:
         current = tree.read()
         mount = _mount(rt, root, rows, current)
         offer = view.streams(rows, mount)
-        linked = {view.key_of(p) for p in current}
-        files, refused = view.match([*offer.titles.values(), *(t for k, t in offer.others.items() if k in linked)],
-                                    library.local)  # fmt: skip
-        hidden, frozen = _on_disk(rt, root, files, library, plex.data)
+        found = view.match(view.tracked(offer, current), library.local)
+        hidden, frozen, outside = _on_disk(rt, root, found, library, plex.data)
         playing = _playing(plex, library)  # last: somebody may have started a title meanwhile
-        plan = view.plan(offer, current, app=SOURCE, foreign=tree.foreign, hidden=hidden, refused=refused, frozen=frozen,
-                         playing=playing, on_mount=mount)  # fmt: skip
-        review = {**offer.review, **{k: "its ids contradict those of a local title" for k in refused},
-                  **{f"{t} (local)": "Plex has no id for it" for t in library.no_ids}}  # fmt: skip
+        plan = view.plan(offer, current, app=SOURCE, foreign=tree.foreign, hidden=hidden,
+                         refused=found.conflict, frozen=frozen, playing=playing, away=last.get("away") or {}, accept=accept,
+                         on_mount=mount)  # fmt: skip
+        odd = None if accept else _doubt(last, rows=len(rows), links=len(current), local=len(library.local))
+        held, back = ([], set()) if accept or odd else _hold_back(plan, last, hidden)
+        review = {**offer.review, **{k: "its ids contradict those of a local title" for k in found.conflict},
+                  **library.review}  # fmt: skip
         counts = {"linked": plan.linked, "hidden": len(hidden), "review": len(review), "missing": offer.missing,
-                  "unknown": len(frozen), "playing": plan.playing, "blocked": plan.blocked,
+                  "unknown": len(frozen - outside), "outside": len(outside), "waiting": plan.waiting,
+                  "playing": plan.playing, "blocked": plan.blocked,
                   "added": len(plan.add), "removed": len(plan.remove)}  # fmt: skip
         _report(ctx, counts, review, library, plan, preview)
-        odd = _suspicious(last, rows=len(rows), links=len(current), local=len(library.local), plan=plan)
-        if odd and not accept:
+        if odd:
             raise odd
+        for why in held:
+            ctx.log(f"{'a real run would hold' if preview else 'held'} back: {why}")
         if preview:
             return
         ctx.step("apply")
+        pending = _folders([*plan.add, *plan.remove]) | set(last.get("scan") or [])
         try:
-            done = _apply(tree, plan)
+            done, pruned = _apply(tree, plan)
+            pending |= {parent for p in pruned if (parent := p.rpartition("/")[0]) not in pruned}
         finally:  # what was changed is recorded even when a step failed
-            pending = _folders([*plan.add, *plan.remove]) | set(last.get("scan") or [])
             _save(rt, {**last, "scan": sorted(pending)[:SCANS + 1]})
         counts |= {"added": done[0], "removed": done[1]}
         counts["blocked"] += len(plan.add) - done[0]
@@ -424,19 +462,24 @@ def _run(ctx: JobContext, *, preview: bool, accept: bool) -> None:
     ctx.step("scan")
     left, asked = _scan(plex, library, pending)
     ctx.log(f"asked Plex for {asked} scans")
-    _save(rt, {"at": now_iso(), "tried": now_iso(), "held": None, "hint": "", "counts": counts, "hidden": sorted(hidden),
+    why = "; ".join(held) or None
+    hidden |= back | (frozen & set(last.get("hidden") or []))  # hidden until the opposite is certain
+    _save(rt, {"at": now_iso(), "tried": now_iso(), "held": why, "hint": _WORD if held else "",
+               "partly": bool(held), "counts": counts, "hidden": sorted(hidden), "away": plan.away,
                "local": len(library.local), "review": dict(sorted(review.items())[:SAMPLES]), "scan": left,
                "in_plex": bool(library.views), "direct": library.direct})  # fmt: skip
-    if done != (0, 0) or last.get("held"):
+    if done != (0, 0) or last.get("held") != why:
         ctx.mark_acted()
-        activity.record(rt.db, actor="system", action=KIND, target=view.LIBRARY, detail={"ok": True, **counts})
+        activity.record(rt.db, actor="system", action=KIND, target=view.LIBRARY,
+                        detail={"ok": not held, **counts, **({"error": why} if held else {})})  # fmt: skip
 
 
 def _report(ctx: JobContext, counts: Mapping[str, int], review: Mapping[str, str], library: Library, plan: view.Plan,
             preview: bool) -> None:  # fmt: skip
     ctx.log(("preview, nothing is changed: " if preview else "") +
             "{linked} linked, {hidden} hidden because there is a local file, {added} to add, {removed} to remove, "
-            "{review} for review, {missing} not on the mount, {unknown} unknown, {playing} playing, {blocked} blocked"
+            "{review} for review, {missing} not on the mount, {unknown} unknown, {outside} with a local file outside the media "
+            "folder, {waiting} links whose file is away, {playing} playing, {blocked} blocked"
             .format(**counts))  # fmt: skip
     for sign, paths in (("+", plan.add), ("-", plan.remove)):
         for path in sorted(paths)[:SAMPLES]:
@@ -451,12 +494,12 @@ def _report(ctx: JobContext, counts: Mapping[str, int], review: Mapping[str, str
         ctx.log("a Plex library still reads the streaming mount itself, so it shows every title twice")
 
 
-def _apply(tree: view.Tree, plan: view.Plan) -> tuple[int, int]:
-    """Add the new links first, so a title that changes its name is never gone in between."""
+def _apply(tree: view.Tree, plan: view.Plan) -> tuple[tuple[int, int], list[str]]:
+    """Add the new links first, so a title that changes its name is never gone in between; return the pruned folders too."""
+    tree.make()
     added = sum(tree.add(path, text) for path, text in sorted(plan.add.items()))
     removed = sum(tree.remove(path, text) for path, text in sorted(plan.remove.items()))
-    tree.prune()
-    return added, removed
+    return (added, removed), tree.prune()
 
 
 def _folders(paths: Iterable[str]) -> set[str]:
@@ -467,6 +510,7 @@ def _folders(paths: Iterable[str]) -> set[str]:
 def _scan(plex: _Plex, library: Library, folders: set[str]) -> tuple[list[str], int]:
     """Ask Plex to scan the changed folders; return those it did not take, for the next run, and the number asked."""
     left, asked, whole = [], 0, set()
+    folders = {f for f in folders if f.partition("/")[0] == f or f.partition("/")[0] not in folders}  # the parent covers it
     for folder in sorted(folders):
         path = f"{VIEW}/{folder}"
         homes = [(s, f) for s, f in library.views if _below(path, f)]
@@ -509,7 +553,7 @@ def _held(ctx: JobContext, why: str, hint: str, preview: bool) -> None:
     if last.get("held") != why:
         ctx.mark_acted()
         activity.record(rt.db, actor="system", action=KIND, target=view.LIBRARY, detail={"ok": False, "error": why})
-    _save(rt, {**last, "tried": now_iso(), "held": why, "hint": hint})
+    _save(rt, {**last, "tried": now_iso(), "held": why, "hint": hint, "partly": False, "away": {}})  # two runs in a row, not two of three
 
 
 # ---------------------------------------------------------------- schedule and status
@@ -540,25 +584,41 @@ def _age(at: Any) -> float:
         return float("inf")
 
 
+def _switched_off(ctx: CheckContext, root: str) -> CheckResult | None:
+    """Look at the folder itself: the numbers of the last run say nothing about what somebody did since."""
+    try:
+        with view.Tree(root, SOURCE) as tree:
+            left = len(tree.read())
+    except OSError:
+        left = 0
+    if not left and not records.get_app(ctx.db, SOURCE):
+        return None
+    facts = {"on": False, "linked": left}
+    if not left:
+        return CheckResult(KIND, "ok", "the virtual library is off", data=facts)
+    return CheckResult(KIND, "ok", f"the virtual library is off; the {left} links it made are still in {root}/{view.LIBRARY}",
+                       "take the folder out of your Plex libraries, then you can delete it: it holds only links", facts)  # fmt: skip
+
+
 def check_virtual_library(ctx: CheckContext) -> CheckResult | None:
     """Say whether the view is on, when it was last right, its numbers and why it holds still."""
     paths = ctx.settings.paths
     on = bool(getattr(paths, "virtual_library", False))
     if not getattr(paths, "virtual_root", None) or ctx.paths is None or ctx.db is None:
         return None
+    if not on:
+        return _switched_off(ctx, paths.virtual_root)
     state = load_state(ctx.paths)
     counts = state.get("counts")
     counts = counts if isinstance(counts, dict) else {}
     facts = {"on": on, "last_run": state.get("at"), "held": state.get("held"), **counts}
-    if not on:
-        if not records.get_app(ctx.db, SOURCE) and not state:
-            return None
-        rest = f"; the {counts['linked']} links it made are still in the folder" if counts.get("linked") else ""
-        return CheckResult(KIND, "ok", f"the virtual library is off{rest}", data=facts)
     numbers = (f"{counts.get('linked', 0)} streamed titles linked, {counts.get('hidden', 0)} hidden because there is a "
                f"local file, {counts.get('review', 0)} for review")  # fmt: skip
+    if counts.get("outside"):
+        numbers += f", {counts['outside']} left as they are because their local file lies outside {DATA}"
     if state.get("held"):
-        return CheckResult(KIND, "warn", f"the virtual library holds still: {state['held']}", state.get("hint") or
+        return CheckResult(KIND, "warn", f"the virtual library {'holds back a large change' if state.get('partly') else 'holds still'}: "
+                           f"{state['held']}", state.get("hint") or
                            f"it tries again every ten minutes; `{naming.cmd('storage', 'library', '--preview')}` shows "
                            "what it would do", facts)  # fmt: skip
     if _age(state.get("tried")) > STALE_S:
@@ -573,6 +633,12 @@ def check_virtual_library(ctx: CheckContext) -> CheckResult | None:
         return CheckResult(KIND, "warn", f"a Plex library still reads {VIRTUAL}/{SOURCE} itself, so it shows titles twice",
                            f"take the folders below {VIRTUAL}/{SOURCE} out of your Plex libraries; the ones below {VIEW} "
                            "replace them", facts)  # fmt: skip
+    if counts.get("unknown"):
+        return CheckResult(KIND, "warn", f"the virtual library can't tell for {counts['unknown']} titles whether their local "
+                           f"file is still there, and leaves them as they are ({numbers})",
+                           "a folder of a Plex library is missing, empty or not mounted: mount its disk, or take the "
+                           "folder out of the library when you no longer use it. If all are there, look for files in "
+                           "Plex's trash and for files whose name has another episode number than Plex shows", facts)  # fmt: skip
     return CheckResult(KIND, "ok", f"the virtual library is on: {numbers} (last run {state['at']})", data=facts)
 
 

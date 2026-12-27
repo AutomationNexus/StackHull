@@ -27,6 +27,11 @@ def episode(number=2, season=1, folder="Lost.S01", file=None, **kw):
                file or f"lost.s01e{number:02}.mkv", (folder,), **kw)  # fmt: skip
 
 
+def number(n, *files, **kw):
+    """Return episode ``n`` of Lost's first season as Plex lists it."""
+    return Local("episode", "Lost", {"tmdb": frozenset({"4607"})}, 1, n, tuple(f"/homeserver/data/{f}" for f in files), **kw)
+
+
 def on_mount(*rows, size=1):
     out = {}
     for r in rows:
@@ -149,35 +154,51 @@ def titles(*rows):
 
 @pytest.mark.parametrize("ids", [{"tmdb": "603"}, {"imdb": "tt0133093"}, {"tmdb": "603", "imdb": "tt0133093", "tvdb": "7"}])
 def test_a_film_matches_by_any_id(ids):
-    assert view.match(titles(film()), [local(**ids)]) == ({"movie:tmdb-603": ["/homeserver/data/a.mkv"]}, set())
+    assert view.match(titles(film()), [local(**ids)]) == view.Matches({"movie:tmdb-603": ["/homeserver/data/a.mkv"]})
 
 
 def test_never_by_name_and_never_across_kinds():
-    assert view.match(titles(film()), [local(tvdb="1"), local(kind="episode", season=1, number=1, tmdb="603")]) == ({}, set())
+    assert view.match(titles(film()), [local(tvdb="1"), local(kind="episode", season=1, number=1, tmdb="603")]) == view.Matches()
 
 
 def test_ids_that_contradict_are_a_conflict():
-    assert view.match(titles(film()), [local(tmdb="603", imdb="tt7777777")]) == ({}, {"movie:tmdb-603"})
+    assert view.match(titles(film()), [local(tmdb="603", imdb="tt7777777")]) == view.Matches(conflict={"movie:tmdb-603"})
 
 
 def test_an_episode_matches_only_its_own_number():
     offer = titles(episode(1), episode(2), episode(2, season=2, file="lost.s02e02.mkv"))
-    got, _ = view.match(offer, [local("/homeserver/data/x.mkv", kind="episode", season=1, number=2, tmdb="4607")])
-    assert got.keys() == {"tv:tmdb-4607:1:2"}
+    got = view.match(offer, [local("/homeserver/data/x.mkv", kind="episode", season=1, number=2, tmdb="4607")])
+    assert got.files.keys() == {"tv:tmdb-4607:1:2"} and not got.maybe
 
 
 @pytest.mark.parametrize(("name", "want"), [
     ("Lost - S01E01-E03.mkv", {1, 2, 3}), ("lost.s01e01e02.mkv", {1, 2}), ("lost.S01E01-03.mkv", {1}),
     ("lost.s02e01e02.mkv", set()), ("S01E05-E02.mkv", {5, 2}), ("s01e01.s01e04.mkv", {1, 4}), ("nothing.mkv", set()),
+    ("Lost - S01E01 - E10 thing.mkv", {1}), ("S01E05 E2160.mkv", {5}), ("S01E05.E2160.mkv", {5}), ("S01E01-E99.mkv", {1}),
+    ("S01E01-E02-E03.mkv", {1, 2, 3}), ("S01E01-E02-E05.mkv", {1, 2, 5}),
 ])  # fmt: skip
 def test_episodes_in_a_file_name(name, want):
-    assert view.spanned(f"/homeserver/data/s01e09/{name}", 1) == want
+    assert {e for s, e in view.episodes(f"/homeserver/data/s01e09/{name}") if s == 1} == want
 
 
 def test_a_file_with_two_episodes_hides_both():
     item = local("/homeserver/data/Lost.S01E01-E02.mkv", kind="episode", season=1, number=1, tmdb="4607")
-    got, _ = view.match(titles(episode(1), episode(2), episode(3)), [item])
-    assert got.keys() == {"tv:tmdb-4607:1:1", "tv:tmdb-4607:1:2"}
+    got = view.match(titles(episode(1), episode(2), episode(3)), [item])
+    assert got.files.keys() == {"tv:tmdb-4607:1:1", "tv:tmdb-4607:1:2"}
+
+
+def test_each_file_of_an_episode_counts_only_for_the_episodes_it_names():
+    got = view.match(titles(episode(1), episode(2)), [number(1, "Lost.S01E01-E02.mkv", "Lost.S01E01.mkv", "pilot.mkv")])
+    assert got.files == {"tv:tmdb-4607:1:1": ["/homeserver/data/Lost.S01E01-E02.mkv", "/homeserver/data/Lost.S01E01.mkv",
+                                              "/homeserver/data/pilot.mkv"],
+                         "tv:tmdb-4607:1:2": ["/homeserver/data/Lost.S01E01-E02.mkv"]}  # fmt: skip
+
+
+@pytest.mark.parametrize("item", [number(1, "Lost.S01E02.mkv"),
+                                  number(1, "a.mkv", trashed=frozenset({"/homeserver/data/a.mkv"}))])  # fmt: skip
+def test_a_file_that_contradicts_plex_or_is_in_its_trash_is_not_certain(item):
+    got = view.match(titles(episode(1)), [item])
+    assert not got.files and got.maybe.keys() == {"tv:tmdb-4607:1:1"}
 
 
 # ---------------------------------------------------------------- the plan
@@ -186,10 +207,10 @@ def test_a_file_with_two_episodes_hides_both():
 def test_a_local_file_takes_the_link_away_and_its_loss_brings_it_back():
     offer = view.streams([film()], on_mount(film()))
     gone = make_plan(offer, {FILM: FILM_TEXT}, hidden={"movie:tmdb-603"})
-    assert gone.remove == {FILM: FILM_TEXT} and not gone.add and gone.lost == {"movie:tmdb-603"} and gone.linked == 0
+    assert gone.remove == {FILM: FILM_TEXT} and not gone.add and gone.lost == {"movie:tmdb-603": {FILM}} and gone.linked == 0
     back = make_plan(offer)
-    assert back.add == {FILM: FILM_TEXT} and back.gained == {"movie:tmdb-603"} and back.linked == 1
-    same = make_plan(offer, {FILM: FILM_TEXT})
+    assert back.add == {FILM: FILM_TEXT} and back.gained == {"movie:tmdb-603": FILM} and back.linked == 1
+    same = make_plan(offer, {FILM: FILM_TEXT}, on_mount(film()))
     assert not same.add and not same.remove
 
 
@@ -203,18 +224,76 @@ def test_a_title_that_is_playing_or_unknown_stays_as_it_is(state):
 
 def test_a_better_version_repoints_the_link_and_does_not_count_as_lost():
     new = film(folder="The.Matrix.1999.2160p")
-    out = make_plan(view.streams([new], on_mount(new)), {FILM: FILM_TEXT})
+    out = make_plan(view.streams([new], on_mount(new)), {FILM: FILM_TEXT}, on_mount(new))
     assert out.add == {FILM: FILM_TEXT.replace("1080p", "2160p")} and not out.remove and not out.lost and out.linked == 1
 
 
-def test_a_title_being_replaced_keeps_a_link_that_still_works():
-    offer = view.streams([film(ready=False)], {})
-    assert not make_plan(offer, {FILM: FILM_TEXT}, on_mount(film())).remove
-    assert make_plan(offer, {FILM: FILM_TEXT}, {"other": {}}).remove
+CONFLICT = [film(), film(tmdb="604")]
 
 
-def test_a_title_clyde_dropped_loses_its_link():
-    assert make_plan(view.Streams(), {FILM: FILM_TEXT}, on_mount(film())).remove == {FILM: FILM_TEXT}
+@pytest.mark.parametrize("rows", [[film(ready=False)], [], CONFLICT, [film(file="other.mkv")]])
+def test_a_link_stays_while_its_file_is_on_the_mount_whatever_the_list_says(rows):
+    offer = view.streams(rows, on_mount(film()))
+    out = make_plan(offer, {FILM: FILM_TEXT}, on_mount(film()))
+    assert not offer.titles and not out.remove and not out.away and out.linked == 1
+
+
+def test_a_title_whose_ids_contradict_the_local_ones_keeps_its_link_and_gets_no_new_one():
+    offer = view.streams([film()], on_mount(film()))
+    assert not make_plan(offer, {FILM: FILM_TEXT}, on_mount(film()), refused={"movie:tmdb-603"}).remove
+    assert not make_plan(offer, {}, on_mount(film()), refused={"movie:tmdb-603"}).add
+
+
+def test_a_link_goes_when_its_file_is_away_twice_in_a_row():
+    first = make_plan(view.Streams(), {FILM: FILM_TEXT}, {"other": {}})
+    assert not first.remove and first.away == {FILM: FILM_TEXT} and first.waiting == 1 and first.linked == 1
+    second = make_plan(view.Streams(), {FILM: FILM_TEXT}, {"other": {}}, away=first.away)
+    assert second.remove == {FILM: FILM_TEXT} and second.waiting == 0 and second.linked == 0
+    assert make_plan(view.Streams(), {FILM: FILM_TEXT}, {"other": {}}, accept=True).remove
+    assert not make_plan(view.Streams(), {FILM: FILM_TEXT}, {}, away={FILM: "another target"}).remove
+
+
+def test_a_dropped_title_with_a_local_file_still_loses_its_link():
+    current = {FILM: FILM_TEXT}
+    tracked = view.tracked(view.Streams(), current)
+    assert view.match(tracked, [local(tmdb="603")]).files.keys() == {"movie:tmdb-603"}
+    assert make_plan(view.Streams(), current, on_mount(film()), hidden={"movie:tmdb-603"}).remove == current
+
+
+def test_a_better_id_moves_the_link_and_is_neither_a_loss_nor_a_gain():
+    old = FILM.replace("tmdb-603", "imdb-tt0133093")
+    offer = view.streams([film()], on_mount(film()))
+    out = make_plan(offer, {old: FILM_TEXT}, on_mount(film()))
+    assert out.add == {FILM: FILM_TEXT} and out.remove == {old: FILM_TEXT} and not out.lost and not out.gained
+    assert make_plan(offer, {old: FILM_TEXT}, on_mount(film()), playing={"movie:imdb-tt0133093"}).playing == 1
+
+
+def test_one_file_under_two_ids_is_counted_by_the_file():
+    """Its link under the other id stays, so the stream is not lost."""
+    other = FILM.replace("tmdb-603", "tmdb-9")
+    offer = view.streams([film()], on_mount(film()))
+    out = make_plan(offer, {FILM: FILM_TEXT, other: FILM_TEXT}, on_mount(film()))
+    assert out.remove == {other: FILM_TEXT} and not out.lost and out.linked == 1
+
+
+def test_a_file_that_keeps_a_link_under_another_listed_id_is_not_lost():
+    rows = [film(), film(tmdb="9", imdb=None)]
+    other = FILM.replace("tmdb-603", "tmdb-9")
+    offer = view.streams(rows, on_mount(*rows))
+    assert offer.titles.keys() == {"movie:tmdb-603", "movie:tmdb-9"}
+    out = make_plan(offer, {FILM: FILM_TEXT, other: FILM_TEXT}, on_mount(*rows), hidden={"movie:tmdb-603"})
+    assert out.remove == {FILM: FILM_TEXT} and not out.lost
+    out = make_plan(offer, {other: FILM_TEXT}, on_mount(*rows))
+    assert out.add == {FILM: FILM_TEXT} and not out.gained
+
+
+def test_what_is_held_back_leaves_the_rest_of_the_plan():
+    rows = [film(), episode()]
+    out = make_plan(view.streams(rows, on_mount(*rows)), {FILM: FILM_TEXT}, on_mount(*rows), hidden={"movie:tmdb-603"})
+    out.keep(["movie:tmdb-603"])
+    assert not out.remove and not out.lost and out.add == {SHOW: SHOW_TEXT} and out.linked == 2
+    out.put_off(["tv:tmdb-4607:1:2"])
+    assert not out.add and out.linked == 1
 
 
 @pytest.mark.parametrize("path", [FILM, FILM.rpartition("/")[0], "Movies"])
@@ -226,6 +305,12 @@ def test_a_foreign_file_with_the_name_blocks_the_link(path):
 @pytest.mark.parametrize(("changed", "total", "mass"), [(25, 25, False), (26, 26, True), (26, 104, False), (26, 103, True)])
 def test_what_a_mass_change_is(changed, total, mass):
     assert view.is_mass(changed, total) is mass
+
+
+@pytest.mark.parametrize(("changed", "total", "most"), [(21, 22, True), (10, 10, True), (2, 2, False), (3, 5, True), (3, 6, False),
+                                                        (26, 103, True)])  # fmt: skip
+def test_most_of_a_small_view_is_a_mass_change_too(changed, total, most):
+    assert view.is_most(changed, total) is most
 
 
 # ---------------------------------------------------------------- the folder
@@ -271,10 +356,17 @@ def test_an_emptied_folder_goes_in_the_next_run_and_only_when_it_is_the_views(tr
     (tmp_path / "library" / "Movies").chmod(0o755)
     tree.read()
     tree.remove(SHOW, SHOW_TEXT)
-    assert tree.prune() == 0 and (tmp_path / "library" / SHOW).parent.is_dir()
+    assert tree.prune() == [] and (tmp_path / "library" / SHOW).parent.is_dir()
     tree.read()
-    assert tree.prune() == 2 and os.listdir(tmp_path / "library" / "TV Shows") == []
+    assert tree.prune() == [SHOW.rpartition("/")[0], "TV Shows/Lost (2004) {tmdb-4607}"] and os.listdir(tmp_path / "library" / "TV Shows") == []
     assert mine.is_dir()
+
+
+@posix
+def test_the_two_folders_are_there_before_the_first_link(tree, tmp_path):
+    tree.make()
+    tree.make()
+    assert sorted(os.listdir(tmp_path / "library")) == ["Movies", "TV Shows"] and tree.read() == {}
 
 
 @posix

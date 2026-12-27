@@ -28,6 +28,8 @@ VIDEO = frozenset({".mkv", ".mp4", ".m4v", ".avi", ".mov", ".ts", ".m2ts", ".mts
                    ".flv", ".vob", ".iso"})  # fmt: skip
 TITLE_BYTES = 150  # a file name holds 255 bytes; the year, the id, the episode and the ending come after the title
 MASS_MIN, MASS_SHARE = 25, 0.25  # more than both at once is a mass change
+MOST_MIN, MOST_SHARE = 2, 0.5  # the same for links whose file is away: a small view can lose nearly all below 25
+SPAN = 50  # one file holds no more episodes than this
 
 _IDS = {"tmdb": re.compile(r"[1-9][0-9]{0,11}"), "tvdb": re.compile(r"[1-9][0-9]{0,11}"),
         "imdb": re.compile(r"tt[0-9]{5,12}")}  # fmt: skip
@@ -35,7 +37,8 @@ _FOLDER = re.compile(r".*\{(tmdb|imdb|tvdb)-([0-9a-z]+)\}")
 _SEASON = re.compile(r"Season ([0-9]{2,5})")
 _EPISODE = re.compile(r".* - S([0-9]{2,5})E([0-9]{2,5})\.[0-9a-z]+")
 _COPY = re.compile(r"(.+) \([0-9]+\)", re.DOTALL)
-_SPAN = re.compile(r"(?<![0-9a-z])s([0-9]{1,4})((?:[ ._-]*e[0-9]{1,4})+)(?![0-9])", re.IGNORECASE)
+# further episodes follow without a space: after one, "E10" is the start of a title and "E2160" is something else
+_SPAN = re.compile(r"(?<![0-9a-z])s([0-9]{1,4})[ ._-]*e([0-9]{1,4})(?![0-9])((?:[._-]?e[0-9]{1,4}(?![0-9]))*)", re.IGNORECASE)
 _RESOLUTION = ((re.compile(r"2160p|\b4k\b|\buhd\b", re.IGNORECASE), 4), (re.compile(r"1080[pi]", re.IGNORECASE), 3),
                (re.compile(r"720p", re.IGNORECASE), 2))  # fmt: skip
 
@@ -72,6 +75,7 @@ class Local:
     season: int | None
     episode: int | None
     files: tuple[str, ...]
+    trashed: frozenset[str] = frozenset()  # those of ``files`` that Plex has in its trash
 
 
 @dataclass(frozen=True)
@@ -99,17 +103,47 @@ class Streams:
 
 
 @dataclass
+class Matches:
+    """The local files of the titles that can be streamed, by title key."""
+
+    files: dict[str, list[str]] = field(default_factory=dict)
+    maybe: dict[str, list[str]] = field(default_factory=dict)  # it is not certain that these hold this title
+    conflict: set[str] = field(default_factory=set)  # the ids contradict those of a local title
+
+
+@dataclass
 class Plan:
     """What one run changes, and the numbers it reports."""
 
     add: dict[str, str] = field(default_factory=dict)  # path -> link target
     remove: dict[str, str] = field(default_factory=dict)
-    lost: set[str] = field(default_factory=set)  # titles without any link afterwards
-    gained: set[str] = field(default_factory=set)
-    linked: int = 0
+    away: dict[str, str] = field(default_factory=dict)  # links whose file is not on the mount now, removed or not
+    lost: dict[str, set[str]] = field(default_factory=dict)  # title -> the links it loses without getting another
+    gained: dict[str, str] = field(default_factory=dict)  # title that had no link -> its new one
     before: int = 0
+    repointed: int = 0
     playing: int = 0  # changes put off because the title is playing
     blocked: int = 0  # something else has the link's name
+
+    @property
+    def linked(self) -> int:
+        """The number of links afterwards."""
+        return self.before + len(self.add) - self.repointed - len(self.remove)
+
+    @property
+    def waiting(self) -> int:
+        """The number of links that stay although their file is away."""
+        return len(self.away.keys() - self.remove.keys())
+
+    def keep(self, titles: Iterable[str]) -> None:
+        """Leave the links of these titles in place after all."""
+        for path in {p for k in titles for p in self.lost.pop(k, ())}:
+            self.remove.pop(path, None)
+
+    def put_off(self, titles: Iterable[str]) -> None:
+        """Do not add these titles after all."""
+        for key in titles:
+            self.add.pop(self.gained.pop(key), None)
 
 
 # ---------------------------------------------------------------- names
@@ -147,16 +181,14 @@ def guid_ids(guids: Iterable[str]) -> dict[str, frozenset[str]]:
     return {k: frozenset(v) for k, v in out.items()}
 
 
-def spanned(file: str, season: int) -> set[int]:
-    """Return the episodes of ``season`` that a file name such as ``S01E01-E03`` or ``S01E01E02`` names."""
-    out: set[int] = set()
+def episodes(file: str) -> set[tuple[int, int]]:
+    """Return the ``(season, episode)`` pairs that a file name such as ``S01E01-E03`` or ``S01E01E02`` names."""
+    out: set[tuple[int, int]] = set()
     for hit in _SPAN.finditer(file.rpartition("/")[2]):
-        if int(hit[1]) != season:
-            continue
-        numbers = [int(n) for n in re.findall(r"[0-9]+", hit[2])]
-        first, last = numbers[0], numbers[-1]
-        whole = "-" in hit[2] and first < last <= first + 50
-        out.update(range(first, last + 1) if whole else numbers)
+        season, first = int(hit[1]), int(hit[2])
+        more = [n for n in map(int, re.findall(r"[0-9]+", hit[3])) if abs(n - first) <= SPAN]
+        numbers = range(first, more[0] + 1) if len(more) == 1 and hit[3][0] == "-" and more[0] > first else [first, *more]
+        out.update((season, n) for n in numbers)
     return out
 
 
@@ -306,31 +338,55 @@ def _refusal(row: Row, bad: set[tuple[str, str, str]]) -> str | None:
 # ---------------------------------------------------------------- what is local
 
 
-def match(titles: Iterable[Stream], local: Iterable[Local]) -> tuple[dict[str, list[str]], set[str]]:
-    """Return the local files of each title that has some, and the titles whose ids contradict the local ones.
+def tracked(offer: Streams, current: Mapping[str, str]) -> list[Stream]:
+    """Return every title to look for among the local ones: what can be streamed, and whatever has a link already."""
+    linked = {k for p in current if (k := key_of(p))} - offer.titles.keys()
+    return [*offer.titles.values(), *(offer.others.get(k) or _from_key(k) for k in sorted(linked))]
+
+
+def _from_key(key: str) -> Stream:
+    kind, tag, *numbers = key.split(":")
+    scheme, _, value = tag.partition("-")
+    season, episode = (int(numbers[0]), int(numbers[1])) if numbers else (None, None)
+    return Stream(key, "movie" if kind == "movie" else "episode", {scheme: frozenset({value})}, season, episode, "", ("", ""))
+
+
+def _holds(item: Local, file: str) -> tuple[set[tuple[int | None, int | None]], bool]:
+    """Return the episodes one local file holds, and whether that is certain.
+
+    Its name says it. A name without numbers counts only for Plex's own number, and when the two disagree nothing is
+    certain.
+    """
+    own = (item.season, item.episode)
+    named: set[tuple[int | None, int | None]] = {*episodes(file)} if item.kind == "episode" else set()
+    return named | {own}, file not in item.trashed and (not named or own in named)
+
+
+def match(titles: Iterable[Stream], local: Iterable[Local]) -> Matches:
+    """Find the local files of each title.
 
     Only ids count, never a name. A film or show is the same when one id agrees and none disagrees.
     """
-    index: dict[tuple[object, ...], list[Local]] = {}
+    index: dict[tuple[object, ...], list[tuple[Local, str, bool]]] = {}
     for item in local:
-        numbers = {item.episode} if item.kind == "episode" else {None}
-        if item.kind == "episode" and item.season is not None:
-            for f in item.files:
-                numbers |= spanned(f, item.season)
-        for scheme, values in item.ids.items():
-            for value in values:
-                for n in numbers:
-                    index.setdefault((item.kind, scheme, value, item.season, n), []).append(item)
-    files: dict[str, list[str]] = {}
-    conflict: set[str] = set()
+        for file in item.files:
+            numbers, certain = _holds(item, file)
+            for scheme, values in item.ids.items():
+                for key in ((item.kind, scheme, v, *n) for v in values for n in numbers):
+                    index.setdefault(key, []).append((item, file, certain))
+    files: dict[str, set[str]] = {}
+    maybe: dict[str, set[str]] = {}
+    out = Matches()
     for t in titles:
-        hits = {id(i): i for k, vs in t.ids.items() for v in vs for i in index.get((t.kind, k, v, t.season, t.episode), ())}
-        for item in hits.values():
+        for item, file, certain in (h for k, vs in t.ids.items() for v in vs
+                                    for h in index.get((t.kind, k, v, t.season, t.episode), ())):  # fmt: skip
             if any(k in item.ids and not item.ids[k] & vs for k, vs in t.ids.items()):
-                conflict.add(t.key)
+                out.conflict.add(t.key)
             else:
-                files.setdefault(t.key, []).extend(item.files)
-    return {k: sorted(set(v)) for k, v in files.items() if k not in conflict}, conflict
+                (files if certain else maybe).setdefault(t.key, set()).add(file)
+    out.files = {k: sorted(v) for k, v in files.items() if k not in out.conflict}
+    out.maybe = {k: sorted(v) for k, v in maybe.items() if k not in out.conflict}
+    return out
 
 
 # ---------------------------------------------------------------- the plan
@@ -338,42 +394,72 @@ def match(titles: Iterable[Stream], local: Iterable[Local]) -> tuple[dict[str, l
 
 def plan(offer: Streams, current: Mapping[str, str], *, app: str, foreign: Iterable[str] = (),
          hidden: Iterable[str] = (), refused: Iterable[str] = (), frozen: Iterable[str] = (),
-         playing: Iterable[str] = (), on_mount: Mapping[str, Mapping[str, int]]) -> Plan:  # fmt: skip
+         playing: Iterable[str] = (), away: Mapping[str, str] | None = None, accept: bool = False,
+         on_mount: Mapping[str, Mapping[str, int]]) -> Plan:  # fmt: skip
     """Decide the changes. ``current`` is the view's own links; the other names are sets of title keys.
 
-    ``hidden``: a local file exists. ``refused``: its ids contradict the local ones. ``frozen``: unknown, so it stays as
-    it is. ``playing``: it stays as it is until it ends.
+    A link goes for two reasons only: a local file of its title is proven (``hidden``), or its own file is away for the
+    second run in a row (``away``: what the last run found; ``accept``: at once). A title that is ``refused`` (its ids
+    contradict the local ones) or ``frozen`` (unknown) gets no new link and keeps the one it has, and so does a title the
+    app no longer lists, or lists in another state. ``playing``: it stays as it is until it ends.
     """
-    hidden, refused, frozen, playing = set(hidden), set(refused), set(frozen), set(playing)
-    taken = set(foreign)
+    playing, unsure = set(playing), {*refused, *frozen}
+    hidden = set(hidden) - unsure
+    taken, seen = set(foreign), away or {}
     out = Plan(before=len(current))
-    have: dict[str, dict[str, str]] = {}
-    for path, text in current.items():
-        have.setdefault(key_of(path) or "", {})[path] = text
+    have, names = _by_title(offer, current, app)
     for key in sorted(offer.titles.keys() | have.keys()):
         links, title = have.get(key, {}), offer.titles.get(key)
+        gone = {p: t for p, t in links.items() if not _lives(p, t, app, on_mount)}
         want: dict[str, str] = {}
-        if key not in hidden and key not in refused:
-            if title is not None:
+        if key not in hidden:
+            if title is not None and (key not in unsure or (links and len(gone) == len(links))):
                 want = {title.path: link_text(title.path, title.target, app)}
-            elif key in offer.others:  # being replaced, or no longer clear: a link that still works stays
-                want = {p: t for p, t in links.items() if _lives(p, t, app, on_mount)}
-        if want == links or key in frozen:
+            else:
+                out.away |= gone
+                want = {p: t for p, t in links.items() if p not in gone or not (accept or seen.get(p) == t)}
+        if want == links:
             continue
-        if key in playing:
+        if playing & {key, *names.get(key, ())}:
             out.playing += 1
             continue
         if any("/".join(p.split("/")[:n]) in taken for p in want for n in range(1, p.count("/") + 2)):
             out.blocked += 1
             continue
-        out.add |= {p: t for p, t in want.items() if links.get(p) != t}
+        new = {p: t for p, t in want.items() if links.get(p) != t}
+        out.add |= new
+        out.repointed += len(new.keys() & links.keys())
         out.remove |= {p: t for p, t in links.items() if p not in want}
         if links and not want:
-            out.lost.add(key)
-        if want and not links:
-            out.gained.add(key)
-    out.linked = len((current.keys() | out.add.keys()) - out.remove.keys())
+            out.lost[key] = set(links)
+        if new and not links:
+            out.gained[key] = next(iter(new))
+    # a file that keeps or had a link under another id is neither lost nor gained
+    after = {target_of(p, t, app) for p, t in ({**current, **out.add}).items() if p not in out.remove}
+    had = {target_of(p, t, app) for p, t in current.items()}
+    out.lost = {k: ps for k, ps in out.lost.items() if any(target_of(p, current[p], app) not in after for p in ps)}
+    out.gained = {k: p for k, p in out.gained.items() if target_of(p, out.add[p], app) not in had}
     return out
+
+
+def _by_title(offer: Streams, current: Mapping[str, str], app: str) -> tuple[dict[str, dict[str, str]], dict[str, set[str]]]:
+    """Group the links by title, and return the keys of their own names too.
+
+    The app may learn a better id for a file. The link under the old id then belongs to the title that now has the file.
+    """
+    owner = {(t.target, t.season, t.episode): k for k, t in offer.titles.items()}
+    have: dict[str, dict[str, str]] = {}
+    names: dict[str, set[str]] = {}
+    for path, text in current.items():
+        own = key_of(path)
+        if own is None:
+            continue
+        as_link = _from_key(own)
+        key = own if own in offer.titles else owner.get((target_of(path, text, app) or ("", ""), as_link.season,
+                                                         as_link.episode), own)  # fmt: skip
+        have.setdefault(key, {})[path] = text
+        names.setdefault(key, set()).add(own)
+    return have, names
 
 
 def _lives(path: str, text: str, app: str, on_mount: Mapping[str, Mapping[str, int]]) -> bool:
@@ -384,6 +470,11 @@ def _lives(path: str, text: str, app: str, on_mount: Mapping[str, Mapping[str, i
 def is_mass(changed: int, total: int) -> bool:
     """Say whether ``changed`` of ``total`` titles at once is more than a normal run changes."""
     return changed > MASS_MIN and changed > total * MASS_SHARE
+
+
+def is_most(changed: int, total: int) -> bool:
+    """Say whether ``changed`` of ``total`` links is too large a part, however small the view is."""
+    return is_mass(changed, total) or (changed > MOST_MIN and changed > total * MOST_SHARE)
 
 
 # ---------------------------------------------------------------- the folder
@@ -507,6 +598,12 @@ class Tree:
         finally:
             os.close(fd)
 
+    def make(self) -> None:
+        """Make the two folders Plex is pointed at, even while there is nothing to link."""
+        for name in (MOVIES, SHOWS):
+            if (at := self._parent(f"{name}/x", create=True)) is not None:
+                os.close(at)
+
     def _parent(self, path: str, *, create: bool) -> int | None:
         at = self._top(create=create)
         for name in path.split("/")[:-1]:
@@ -572,8 +669,8 @@ class Tree:
         finally:
             os.close(at)
 
-    def prune(self) -> int:
-        """Delete the folders of the view that were already empty when it was read; return how many.
+    def prune(self) -> list[str]:
+        """Delete the folders of the view that were already empty when it was read; return them.
 
         A folder that a run empties stays until the next run, so Plex can still scan it and see that it is empty.
         """
@@ -583,10 +680,10 @@ class Tree:
                     self._drop_temp(at)
                 finally:
                     os.close(at)
-        gone = 0
+        gone: list[str] = []
         for path in self._empty:
             while _is_view_folder(path) and self._rmdir(path):
-                gone += 1
+                gone.append(path)
                 path = path.rpartition("/")[0]  # the show, when that was its last season
         return gone
 

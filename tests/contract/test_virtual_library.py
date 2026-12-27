@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import time
 from contextlib import closing
@@ -19,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from _links_helpers import LinkCtx
 
-from stackhull.core import activity
+from stackhull.core import activity, sqlitecopy
 from stackhull.core.jobs import JobRunner
 from stackhull.core.mountinfo import MountRecord, MountTable
 from stackhull.core.scheduler import Scheduler
@@ -58,8 +59,11 @@ class MemoryTree:
     def remove(self, path, text):
         return self.links.pop(path, None) == text
 
+    def make(self):
+        pass
+
     def prune(self):
-        return 0
+        return []
 
 
 def _listing(path, names, lock):
@@ -67,9 +71,16 @@ def _listing(path, names, lock):
     return len(have), have
 
 
-def _existing(files, folders, virtual_root, lock):
-    return ({f: "yes" if Path(f).is_file() else "no" for f in files},
-            {f for f in folders if not Path(f).is_dir() or not any(Path(f).iterdir())})  # fmt: skip
+def _existing(files, folders, root, virtual_root, lock):
+    def away(folder, disk):
+        return not folder.is_dir() or (not any(folder.iterdir()) and folder.stat().st_dev != disk)
+
+    disk = None if away(Path(root), None) else Path(root).stat().st_dev
+    return ({f: "yes" if Path(f).is_file() and Path(f).stat().st_size else "no" for f in files},
+            {f for f in {root, *folders} if away(Path(f), disk)})  # fmt: skip
+
+
+real_listing = virtual_probe.listing
 
 
 class Plex:
@@ -78,6 +89,7 @@ class Plex:
     def __init__(self, token):
         self.token, self.items, self.sessions, self.scans = token, {"1": [], "2": [], "3": []}, [], []
         self.fail: dict[str, tuple[int, bytes]] = {}
+        self.total = True
         self.sections = [
             {"key": "1", "type": "movie", "Location": [{"path": "/homeserver/data/media/movies"},
                                                        {"path": "/mnt/virtual/library/Movies"}]},
@@ -102,7 +114,8 @@ class Plex:
         kind = {"1": "movie", "2": "show", "4": "episode"}[parse_qs(u.query)["type"][0]]
         found = [i for i in self.items[u.path.split("/")[3]] if i["type"] == kind]
         at, size = int(headers["X-Plex-Container-Start"]), int(headers["X-Plex-Container-Size"])
-        return self.box(Metadata=found[at:at + size], totalSize=len(found), size=len(found[at:at + size]))
+        total = {"totalSize": len(found)} if self.total else {}
+        return self.box(Metadata=found[at:at + size], size=len(found[at:at + size]), **total)
 
     @staticmethod
     def box(**values):
@@ -114,12 +127,13 @@ class Plex:
             "Guid": [{"id": f"tmdb://{tmdb}"}] if guids is None else [{"id": g} for g in guids],
             "Media": [{"Part": [{"file": f}]} for f in files]})  # fmt: skip
 
-    def show(self, tmdb, *episodes):
-        self.items["2"].append({"ratingKey": f"s{tmdb}", "type": "show", "title": "Lost", "Guid": [{"id": f"tmdb://{tmdb}"}]})
-        for season, number, file in episodes:
+    def show(self, tmdb, *episodes, guid=None):
+        self.items["2"].append({"ratingKey": f"s{tmdb}", "type": "show", "title": "Lost",
+                                "Guid": [{"id": guid or f"tmdb://{tmdb}"}]})  # fmt: skip
+        for season, number, *files in episodes:
             self.items["2"].append({"ratingKey": f"e{tmdb}-{season}-{number}", "type": "episode", "title": "x",
                                     "grandparentRatingKey": f"s{tmdb}", "grandparentTitle": "Lost", "parentIndex": season,
-                                    "index": number, "Media": [{"Part": [{"file": file}]}]})  # fmt: skip
+                                    "index": number, "Media": [{"Part": [{"file": f}]} for f in files]})  # fmt: skip
 
 
 class World:
@@ -170,6 +184,17 @@ class World:
         with closing(sqlite3.connect(self.db / "media_items.db")) as con:
             con.execute(text, values)
             con.commit()
+
+    def off_mount(self, *numbers):
+        """Take the folders of these films off the mount, as a mount that is only partly there does."""
+        for n in numbers:
+            folder = Path(self.root, "clyde", "__all__", f"Film {n}.{n}")
+            folder.rename(Path(self.root, "clyde", folder.name))
+
+    def back_on_mount(self, *numbers):
+        for n in numbers:
+            folder = Path(self.root, "clyde", f"Film {n}.{n}")
+            folder.rename(Path(self.root, "clyde", "__all__", folder.name))
 
     def file(self, rel):
         """Make a local file; return its path as Plex sees it."""
@@ -294,6 +319,81 @@ def test_a_local_file_with_two_episodes_hides_both(world):
     assert world.links == {FILM, "tv:tmdb-4607:1:3"}
 
 
+def test_a_deleted_file_with_two_episodes_no_longer_hides_the_second(world):
+    """Both files are on one item in Plex, and only the one with the first episode is still there."""
+    world.add(4607, "Lost", 2004, season=1, episode=1)
+    both, one = world.file("media/tv/Lost/Lost - S01E01-E02.mkv"), world.file("media/tv/Lost/Lost - S01E01.mkv")
+    world.plex.show(4607, (1, 1, both, one))
+    world.run()
+    assert world.links == {FILM}
+    Path(world.data, "media/tv/Lost/Lost - S01E01-E02.mkv").unlink()
+    world.run()
+    assert world.links == {FILM, SHOW}
+
+
+def test_an_empty_local_file_does_not_hide_a_stream(world):
+    local = world.file("media/movies/m.mkv")
+    Path(world.data, "media/movies/m.mkv").write_bytes(b"")
+    world.plex.film(603, local)
+    world.run()
+    assert FILM in world.links
+
+
+@pytest.mark.parametrize("where", ["item", "media", "part"])
+def test_a_file_in_plexs_trash_changes_nothing_while_it_is_on_the_disk(world, where):
+    world.run()
+    world.plex.film(603, world.file("media/movies/m.mkv"))
+    item = world.plex.items["1"][0]
+    {"item": item, "media": item["Media"][0], "part": item["Media"][0]["Part"][0]}[where]["deletedAt"] = 1700000000
+    world.run()
+    assert world.links == {FILM, SHOW} and world.state["counts"]["unknown"] == 1
+    Path(world.data, "media/movies/m.mkv").unlink()
+    world.run()
+    assert world.links == {FILM, SHOW} and world.state["counts"]["unknown"] == 0
+
+
+def test_the_stream_returns_after_the_last_local_film_is_deleted(world):
+    """The library folder is empty then, but it is on the disk of the media folder, so nothing is unmounted."""
+    Path(world.data, "media/movies/keep.txt").unlink()
+    world.plex.film(603, world.file("media/movies/m.mkv"))
+    world.run()
+    assert world.links == {SHOW}
+    Path(world.data, "media/movies/m.mkv").unlink()
+    world.run()
+    assert world.links == {FILM, SHOW}
+
+
+def test_a_local_file_outside_the_media_folder_leaves_its_title_as_it_is(world):
+    world.plex.sections[0]["Location"].append({"path": "/extra/movies"})
+    world.plex.film(603, "/extra/movies/m.mkv")
+    world.run()
+    assert world.links == {SHOW} and world.state["counts"]["outside"] == 1 and world.state["counts"]["unknown"] == 0
+    assert "1 left as they are because their local file lies outside /homeserver/data" in check(world).summary
+
+
+@pytest.mark.parametrize("sql", ["DELETE FROM media_items WHERE tmdb_id = '603'",
+                                 "UPDATE media_items SET state = 'Wanted' WHERE tmdb_id = '603'",
+                                 "UPDATE media_items SET imdb_id = 'tt0000001'",
+                                 "UPDATE media_items SET tmdb_id = NULL WHERE tmdb_id = '603'"])  # fmt: skip
+def test_a_link_stays_while_its_file_is_on_the_mount(world, sql):
+    world.run()
+    world.sql(sql)
+    world.add(1, "Twice", 2001, imdb="tt0000001")  # with the third: one bad row
+    for _ in range(3):
+        world.run()
+    assert {FILM, SHOW} <= world.links
+
+
+def test_ids_that_contradict_the_local_ones_keep_the_link(world):
+    world.sql("UPDATE media_items SET imdb_id = 'tt0133093' WHERE tmdb_id = '603'")
+    world.run()
+    world.plex.film(603, world.file("media/movies/m.mkv"), guids=["tmdb://603", "imdb://tt7777777"])
+    world.run()
+    Path(world.data, "media/movies/m.mkv").unlink()
+    world.run()
+    assert world.links == {FILM, SHOW} and world.state["counts"]["review"] == 1
+
+
 def test_a_stream_of_a_title_is_not_a_local_file(world):
     world.plex.film(603, "/mnt/virtual/clyde/__all__/a/b.mkv")
     world.run()
@@ -319,6 +419,22 @@ def test_titles_for_review_are_listed_not_linked(world):
     ctx = world.run()
     assert world.links == {FILM, SHOW} and world.state["counts"]["review"] == 2
     assert "review: Twice (2001): its ids contradict each other" in ctx.text
+
+
+def test_a_local_show_with_only_a_tvdb_id_is_for_review(world):
+    world.plex.show(4607, (1, 2, world.file("media/tv/Lost/Lost - S01E02.mkv")), guid="tvdb://73739")
+    assert "review: Lost (local): Plex has only a TVDB id for it" in world.run().text
+    assert SHOW in world.links
+
+
+def test_a_full_page_without_a_total_holds(world, monkeypatch):
+    monkeypatch.setattr(vl, "PAGE", 2)
+    world.plex.total = False
+    world.plex.film(1000)
+    world.run()
+    assert world.links == {FILM, SHOW}  # a page that is not full is the last one
+    world.plex.film(1001)
+    world.holds("incomplete list")
 
 
 def test_a_library_is_read_page_by_page(world, monkeypatch):
@@ -361,17 +477,58 @@ def many(world, count):
 
 def test_a_mass_change_waits_for_somebodys_word(world):
     many(world, 30)
-    world.sql("DELETE FROM media_items WHERE CAST(tmdb_id AS INTEGER) BETWEEN 1000 AND 1026")
-    ctx = world.holds("27 of 32 titles would leave the view at once")
-    assert "storage library --accept" in ctx.text
+    for n in range(1000, 1027):
+        world.plex.film(n, world.file(f"media/movies/{n}.mkv"))
+    world.add(7, "New", 2020)
+    ctx = world.run()
+    assert "held back: 27 of 32 titles would leave the view at once" in ctx.text
+    assert len(world.links) == 33  # only the removals wait: the new title is there
+    got = check(world)
+    assert got.status == "warn" and "holds back a large change: 27 of 32" in got.summary and "--accept" in got.hint
     world.run(accept=True)
+    assert len(world.links) == 6 and world.state["held"] is None and check(world).status == "ok"
+
+
+def test_a_mount_that_is_only_partly_there_does_not_empty_a_small_view(world):
+    many(world, 20)
+    world.off_mount(*range(1000, 1020))
+    world.add(7, "New", 2020)
+    for _ in range(3):
+        assert "the files of 20 of 2" in world.run().text  # at the first look already
+        assert len(world.links) == 23
+    world.back_on_mount(*range(1000, 1020))
+    world.run()
+    assert len(world.links) == 23 and world.state["held"] is None
+    world.off_mount(*range(1000, 1020))
+    world.run()
+    world.run(accept=True)
+    assert len(world.links) == 3
+
+
+def test_a_file_that_leaves_the_mount_takes_its_link_along_in_the_second_run(world):
+    many(world, 4)
+    world.off_mount(1000)
+    world.run()
+    assert len(world.links) == 6 and world.state["counts"]["waiting"] == 1
+    world.plex.fail = {"/library/sections": (500, b"")}
+    world.run()  # a run that sees nothing in between starts the count again
+    world.plex.fail = {}
+    world.run()
+    assert len(world.links) == 6
+    world.run()
     assert len(world.links) == 5 and world.state["held"] is None
 
 
-def test_an_empty_list_after_many_titles_holds(world):
-    many(world, 12)
+def test_a_large_growth_is_not_held(world):
+    many(world, 3)
+    many(world, 60)
+    assert world.state["held"] is None
+
+
+def test_an_empty_list_holds_while_there_is_a_link(world):
+    world.run()
     world.sql("DELETE FROM media_items")
-    world.holds("Clyde's list is empty")
+    world.holds("Clyde's list is empty, but the view has 2 titles")
 
 
 def test_a_library_that_shrinks_at_once_holds(world):
@@ -390,7 +547,20 @@ def test_many_local_files_gone_at_once_hold(world):
     assert world.links == {FILM, SHOW}
     for n in range(1000, 1030):
         Path(world.data, f"media/movies/{n}.mkv").unlink()
-    world.holds("30 of 30 local titles are gone at once")
+    world.add(7, "New", 2020)
+    for _ in range(2):  # and it does not forget
+        assert "held back: 30 of 30 local titles are gone at once" in world.run().text
+        assert world.links == {FILM, SHOW, "movie:tmdb-7"}
+    world.run(accept=True)
+    assert len(world.links) == 33
+
+
+def test_a_quarter_of_the_local_titles_missing_in_plex_holds(world):
+    for n in range(2000, 2090):
+        world.plex.film(n, world.file(f"media/movies/{n}.mkv"))
+    world.run()
+    del world.plex.items["1"][64:]
+    world.holds("Plex lists 64 local titles, and 90 at the last run")
 
 
 # ---------------------------------------------------------------- unknown changes nothing
@@ -442,6 +612,20 @@ def test_a_list_without_a_column_it_needs(linked):
     linked.holds("no column filled_by_file")
 
 
+@pytest.mark.parametrize("made", ["CREATE VIEW media_items AS SELECT * FROM other",
+                                  "CREATE VIRTUAL TABLE media_items USING fts5(type, state)"])  # fmt: skip
+def test_a_list_that_is_no_plain_table(linked, made):
+    linked.sql("ALTER TABLE media_items RENAME TO other")
+    linked.sql(made)
+    linked.holds("no plain table")
+
+
+def test_a_list_in_the_middle_of_a_transaction(linked, monkeypatch):
+    monkeypatch.setattr(sqlitecopy, "WAIT_S", 0)
+    (linked.db / "media_items.db-journal").write_bytes(b"x" * 512)
+    linked.holds("Clyde's list can't be read (the database kept changing")
+
+
 def test_a_list_that_is_away(linked):
     (linked.db / "media_items.db").unlink()
     linked.holds("Clyde's list can't be read")
@@ -455,6 +639,17 @@ def test_a_streaming_mount_that_is_away(linked):
 def test_a_streaming_mount_that_does_not_answer(linked, monkeypatch):
     monkeypatch.setattr(virtual_probe, "problem", lambda path, lock: "it did not answer within 5 seconds")
     linked.holds("the streaming mount: it did not answer")
+
+
+def test_a_child_process_that_sleeps_in_the_mount_is_ended_and_nothing_changes(linked, monkeypatch):
+    children, real = [], subprocess.Popen
+    monkeypatch.setattr(virtual_probe, "listing", real_listing)
+    monkeypatch.setattr(virtual_probe, "_LISTING", "import time; time.sleep(300)")
+    monkeypatch.setattr(virtual_probe, "LONG_LIMIT_S", 1.0)
+    monkeypatch.setattr(virtual_probe.subprocess, "Popen", lambda *a, **k: children.append(real(*a, **k)) or children[-1])
+    start = time.monotonic()
+    linked.holds("the streaming mount: it did not answer within 1 seconds")
+    assert time.monotonic() - start < 60 and children and all(c.poll() is not None for c in children)
 
 
 def test_a_listing_that_does_not_come_back(linked, monkeypatch):
@@ -494,14 +689,15 @@ def test_a_media_folder_that_is_away(linked, monkeypatch):
     linked.holds("the media folder is missing or empty")
 
 
-def test_a_library_folder_that_is_empty_says_nothing_about_its_files(linked):
+def test_a_library_folder_that_is_away_says_nothing_about_its_files(linked):
     linked.run()
     assert linked.links == {SHOW}
     movies = Path(linked.data, "media", "movies")
     movies.rename(movies.with_name("away"))
-    movies.mkdir()  # the disk is not mounted
     linked.run()
     assert linked.links == {SHOW} and linked.state["counts"]["unknown"] == 1
+    got = check(linked)
+    assert got.status == "warn" and "can't tell for 1 titles" in got.summary and "mount its disk" in got.hint
 
 
 def test_a_stopped_app(linked):
@@ -532,6 +728,25 @@ def test_many_changes_ask_for_one_scan_per_folder_and_a_refused_scan_is_asked_ag
     assert world.plex.scans == [("1", "/mnt/virtual/library/Movies")]
 
 
+def test_plex_scans_above_a_folder_that_was_pruned(world, monkeypatch):
+    world.run()
+    world.plex.scans.clear()
+    show = "TV Shows/Lost (2004) {tmdb-4607}"
+    monkeypatch.setattr(view.Tree, "prune", lambda self: [f"{show}/Season 01", show, "Movies/A {tmdb-1}"])
+    world.run()
+    assert world.plex.scans == [("1", "/mnt/virtual/library/Movies"), ("2", "/mnt/virtual/library/TV Shows")]
+
+
+@pytest.mark.parametrize("around", ["/mnt/virtual", "/mnt", "/"])
+def test_a_plex_folder_around_the_view_shows_it_and_the_mount(world, around):
+    for s in world.plex.sections[:2]:
+        s["Location"] = [s["Location"][0], {"path": around}]
+    world.run()
+    assert {p for _, p in world.plex.scans} == {"/mnt/virtual/library/Movies/The Matrix (1999) {tmdb-603}",
+                                                "/mnt/virtual/library/TV Shows/Lost (2004) {tmdb-4607}"}  # fmt: skip
+    assert world.state["in_plex"] and "titles twice" in check(world).summary
+
+
 def test_no_secret_is_recorded_and_a_hold_is_reported_once(linked):
     token = linked.env.key("plex", "token")
     linked.plex.fail = {"/library/sections": (500, token.encode())}
@@ -556,7 +771,13 @@ def test_the_doctor_says_how_it_goes(world):
     assert got.status == "warn" and "holds still: the streaming mount is away" in got.summary and got.data["linked"] == 2
     world.setting(virtual_library=False)
     got = check(world)
-    assert got.status == "ok" and "is off; the 2 links" in got.summary
+    assert got.status == "ok" and "is off; the 2 links" in got.summary and got.data == {"on": False, "linked": 2}
+    if POSIX:
+        for link in Path(world.root, "library").rglob("*.mkv"):
+            link.unlink()
+    else:
+        MemoryTree.roots.clear()
+    assert check(world).summary == "the virtual library is off"  # it looks, and does not repeat the last run
     world.setting(virtual_root=None)
     assert check(world) is None
 
@@ -572,6 +793,13 @@ def test_the_doctor_wants_the_view_in_plex_and_the_mount_out_of_it(world):
 
 
 @pytest.mark.skipif(not POSIX, reason="needs the real folder and child processes")
+def test_a_run_without_any_link_makes_both_folders_for_plex(world):
+    world.sql("DELETE FROM media_items")
+    world.run()
+    assert sorted(p.name for p in Path(world.root, "library").iterdir()) == ["Movies", "TV Shows"]
+
+
+@pytest.mark.skipif(not POSIX, reason="needs the real folder and child processes")
 def test_the_links_resolve_and_the_streams_are_never_deleted(world):
     world.run()
     (film,) = Path(world.root, "library", "Movies").rglob("*.mkv")
@@ -579,5 +807,11 @@ def test_the_links_resolve_and_the_streams_are_never_deleted(world):
     world.plex.film(603, world.file("media/movies/m.mkv"))
     world.run()
     assert not film.is_symlink()
+    world.sql("DELETE FROM media_items WHERE type = 'movie'")
+    world.plex.items["1"].clear()
+    world.run()
+    assert sorted(p.name for p in Path(world.root, "library").iterdir()) == ["Movies", "TV Shows"]
+    assert not list(Path(world.root, "library", "Movies").iterdir())  # there for Plex, although it is empty
+    assert ("1", "/mnt/virtual/library/Movies") in world.plex.scans
     assert len(list(Path(world.root, "clyde", "__all__").rglob("*.mkv"))) == 2
     assert Path(world.data, "media/movies/m.mkv").read_bytes() == b"local"

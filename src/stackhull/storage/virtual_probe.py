@@ -73,31 +73,35 @@ except OSError as exc:
     sys.exit(exc.errno or 5)
 json.dump([len(names), out], sys.stdout)
 """
-# "yes": the file is there. "no": its name is gone from a folder that can be read. Anything else is "unknown": a link
-# whose target is away, a link into the virtual folder, a folder that is missing or empty (a disk that is not mounted)
+# "yes": the file is there and holds something. "no": its name is gone, or it is empty. Anything else is "unknown": a link
+# whose target is away, a link into the virtual folder. A folder that is missing, unreadable or empty may be a disk that
+# is not mounted, so it is reported as away; not so an empty one on the disk of a media root that does hold something.
 _EXISTING = f"""\
 {_LOCKED}
 import json, stat
-virtual, ask = sys.argv[2], json.load(sys.stdin)
+virtual, root, ask = sys.argv[2], sys.argv[3], json.load(sys.stdin)
 def look(path):
     try:
         real = os.path.realpath(path)
         if real == virtual or real.startswith(virtual + "/"):
             return "unknown"
-        if stat.S_ISREG(os.stat(path).st_mode):
-            return "yes"
+        st = os.stat(path)
+        if stat.S_ISREG(st.st_mode):
+            return "yes" if st.st_size else "no"
     except (FileNotFoundError, NotADirectoryError):
         return "unknown" if os.path.islink(path) else "no"
     except OSError:
         pass
     return "unknown"
-def filled(path):
+def there(path, disk):
     try:
         with os.scandir(path) as entries:
-            return next(entries, None) is not None
+            return next(entries, None) is not None or os.stat(path).st_dev == disk
     except OSError:
         return False
-json.dump([{{p: look(p) for p in ask["files"]}}, [p for p in ask["folders"] if not filled(p)]], sys.stdout)
+disk = os.stat(root).st_dev if there(root, None) else None
+away = [p for p in sorted({{root, *ask["folders"]}}) if not there(p, disk)]
+json.dump([{{p: look(p) for p in ask["files"]}}, away], sys.stdout)
 """
 
 
@@ -139,15 +143,19 @@ def listing(path: str, names: Iterable[str], lock: str) -> tuple[int, dict[str, 
     return count, folders
 
 
-def existing(files: Iterable[str], folders: Iterable[str], virtual_root: str, lock: str) -> tuple[dict[str, str], set[str]]:
-    """Return ``{file: "yes" | "no" | "unknown"}``, and those of ``folders`` that are missing, unreadable or empty.
+def existing(files: Iterable[str], folders: Iterable[str], root: str, virtual_root: str, lock: str) -> (
+        tuple[dict[str, str], set[str]]):  # fmt: skip
+    """Return ``{file: "yes" | "no" | "unknown"}``, and those of ``root`` and ``folders`` that may not be mounted.
+
+    That is a folder that is missing or unreadable, and an empty one unless it is on the disk of ``root`` and ``root``
+    holds something: then its last file was simply deleted.
 
     Raises
     ------
     ProbeError
         There was no answer within ``LONG_LIMIT_S``.
     """
-    state, away = _ask(_EXISTING, [lock, virtual_root], {"files": sorted(files), "folders": sorted(folders)})
+    state, away = _ask(_EXISTING, [lock, virtual_root, root], {"files": sorted(files), "folders": sorted(folders)})
     return state, set(away)
 
 
