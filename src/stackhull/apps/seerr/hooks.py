@@ -1,10 +1,12 @@
-"""Seerr hooks: key readback and the Sonarr/Radarr entries in its settings API.
+"""Seerr hooks: key readback, and the Sonarr/Radarr entries and the webhook in its settings API.
 
 Notes
 -----
 Expected, unverified (not yet proven): ``main.apiKey`` in ``config/settings.json``, ``GET
 /api/v1/settings/public`` -> ``initialized``, and ``/api/v1/settings/{sonarr,radarr}`` with the body shape
 below (Seerr ``server/routes/settings/{sonarr,radarr}.ts``, ``server/interfaces/api/settingsInterfaces.ts``).
+``/api/v1/settings/notifications/webhook`` is read in the source of v3.5.2: one slot, ``options.jsonPayload`` is a JSON
+string both ways, and a POST replaces the whole entry.
 Until the first media-server sign-in finishes the setup wizard, every link waits on the ``plex-signin`` checklist item
 (the id predates Jellyfin and Emby sign-ins and is kept, because stored checklist ticks are keyed by it).
 """
@@ -13,7 +15,7 @@ from __future__ import annotations
 
 import json
 
-from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed, ManagedRef
+from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed, ManagedRef, SlotConflict
 from stackhull.links.formats import wait_for_config
 from stackhull.links.markers import is_ours_name, strip_suffix, with_suffix
 
@@ -152,3 +154,67 @@ def link_arr_movies(ctx, provider):
 def unlink_arr_movies(ctx, provider):
     """Delete the managed Radarr server only."""
     _unlink(ctx, "radarr")
+
+
+WEBHOOK = "/api/v1/settings/notifications/webhook"
+APPROVED = 4 | 128  # Seerr's Notification.MEDIA_APPROVED and MEDIA_AUTO_APPROVED: never a request that still waits
+# what the receiver needs and no more: it logs every payload, so no name, e-mail address or avatar goes in
+PAYLOAD = {
+    "notification_type": "{{notification_type}}",
+    "subject": "{{subject}}",
+    "{{media}}": {"media_type": "{{media_type}}", "tmdbId": "{{media_tmdbid}}", "tvdbId": "{{media_tvdbid}}"},
+    "{{request}}": {"request_id": "{{request_id}}"},
+    "{{extra}}": [],
+}
+
+
+def _webhook(ctx):
+    """Return Seerr's webhook entry and its options."""
+    ctx.http.headers["X-Api-Key"] = ctx.secrets.get("api_key").reveal()
+    cur = _get(ctx, WEBHOOK, f"GET {WEBHOOK}")
+    if not isinstance(cur, dict):
+        raise LinkFailed(f"seerr GET {WEBHOOK} returned no settings", 200)
+    options = cur.get("options")
+    return cur, options if isinstance(options, dict) else {}
+
+
+def _post_webhook(ctx, body):
+    r = ctx.http.post(WEBHOOK, json=body)
+    if r.status >= 400:
+        raise LinkFailed(f"seerr POST {WEBHOOK} returned {r.status}", r.status)
+
+
+def _payload(text):
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def link_request_sink(ctx, provider):
+    """Send approved requests to the provider. Seerr has one webhook: another address in it is the operator's."""
+    _gate(ctx)
+    token = provider.secret("webhook_token").reveal()
+    ctx.remember(token)
+    cur, options = _webhook(ctx)
+    url, have = f"{provider.url}/webhook", str(options.get("webhookUrl") or "").strip()
+    if have and have != url and not ctx.link.takeover:
+        raise SlotConflict("seerr's webhook already sends to another address")  # the address may hold a token
+    want = {"webhookUrl": url, "authHeader": "", "customHeaders": [{"key": "X-Api-Key", "value": token}],
+            "supportVariables": False}  # fmt: skip
+    same = all((options.get(k) or type(v)()) == v for k, v in want.items())
+    if not (same and cur.get("enabled") is True and cur.get("types") == APPROVED
+            and _payload(options.get("jsonPayload")) == PAYLOAD):  # fmt: skip
+        _post_webhook(ctx, {**cur, "enabled": True, "types": APPROVED,
+                            "options": {**options, **want, "jsonPayload": json.dumps(PAYLOAD)}})  # fmt: skip
+    return [ManagedRef("config", "webhook", "Webhook")]
+
+
+def unlink_request_sink(ctx, provider):
+    """Switch the webhook off and empty it, only while it still names the provider."""
+    if not _initialized(ctx):
+        return
+    cur, options = _webhook(ctx)
+    if str(options.get("webhookUrl") or "").strip() == f"{provider.url}/webhook":
+        _post_webhook(ctx, {**cur, "enabled": False, "types": 0,
+                            "options": {**options, "webhookUrl": "", "customHeaders": []}})  # fmt: skip

@@ -583,7 +583,7 @@ def _restore_app(ctx: JobContext, set_id: str, app_id: str, lchown: Lchown | Non
                 restart_app(nc, dep)  # their mounts still point at the old inode
                 restarted.append(dep)
         if was_running:
-            reapply_hooks(nc, app_id)
+            reapply_hooks(nc, app_id, mode="restore")
     return restarted
 
 

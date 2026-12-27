@@ -1,4 +1,4 @@
-"""An in-process Seerr for the contract tests: ``/api/v1/settings/{public,sonarr,radarr}``.
+"""An in-process Seerr for the contract tests: ``/api/v1/settings/{public,sonarr,radarr,notifications/webhook}``.
 
 Modelled on Seerr's documented API (``X-Api-Key`` header); NOT captured from the pinned image.
 ``writes`` counts every POST/PUT/DELETE. A body carrying ``id`` gets the 400 a real Seerr sends
@@ -17,6 +17,8 @@ class FakeSeerr:
     def __init__(self, key, initialized=False):
         self.key, self.initialized = key, initialized
         self.servers = {"sonarr": {}, "radarr": {}}
+        self.webhook = {"enabled": False, "embedPoster": True, "types": 0,
+                        "options": {"webhookUrl": "", "jsonPayload": "{}", "supportVariables": False}}  # fmt: skip
         self.next_id, self.writes, self.requests = 1, 0, []
 
     def add(self, kind, name, **fields):
@@ -37,6 +39,11 @@ class FakeSeerr:
             return self._r(200, {"initialized": self.initialized})
         if headers.get("X-Api-Key") != self.key:
             return self._r(403, {"message": "no"})
+        if route == ["notifications", "webhook"]:
+            if method == "POST":
+                self.writes += 1
+                self.webhook = json.loads(body)
+            return self._r(200, self.webhook)
         kind = route[0]
         if kind not in self.servers:
             return self._r(404, {})

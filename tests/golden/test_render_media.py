@@ -25,12 +25,14 @@ SETTINGS = {"network": NETWORK, "edge": {"domain": "example.com"}}
 EXPOSURE = {"audiobookshelf": "domain", "plex": "lan", "tautulli": "domain", "seerr": "domain", "wizarr": "domain",
             "maintainerr": "domain", "cleanuparr": "domain", "jellyfin": "domain",
             "stash": "domain", "threadfin": "domain", "flaresolverr": "internal", "byparr": "internal",
-            "trawl": "internal", "crossseed": "internal", "autobrr": "domain"}
+            "trawl": "internal", "clyde": "internal", "crossseed": "internal", "autobrr": "domain",
+             "qui": "internal"}
 
 
 def render(app_id, settings=None):
     m = load_manifest(BUNDLED / app_id / "app.yml")
-    settings = settings or Settings.model_validate(SETTINGS)
+    settings = settings or Settings.model_validate(
+        {**SETTINGS, "paths": {"virtual_root": "/mnt/virtual"}} if app_id == "clyde" else SETTINGS)  # it needs the folder
     ctx = RenderContext(
         settings=settings, state=STATE, digests={"main": DIGEST, "redis": DIGEST}, rev=1, options={},
         binds=desired_binds(m, {}, EXPOSURE[app_id], settings), addresses={}, exposure=EXPOSURE[app_id],
@@ -39,10 +41,8 @@ def render(app_id, settings=None):
     return render_app(m, ctx, {})
 
 
-@pytest.mark.parametrize("app_id", list(EXPOSURE))
-def test_media_golden(app_id):
-    actual = render(app_id).compose_yaml
-    target = HERE / app_id / "compose.yml"
+def golden(name, actual):
+    target = HERE / name / "compose.yml"
     if os.environ.get("HULL_UPDATE_GOLDENS") == "1":
         assert not os.environ.get("CI"), "HULL_UPDATE_GOLDENS is refused when CI is set"
         target.parent.mkdir(exist_ok=True)
@@ -50,9 +50,20 @@ def test_media_golden(app_id):
         return
     on_disk = target.read_bytes()
     if on_disk != actual:
-        diff = difflib.unified_diff(on_disk.decode().splitlines(), actual.decode().splitlines(), app_id,
+        diff = difflib.unified_diff(on_disk.decode().splitlines(), actual.decode().splitlines(), name,
                                     "actual", lineterm="")
         pytest.fail("\n".join(diff))
+
+
+@pytest.mark.parametrize("app_id", list(EXPOSURE))
+def test_media_golden(app_id):
+    golden(app_id, render(app_id).compose_yaml)
+
+
+def test_plex_with_the_virtual_media_folder_golden():
+    """Only the added mount (and the render hash) differs from ``plex/compose.yml``."""
+    settings = Settings.model_validate({**SETTINGS, "paths": {"virtual_root": "/mnt/virtual"}})
+    golden("plex-virtual", render("plex", settings=settings).compose_yaml)
 
 
 def test_the_claim_is_only_a_placeholder_and_the_image_gets_no_service_port_variable():
@@ -117,6 +128,13 @@ def test_autobrr_has_a_config_mount_only_and_no_vpn_wiring():
     text = render("autobrr").compose_yaml.decode()
     assert "target: /config" in text and "/homeserver/data" not in text
     assert "gluetun" not in text and "network_mode" not in text and "CS_SECRET" not in text
+
+
+def test_qui_has_a_config_mount_only_and_never_a_lan_port():
+    """No data mount: qui's orphan scan deletes files no torrent uses, hardlinked library files included."""
+    text = render("qui").compose_yaml.decode()
+    assert "target: /config" in text and "/homeserver/data" not in text and "docker.sock" not in text
+    assert "ports:" not in text and "user: 911:911" in text and "network_mode" not in text
 
 
 def test_cleanuparr_has_a_config_mount_only_and_never_a_lan_port():

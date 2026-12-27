@@ -60,7 +60,7 @@ class _Http:
 
 def _ctx(http):
     secrets = SimpleNamespace(get=lambda name: SimpleNamespace(reveal=lambda: TOKEN))
-    return SimpleNamespace(secrets=secrets, http=http, settings=SimpleNamespace(libraries=["movies", "tvshows"]),
+    return SimpleNamespace(secrets=secrets, http=http, settings=SimpleNamespace(libraries=["movies", "tvshows"], virtual_root=None),
                            app=SimpleNamespace(options={}, exposure="lan"), files=SimpleNamespace(read=lambda r, p: None))
 
 

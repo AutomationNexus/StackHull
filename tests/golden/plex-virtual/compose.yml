@@ -1,0 +1,84 @@
+name: hull-plex
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  plex:
+    container_name: hull-plex
+    environment:
+      PGID: '911'
+      PLEX_CLAIM: ${HULL_SECRET__CLAIM:-}
+      PUID: '911'
+      TZ: Etc/UTC
+      UMASK: '002'
+      VERSION: docker
+    image: lscr.io/linuxserver/plex@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: plex
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:e6e35570addd8a181ecb15e7c5be05f913d24833b46643845464606562776115
+      io.stackhull.rev: '1'
+      io.stackhull.service: plex
+      io.stackhull.tag: 1.43.6.11212-fa660d0cd-ls336
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - plex
+    pids_limit: 1024
+    ports:
+    - host_ip: 0.0.0.0
+      protocol: tcp
+      published: '64209'
+      target: 32400
+    - host_ip: '::'
+      protocol: tcp
+      published: '64209'
+      target: 32400
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Plex/library
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Plex/transcode
+      target: /transcode
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+        propagation: rslave
+      read_only: true
+      source: /mnt/virtual
+      target: /mnt/virtual
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /var/lib/stackhull/certs/default
+      target: /ssl
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

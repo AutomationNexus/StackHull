@@ -1,0 +1,54 @@
+id: qui
+name: qui
+group: downloads
+manifest_version: 1
+containers:
+  main:
+    # qui has its own publisher (not lsio/hotio); tags carry a v. Pinned: the hooks use the REST API of 1.40, whose API
+    # keys hold permissions
+    image: ghcr.io/autobrr/qui
+    tag: v1.40.0
+    update:
+      ceiling: "1.40"
+      scheme: semver
+      series: '^v\d+\.\d+\.\d+$'
+      release_notes: https://github.com/autobrr/qui/releases/tag/{tag}
+      notes:
+        repo: autobrr/qui
+    runs_as: uid
+    web_port: 7476
+    env:
+      # StackHull pins and updates the image: the web UI must not replace the binary inside the container
+      QUI__DISABLE_SELF_UPDATE: "true"
+    # no data mount on purpose: qui talks to qBittorrent over its API. Only its orphan scan, hardlink and path features
+    # read files, and the orphan scan deletes what no torrent uses, hardlinked library files included
+    mounts:
+      - { kind: config, subpath: config, target: /config }
+# it controls every torrent of the linked qBittorrent, so it is never offered on a LAN port
+exposure: { default: internal, allowed: [internal, domain] }
+auth: { default: app }
+own_login: true
+# StackHull makes the account itself; the app starts behind the StackHull sign-in and moves to its own login once
+# login_check confirms it works (lifecycle/login_policy.py)
+login_policy: true
+# a status code alone cannot tell a closed login from qui's auth-disabled IP allowlist (403 on both), so the hook reads
+# the answer too
+login_check: hook
+health: { http: { container: main, port: 7476, path: /health, expect: [200] }, timeout: 120 }
+consumes:
+  - { capability: torrent-client, need: optional, cardinality: many }
+secrets:
+  # the account is made once, at the claim: a rotation would leave Credentials showing a password qui does not know
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
+  # the hook captures it from the 201 of POST /api/api-keys: qui stores only the hash, so it cannot be read back
+  - { name: api_key, kind: api_key, harvest: none }
+checklist:
+  - id: api-key
+    title: "qui: create an API key (Settings, API keys) with the permission Instances: write and no instance limit, then save it as this app's API key, so StackHull can link qBittorrent"
+    unless_secret: api_key
+  - id: rules
+    title: "qui: automations, orphan scan and cross-seed are off, and StackHull never turns them on. Run now runs a rule even while it is disabled, and an orphan scan can delete hardlinked library files. Leave cross-seeding to the CrossSeed app"
+# config.toml stays in the snapshot: its sessionSecret decrypts the qBittorrent passwords in qui.db
+snapshot: { exclude: [config/logs, config/peer-client-icons], sqlite: [config/qui.db] }
+# it can delete torrents and their files by rule, so it must not change under the operator without a look
+auto_update: { default: false }

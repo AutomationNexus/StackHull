@@ -10,7 +10,7 @@ import ipaddress
 import re
 from collections.abc import Iterator, Mapping
 from contextvars import ContextVar
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
 import yaml
@@ -62,7 +62,7 @@ _DOCKER_CLIENT_ENV = frozenset(
 SECRET_SLOT = "{secret}"  # where ``ProvideAuth.value`` takes the provider's secret
 _STATUS_CLASSES = frozenset({"2xx", "3xx", "4xx"})
 # pydantic puts the union tag after an index in a location; drop it for readability
-_MOUNT_KINDS = frozenset({"config", "data", "files", "certs", "state", "host", "config_root"})
+_MOUNT_KINDS = frozenset({"config", "data", "files", "certs", "state", "host", "config_root", "virtual"})
 # state-dir sub-paths a built-in app may mount; never secrets, hull.db, local-token or stacks
 STATE_MOUNT_SUBPATHS = frozenset({"traefik", "certs"})
 
@@ -186,11 +186,20 @@ class ConfigMount(_Model):
 
 
 class DataMount(_Model):
-    """The whole ``data_root``; never a subpath."""
+    """The whole ``data_root``; never a subpath.
+
+    ``read_only_option``: the app also works without write access, so the operator may turn it off with the app option
+    ``data_read_only`` (off by default).
+    """
 
     kind: Literal["data"]
     target: Target
     read_only: bool = False
+    read_only_option: bool = False
+
+    def is_read_only(self, options: Mapping[str, Any]) -> bool:
+        """Say whether the bind is read-only with the app's stored ``options``."""
+        return self.read_only or (self.read_only_option and options.get("data_read_only") is True)
 
 
 class FilesMount(_Model):
@@ -244,8 +253,23 @@ class ConfigRootMount(_Model):
     target: Target
 
 
+class VirtualMount(_Model):
+    """The whole ``paths.virtual_root``, the parent folder of streaming filesystems.
+
+    The ``provider`` mounts its filesystem in a subfolder of ``target``; the bind is read-write and shared, so that
+    mount reaches the host. A ``consumer`` gets the folder read-only and sees mounts come and go while it runs. Both
+    bind the parent, never the mount point: a bind of the mount point itself would keep a dead mount until a restart.
+    With ``virtual_root`` unset a consumer has no such mount, and a provider is not rendered. Registry allowlists: who
+    may be a provider and who a consumer. No other mount of the container may be at, above or below ``target``.
+    """
+
+    kind: Literal["virtual"]
+    role: Literal["provider", "consumer"]
+    target: Target
+
+
 Mount = Annotated[
-    ConfigMount | DataMount | FilesMount | CertsMount | StateMount | HostMount | ConfigRootMount,
+    ConfigMount | DataMount | FilesMount | CertsMount | StateMount | HostMount | ConfigRootMount | VirtualMount,
     Field(discriminator="kind"),
 ]
 
@@ -518,6 +542,11 @@ class ContainerSpec(_Model):
     no_new_privileges: bool = True
     pids_limit: int | None = DEFAULT_PIDS_LIMIT
     hardening_note: Annotated[str, Field(min_length=1)] | None = None
+    # ``unconfined`` renders ``apparmor:unconfined``: Docker's default profile refuses every mount(2), so a container that
+    # mounts a FUSE filesystem cannot run under it. Main only, registry allowlist, and it needs ``hardening_note``.
+    apparmor: Literal["unconfined"] | None = None
+    # how long ``docker stop`` waits before it kills the container; unset keeps Docker's 10 seconds
+    stop_grace_seconds: Annotated[int, Field(ge=1, le=300)] | None = None
     update: UpdateSpec | None = None  # version series for the update check
     # a sidecar that must run the same release as another container (Immich's machine-learning against
     # its server). Its tag is the followed container's running tag; an update of that container moves it too, so
@@ -599,6 +628,10 @@ class ContainerSpec(_Model):
         dup = sorted({t for t in targets if targets.count(t) > 1})
         if dup:
             raise ValueError(f"duplicate mount target(s): {', '.join(dup)}")
+        for v in (PurePosixPath(m.target) for m in self.mounts if m.kind == "virtual"):
+            for t in map(PurePosixPath, targets):
+                if t != v and (t.is_relative_to(v) or v.is_relative_to(t)):
+                    raise ValueError(f"mount targets {v} and {t}: nothing may be inside or around a virtual mount")
         keys = [(p.container if p.container is not None else p.setting, p.proto) for p in self.ports]
         if len(set(keys)) != len(keys):
             raise ValueError("duplicate (container or setting, proto) in ports")
@@ -617,9 +650,10 @@ class ContainerSpec(_Model):
             raise ValueError("owner is only for runs_as: image (lsio and uid already run as the media ids)")
         if self.pids_limit is not None and not PIDS_LIMIT_MIN <= self.pids_limit <= PIDS_LIMIT_MAX:
             raise ValueError(f"pids_limit must be null or between {PIDS_LIMIT_MIN} and {PIDS_LIMIT_MAX}")
-        if (not self.no_new_privileges or self.pids_limit is None) and not (self.hardening_note or "").strip():
-            raise ValueError("turning a hardening default off (no_new_privileges: false, pids_limit: null) needs a "
-                             "hardening_note with the reason")
+        opted_out = not self.no_new_privileges or self.pids_limit is None or self.apparmor is not None
+        if opted_out and not (self.hardening_note or "").strip():
+            raise ValueError("turning a hardening default off (no_new_privileges: false, pids_limit: null, "
+                             "apparmor: unconfined) needs a hardening_note with the reason")
         return self
 
 
@@ -1430,6 +1464,8 @@ class AppManifest(_Model):
     sidecars: dict[str, SidecarSpec] = Field(default_factory=dict)
     exposure: ExposureSpec
     own_login: bool = False
+    # its config holds secrets in files the image opens to every user: the app's config folder is closed to others
+    private_config: bool = False
     # its own login is not set up until someone does it: whoever opens the app first creates the administrator (or its
     # first API key), and StackHull does not preseed one. On a LAN port that someone can be anyone on the network,
     # so a LAN install must be acknowledged

@@ -68,6 +68,7 @@ SOURCES = {
     "ghcr.io/cross-seed/cross-seed": "cross-seed/cross-seed",
     "ghcr.io/hotio/whisparr": "Whisparr/Whisparr",
     "ghcr.io/immich-app/immich-machine-learning": "immich-app/immich",
+    "godver3/clyde": "godver3/clyde",
     "lscr.io/linuxserver/bazarr": "morpheus65535/bazarr",
     "lscr.io/linuxserver/code-server": "coder/code-server",
     "lscr.io/linuxserver/heimdall": "linuxserver/Heimdall",

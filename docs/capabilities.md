@@ -47,7 +47,7 @@ A step that fails fails the job with a reason, and the app does not become healt
 
 ## 2. The apps
 
-Fifty app manifests ship inside the package — forty-nine installable apps plus Traefik,
+Fifty-two app manifests ship inside the package — fifty-one installable apps plus Traefik,
 which is the built-in edge and is never installed or removed by hand. A new app or a changed
 manifest arrives with a StackHull release; an operator-defined app is added through the
 `custom` overlay (`hull custom`).
@@ -59,8 +59,8 @@ is the built-in edge and sits outside every stack.
 | App stack | Apps |
 |---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr |
-| Media servers | audiobookshelf, jellyfin, plex, stash, tautulli, threadfin, wizarr |
-| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, sabnzbd, trawl |
+| Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr |
+| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, qui, sabnzbd, trawl |
 | Mail | snappymail, stalwart |
 | Files and documents | immich, paperless, sftpgo |
 | Network | adguard, better-ccflare, wg-easy |
@@ -91,14 +91,16 @@ the real app.
 
 | Capability | Provider data handed to consumers | Providers → consumers |
 |---|---|---|
-| `torrent-client` | qBittorrent URL, username, password | qbittorrent → sonarr, radarr, whisparr, lidarr, autobrr, cleanuparr, crossseed, homepage |
+| `torrent-client` | qBittorrent URL, username, password | qbittorrent → sonarr, radarr, whisparr, lidarr, autobrr, cleanuparr, crossseed, homepage, qui |
 | `usenet-client` | SABnzbd URL and API key (no path: the consumers' `Sabnzbd` schema adds `/api`) | sabnzbd → sonarr, radarr, whisparr, lidarr, cleanuparr, homepage |
 | `arr:tv` / `arr:movies` / `arr:adult` / `arr:music` | Servarr URL, API key, API version | sonarr / radarr / whisparr / lidarr → autobrr, bazarr, cleanuparr, crossseed, maintainerr, profilarr, prowlarr, seerr, homepage (`arr:adult` has no Homepage widget) |
 | `indexer-manager` | Prowlarr URL, API key, indexer list | prowlarr → crossseed, homepage |
-| `media-server` | Plex URL and token; Jellyfin URL and API key, sent as `Authorization: MediaBrowser Token="<key>"` | plex → lidarr, maintainerr, radarr, seerr, sonarr, tautulli, wizarr, homepage; jellyfin → homepage. The consumers that take one media server (Tautulli, Maintainerr, Seerr and Wizarr) `prefer: [plex]` and are Plex-only in code, so with Jellyfin they are pointed at it by hand; the Arrs (sonarr, radarr, lidarr) take `media-server` as `many` with no `prefer` and their hook skips the Plex notification when the provider is not Plex; Homepage takes both (one widget per stored key) |
+| `media-server` | Plex URL and token; Jellyfin URL and API key, sent as `Authorization: MediaBrowser Token="<key>"` | plex → clyde, lidarr, maintainerr, radarr, seerr, sonarr, tautulli, wizarr, homepage; jellyfin → homepage. The consumers that take one media server (Tautulli, Maintainerr, Seerr and Wizarr) `prefer: [plex]` and are Plex-only in code, so with Jellyfin they are pointed at it by hand; the Arrs (sonarr, radarr, lidarr) take `media-server` as `many` with no `prefer` and their hook skips the Plex notification when the provider is not Plex; Homepage takes both (one widget per stored key) |
 | `media-stats` | Tautulli URL and API key (no path: the key is the `apikey` query parameter) | tautulli → maintainerr |
+| `request-manager` | A Seerr-compatible request API: URL and API key, sent as `X-Api-Key` | seerr → maintainerr |
 | `cf-solver` | A FlareSolverr-compatible endpoint URL | flaresolverr, byparr → jackett, prowlarr |
 | `webhook-sink` | A URL and path for "torrent finished" events, with its key | crossseed → qbittorrent |
+| `request-sink` | A URL that takes Seerr's "request approved" webhook, with its key, sent as `X-Api-Key` | clyde → seerr |
 | `mail-server` | Stalwart IMAP/SMTP on the bridge | stalwart → snappymail |
 | `metrics` | A Prometheus metrics endpoint: URL and path, with a credential (a basic login, a bearer token or a header of its own) only if the provider has one | alloy, lidarr, loki, ntfy, prowlarr, qbittorrent, radarr, sabnzbd, sonarr, traefik, uptime-kuma → prometheus |
 | `metrics-store` | A Prometheus-compatible query API URL | prometheus → grafana, homepage |
@@ -154,14 +156,17 @@ graph LR
   SEE[seerr] -.->|checklist, then arr settings: quality profile, root| SON
   SEE -.->|arr settings: quality profile, root folder| RAD
   SEE -.->|checklist: first sign-in, choose the server| PLEX
+  SEE -->|webhook: approved requests| CLY[clyde]
   WIZ[wizarr] -.->|checklist: Plex setup| PLEX
   TAU[tautulli] -->|PMS block in config.ini| PLEX
   MAI[maintainerr] -->|settings API| PLEX
   MAI -->|settings API| SON
   MAI -->|settings API| RAD
+  MAI -->|settings API| SEE
   PRO[profilarr] -->|arr instance| SON
   PRO -->|arr instance| RAD
   AUT[autobrr] -->|download clients, connections| QBT
+  QUI[qui] -->|instance| QBT
   AUT -->|download clients, connections| SON
   AUT -->|download clients, connections| RAD
   AUT -->|download clients, connections| WHI
@@ -195,11 +200,15 @@ What each link actually creates:
 | qBittorrent ← Crossseed | Webhook script and environment file, and AutoRun enabled |
 | Bazarr ← Sonarr / Radarr | `config.yaml` blocks, then a restart |
 | Seerr ← Sonarr / Radarr | Settings entry with the arr's first quality profile and root folder |
+| Seerr ← Clyde | Its webhook, for approved and auto-approved requests only (a single slot; another address you entered is a conflict, not overwritten) |
 | Profilarr ← Sonarr / Radarr | An Arr instance created as `admin` |
 | Autobrr ← qBittorrent / arrs | Download clients and connections |
 | Cleanuparr ← qBittorrent / SABnzbd / arrs | The qBittorrent and SABnzbd download clients and the Arr instances, with every cleaning rule off and dry run on |
+| qui ← qBittorrent | One qBittorrent instance with the WebUI login. No automation, orphan scan or cross-seed setting is written; **Take over** does not apply here, an instance you made yourself, or renamed so that it no longer ends in `(StackHull)`, is never changed or deleted |
+| Clyde ← Plex | `Plex.url` and `Plex.token` in `config.json`, written while Clyde is stopped, and the program's start with the container |
 | Tautulli ← Plex | `config.ini` server block |
 | Maintainerr ← Plex / Sonarr / Radarr | Its settings API |
+| Maintainerr ← Tautulli / Seerr | The URL and API key in its settings API (single slots; another server you entered is a conflict, not overwritten) |
 | Jackett ← FlareSolverr / Byparr | Solver URL (single slot) |
 | Snappymail ← Stalwart | A domain file with IMAP/SMTP on the bridge |
 | Prometheus ← any `metrics` provider | One scrape file per provider (Traefik, Loki, Alloy, ntfy, Uptime Kuma, and the six exporter sidecars of the Arrs, SABnzbd and qBittorrent); a provider with a credential also gets `scrape/<app>.cred`, and until you save the credential its link is a checklist step; a restart reads them |
@@ -331,6 +340,8 @@ hardlink import into a full copy.
   from its configure hook. An arr that already has one is never touched.
 - **Ownership repair** — a scheduled job checks and fixes the tree's ownership and reports on
   `hull doctor`.
+- **Local files first** — with a streaming app, an optional job shows Plex a streamed title only while there is no
+  local file of it ([storage.md](storage.md#local-files-first)). Off by default.
 
 ## 6. Network, certificates and exposure
 
@@ -442,6 +453,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `net.forward_check` | every 6 h | Port-forward proof |
 | `vpn.ipv6_watch` | every 6 h | Tunnel IPv6 loss |
 | `links.restart_watch` | every 5 min | Apps with `auto` links that Docker restarted after a crash: queues one links sync once healthy |
+| `storage.virtual_library` | every 10 min | Links that show Plex a streamed title only while there is no local file; off by default (see [storage.md](storage.md#local-files-first)) |
 | `observe.sync_retry` | every 30 s | Queues one links sync about a minute after an observe section was skipped (lock busy) or a Prometheus restart was deferred; does nothing otherwise |
 | `vpn.self_heal` | every 2 min | Shared-VPN members on a dead namespace: submits the boot check |
 | `health.sweep` | hourly | Failure sweep into notifications |
@@ -477,7 +489,7 @@ with a deep link and a Done tick; ticking one re-syncs that app's links.
   solver.
 - Creating an autobrr API key on a host adopted with none.
 - Jackett's Torznab feeds, when used alongside Prowlarr.
-- Bazarr's media-server settings, and Maintainerr's Seerr settings (its Tautulli settings are the `media-stats` link).
+- Bazarr's media-server settings.
 - Paperless mail accounts.
 - Uptime Kuma: its admin account, its metrics API key (saved in StackHull so Prometheus can scrape it) and its
   monitors.

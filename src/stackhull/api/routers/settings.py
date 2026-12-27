@@ -16,6 +16,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode, field_errors
 from stackhull.api.routers.apps import JobAccepted, accepted
 from stackhull.api.routers.system import Doctor
+from stackhull.apps.registry import VIEW_FOLDER, VIRTUAL_PROVIDER_ALLOWED
 from stackhull.certs import swap
 from stackhull.core import activity, naming, remote_access
 from stackhull.core.checks import checks_document, run_checks
@@ -27,11 +28,13 @@ from stackhull.lifecycle.edge import edge_apps
 from stackhull.net.ipam import gateway_for
 from stackhull.net.network import _live_pools
 from stackhull.net.probe_v6 import target_error
+from stackhull.render.compose import virtual_root_problems
 from stackhull.render.traefik import EdgeRenderError, check_raw_route_ports
 from stackhull.storage import layout_job as _layout_job  # noqa: F401  (registers the kind)
 from stackhull.storage import ownership
-from stackhull.storage.layout import create_layout, validate_segment
+from stackhull.storage.layout import create_layout, validate_segment, virtual_root_path_problem
 from stackhull.storage.ownership import Budget, Chown
+from stackhull.updates.selfupdate import install_root
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -42,7 +45,8 @@ _SENSITIVE: dict[str, Any] = {"dependencies": [Depends(require_recent_reauth)], 
 STORAGE_CHECKS = (
     "storage.roots", "storage.free_space", "storage.fs_type", "storage.same_device",
     "storage.hardlink", "storage.root_squash", "storage.layout", "storage.ownership",
-    "storage.app_mountpoint",
+    "storage.app_mountpoint", "storage.data_usage", "storage.virtual_mount",
+    "storage.virtual_library",
 )  # fmt: skip
 _chown: Chown | None = None  # tests inject one; the daemon runs as root and uses os.chown
 # fixed once the network exists; the manager listens on the stored gateways, so they must stay the live bridge's
@@ -55,12 +59,34 @@ OWN_ROUTES = {  # fields with their own sensitive route: the generic PUT can't c
 }
 
 
+def _check_virtual_root(rt: Any, patch: dict[str, Any], current: Any) -> None:
+    """Refuse a virtual media folder that a deploy would refuse later, or that holds somebody's files."""
+    try:
+        paths = type(current).model_validate(current.model_dump(exclude=set(type(current).model_computed_fields)) | patch)
+    except ValidationError:
+        return  # the store refuses it with the same errors
+    apps = [records.get_app(rt.db, a) for a in records.installed_apps(rt.db)]
+    sources = [p for a in apps if a for p in (a.options.get("mount_sources") or {}).values()]
+    problems = virtual_root_problems(paths, state_root=rt.paths.root.as_posix(), install_root=install_root().as_posix(),
+                                     sources=sources, resolve=True)  # fmt: skip
+    if not problems and (why := virtual_root_path_problem(
+            paths.virtual_root, owned={VIEW_FOLDER, *(app for app, _ in VIRTUAL_PROVIDER_ALLOWED)})):  # fmt: skip
+        problems = [why]
+    if problems:
+        raise field_errors({"virtual_root": problems}, "invalid paths settings")
+
+
 def read_only_reasons(rt: Any, group: str) -> dict[str, str]:
     """Fields of ``group`` that can't change right now (derived ones always), each with the reason."""
     model = GROUPS[group]
     fixed = {name: "Worked out from other settings, so it can't be edited." for name in model.model_computed_fields}
     if group == "paths" and records.installed_apps(rt.db):
         fixed |= dict.fromkeys(model.model_fields, "Apps are installed, so this can't change; remove them first.")
+        # no installed app depends on the virtual folder but the one that mounts into it; a consumer follows a change
+        # with its next redeploy
+        if not {app for app, _ in VIRTUAL_PROVIDER_ALLOWED} & set(records.installed_apps(rt.db)):
+            del fixed["virtual_root"]
+        del fixed["virtual_library"]  # no container is rendered with it
     elif group == "network" and _network_may_exist(rt):
         why = "The Docker network already exists (or Docker can't say), so this can't change."
         fixed |= dict.fromkeys(NETWORK_FIXED, why)
@@ -304,6 +330,21 @@ def get_all(rt: Runtime) -> dict[str, Any]:
     return {name: _group_out(rt, name) for name in GROUPS}
 
 
+def _request_clyde_sync(rt: Any) -> None:
+    """Queue Clyde's link sync, which tells Clyde whether to look for its titles in Plex; never fails the write.
+
+    Until it ran, the virtual library holds still and says so.
+    """
+    if "clyde" not in records.installed_apps(rt.db):
+        return
+    from stackhull.links import reconcile
+
+    try:
+        reconcile.request_sync(rt, {"app": "clyde"}, actor="operator")
+    except Exception:
+        log.warning("the links sync of clyde could not be queued", exc_info=True)
+
+
 def _routes(group: str) -> None:
     patch_model, response_model, put_model = PATCHES[group], RESPONSES[group], PUT_RESPONSES[group]
 
@@ -316,6 +357,11 @@ def _routes(group: str) -> None:
         now = current.model_dump()  # plain values, to compare with the plain patch
         if group == "auth" and _auth_sensitive(patch, current):
             require_recent_reauth(request)
+        if group == "paths" and "virtual_root" in patch and patch["virtual_root"] != now["virtual_root"] and (
+                records.installed_apps(rt.db)):  # fmt: skip
+            require_recent_reauth(request)  # a host folder that installed apps get at their next redeploy
+        if group == "paths" and patch.get("virtual_library", now.get("virtual_library")) != now.get("virtual_library"):
+            require_recent_reauth(request)  # it changes what Plex shows and restarts Clyde, like the run by hand
         if group == "dns" and any(v != now[k] for k, v in patch.items()):
             require_recent_reauth(request)  # every dns change can write or delete public records
         if group == "edge" and _domain_choice_changes(patch, now) and domain_step_ever_done(rt.db, current):
@@ -359,6 +405,8 @@ def _routes(group: str) -> None:
                 target != now["probe_target"] and (why := target_error(target))):  # fmt: skip
             # here, not in the model: a value stored before this check must still load
             raise field_errors({"probe_target": [why]}, "invalid network settings")
+        if group == "paths" and (folder := patch.get("virtual_root")) and folder != now["virtual_root"]:
+            _check_virtual_root(rt, patch, current)
         try:
             rt.store.update(group, patch, actor="operator")
         except ValidationError as exc:  # never echo the input values
@@ -381,6 +429,8 @@ def _routes(group: str) -> None:
                 group == "federation" and any(getattr(rt.settings.federation, k) != getattr(current, k)
                                               for k in ("role", "hub_url"))):  # fmt: skip
             _request_observe_sync(rt)  # retention, the alert rules and the push follow the new settings
+        if group == "paths" and rt.settings.paths.virtual_library != current.virtual_library:
+            _request_clyde_sync(rt)
         if group == "federation" and (now.get("role") == "hub") != (rt.store.get(group).role == "hub"):
             _request_prometheus_redeploy(rt)  # to or from hub: the receiver flag follows the role
         return {**_group_out(rt, group), **extra}
@@ -433,6 +483,25 @@ def storage_check(rt: Runtime) -> dict[str, Any]:
 def storage_layout(rt: Runtime, response: Response) -> dict[str, int]:
     """Queue the job that creates the data tree (re-auth needed)."""
     return accepted(response, rt.runner.submit("storage.layout", {}, actor="operator"))
+
+
+class VirtualLibraryRequest(BaseModel):
+    """How the virtual library runs: ``preview`` changes nothing, ``accept`` lets one unusually large change pass."""
+
+    model_config = ConfigDict(extra="forbid")
+    preview: bool = False
+    accept: bool = False
+
+
+@router.post("/settings/storage/virtual-library", response_model=JobAccepted, status_code=202, **_SENSITIVE)
+def storage_virtual_library(
+    rt: Runtime, response: Response, body: VirtualLibraryRequest = VirtualLibraryRequest()
+) -> dict[str, int]:  # fmt: skip
+    """Queue one run of the virtual library (re-auth needed); a preview works while it is switched off."""
+    paths = rt.settings.paths
+    if not paths.virtual_root or not (paths.virtual_library or body.preview):
+        raise ApiError(ErrorCode.CONFLICT, "the virtual library is switched off")
+    return accepted(response, rt.runner.submit("storage.virtual_library", body.model_dump(), actor="operator"))
 
 
 @router.post("/settings/storage/ownership/preview", response_model=OwnershipPreview)

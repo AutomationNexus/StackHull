@@ -7,6 +7,8 @@
 | `paths.config_root` | `/srv/stackhull/config` | One directory per app with its config (backed up) |
 | `paths.data_root` | `/srv/stackhull/data` | Downloads and media (not backed up) |
 | `paths.backup_target` | `backups/` in the state directory | Backup sets ([updates-and-backups.md](updates-and-backups.md)) |
+| `paths.virtual_root` | not set | The parent folder of streaming mounts. See [Virtual media](#virtual-media) |
+| `paths.virtual_library` | `false` | Plex sees a streamed title only while there is no local file of it. See [Local files first](#local-files-first) |
 
 Choose them in the setup wizard (or `hull setup --config-root DIR --data-root DIR`), and see them in
 Settings, Storage. StackHull's own state is separate, in `/var/lib/stackhull`.
@@ -22,6 +24,8 @@ them before you install it.
 | `config_root` and `data_root` | Only while no app is installed. See [Move a root](#move-a-root) |
 | One app's data folder | Only while that app is not installed. See [An app's own data source](#an-apps-own-data-source) and [Move one app's data](#move-one-apps-data) |
 | One app's config folder | No. It is always under `<config_root>/<Name>`; only a v1 migration can keep an older path |
+| `virtual_root` | At any time (with a recent login once an app is installed), unless the app that mounts into it is installed. An installed app follows with its next redeploy |
+| `virtual_library` | At any time, while `virtual_root` is set |
 | A custom app's mounts | Yes, in the app's own definition ([apps.md](apps.md#custom-apps)) |
 
 ## The data layout and hardlinks
@@ -72,6 +76,129 @@ A root may be on NFS or another network filesystem.
 - Keep a console you can reach without the network (for a VM, a serial console such as
   `console=ttyS0,115200` next to `console=tty0`), so a host that fails to mount at boot can still be
   repaired.
+
+## Virtual media
+
+A streaming app can show remote files as a normal folder through a FUSE mount. Such mounts live below
+`paths.virtual_root` (Settings, Storage, **Virtual media folder**), for example `/mnt/virtual`. It is not
+set by default, and then no app gets anything from it.
+
+- **Provider and consumers.** The app that streams mounts its filesystem in a subfolder and has
+  the folder read-write. An app that only plays the files has the folder read-only. Only built-in apps can
+  be either, never a pack or a custom app. The provider is
+  [Clyde](apps.md#virtual-media-clyde), in the subfolder `clyde`. Plex reads the folder at `/mnt/virtual`.
+- **The parent folder is shared, never the mount itself.** A mount that goes away and comes back then
+  shows up again in the running player. No restart is needed, and a dead mount never stops an app from
+  starting. For the same reason `virtual_root` cannot be declared as a mount.
+- **It is a folder of its own**, below `/mnt`, `/media` or `/srv`, and neither inside nor around
+  `config_root`, `data_root`, `backup_target`, an app's own data source or StackHull's own directories.
+  When you set it, it must be absent or empty; StackHull creates it when it is missing. It and every
+  folder above it must be a real folder (no link) that belongs to root and that only root may write to.
+- **The host must share mounts.** The filesystem that holds `virtual_root` must be a shared mount, which is
+  the default with systemd (`findmnt -no PROPAGATION -T /mnt` prints `shared`). Without it Docker refuses
+  to start the provider and the players.
+- **Read-only covers the folder.** A filesystem that is mounted below it later keeps its own rights, so
+  the streaming app must refuse writes itself.
+- **The doctor watches the mount.** While an app that streams is installed, `storage.virtual_mount` warns when its mount,
+  in the subfolder named after the app, is missing or does not answer within 5 seconds. It lists the folder and
+  opens no file, so it never counts as streaming. It is a warning only and holds no other app.
+- **Plex protects its library.** While Plex has the folder, StackHull keeps its automatic trash emptying and its
+  media deletion off. See [Plex and virtual media](apps.md#plex-and-virtual-media).
+- Virtual files are not in `data_root`: the download apps and cross-seed never see them, and they are
+  not backed up.
+
+### Local files first
+
+Plex has no rule that a file on your disk comes before a streamed one: with both in a library it shows two versions.
+The setting **Local files first** (Settings, Storage, under the virtual media folder; `paths.virtual_library`) adds that
+rule. It is off by default, and it needs Clyde and Plex, linked and running.
+
+StackHull then keeps the folder `<virtual_root>/library` with `Movies` and `TV Shows` in it. It holds one link per title
+that Clyde has collected and Plex lists no existing local file of. When Plex has found a local file, the next run takes the
+link away; when that file is gone later, a run brings the link back. Use the same Plex library for both, so that Plex can
+join them by their id and keep your watch history.
+
+**Set it up**
+
+1. See what it would do: `hull storage library --preview`. This works before you turn it on, and changes nothing.
+2. Turn on **Local files first**. Clyde restarts once, because it must stop looking for its titles in Plex: otherwise it
+   would fetch each hidden title again.
+3. In Plex, add `/mnt/virtual/library/Movies` to your film library and `/mnt/virtual/library/TV Shows` to your show
+   library. Take folders below `/mnt/virtual/clyde` out of them, or Plex shows every title twice.
+
+**How a run decides.** It runs every ten minutes, or at once with `hull storage library`.
+
+- **What streams** comes from Clyde's own list: titles it has collected, with a TMDB or IMDb id, whose file is on the mount.
+- **What is local** comes from Plex: a film or episode with a file in the media folder whose first bytes can be
+  read. Plex keeps listing a file after it is gone, so StackHull looks.
+- They are compared by id, and by season and episode, never by title. A file counts for each episode its name gives:
+  `S01E01-E03` and `S01E01-S01E03` are the episodes 1 to 3, `S01E01E02`, `S01E01-E02-E03` and `S01E01 - S01E02` the ones they
+  list. A file without such a name counts for the episode Plex shows it as.
+- Some names can be read in two ways. `S01E01-03` is a range, or the episodes 1 and 3; `S01E01-02-03` has numbers without an
+  "E", which can belong to a title; `S01E01E03` may leave episode 2 out. Then Plex decides: the file counts for those of
+  these episodes under which Plex lists it, and for no other. All six multi-episode styles of Sonarr work this way.
+- A new title without a usable id, or with ids that contradict each other, gets no link. It is counted and listed in the
+  job's log, for review. So is a local show that Plex knows only by a TVDB id: Clyde has none of those, so its episodes can't
+  hide a stream.
+- A title that somebody is watching stays as it is until a later run.
+- Plex is asked to scan the changed folders, and the folder above one that was removed.
+
+**When a link goes.** For two reasons only: a local file of exactly that film or episode is there, or the link's own file is
+gone from the mount: a run misses it, and a run at least five minutes later still does, with none in between that found it or
+held still. While its file is on the mount, a link stays, also when Clyde drops the title, looks for a better version or lists
+contradicting ids. A title can also get another link in place of the old one: for a better version, a corrected name or id, or
+when Clyde gives the same file another episode number.
+
+**When something is unknown, nothing changes.** A run holds still, and says why:
+
+- Clyde or Plex is stopped or does not answer completely, or Clyde still looks for its titles in Plex.
+- The streaming mount is away, empty or silent, or the media folder is away or empty.
+- Clyde's list is empty while there are links. Look in Clyde whether its collection is still there; the runs go on by
+  themselves once it is back. `--accept` does not help for long here: the next run holds still again.
+- Plex lists no local title and had more than 10 at the last run, or it lists fewer by more than 25 titles and more than a
+  quarter.
+
+**Large changes wait for your word**, while the rest of the run goes on:
+
+- More than 25 titles, and more than a quarter of the view, would leave it at once.
+- The files of more than two links, and of more than half of them, are not on the mount.
+- More than 25 local titles, and more than a quarter of them, are gone at once. Their streams wait.
+
+If such a change is right, let it pass once with `hull storage library --accept`. It also removes links whose file is away
+without waiting for a later run. New links have no limit: a first fill or a long list in Clyde looks just like that, and
+the next run takes a link away again when there is a local file.
+
+**Titles that stay as they are.** StackHull can't always tell whether a local file is still there. Such a title keeps the link
+it has and gets no new one:
+
+- Its library folder is missing, or is empty and on another disk than the media folder: that disk may not be mounted. An empty
+  folder on the disk of the media folder counts as emptied, and its streams come back. So a disk whose mount point lies
+  on the media folder's own disk looks emptied while it is not mounted; its streams show up until it is back.
+- Its file is in Plex's trash but still on the disk, can't be read, or its name gives another episode than Plex shows.
+- Its file lies outside the media folder (`/homeserver/data` in Plex). StackHull does not look there, also when Plex can. The
+  doctor counts these apart.
+
+`hull doctor` shows the state as `storage.virtual_library`: the numbers, the last run, why it holds still or what it holds
+back, and what to do about titles it can't tell.
+
+**What it touches.** Only the links it made itself, and the folders for them, in `<virtual_root>/library`. It never deletes a
+media file, and never changes a file, folder or link of somebody else there.
+
+**Turn it off.** The switch in the panel asks for your password again when your login is not recent. The
+links stay as they are, and Clyde gets back the setting it had. Clyde then looks for its titles in Plex again, and may fetch
+those again that Plex shows only as a local file or not at all. So first take the two folders out of your Plex libraries and
+add Clyde's own ones, then turn it off. After that you can delete `<virtual_root>/library` when nothing of yours is in
+it: `hull doctor` counts the links that are left, and the entries StackHull did not make. Do the same before you uninstall Clyde: the links stay then too, and point at nothing.
+
+**Know this**
+
+- **Open: what Plex shows after a link went.** StackHull keeps Plex's automatic trash emptying off while Plex has the virtual
+  folder. Plex may then keep the streamed version of a title as "unavailable" beside your local file until you empty that
+  library's trash. This has not been checked on a live server. Do not empty the trash while a disk or the streaming mount is
+  away.
+- TMDB and TVDB sometimes number the episodes of a show differently. If your show library uses another order than TMDB's, the
+  wrong episode can be hidden. Keep the order "TMDB" for shows you stream.
+- Clyde still needs Plex to answer. If Plex is away for the whole time Clyde checks a new title, Clyde may give that title up.
 
 ## An app's own data source
 
@@ -225,3 +352,16 @@ and is removed, at most 5000 per run. `runner.lock`, a symlink and any other nam
 
 The doctor reports low free space on each root (`storage.free_space`) and how full the Plex
 transcode scratch is (`storage.transcode_capacity`). See [troubleshooting.md](troubleshooting.md).
+
+`storage.data_usage` speaks up earlier, by how full `data_root` is. It only advises: nothing is deleted, paused or
+blocked.
+
+| Used | Shown as | What to do |
+|---|---|---|
+| 70 % | info | Look for media you no longer need |
+| 80 % | warning | Free up space, or plan a bigger disk |
+| 85 % | warning | Protect the space that is left: pause large downloads |
+| 90 % | warning, marked critical | Free up space now |
+
+While `storage.free_space` already warns or fails for `data_root`, this check is shown as info, so one full disk is not
+counted twice.

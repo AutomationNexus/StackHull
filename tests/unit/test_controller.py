@@ -772,3 +772,12 @@ def test_list_containers_reports_the_healthcheck_status(client, docker_):
     client.add(sick)
     got = {c.name: c.health for c in docker_.list_containers({MANAGED_LABEL: "true"})}
     assert got == {"ok": None, "sick": "unhealthy"}
+
+
+def test_a_stop_gives_a_container_its_own_longer_stop_time(client, docker_):
+    client.add(StubContainer("web", MANAGED))
+    client.add(StubContainer("slow", MANAGED))
+    client._containers["slow"].attrs["Config"]["StopTimeout"] = 40
+    docker_.stop_container("web")
+    docker_.stop_container("slow")
+    assert client._containers["web"].calls == [("stop", 30)] and client._containers["slow"].calls == [("stop", 40)]

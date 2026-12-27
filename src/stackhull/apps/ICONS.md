@@ -7,7 +7,7 @@ to identify that project's app. Apps without a usable file keep the lettered pla
 
 Source for all of them: <https://github.com/homarr-labs/dashboard-icons> (repository licence Apache-2.0; the marks
 remain the property of their owners), path `svg/<name>.svg`, fetched 2026-10-18 (alloy, grafana, loki, ntfy,
-prometheus and uptime-kuma: fetched 2026-11-28; audiobookshelf, jellyfin and immich: fetched 2026-11-29; the collection names Grafana Alloy `alloy`).
+prometheus and uptime-kuma: fetched 2026-11-28; audiobookshelf, jellyfin and immich: fetched 2026-11-29; qui: fetched 2026-12-27; the collection names Grafana Alloy `alloy`).
 
 | App | File | Source | Licence |
 |-----|------|--------|---------|
@@ -19,6 +19,7 @@ prometheus and uptime-kuma: fetched 2026-11-28; audiobookshelf, jellyfin and imm
 | byparr | byparr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/byparr.svg | Apache-2.0 (collection); mark (c) its owner |
 | chrome | chrome/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/chrome.svg | Apache-2.0 (collection); mark (c) its owner |
 | cleanuparr | cleanuparr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/cleanuperr.svg | Apache-2.0 (collection); mark (c) its owner |
+| clyde | clyde/icon.svg | https://github.com/AutomationNexus/StackHull (a plain cloud drawn for this app; upstream's logo has no licence) | MIT (this repository); not Clyde's own logo |
 | firefox | firefox/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/firefox.svg | Apache-2.0 (collection); mark (c) its owner |
 | flaresolverr | flaresolverr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/flaresolverr.svg | Apache-2.0 (collection); mark (c) its owner |
 | grafana | grafana/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/grafana.svg | Apache-2.0 (collection); mark (c) its owner |
@@ -37,6 +38,7 @@ prometheus and uptime-kuma: fetched 2026-11-28; audiobookshelf, jellyfin and imm
 | prometheus | prometheus/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/prometheus.svg | Apache-2.0 (collection); mark (c) its owner |
 | prowlarr | prowlarr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/prowlarr.svg | Apache-2.0 (collection); mark (c) its owner |
 | qbittorrent | qbittorrent/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/qbittorrent.svg | Apache-2.0 (collection); mark (c) its owner |
+| qui | qui/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/qui.svg | Apache-2.0 (collection); mark (c) its owner |
 | radarr | radarr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/radarr.svg | Apache-2.0 (collection); mark (c) its owner |
 | rustdesk | rustdesk/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/rustdesk.svg | Apache-2.0 (collection); mark (c) its owner |
 | sabnzbd | sabnzbd/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/sabnzbd.svg | Apache-2.0 (collection); mark (c) its owner |

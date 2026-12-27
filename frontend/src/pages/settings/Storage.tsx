@@ -52,13 +52,13 @@ export function Storage() {
   )
 }
 
-type Values = Record<'config_root' | 'data_root' | 'backup_target' | 'puid' | 'pgid' | 'umask', string>
-  & Record<'categories' | 'libraries', string[]>
+type Values = Record<'config_root' | 'data_root' | 'backup_target' | 'virtual_root' | 'puid' | 'pgid' | 'umask', string>
+  & Record<'categories' | 'libraries', string[]> & Record<'virtual_library', boolean>
 
 // core/settings.py: PathsSettings and MediaSettings
 const DEFAULTS: Partial<Values> = {
   config_root: '/srv/stackhull/config', data_root: '/srv/stackhull/data', puid: '911', pgid: '911', umask: '002',
-  categories: ['tv-sonarr', 'radarr', 'whisparr', 'lidarr'], libraries: ['tvshows', 'movies', 'music'],
+  categories: ['tv-sonarr', 'radarr', 'whisparr', 'lidarr'], libraries: ['tvshows', 'movies', 'music'], virtual_library: false,
 }
 
 const LISTS = [
@@ -69,6 +69,7 @@ const LISTS = [
 function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; onSaved: () => void }) {
   const saved = useMemo<Values>(() => ({
     config_root: paths.values.config_root, data_root: paths.values.data_root, backup_target: paths.values.backup_target ?? '',
+    virtual_root: paths.values.virtual_root ?? '', virtual_library: paths.values.virtual_library,
     puid: String(media.values.puid), pgid: String(media.values.pgid), umask: media.values.umask,
     categories: media.values.categories, libraries: media.values.libraries,
   }), [paths, media])
@@ -84,17 +85,18 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
     validate: (v) => ({
       ...(!v.config_root.trim() && { config_root: 'Enter a folder.' }),
       ...(!v.data_root.trim() && { data_root: 'Enter a folder.' }),
+      ...(v.virtual_library && !v.virtual_root.trim() && { virtual_library: 'Set the virtual media folder first, or turn this off.' }),
       ...(!/^\d+$/.test(v.puid.trim()) && { puid: 'Enter a number, 0 or higher.' }),
       ...(!/^\d+$/.test(v.pgid.trim()) && { pgid: 'Enter a number, 0 or higher.' }),
       ...(!/^0?[0-7]{3}$/.test(v.umask.trim()) && { umask: 'Enter three digits from 0 to 7, for example 002.' }),
     }),
     sections: [
       {
-        id: 'folders', label: 'Folders', keys: ['config_root', 'data_root', 'backup_target'],
+        id: 'folders', label: 'Folders', keys: ['config_root', 'data_root', 'backup_target', 'virtual_root', 'virtual_library'],
         save: async (v, changed) => {
-          const now = Object.fromEntries(changed.map((k) => [k, (v[k] as string).trim()])) as Partial<Values>
+          const now = Object.fromEntries(changed.map((k) => [k, k === 'virtual_library' ? v[k] : (v[k] as string).trim()])) as Partial<Values>
           await api('/api/settings/paths', {
-            method: 'PUT', body: Object.fromEntries(Object.entries(now).map(([k, x]) => [k, k === 'backup_target' ? x || null : x])),
+            method: 'PUT', body: Object.fromEntries(Object.entries(now).map(([k, x]) => [k, k === 'backup_target' || k === 'virtual_root' ? x || null : x])),
           })
           return now
         },
@@ -128,7 +130,7 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
     ],
   })
 
-  const text = (key: 'config_root' | 'data_root' | 'backup_target' | 'puid' | 'pgid' | 'umask', id: string, label: string, help: string) => (
+  const text = (key: 'config_root' | 'data_root' | 'backup_target' | 'virtual_root' | 'puid' | 'pgid' | 'umask', id: string, label: string, help: string) => (
     <TextSetting id={id} label={label} help={help} {...form.row(key)} value={form.values[key]} reason={why[key]}
       inputMode={key === 'puid' || key === 'pgid' ? 'numeric' : undefined} autoCapitalize="off" spellCheck={false}
       onChange={(x) => form.set(key, x)} />
@@ -140,6 +142,11 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
         {text('config_root', 'config-root', 'Config root', "Every app's own settings and database, one folder per app.")}
         {text('data_root', 'data-root', 'Data root', 'Downloads and media. One filesystem for both keeps hardlinks working.')}
         {text('backup_target', 'backup-target', 'Backup target', 'Where backup sets are stored. Empty is unset.')}
+        {text('virtual_root', 'virtual-root', 'Virtual media folder', 'The parent folder of streaming mounts, for example /mnt/virtual. An installed app follows a change with its next redeploy. Empty is unset.')}
+        <SettingRow id="virtual-library" label="Local files first" {...form.row('virtual_library')}
+          help="Plex sees a streamed title only while there is no local file of it. Clyde restarts once when you change this.">
+          <Toggle checked={form.values.virtual_library} onChange={(e) => form.set('virtual_library', e.target.checked)} />
+        </SettingRow>
       </Panel>
       <Panel title="Owner and permissions" {...form.section('owner')}>
         {text('puid', 'puid', 'PUID', 'The user id the apps run as and that owns their files.')}

@@ -176,6 +176,8 @@ hull.schedule.list.txt
 hull.schedule.run.txt
 hull.settings.txt
 hull.settings.show.txt
+hull.storage.txt
+hull.storage.library.txt
 hull.migrate.txt
 hull.migrate-host.txt
 hull.adopt.txt

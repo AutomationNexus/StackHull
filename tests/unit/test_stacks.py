@@ -14,8 +14,8 @@ from stackhull.apps.stacks import STACK_IDS, STACKS, Stack
 # Every bundled app and its stack; traefik is built in.
 EXPECTED = {
     "arr": ["bazarr", "jackett", "lidarr", "maintainerr", "profilarr", "prowlarr", "radarr", "seerr", "sonarr", "whisparr"],
-    "media": ["audiobookshelf", "jellyfin", "plex", "stash", "tautulli", "threadfin", "wizarr"],
-    "downloads": ["autobrr", "byparr", "cleanuparr", "crossseed", "flaresolverr", "qbittorrent", "sabnzbd", "trawl"],
+    "media": ["audiobookshelf", "clyde", "jellyfin", "plex", "stash", "tautulli", "threadfin", "wizarr"],
+    "downloads": ["autobrr", "byparr", "cleanuparr", "crossseed", "flaresolverr", "qbittorrent", "qui", "sabnzbd", "trawl"],
     "mail": ["snappymail", "stalwart"],
     "files": ["immich", "paperless", "sftpgo"],
     "network": ["adguard", "better-ccflare", "wg-easy"],
