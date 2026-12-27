@@ -86,7 +86,7 @@ Custom apps never get hooks.
 |---|---|---|
 | `harvest(ctx)` (`ctx.stage` is `preseed`, `readback` or `rotate`) | install step 4 and step 9 | 120 s |
 | `pre_install(ctx)` | step 5, before pull and up | 120 s |
-| `before_start(ctx)` | right before containers are pulled or started: at an install, at a redeploy that changes something and when a stopped app is started | 120 s |
+| `before_start(ctx)` | right before containers are pulled or started: at an install, at a redeploy that changes something and when a stopped app is started; not at an update or a rotation | 120 s |
 | `health(ctx)` | step 8, after the manifest probe | 30 s |
 | `post_install(ctx)`, `configure(ctx)` | step 9; `configure` also after every redeploy | 300 s |
 | `link_<cap>(ctx, provider)`, `unlink_<cap>(ctx, provider)` | link reconciler | 60 s |

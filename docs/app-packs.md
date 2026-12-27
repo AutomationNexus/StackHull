@@ -164,8 +164,9 @@ apps each pack provides.
 
 `configure` runs after the health check, and only when that passes. What has to be true before anybody can
 reach the app goes into `before_start(ctx)` in `hooks.py`. StackHull calls it right before it pulls or starts
-containers: at an install, at a redeploy that changes something and when a stopped app is started. The bundled
-Tautulli uses it to stop trusting a proxy header before a port of its own opens.
+containers: at an install, at a redeploy that changes something and when a stopped app is started. An update or
+a rotation of a secret does not run it. The bundled Tautulli uses it to stop trusting a proxy header before a
+port of its own opens.
 
 The app may be running, stopped or without a container, so the hook works on the files of the app and not on
 its API. It runs often and must change nothing when nothing is to be done. When it fails, the job ends before

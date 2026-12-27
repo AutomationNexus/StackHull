@@ -11,7 +11,7 @@ All notable changes to StackHull are documented here. The format follows
 ### Added
 
 - BetterDesk: the setting **Calls from devices that share an address**, for devices behind one router that call without a BetterDesk login. It is off, as before. Turn it on when such a device reads that the ID does not exist although the other one is online; with 3.6.80 this can also happen to a single device after its UDP port has changed. While it is on, the server does not check whether a caller at a shared address is banned or not yet approved. The update to 3.6.80 warns about it.
-- App packs: a hook `before_start(ctx)`, which runs right before an app's containers are pulled or started. A pack that uses it sets `min_manager: 2.6.1`.
+- App packs: a hook `before_start(ctx)`, which runs right before an app's containers are pulled or started: at an install, at a redeploy that changes something and when a stopped app is started, but not at an update or a rotation of a secret. A pack that uses it sets `min_manager: 2.6.1`.
 
 ### Changed
 
