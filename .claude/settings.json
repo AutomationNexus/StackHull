@@ -69,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/upstream_waits.py\" start",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/upstream_waits.py\" start || python3 \"${CLAUDE_PROJECT_DIR}/.claude/hooks/upstream_waits.py\" start",
             "timeout": 15
           }
         ]
@@ -80,7 +80,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/upstream_waits.py\" end",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/upstream_waits.py\" end || python3 \"${CLAUDE_PROJECT_DIR}/.claude/hooks/upstream_waits.py\" end",
             "timeout": 15
           }
         ]

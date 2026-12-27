@@ -79,7 +79,7 @@ grows and never lowered to make a change pass.
 
 Always track C: login, sessions and secrets; database migrations; hooks and the pack contract;
 the Docker API proxy; the web terminal; `install.sh` and the self-update; workflows, dependencies
-and `.claude/settings.json`.
+`.claude/settings.json` and `.claude/hooks/`.
 
 ## Review focus
 
@@ -115,7 +115,8 @@ and `.claude/settings.json`.
 checks them when a session ends and shows any news at the next start. Tell the maintainer about
 the news. When a request is solved, plan the StackHull change its entry describes, and delete the
 entry in the same pull request. When only a comment or an unrelated release came, say so and
-update `release` in the entry.
+update `comments` and
+`release` in the entry.
 
 ## Stop points
 

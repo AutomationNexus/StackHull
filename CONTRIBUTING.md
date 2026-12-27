@@ -40,7 +40,7 @@ End-to-end tests need Playwright's Chromium: `cd frontend && npx playwright inst
 - A pull request is never merged automatically when it changes anything under
   `.github/`, the auth, session, TOTP or secret-handling modules, database migrations,
   the self-update code (`src/stackhull/updates/`), app manifests or hooks, packs,
-  `CODEOWNERS` or `pyproject.toml` (grouped Dependabot updates may change
+  `.claude/hooks/`, `.claude/settings.json`, `CODEOWNERS` or `pyproject.toml` (grouped Dependabot updates may change
   `pyproject.toml`), or when it contains a commit without a GitHub noreply
   author/committer address. A maintainer reviews and merges it.
 - Open other security-sensitive changes as a **draft** and mark them ready only after

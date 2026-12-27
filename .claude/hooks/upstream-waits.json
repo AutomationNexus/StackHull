@@ -2,6 +2,7 @@
   {
     "repo": "corveck79/mycelium",
     "issue": 51,
+    "comments": 0,
     "release": "v0.6.3",
     "waiting_for": "Mycelium has no way to replace the release of a title it already has, or to delete one title.",
     "then": "Let StackHull use Mycelium's own function and remove StackHull's workaround, if it has one. Then delete this entry."
