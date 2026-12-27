@@ -4,6 +4,17 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.6.1
+
+- New: BetterDesk has the setting "Calls from devices that share an address", off as before. With 3.6.80 a call can also be refused after the UDP port of a device has changed. The update warns about it and says when to turn the setting on.
+- Changed: Bazarr 1.6.3, code-server 4.151.0, Paperless 3.6.3, Cleanuparr 2.11.5, BetterDesk 3.6.80 and Traefik v3.7.23 in front of Loki, most of them with security fixes. New installs get them at once, installed apps get an update offer. Start the one for BetterDesk by hand and read its warnings first.
+- Changed: apps taken over from 1.x show the version that really runs. An offer that looked like a patch can now be a major update that asks for your confirmation. No container is recreated for it.
+- Changed: the schedule and `hull update --all` no longer take updates of containers without version offers. Start those yourself.
+- Fixed: an update that crosses several warnings of an app shows all of them.
+- Fixed: Tautulli and Bazarr behind the built-in proxy see the visitor's own address, so wrong passwords from a stranger no longer lock everybody out. Installed ones get it with their next update.
+- Fixed: a login to SnappyMail on a new install no longer ends in an error.
+- Fixed: an update check that breaks on one app still checks the others.
+
 ## 2.6.0
 
 - New: app packs can mark their extra settings as secret. A plain value from before stays stored as plain text until you enter it again; the doctor lists it (`apps.plain_secrets`).

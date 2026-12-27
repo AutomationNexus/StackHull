@@ -15,6 +15,14 @@ unclaimed and gets ours; a different one is the operator's.
 The hash itself is also fixed: Tautulli's ``check_hash`` feeds PBKDF2 the base64 *text* of the salt, which StackHull
 had hashed as decoded bytes, so no StackHull-written password ever logged in. A hash in that old form still verifies as ours
 and is rewritten in Tautulli's form.
+
+``http_proxy = 1`` makes Tautulli take the client address from ``X-Forwarded-For``. Without it every sign-in seems to
+come from Traefik, so a stranger's wrong passwords lock the owner out too. With it Tautulli believes the first entry
+of that header from anyone who reaches it, so it is on only while Traefik is the only way in from outside the
+StackHull networks: exposure ``domain`` (which publishes no web port), no host port the operator bound himself and no
+extra network. Traefik drops the header a client sends (``render/traefik.py``, ``trustedIPs``).
+A change that opens another way in takes it back before the containers start (``before_start``), not only after the
+health gate (``configure``): a gate that fails leaves them running.
 """
 
 from __future__ import annotations
@@ -22,6 +30,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET  # noqa: S405 - Plex's own /identity answer on the bridge
 
+import stackhull.core.naming as naming
 from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed, ManagedRef, SlotConflict
 from stackhull.links.formats import edit_config, ini_get, ini_set, wait_for_config
 from stackhull.links.harvest import ensure_secret, tautulli_pbkdf2, tautulli_verify, tautulli_verify_legacy
@@ -31,6 +40,9 @@ _META = re.compile(r"<meta[^>]*>", re.IGNORECASE)
 _NAME = re.compile(r"""name\s*=\s*["']csrf-token["']""", re.IGNORECASE)
 _CONTENT = re.compile(r"""content\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 CFG = "config.ini"  # relative to the /config mount
+# There while the ``http_proxy = 1`` in config.ini is StackHull's, not the operator's. It lies beside config.ini, so a
+# backup holds both and a restore never brings back a 1 without the note whose it is.
+PROXY_OURS = naming.TAUTULLI_PROXY_ON
 FREE_IPS = ("", "127.0.0.1", "localhost")
 
 
@@ -69,10 +81,58 @@ def harvest(ctx):
         ctx.files.write("config", CFG, text.encode("utf-8"))
 
 
-def configure(ctx):
-    """Enable the API and seed the login while none is claimed (one stop/start, none when nothing changes)."""
-    pw = ctx.secrets.get("admin_password").reveal()
+def _only_through_traefik(ctx):
+    """Return whether nobody outside the StackHull networks reaches the web port except through Traefik."""
+    net = ctx.app.options.get("network") or {}
+    bound = any(b.get("auto") is not True for b in net.get("binds") or [])  # an ``auto`` one is published on lan only
+    return ctx.app.exposure == "domain" and not bound and not net.get("attach")
 
+
+def _proxied(text):
+    return _bare(ini_get(text, "General", "http_proxy")) == "1"
+
+
+def _edit_with_proxy(ctx, edit, *, up_next=False):
+    """Apply ``edit`` to ``config.ini`` and follow the exposure with ``http_proxy``, in one stop/start.
+
+    An ``http_proxy = 1`` the operator set for a proxy of his own stays. ``up_next``: see ``edit_config``.
+    """
+    traefik_only = _only_through_traefik(ctx)
+    if traefik_only and not _proxied(_text(ctx)):  # noted first: a run cut off here must not leave a 1 nobody owns
+        ctx.files.write("config", PROXY_OURS, "1\n", reread=True)
+    take_back = not traefik_only and ctx.files.exists("config", PROXY_OURS)
+
+    def both(text):
+        if traefik_only:
+            text = ini_set(text, "General", "http_proxy", "1")
+        elif take_back and _proxied(text):
+            text = ini_set(text, "General", "http_proxy", "0")
+        return edit(text)
+
+    edit_config(ctx, CFG, both, up_next=up_next)
+    if take_back:
+        ctx.files.remove("config", PROXY_OURS)
+
+
+def before_start(ctx):
+    """Take StackHull's ``http_proxy = 1`` back before containers start that are reachable past Traefik.
+
+    ``configure`` runs only after the health gate: a gate that fails would leave the new way in open with it.
+    """
+    if _only_through_traefik(ctx) or not ctx.files.exists("config", PROXY_OURS):
+        return
+    if not ctx.files.exists("config", CFG):  # no config.ini, so no flag either: Tautulli writes its own without it
+        ctx.files.remove("config", PROXY_OURS)
+        return
+    _edit_with_proxy(ctx, lambda text: text, up_next=True)
+
+
+def configure(ctx):
+    """Enable the API, seed the login while none is claimed and follow the exposure with ``http_proxy``.
+
+    One stop/start, none when nothing changes.
+    """
+    pw = ctx.secrets.get("admin_password").reveal()
     seen = {}
 
     def edit(text):
@@ -91,11 +151,19 @@ def configure(ctx):
                 text = ini_set(text, "General", "http_generated_password", "")
         return text
 
-    edit_config(ctx, CFG, edit)
+    _edit_with_proxy(ctx, edit)
     if seen.get("ours", True):  # ours, or seeded now
         ctx.secrets.applied("admin_password")
     else:
         ctx.secrets.kept("admin_password")
+
+
+def post_update(ctx, previous):
+    """Follow the exposure with ``http_proxy`` on an install from before StackHull set it.
+
+    ``configure`` does not run at an update, nor at a redeploy that changes no file.
+    """
+    _edit_with_proxy(ctx, lambda text: text)
 
 
 PLEX_ONLY = "media-server-plex-only"

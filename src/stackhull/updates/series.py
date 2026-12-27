@@ -74,9 +74,11 @@ def pick(tags: list[str], running: list[str], spec: UpdateSpec) -> Candidate | N
     Returns ``None`` when no running tag parses inside the series.
     """
     parsed = [v for t in running if (v := versions.parse(t, spec.scheme, spec.series))]
-    if not parsed:
-        return None
-    cur = max(parsed, key=lambda v: v.key)
+    return pick_above(tags, max(parsed, key=lambda v: v.key), spec) if parsed else None
+
+
+def pick_above(tags: list[str], cur: versions.Version, spec: UpdateSpec) -> Candidate:
+    """Return the newest tag strictly above ``cur``, stopping short of a block (``pick`` of a known version)."""
     cand = versions.newest(tags, cur, spec.scheme, spec.series)
     blocked = None
     usable = tags
@@ -230,3 +232,24 @@ def check_series(run: TagRun, repo: str, running: list[str], spec: UpdateSpec, *
     if cand is None:
         return _track(got, running, spec, pin, identify)
     return SeriesInfo(cand, "truncated" if got.truncated else None)
+
+
+def check_adopted(run: TagRun, repo: str, found: versions.Version | None, spec: UpdateSpec, pin: str) -> SeriesInfo:
+    """Pick the offer for a container that still runs its 1.x image.
+
+    ``found`` is the release that image is: an ordinary offer counted from it. ``None`` (nothing names it) offers the
+    catalog pin's track for a confirmed manual apply only.
+    """
+    got = run.listing(repo)
+    if got is None:
+        return SeriesInfo(deferred=True)
+    if isinstance(got, str):
+        return SeriesInfo(error=got, failed=True)
+    tags = got.tags if pin in got.tags else [*got.tags, pin]
+    trunc = "truncated" if got.truncated else None
+    if found is not None:
+        return SeriesInfo(pick_above(tags, found, spec), trunc)
+    base = versions.parse(pin, spec.scheme, spec.series)
+    if base is None:
+        return SeriesInfo(error="series_mismatch", failed=True)
+    return SeriesInfo(_track_pick(tags, base, None, spec), trunc or "unidentified")

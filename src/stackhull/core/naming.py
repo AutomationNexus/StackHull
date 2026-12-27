@@ -187,6 +187,7 @@ CROSSSEED_VAR = TAG
 PLEX_VPN_PREFS = f"{PREFIX}vpn-prefs.json"
 PLEX_VPN_FAILED = f"{PREFIX}vpn-prefs.failed"
 ADGUARD_TLS_FAILED = f"{PREFIX}tls.failed"
+TAUTULLI_PROXY_ON = f"{PREFIX}http-proxy.on"
 STALWART_CERT_ID = TAG
 
 # ---------------------------------------------------------------- certificates and self-update

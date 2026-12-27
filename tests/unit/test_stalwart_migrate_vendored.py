@@ -124,6 +124,33 @@ def test_a_symlink_out_of_the_copy_refuses(stub, tmp_path):
     assert isinstance(exc, steps.UpgradeError) and "outside the copy" in str(exc)
 
 
+@pytest.mark.parametrize(("data", "why"), [(b"k" * (steps.MACRO_FILE_MAX + 1), "is larger than 1 MiB"),
+                                         (b"\xff\xfe", "cannot be read"), (None, "cannot be read")],
+                         ids=["large", "binary", "folder"])  # fmt: skip
+def test_a_macro_file_that_is_too_large_binary_or_a_folder_refuses(stub, tmp_path, data, why):
+    def put(d):
+        path = d.live / "etc" / "odd.key"
+        path.mkdir() if data is None else path.write_bytes(data)
+
+    _d, _lines, exc = _convert(stub, tmp_path, {"signature.a.private-key": "%{file:/opt/stalwart/etc/odd.key}%"},
+                               prepare=put)  # fmt: skip
+    assert isinstance(exc, steps.UpgradeError) and f"%{{file:/opt/stalwart/etc/odd.key}}% {why}" in str(exc)
+
+
+def test_a_macro_file_reads_through_a_link_inside_the_copy_and_with_unix_line_ends(stub, tmp_path):
+    def link(d):
+        (d.live / "etc" / "dkim.key").write_bytes(b"A\r\nB\n")
+        try:
+            os.symlink("dkim.key", d.live / "etc" / "link.key")
+        except OSError:
+            pytest.skip("no symlink privilege")
+
+    d, _lines, exc = _convert(stub, tmp_path, {"signature.a.private-key": "%{file:/opt/stalwart/etc/link.key}%"},
+                              prepare=link)  # fmt: skip
+    assert exc is None
+    assert json.loads((d.cli / "export.json").read_text()) == {"signature.a.private-key": "A\nB\n"}
+
+
 def test_the_cs_certificate_files_are_skipped_not_read(stub, tmp_path):
     d, _lines, exc = _convert(stub, tmp_path, {"certificate.cs.cert": "%{file:/opt/certs/current/fullchain.pem}%"})
     assert exc is None

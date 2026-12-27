@@ -76,18 +76,16 @@ def _installed(db: Any) -> int:
     return len(installed_apps(db))
 
 
-def _updates_available(db: Any) -> int:
+def _updates_available(rt: Any) -> int:
     """Installed apps with a pending offer the held value differs from (an errored check keeps it).
 
     A removed app keeps its row (``installed = 0``) and its ``updates`` rows, so the installed
     filter keeps a lingering offer from counting as an update nobody can apply.
     """
-    row = db.connection().execute(
-        "SELECT COUNT(DISTINCT app_id) FROM updates WHERE app_id IN (SELECT id FROM apps WHERE installed = 1)"
-        " AND ((available_digest IS NOT NULL AND available_digest IS NOT held_digest)"
-        " OR (available_tag IS NOT NULL AND available_tag IS NOT held_tag))"
-    ).fetchone()
-    return int(row[0])
+    from stackhull.lifecycle.records import installed_apps
+    from stackhull.updates import running
+
+    return len({r["app_id"] for r in running.views(rt) if running.pending(r)} & set(installed_apps(rt.db)))
 
 
 def _unhealthy(rt: Any) -> int | None:
@@ -217,7 +215,7 @@ def render(request: Request, rt: Any) -> str:
         _family(naming.metric("apps_total"), "Installed apps, custom and missing-definition ones included.",
                 [({}, _installed(rt.db))]),  # fmt: skip
         _family(naming.metric("updates_available"), "Installed apps with a pending update offer, manual-only ones included.",
-                [({}, _updates_available(rt.db))]),  # fmt: skip
+                [({}, _updates_available(rt))]),  # fmt: skip
     ]
     sick = _unhealthy(rt)
     if sick is not None:  # a failed attention build omits the family rather than claiming zero

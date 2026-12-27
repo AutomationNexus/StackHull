@@ -26,15 +26,39 @@ def _too_large(name: str, limit: int) -> FileTooLarge:
     return FileTooLarge(f"{name} is larger than {shown}, the most StackHull reads of this file")
 
 
-def open_regular(path: str | Path) -> int:
+def open_regular(path: str | Path, dir_fd: int | None = None) -> int:
     """Open a regular file and return its descriptor; a link, a pipe or a folder is an ``OSError``."""
     if not hasattr(os, "O_NOFOLLOW") and os.path.islink(path):
         raise OSError(errno.ELOOP, "symbolic link")
-    fd = os.open(path, _FLAGS)  # O_NONBLOCK: a pipe must not block the open
+    fd = os.open(path, _FLAGS, dir_fd=dir_fd)  # O_NONBLOCK: a pipe must not block the open
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise OSError(errno.EINVAL, "not a regular file")
     return fd
+
+
+def open_below(base: str | Path, rel: str) -> int:
+    """Open the regular file ``base/rel`` as ``open_regular`` does; a linked folder below ``base`` is an ``OSError`` too.
+
+    ``base`` itself is the operator's choice and may be a link; ``rel`` is a fixed path with ``/``.
+    """
+    *folders, name = rel.split("/")
+    if os.open not in os.supports_dir_fd:  # not Linux: looked at first, then opened
+        path = Path(base)
+        for folder in folders:
+            path = path / folder
+            if path.is_symlink():
+                raise OSError(errno.ELOOP, "symbolic link")
+        return open_regular(path / name)
+    at = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for folder in folders:
+            inner = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=at)
+            os.close(at)
+            at = inner
+        return open_regular(name, at)
+    finally:
+        os.close(at)
 
 
 def read_fd(fd: int, limit: int, name: str) -> bytes:

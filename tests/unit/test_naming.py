@@ -58,6 +58,7 @@ DERIVED = {
     "PLEX_VPN_PREFS": "hull-vpn-prefs.json",
     "PLEX_VPN_FAILED": "hull-vpn-prefs.failed",
     "ADGUARD_TLS_FAILED": "hull-tls.failed",
+    "TAUTULLI_PROXY_ON": "hull-http-proxy.on",
     "STALWART_CERT_ID": "hull",
     "CERT_PROBE_PREFIX": "hull-probe-",
     "VERIFY_LABEL": "hull-verify",

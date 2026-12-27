@@ -51,10 +51,10 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:6963eed3335b8292cf555eec00ae1a7bd03a091ea274a995eb3f3079cde391be
+      io.stackhull.render-hash: sha256:f7f32c44bc2959eb88accbd78b174b84af4ae8098d6b8756da0f5272eb95577d
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk
-      io.stackhull.tag: 3.6.20
+      io.stackhull.tag: 3.6.80
     logging:
       driver: json-file
       options:
@@ -101,6 +101,7 @@ services:
     environment:
       ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       ADMIN_USERNAME: admin
+      ALLOW_SHARED_NAT_INITIATOR: 'false'
       ALWAYS_USE_RELAY: 'false'
       BETTERDESK_API_PORT: '21114'
       CDAP_PORT: '21122'
@@ -135,10 +136,10 @@ services:
       io.stackhull.app: betterdesk
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:6963eed3335b8292cf555eec00ae1a7bd03a091ea274a995eb3f3079cde391be
+      io.stackhull.render-hash: sha256:f7f32c44bc2959eb88accbd78b174b84af4ae8098d6b8756da0f5272eb95577d
       io.stackhull.rev: '1'
       io.stackhull.service: betterdesk-server
-      io.stackhull.tag: 3.6.20
+      io.stackhull.tag: 3.6.80
     logging:
       driver: json-file
       options:

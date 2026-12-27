@@ -61,7 +61,7 @@ def test_paperless_has_three_sidecars_with_their_aliases():
     text = compose("paperless").decode()
     for alias in ("paperless-gotenberg", "paperless-tika", "paperless-redis"):
         assert alias in text
-    assert svc["paperless-gotenberg"]["labels"]["io.stackhull.tag"] == "8.7.0"
+    assert svc["paperless-gotenberg"]["labels"]["io.stackhull.tag"] == "8.38.1"
     sides = load_manifest(BUNDLED / "paperless" / "app.yml").sidecars
     assert {k: v.auto_update for k, v in sides.items()} == {"gotenberg": False, "tika": True, "redis": True}
 

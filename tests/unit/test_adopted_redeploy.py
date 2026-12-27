@@ -69,7 +69,7 @@ def test_the_options_dry_render_matches_the_adopted_deployment(adopted_web):
 
 def test_the_update_drops_the_overrides_and_keeps_the_aliases(adopted_web):
     rt = adopted_web.rt
-    assert adopted_web.run().status == "succeeded"
+    assert adopted_web.run(allow_major=True).status == "succeeded"
     c = adopted_web.main()
     assert V1_LABEL not in c["labels"] and c["user"] == adopted_web.media and aliases(adopted_web) == ["web", "Web"]
     ref = records.active_deployment(rt.db, "web").image_refs["main"]
@@ -81,7 +81,8 @@ def test_the_update_drops_the_overrides_and_keeps_the_aliases(adopted_web):
 
 def test_a_failed_update_keeps_the_aliases(adopted_web):
     adopted_web.script_gate("probe failed", True)
-    assert adopted_web.run().status == "failed"
+    rec = adopted_web.run(allow_major=True)
+    assert rec.status == "failed" and "rolled back" in rec.error
     assert aliases(adopted_web) == ["web", "Web"] and adopted_web.main()["labels"][V1_LABEL] == "true"
 
 

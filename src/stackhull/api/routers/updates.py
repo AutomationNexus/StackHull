@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 from stackhull.apps.generations import manifest_for
+from stackhull.apps.manifest import UpdateSpec
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
@@ -21,7 +22,7 @@ from stackhull.core import activity
 from stackhull.lifecycle import records
 from stackhull.migrate import ledger
 from stackhull.updates import app_notes as app_notes_source
-from stackhull.updates import apply, check, notes_link, policy, release_notes
+from stackhull.updates import apply, check, notes_link, policy, release_notes, running
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -76,7 +77,7 @@ class UpdateOut(BaseModel):
     current_tag: str  # the running release (an identified floating tag shows its release)
     available_tag: str | None  # the offered version tag, if any
     available_version: str | None
-    bump: str | None  # patch, minor, major, track, track_manual (manual only); None without an offer
+    bump: str | None  # patch, minor, major, track, track_manual (manual only; also a 1.x image's digest move); None without an offer
     blocked_reason: str | None
     skipped_tag: str | None
     held_tag: str | None  # a manual apply overrides it, the schedule never applies it
@@ -296,11 +297,21 @@ def ceiling_fields(rt: Any, row: Any) -> dict[str, Any]:
     return out
 
 
-def offer_risk(rt: Any, row: Any) -> dict[str, str] | None:
-    """Return the manifest's warning for the offered move (``{"kind", "note"}``), or ``None``.
+def declared_risk(spec: UpdateSpec, current: str | None, target: str | None) -> dict[str, str] | None:
+    """Return the manifest's warnings for a move as one (``{"kind", "note"}``), or ``None``.
 
-    The warning is the highest one the move crosses (``UpdateSpec.risk_for``); a row without an offer has none.
+    A move over several of them carries every sentence, the oldest first (``UpdateSpec.risks_for``): each can ask
+    for a step of its own. One migration among them makes the whole a migration.
     """
+    crossed = spec.risks_for(current, target)
+    if not crossed:
+        return None
+    kind = "migration" if any(r.kind == "migration" for r in crossed) else "breaking"
+    return {"kind": kind, "note": " ".join(r.note for r in crossed)}
+
+
+def offer_risk(rt: Any, row: Any) -> dict[str, str] | None:
+    """Return the manifest's warning for the offered move (``declared_risk``); a row without an offer has none."""
     if not row["available_tag"] and not row["available_version"]:
         return None
     try:
@@ -309,8 +320,7 @@ def offer_risk(rt: Any, row: Any) -> dict[str, str] | None:
         return None
     if spec is None:
         return None
-    hit = spec.risk_for(row["current_tag"] if "current_tag" in row.keys() else row["tag"], row["available_version"] or row["available_tag"])  # noqa: SIM118 - sqlite3.Row: `in row` tests values, not column names
-    return {"kind": hit.kind, "note": hit.note} if hit else None
+    return declared_risk(spec, row["current_tag"] if "current_tag" in row.keys() else row["tag"], row["available_version"] or row["available_tag"])  # noqa: SIM118 - sqlite3.Row: `in row` tests values, not column names
 
 
 class AppNote(BaseModel):
@@ -357,8 +367,7 @@ def notes_for(rt: Runtime, app: str, container: str = "main", refresh: bool = Fa
     if spec is None or spec.notes is None:
         return {"state": "none", "reason": "this app's definition names no release-notes source"}
     repo = spec.notes.repo
-    row = rt.db.connection().execute(
-        "SELECT * FROM updates WHERE app_id = ? AND container = ?", (app, container)).fetchone()
+    row = next((r for r in running.views(rt, app) if r["container"] == container), None)
     target = (row["available_version"] or row["available_tag"]) if row is not None else None
     if row is None or not target:
         return {"state": "no_offer", "reason": None, "source": repo}
@@ -378,9 +387,9 @@ def notes_for(rt: Runtime, app: str, container: str = "main", refresh: bool = Fa
         if risk is not None and (top is None or (top["kind"] != "migration" and risk["kind"] == "migration")):
             top = risk
         notes.append({"version": n.version, "text": n.text, "risk": risk})
-    declared = spec.risk_for(row["tag"], target)
-    if declared is not None and (top is None or top["kind"] != "migration" or declared.kind == "migration"):
-        top = {"kind": declared.kind, "note": declared.note}
+    declared = declared_risk(spec, row["tag"], target)
+    if declared is not None and (top is None or top["kind"] != "migration" or declared["kind"] == "migration"):
+        top = declared
     return {"state": "ready", "reason": None, "source": repo, "from_version": row["tag"],
             "to_version": target, "notes": notes[:app_notes_source.MAX_NOTES], "risk": top, **seen}  # fmt: skip
 
@@ -402,10 +411,9 @@ def safe_plan(rt: Runtime) -> dict[str, Any]:
 
 @router.get("/updates", response_model=list[UpdateOut])
 def list_updates(rt: Runtime) -> list[dict[str, Any]]:
-    """Return every stored check result; helper images (Traefik) have no row."""
-    rows = rt.db.connection().execute("SELECT * FROM updates ORDER BY app_id, container").fetchall()
+    """Return every stored check result; a built-in app (Traefik) has no row."""
     out = []
-    for r in rows:
+    for r in running.views(rt):
         app = records.get_app(rt.db, r["app_id"])
         out.append({
             "app": r["app_id"], "container": r["container"], "image": r["image"], "tag": r["tag"],
@@ -414,7 +422,7 @@ def list_updates(rt: Runtime) -> list[dict[str, Any]]:
             "profile": policy.profile_of(rt, r["app_id"]),
             "auto_update_app": bool(app and app.auto_update),
             "auto_update_effective": policy.effective_auto_update(rt, r["app_id"], r["container"]),
-            "follows_release": policy.follows_release(f"{r['image']}:{r['tag']}"),
+            "follows_release": policy.follows_release(rt, r["app_id"]),
             "quarantined_until": r["quarantined_until"], "held_digest": r["held_digest"],
             "current_tag": r["tag"], "available_tag": r["available_tag"],
             "available_version": r["available_version"], "bump": r["bump"],
@@ -551,7 +559,12 @@ _OFFER_SQL = {  # fixed statements; the WHERE re-checks the offer so a concurren
 def _set_for_offer(rt: Any, app_id: str, tag: str, action: str) -> None:
     """Skip or hold ``tag`` on every row that still offers it; 409 when no row does."""
     _installed(rt, app_id)
+    shown = [r for r in running.views(rt, app_id) if r["available_tag"] == tag]
     with rt.db.transaction() as conn:
+        for r in shown:  # an offer the view reads from the pin's digest is stored first, so it can be skipped or held
+            conn.execute("UPDATE updates SET available_tag = ?, available_version = ?, bump = ? WHERE app_id = ?"
+                         " AND container = ? AND available_tag IS NULL AND available_digest IS NOT NULL",
+                         (tag, r["available_version"], r["bump"], app_id, r["container"]))  # fmt: skip
         n = conn.execute(_OFFER_SQL[action], (tag, app_id, tag)).rowcount
     if n == 0:
         raise ApiError(ErrorCode.CONFLICT, f"{tag} is not the offered version of {app_id}")

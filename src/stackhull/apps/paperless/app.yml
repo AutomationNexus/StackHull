@@ -5,9 +5,9 @@ manifest_version: 1
 containers:
   main:
     image: ghcr.io/paperless-ngx/paperless-ngx
-    tag: 3.5.1
+    tag: 3.6.3
     update:
-      ceiling: "3.5"
+      ceiling: "3.6"
       scheme: semver
       series: '^\d+\.\d+\.\d+$'
       blocks:
@@ -37,21 +37,24 @@ containers:
 sidecars:
   gotenberg:
     image: docker.io/gotenberg/gotenberg
-    tag: 8.7.0
+    # upstream's own compose file pairs this release line with Paperless 3.6
+    tag: 8.38.1
     update:
-      ceiling: "8.7"
+      ceiling: "8.38"
       scheme: semver
       series: '^\d+\.\d+\.\d+$'
       blocks:
         - { from_below: "9.0.0", reason: "a new Gotenberg major can change flags the Paperless pairing relies on; take it by hand" }
     runs_as: uid
     auto_update: false
-    command: [gotenberg, --chromium-disable-javascript=true, "--chromium-allow-list=file:///tmp/.*"]
+    env:
+      HOME: /tmp  # the image's home belongs to its own user; Chromium does not start without one it can write to
+    command: [gotenberg, --chromium-disable-javascript=true, "--chromium-allow-list=^file:///tmp/.*"]
     health: { http: { container: gotenberg, port: 3000, path: /health, expect: [200] } }
   tika:
     image: docker.io/apache/tika
     # Tika 3: the tika-client that Paperless ships calls the /tika/form routes, which Tika 4 removed, so a Tika 4
-    # sidecar cannot parse a document for it. Upstream's own compose file pairs this release with Paperless 3.5
+    # sidecar cannot parse a document for it. Upstream's own compose file pairs this release with Paperless 3.6
     tag: 3.3.1.0
     update:
       ceiling: "3"

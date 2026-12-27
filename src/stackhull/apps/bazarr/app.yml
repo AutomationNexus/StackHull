@@ -5,7 +5,7 @@ manifest_version: 1
 containers:
   main:
     image: lscr.io/linuxserver/bazarr
-    tag: v1.6.2-ls375
+    tag: v1.6.3-ls378
     update:
       ceiling: "1.6"
       scheme: lsio
