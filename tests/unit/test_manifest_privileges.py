@@ -134,11 +134,12 @@ def test_only_the_allowlisted_bundled_apps_declare_privileges():
     found = {}
     for m in Registry.load().all():
         for key, c in m.all_containers.items():
-            got = tuple(f for f in ("cap_add", "sysctls", "docker_socket", "docker_api") if getattr(c, f))
+            got = tuple(f for f in ("cap_add", "sysctls", "docker_socket", "docker_api", "apparmor") if getattr(c, f))
             if got:
                 found[(m.id, key)] = got
     assert found == {
         ("wg-easy", "main"): ("cap_add", "sysctls"),
+        ("clyde", "main"): ("cap_add", "apparmor"),  # its FUSE mount
         ("portainer", "main"): ("docker_socket",),
         ("alloy", "main"): ("docker_api",),  # the first bundled reader of the Docker API
         ("homepage", "main"): ("docker_api",),  # the second, stats only

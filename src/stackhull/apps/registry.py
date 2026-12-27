@@ -20,7 +20,14 @@ from stackhull.links.capabilities import Capability
 
 # The privilege allowlist (SECURITY section 8): the only bundled
 # containers that may add capabilities, set sysctls or bind the Docker socket.
-CAP_ADD_ALLOWED = {("wg-easy", "main"): frozenset({"NET_ADMIN"})}
+# Clyde mounts a FUSE filesystem inside its container: that takes SYS_ADMIN, /dev/fuse and no AppArmor profile
+CAP_ADD_ALLOWED = {
+    ("wg-easy", "main"): frozenset({"NET_ADMIN"}),
+    ("clyde", "main"): frozenset({"SYS_ADMIN"}),
+}
+FUSE_DEVICE = "/dev/fuse"
+FUSE_ALLOWED = frozenset({("clyde", "main")})
+APPARMOR_OFF_ALLOWED = frozenset({("clyde", "main")})
 SYSCTLS_ALLOWED = {
     ("wg-easy", "main"): frozenset({"net.ipv4.ip_forward", "net.ipv4.conf.all.src_valid_mark"}),
 }
@@ -52,7 +59,7 @@ CONFIG_ROOT_ALLOWED = frozenset({("code-server", "main")})  # the option-gated c
 # the containers that may mount a streaming filesystem below ``paths.virtual_root`` (a read-write, shared bind), and
 # those that may read it. A consumer is listed too: its bind is read-only, but a filesystem mounted below it later keeps
 # its own rights, so only the provider's filesystem refuses its writes.
-VIRTUAL_PROVIDER_ALLOWED: frozenset[tuple[str, str]] = frozenset()
+VIRTUAL_PROVIDER_ALLOWED: frozenset[tuple[str, str]] = frozenset({("clyde", "main")})
 VIRTUAL_CONSUMER_ALLOWED: frozenset[tuple[str, str]] = frozenset()
 # the bundled apps that may join a link network (hull-observe) or leave the StackHull network. Any other
 # app that declares link_networks or on_default_network is a load error, so a custom or lsio app never joins.
@@ -85,6 +92,10 @@ def _privilege_problems(m: AppManifest) -> Iterable[str]:
         for name in c.sysctls:
             if name not in SYSCTLS_ALLOWED.get(where, frozenset()):
                 yield f"{m.id}: containers.{key}.sysctls {name!r} is not allowed"
+        if FUSE_DEVICE in c.devices and not custom and where not in FUSE_ALLOWED:
+            yield f"{m.id}: containers.{key}.devices {FUSE_DEVICE!r} is not allowed"
+        if c.apparmor is not None and (custom or where not in APPARMOR_OFF_ALLOWED):
+            yield f"{m.id}: containers.{key}.apparmor {c.apparmor!r} is not allowed"
         if c.docker_socket and where not in DOCKER_SOCKET_ALLOWED:
             yield f"{m.id}: containers.{key}.docker_socket is not allowed"
         if c.docker_api is not None and (custom or where not in DOCKER_API_ALLOWED):  # a custom app never rides it

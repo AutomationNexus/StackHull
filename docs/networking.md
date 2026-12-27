@@ -167,7 +167,7 @@ Every installable app belongs to exactly one stack, and its home network is that
 | Stack | Apps | Network |
 |---|---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr | `hull-arr` |
-| Media servers | audiobookshelf, jellyfin, plex, stash, tautulli, threadfin, wizarr | `hull-media` |
+| Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr | `hull-media` |
 | Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, sabnzbd, trawl | `hull-downloads` |
 | Mail | snappymail, stalwart | `hull-mail` |
 | Files and documents | immich, paperless, sftpgo | `hull-files` |

@@ -177,6 +177,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Sonarr | Arr automation | Yes | StackHull sign-in, then own login | Own login, once verified | /api, /ping | Login switch |
 | Whisparr | Arr automation | Yes | StackHull sign-in, then own login | Own login, once verified | /api | Login switch |
 | Audiobookshelf | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /api, /login, /logout, /auth/refresh, /status, /ping, /socket.io, /hls, /public/session | Login switch |
+| Clyde | Media servers | Yes | Own login | Own login | — | Own login; the StackHull sign-in can be added |
 | Jellyfin | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /System/Info/Public, /Users | Login switch |
 | Plex | Media servers | Yes | Own login | Own login | — | Locked to its own login |
 | Stash | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
@@ -378,6 +379,10 @@ fails that app's backup.
 These are deliberate. Each is a place where StackHull does something with more privilege or wider access
 than its general rules, because the feature needs it.
 
+- **Clyde** mounts a filesystem, so it runs with `SYS_ADMIN`, `/dev/fuse`, without Docker's AppArmor profile and without
+  no-new-privileges. Whoever takes it over is close to root on the host. Its `config.json` holds the TorBox key and the
+  Plex token, and the image makes that file readable for every user of the host at each start; the folder's own
+  permissions are what protects it. No other bundled app may ask for these rights.
 - **Portainer** gets the Docker socket. Installing it is the same as giving it root on the host.
 - **Alloy** (the Observe app stack's log shipper) reads the Docker API: it lists the StackHull containers and follows their
   logs. It never holds the socket: a sibling `hull-alloy-dockerapi` container holds it read-only, sits on no network,

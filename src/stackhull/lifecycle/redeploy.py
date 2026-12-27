@@ -77,6 +77,7 @@ from stackhull.storage.layout import (
     mount_problem,
     read_host_mount_table,
     require_mounted,
+    virtual_root_path_problem,
 )
 from stackhull.storage.ownership import PathEscapeError
 from stackhull.updates import running as running_release
@@ -972,8 +973,13 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
             mounts=getattr(s.paths, "mounts", None) or {},
         )  # fmt: skip
         if s.paths.virtual_root and any(mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts):
+            provider = any(mo.role == "provider" for c in m.all_containers.values() for mo in c.mounts
+                           if mo.kind == "virtual")  # fmt: skip
             try:
                 ensure_virtual_root(s.paths.virtual_root)  # never gated on the mount below it
+                # a provider gets the folder read-write and shared: nothing of anybody else's may be in there
+                if provider and (why := virtual_root_path_problem(s.paths.virtual_root, owned={m.id})):
+                    raise PathEscapeError(why)
             except PathEscapeError as exc:
                 raise LifecycleError(f"{m.id}: the virtual media folder: {exc}") from None
     except MountUnavailableError as exc:

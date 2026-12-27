@@ -533,6 +533,11 @@ class ContainerSpec(_Model):
     no_new_privileges: bool = True
     pids_limit: int | None = DEFAULT_PIDS_LIMIT
     hardening_note: Annotated[str, Field(min_length=1)] | None = None
+    # ``unconfined`` renders ``apparmor:unconfined``: Docker's default profile refuses every mount(2), so a container that
+    # mounts a FUSE filesystem cannot run under it. Main only, registry allowlist, and it needs ``hardening_note``.
+    apparmor: Literal["unconfined"] | None = None
+    # how long ``docker stop`` waits before it kills the container; unset keeps Docker's 10 seconds
+    stop_grace_seconds: Annotated[int, Field(ge=1, le=300)] | None = None
     update: UpdateSpec | None = None  # version series for the update check
     # a sidecar that must run the same release as another container (Immich's machine-learning against
     # its server). Its tag is the followed container's running tag; an update of that container moves it too, so
@@ -636,9 +641,10 @@ class ContainerSpec(_Model):
             raise ValueError("owner is only for runs_as: image (lsio and uid already run as the media ids)")
         if self.pids_limit is not None and not PIDS_LIMIT_MIN <= self.pids_limit <= PIDS_LIMIT_MAX:
             raise ValueError(f"pids_limit must be null or between {PIDS_LIMIT_MIN} and {PIDS_LIMIT_MAX}")
-        if (not self.no_new_privileges or self.pids_limit is None) and not (self.hardening_note or "").strip():
-            raise ValueError("turning a hardening default off (no_new_privileges: false, pids_limit: null) needs a "
-                             "hardening_note with the reason")
+        opted_out = not self.no_new_privileges or self.pids_limit is None or self.apparmor is not None
+        if opted_out and not (self.hardening_note or "").strip():
+            raise ValueError("turning a hardening default off (no_new_privileges: false, pids_limit: null, "
+                             "apparmor: unconfined) needs a hardening_note with the reason")
         return self
 
 

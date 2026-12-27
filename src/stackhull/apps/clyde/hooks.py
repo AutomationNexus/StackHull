@@ -1,0 +1,140 @@
+"""Clyde hooks: the TorBox key, the webhook token and the Plex server in ``config.json``.
+
+Notes
+-----
+Read in the source of build dev-1.0.13; not yet proven against a running container:
+
+* ``config/config.json`` holds every setting. Clyde writes it whole from memory, so an edit beside a running Clyde can be
+  lost: the hook stops it, reads the file again, writes and starts it. It does that only when a value differs.
+* ``CLI_DEBRID_CONFIG_JSON`` (``app.yml``) is merged over Clyde's defaults only while the file does not exist. The secrets
+  are not in it, because an environment variable stays readable in ``docker inspect``.
+* ``Debrid Provider.api_key`` ships as ``demo_key``. An operator may have to replace the key in Clyde (TorBox changes it
+  after a warning), so a real key found in the file wins over the stored one.
+* An empty ``Webhooks.token`` accepts every call to ``/webhook``.
+* The program needs ``Plex.url`` and ``Plex.token``; ``Debug.auto_run_program`` starts it with the container.
+
+Clyde can delete from every Plex library its token reaches, and with a Seerr key it deletes requests. So this hook never
+writes a Seerr key, a Prowlarr or a Jackett entry.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import stackhull.core.naming as naming
+from stackhull.lifecycle.hooks import LinkFailed
+
+CONTAINER = naming.container("clyde")
+CONFIG = "config.json"
+DEBRID, WEBHOOKS, PLEX, DEBUG = "Debrid Provider", "Webhooks", "Plex", "Debug"
+PLACEHOLDERS = ("", "demo_key")
+
+
+def _secret(ctx, name):
+    try:
+        return ctx.secrets.get(name).reveal() or None
+    except Exception:  # not stored
+        return None
+
+
+def _load(ctx):
+    """Return the settings; raise when Clyde has not written them or they cannot be read (never start from nothing)."""
+    raw = ctx.files.read("config", CONFIG)
+    try:
+        conf = json.loads(raw) if raw else None
+    except ValueError:
+        conf = None
+    if not isinstance(conf, dict) or not conf:
+        raise LinkFailed(f"Clyde's {CONFIG} is missing or unreadable")
+    return conf
+
+
+def _edited(conf, change):
+    new = copy.deepcopy(conf)
+    change(new)
+    return new
+
+
+def _section(conf, name):
+    if not isinstance(conf.get(name), dict):
+        conf[name] = {}
+    return conf[name]
+
+
+def _apply(ctx, change):
+    """Apply ``change(conf)`` with Clyde stopped; do nothing when it changes nothing. A stopped Clyde stays stopped."""
+    conf = _load(ctx)
+    if _edited(conf, change) == conf:
+        return False
+    running = bool(((ctx.docker.inspect(CONTAINER) or {}).get("State") or {}).get("Running"))
+    if running:
+        ctx.docker.stop(CONTAINER)
+    try:
+        conf = _load(ctx)  # again: Clyde may have saved something since the first read
+        ctx.files.write("config", CONFIG, json.dumps(_edited(conf, change), indent=4), secret=True)
+    finally:
+        if running:
+            ctx.docker.start(CONTAINER)  # a failed write must not leave it stopped
+    return True
+
+
+def harvest(ctx):
+    """Keep the TorBox key given at install; the one-time input itself is deleted after the install."""
+    if ctx.stage != "readback":
+        return
+    key = _secret(ctx, "torbox_input")
+    if key:
+        ctx.remember(key)
+        ctx.secrets.put("torbox_key", key)
+
+
+def configure(ctx):
+    """Write the TorBox key while Clyde has none, and always the webhook token."""
+    key, token = _secret(ctx, "torbox_key"), ctx.secrets.get("webhook_token").reveal()
+    ctx.remember(token)
+    current = str((_load(ctx).get(DEBRID) or {}).get("api_key") or "").strip()
+    if current not in PLACEHOLDERS and current != key:  # changed in Clyde: that one is right
+        ctx.remember(current)
+        ctx.secrets.put("torbox_key", current)
+        key = current
+    elif key:
+        ctx.remember(key)
+
+    def change(conf):
+        if key:
+            _section(conf, DEBRID)["api_key"] = key
+        _section(conf, WEBHOOKS)["token"] = token
+
+    if _apply(ctx, change):
+        ctx.http.wait_ready("/login")
+
+
+def link_media_server(ctx, provider):
+    """Give Clyde the Plex server and let its program start with the container."""
+    token = provider.secret("token").reveal()
+    ctx.remember(token)
+    url = f"http://{provider.alias}:{provider.port}"
+
+    def change(conf):
+        plex = _section(conf, PLEX)
+        if (plex.get("url"), plex.get("token")) != (url, token):  # an operator who stops the program later keeps it so
+            _section(conf, DEBUG)["auto_run_program"] = True
+        plex.update(url=url, token=token)
+
+    _apply(ctx, change)
+    return []
+
+
+def unlink_media_server(ctx, provider):
+    """Take the Plex server out again, if it is still the linked one, and stop the program from starting."""
+    url = f"http://{provider.alias}:{provider.port}"
+
+    def change(conf):
+        plex = _section(conf, PLEX)
+        if plex.get("url") == url:
+            plex.update(url="", token="")
+            _section(conf, DEBUG)["auto_run_program"] = False
+
+    if ctx.files.exists("config", CONFIG):
+        _apply(ctx, change)
