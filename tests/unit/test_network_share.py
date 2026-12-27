@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import subprocess
@@ -21,7 +22,8 @@ from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.lifecycle import network_share as ns
 from stackhull.lifecycle import records, redeploy, remove
 from stackhull.render.compose import RenderError, render_app
-from stackhull.storage import layout, preflight
+from stackhull.storage import layout, preflight, virtual_probe
+from stackhull.storage.virtual_probe import Look
 
 IP, NEW_IP = "172.30.0.7", "172.30.0.9"
 OPTIONS = ("ip={ip},guest,sec=none,ro,nosuid,nodev,noexec,vers=3.0,soft,uid=911,gid=911,file_mode=0444,dir_mode=0555,"
@@ -43,6 +45,7 @@ class Host:
         self.readable = True
         self.busy = False  # an open file: only a lazy umount works
         self.fail: dict[str, object] = {}  # program name -> stderr text or an exception
+        self.lands: list[str] = []  # where the next mount ends up instead of at its target
 
     def add(self, target, source, fstype="cifs"):
         self.next_id += 1
@@ -73,7 +76,8 @@ class Host:
         if what == "modprobe":
             self.cifs = self.loadable
         elif what == "mount":
-            self.add(args[-1], args[-2])
+            for place in self.lands or [args[-1]]:
+                self.add(place, args[-2])
         elif self.busy and "-l" not in args:
             return subprocess.CompletedProcess(argv, 32, "", "umount: target is busy.\n")
         else:
@@ -93,7 +97,7 @@ def host(monkeypatch):
     system = ns.System()
     system.systemd, system.host = Systemd(h.run), h
     h.answers = []  # what each look says; empty means it reads fine
-    system.problem = lambda folder, lock: h.answers.pop(0) if h.answers else None
+    system.look = lambda folder, lock: h.answers.pop(0) if h.answers else Look()
     system.wait = lambda: None
     monkeypatch.setattr(ns, "system", system)
     monkeypatch.setattr(ns, "_remounted", {})
@@ -149,7 +153,7 @@ def test_an_absent_share_is_mounted_by_pid_1_with_the_fixed_options(world):
         "hull-share-demo-mount", "/usr/bin/mount", "-i", "-t", "cifs", "-o", OPTIONS.format(ip=IP),
         f"//{IP}/media", world.target)]  # fmt: skip
     assert os.path.isdir(world.target) and ctx.acted
-    assert ns.load_state(world.rt.paths) == {"demo": {"target": world.target, "source": f"//{IP}/media", "why": None}}
+    assert ns.load_state(world.rt.paths) == {"demo": {"target": world.target, "sources": [f"//{IP}/media"], "why": None}}
 
 
 def test_the_mounts_owner_is_the_media_identity(world):
@@ -185,22 +189,57 @@ def test_a_missing_kernel_module_is_named_and_nothing_is_mounted(world):
 
 
 def test_a_dead_mount_is_replaced_after_a_second_look_but_not_again_at_once(world, monkeypatch):
-    now = [1000.0]
+    now, dead = [1000.0], Look("it did not answer", dead=True)
     monkeypatch.setattr(ns.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(ns, "LOCK_WAIT_S", 0)
     world.settle()
-    world.host.answers = ["it did not answer", None]
+    world.host.answers = [dead, Look()]
     world.settle()
     assert world.host.calls == []  # it recovered by itself
-    world.host.answers = ["it did not answer"] * 2
+    world.host.answers = [dead] * 2
     world.settle()
     assert world.host.calls[0] == run_argv("hull-share-demo-umount", "/usr/bin/umount", "-i", "-c", world.target)
     assert world.host.verbs == ["demo-umount", "demo-mount"] and world.why() is None
-    world.host.answers = ["it did not answer"] * 2
+    world.host.answers = [dead] * 2
     world.settle()
     assert world.host.calls == [] and world.why() == "it did not answer"
     now[0] += ns.REMOUNT_EVERY_S
-    world.host.answers = ["it did not answer"] * 2
+    world.host.answers = [dead] * 2
+    world.settle()
+    assert world.host.verbs == ["demo-umount", "demo-mount"]
+
+
+def probe_ends(world, monkeypatch, end):
+    """Let the real probe answer, with a child process that ends with ``end`` (an exit code or an exception)."""
+    def child(*_a, **_k):
+        def wait(_limit):
+            if isinstance(end, BaseException):
+                raise end
+            return end
+
+        if isinstance(end, OSError):
+            raise end
+        return SimpleNamespace(wait=wait, kill=lambda: None)
+
+    monkeypatch.setattr(virtual_probe.subprocess, "Popen", child)
+    del ns.system.look  # the fixture's; the method of the class is the real one
+
+
+@pytest.mark.parametrize(("end", "why"), [
+    (200, "an earlier check still waits"), (201, "could not be checked"), (-9, "could not be checked"),
+    (1, "could not be checked"), (OSError(errno.EAGAIN, "no process"), "could not be checked (EAGAIN)")])  # fmt: skip
+def test_a_look_that_learned_nothing_keeps_the_mount(world, monkeypatch, end, why):
+    world.settle()
+    probe_ends(world, monkeypatch, end)
+    for _ in range(3):
+        world.settle()
+        assert world.host.calls == [] and why in world.why()
+
+
+@pytest.mark.parametrize("end", [errno.EIO, errno.ENOTCONN, subprocess.TimeoutExpired("probe", 5)])
+def test_an_error_or_no_answer_of_the_folder_itself_replaces_the_mount(world, monkeypatch, end):
+    world.settle()
+    probe_ends(world, monkeypatch, end)
     world.settle()
     assert world.host.verbs == ["demo-umount", "demo-mount"]
 
@@ -250,8 +289,15 @@ def test_a_foreign_mount_on_top_of_ours_stops_the_unmount(world):
     world.settle()
     world.host.add(world.target, "/dev/sdb1", "ext4")
     records.set_desired_state(world.rt.db, "demo", "stopped")
+    for _ in range(2):  # the record stays, with the reason: ours is still below
+        world.settle()
+        assert world.host.calls == [] and len(world.host.mounts) == 2
+        row = ns.load_state(world.rt.paths)["demo"]
+        assert row["sources"] == [f"//{IP}/media"] and "StackHull did not mount" in row["why"]
+    world.host.mounts.pop()  # its owner takes the foreign one away
     world.settle()
-    assert world.host.calls == [] and len(world.host.mounts) == 2
+    assert world.host.verbs == ["demo-umount"] and world.host.mounts == []
+    assert ns.load_state(world.rt.paths) == {}
 
 
 def test_a_folder_that_holds_a_file_is_not_mounted_over(world):
@@ -307,6 +353,21 @@ def test_a_folder_swapped_for_a_link_before_it_is_opened_is_refused(world, tmp_p
     assert other.stat().st_mode & 0o777 == 0o700
 
 
+def test_a_mount_that_landed_behind_a_link_is_taken_away_there(world):
+    world.host.add("/srv/other", f"//{IP}/media")  # there before: not from this command
+    world.host.lands = ["/srv/swapped"]
+    world.settle()
+    assert world.host.calls[1] == run_argv("hull-share-demo-umount", "/usr/bin/umount", "-i", "-c", "/srv/swapped")
+    assert [m[1] for m in world.host.mounts] == ["/srv/other"]
+    assert "swapped for a link" in world.why()
+
+
+def test_a_copy_of_the_mount_under_another_name_of_the_folder_stays(world):
+    world.host.lands = [world.target, "/srv/peer"]  # the folder is bound there too, with shared propagation
+    world.settle()
+    assert world.host.verbs == ["demo-mount"] and world.why() is None
+
+
 def test_an_unreadable_mount_table_changes_nothing(world):
     world.settle()
     world.host.readable, world.docker.ip = False, NEW_IP
@@ -345,6 +406,29 @@ def test_a_command_without_an_answer_is_a_reason_and_a_late_mount_is_still_ours(
     world.docker.ip = NEW_IP
     world.settle()
     assert world.host.verbs == ["demo-umount", "demo-mount"]
+
+
+def test_a_late_mount_from_an_earlier_address_is_still_ours(world):
+    world.host.fail["mount"] = subprocess.TimeoutExpired("systemd-run", 45)
+    world.settle()
+    world.docker.ip = NEW_IP
+    world.settle()
+    both = [f"//{IP}/media", f"//{NEW_IP}/media"]
+    assert ns.load_state(world.rt.paths)["demo"]["sources"] == both
+    world.host.fail.clear()
+    world.host.add(world.target, both[0])  # the first command did end, later
+    world.settle()
+    assert world.host.verbs == ["demo-umount", "demo-mount"] and world.why() is None
+    assert [m[3] for m in world.host.mounts] == both[1:]
+    assert ns.load_state(world.rt.paths)["demo"]["sources"] == both[1:]  # the table shows that the first one is gone
+
+
+def test_the_remembered_sources_are_bounded(world):
+    world.host.fail["mount"] = "mount: no"
+    for n in range(ns.SOURCES + 4):
+        world.docker.ip = f"172.30.0.{n + 10}"
+        world.settle()
+    assert len(ns.load_state(world.rt.paths)["demo"]["sources"]) == ns.SOURCES
 
 
 def test_a_mount_that_cannot_be_taken_away_is_not_mounted_over(world):
@@ -603,4 +687,4 @@ def test_run_wait_escapes_a_dollar_and_never_starts_a_relative_program():
 
 def test_the_record_holds_no_more_than_it_needs(world):
     world.settle()
-    assert set(json.loads((world.rt.paths.root / ns.STATE).read_bytes())["demo"]) == {"target", "source", "why"}
+    assert set(json.loads((world.rt.paths.root / ns.STATE).read_bytes())["demo"]) == {"target", "sources", "why"}

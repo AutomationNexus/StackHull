@@ -16,9 +16,11 @@ container; the folder, the port and every option are fixed here. ``cache=loose``
 a seek in a film never ends.
 
 **What is never done.** Nothing is mounted over a folder that holds something. A mount is taken away only when it is a
-CIFS mount at the folder StackHull uses, from the source StackHull recorded before it mounted it (or from the app's own
-container). Every look and every command has a time limit, a stuck one keeps its unit or its lock so a second never
-joins it, and a failure is a reason in the doctor, never an error of another app.
+CIFS mount at the folder StackHull uses, from a source StackHull recorded before it mounted it (or from the app's own
+container); a mount that landed elsewhere, because the folder was swapped for a link, is taken away there. A mount is
+replaced only when its folder gave an error or no answer, not when the look itself failed. Every look and every command
+has a time limit, a stuck one keeps its unit or its lock so a second never joins it, and a failure is a reason in the
+doctor, never an error of another app.
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ LOCK_WAIT_S = 10.0  # a longer job of the app settles the share at its end
 AGAIN_S = 5.0  # a share that does not answer gets a second look after this
 REMOUNT_EVERY_S = 120.0  # a mount that is there but dead is replaced at most this often
 LAYERS = 4  # mounts of ours taken away from one folder in one run
+SOURCES = 8  # earlier sources remembered while no mount has succeeded since
 
 
 class System:
@@ -83,9 +86,9 @@ class System:
         """Say whether the kernel can mount SMB shares right now."""
         return "cifs" in (self.host.read_text("/proc/filesystems") or "").split()
 
-    def problem(self, folder: str, lock: str) -> str | None:
+    def look(self, folder: str, lock: str) -> virtual_probe.Look:
         """Look at the mounted folder in a child process with a time limit."""
-        return virtual_probe.problem(folder, lock)
+        return virtual_probe.look(folder, lock)
 
     def command(self, app_id: str, verb: str, argv: list[str]) -> str | None:
         """Run one command in the host's namespace; return why it failed."""
@@ -105,7 +108,10 @@ _remounted: dict[str, float] = {}  # app id -> when its dead mount was last repl
 
 
 def mount_argv(address: str, share: str, target: str, uid: int, gid: int) -> list[str]:
-    """Return the one mount command there is; no option comes from an app."""
+    """Return the one mount command there is; no option comes from an app.
+
+    mount(8) follows a link at ``target``, with its ``-c`` too: ``_strays`` finds a mount that landed behind one.
+    """
     options = (f"ip={address},guest,sec=none,ro,nosuid,nodev,noexec,vers=3.0,soft,uid={uid},gid={gid},file_mode=0444,"
                "dir_mode=0555,echo_interval=10,cache=loose,rasize=16777216,actimeo=30")  # fmt: skip
     return [MOUNT, "-i", "-t", "cifs", "-o", options, f"//{address}/{share}", target]
@@ -115,12 +121,17 @@ def mount_argv(address: str, share: str, target: str, uid: int, gid: int) -> lis
 
 
 def load_state(paths: Any) -> dict[str, dict[str, Any]]:
-    """Return ``{app id: {"target", "source", "why"}}`` of the last run; empty when it can't be read."""
+    """Return ``{app id: {"target", "sources", "why"}}`` of the last run; empty when it can't be read."""
     try:
         state = json.loads((paths.root / STATE).read_bytes())
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in state.items() if isinstance(v, dict)} if isinstance(state, dict) else {}
+
+
+def _sources(kept: Mapping[str, Any]) -> list[str]:
+    """Return every source the row names: what StackHull mounted, or tried to, and may still turn up."""
+    return [str(s) for s in kept.get("sources") or []]
 
 
 def _note(paths: Any, app_id: str, new: Mapping[str, Any] | None) -> bool:
@@ -168,8 +179,8 @@ def _server(rt: Any, app_id: str) -> tuple[str | None, str | None]:
     return str(ip), None
 
 
-def _top(target: str) -> MountRecord | None:
-    """Return the mount one sees at ``target`` on the host.
+def _mounts() -> list[MountRecord]:
+    """Return what is mounted on the host.
 
     Raises
     ------
@@ -179,11 +190,31 @@ def _top(target: str) -> MountRecord | None:
     table = system.table()
     if not table.available or table.truncated:
         raise OSError("the mount table of the host can't be read")
-    return next((r for r in reversed(table.records) if r.mount_point == target), None)
+    return list(table.records)
+
+
+def _layers(target: str) -> list[MountRecord]:
+    """Return the mounts at ``target`` on the host; the last one is what one sees there."""
+    return [r for r in _mounts() if r.mount_point == target]
+
+
+def _top(target: str) -> MountRecord | None:
+    return next(reversed(_layers(target)), None)
 
 
 def _ours(record: MountRecord, sources: Iterable[str | None]) -> bool:
     return record.fstype in FSTYPES and record.source in {s for s in sources if s}
+
+
+def _still(target: str, sources: Iterable[str], source: str) -> list[str]:
+    """Return the sources to remember, ``source`` last.
+
+    An earlier one is forgotten only when ``source`` is mounted and it is not: until then the command that a time limit
+    cut off may still bring its mount.
+    """
+    known = [*(s for s in sources if s != source), source]
+    there = {r.source for r in _layers(target)}
+    return [s for s in known if s in there] if source in there else known[-SOURCES:]
 
 
 # ---------------------------------------------------------------- changes
@@ -258,7 +289,21 @@ def _made(root: str, name: str) -> list[str]:
                 os.close(each)
 
 
-def _mount(ctx: JobContext, app_id: str, address: str, share: str, root: str, target: str) -> str | None:
+def _strays(app_id: str, target: str, source: str, before: Iterable[int | None]) -> str | None:
+    """Take away a mount of ``source`` that landed outside ``target``; return what happened, ``None`` when none did.
+
+    Only while nothing is at ``target``: next to a mount there, a second one is its copy under another name of the folder.
+    """
+    known = set(before)
+    found = [r for r in _mounts() if _ours(r, [source]) and r.mount_id not in known]
+    for record in found:
+        if why := _take_away(app_id, record.mount_point, [source]):
+            return f"the folder was swapped for a link, and the share was mounted at {record.mount_point}: {why}"
+    return "the folder was swapped for a link while the share was mounted; that mount was taken away again" if found else None
+
+
+def _mount(ctx: JobContext, app_id: str, address: str, share: str, root: str, target: str,
+           sources: list[str]) -> str | None:  # fmt: skip
     rt, source = ctx.runtime, f"//{address}/{share}"
     if why := _folder(root, target):
         return why
@@ -269,21 +314,24 @@ def _mount(ctx: JobContext, app_id: str, address: str, share: str, root: str, ta
         if not system.has_cifs():
             return f"this host's kernel can't mount SMB shares: the module cifs is missing ({failed or 'not loaded'})"
     # before the mount: one that a crash or a time limit cuts off is still recognised as StackHull's
-    _note(rt.paths, app_id, {"target": target, "source": source, "why": "it is being mounted"})
-    media = rt.settings.media
+    sources = _still(target, sources, source)
+    _note(rt.paths, app_id, {"target": target, "sources": sources, "why": "it is being mounted"})
+    media, before = rt.settings.media, [r.mount_id for r in _mounts()]
     failed = system.command(app_id, "mount", mount_argv(address, share, target, int(media.puid), int(media.pgid)))
     top = _top(target)
     if top is None:
-        return f"it could not be mounted ({failed or 'the mount is not there'})"
-    if not _ours(top, [source]):
+        return _strays(app_id, target, source, before) or f"it could not be mounted ({failed or 'the mount is not there'})"
+    if not _ours(top, sources):
         return _foreign(top)
+    if top.source != source:
+        return "a mount from an earlier address came late; it is replaced at the next look"
     ctx.mark_acted()
     ctx.log(f"{app_id}: mounted {source} at {target}")
-    return _look(rt, app_id, target)
+    return _look(rt, app_id, target).why
 
 
-def _look(rt: Any, app_id: str, target: str) -> str | None:
-    return system.problem(target, str(rt.paths.locks / f"virtual-mount-{app_id}.lock"))  # the doctor's lock
+def _look(rt: Any, app_id: str, target: str) -> virtual_probe.Look:
+    return system.look(target, str(rt.paths.locks / f"virtual-mount-{app_id}.lock"))  # the doctor's lock
 
 
 # ---------------------------------------------------------------- one app
@@ -301,44 +349,43 @@ def _settle(ctx: JobContext, app_id: str) -> tuple[dict[str, Any] | None, str | 
     kept = load_state(rt.paths).get(app_id, {})
     share, root = _share(rt, app_id), rt.settings.paths.virtual_root
     target = posixpath.join(root, app_id) if root and share and _wanted(rt, app_id) else None
-    was = kept.get("target")
+    was, sources = kept.get("target"), _sources(kept)
     if was and was != target:
-        there = _top(was)
-        if there is not None and _ours(there, [kept.get("source")]):
-            if why := _take_away(app_id, was, [kept.get("source")]):
+        if any(_ours(r, sources) for r in _layers(was)):  # ours may lie under somebody else's: then the row stays
+            if why := _take_away(app_id, was, sources):
                 return kept, why
             ctx.log(f"{app_id}: unmounted its share from {was}")
-        kept = {}
+        sources = []
     if target is None or share is None or root is None:
         return None, None
     address, away = _server(rt, app_id)
     source = f"//{address}/{share}" if address else None
-    row = {"target": target, "source": kept.get("source")}
+    row = {"target": target, "sources": sources}
     top = _top(target)
     if top is not None:
-        if not _ours(top, [row["source"], source]):
+        if not _ours(top, [*sources, source]):
             return row, _foreign(top)
         if source is None:
             return row, away  # the mount recovers by itself when the app comes back at the same address
         if top.source == source:
-            why = _look(rt, app_id, target)
-            if why:
+            look = _look(rt, app_id, target)
+            if look.dead:
                 system.wait()
-                why = _look(rt, app_id, target)
+                look = _look(rt, app_id, target)
             last = _remounted.get(app_id)
-            if not why or (last is not None and time.monotonic() - last < REMOUNT_EVERY_S):
-                return {**row, "source": source}, why
+            if not look.dead or (last is not None and time.monotonic() - last < REMOUNT_EVERY_S):
+                return {**row, "sources": _still(target, sources, source)}, look.why
             _remounted[app_id] = time.monotonic()
-            ctx.log(f"{app_id}: the mounted share is dead ({why}); mounting it again")
+            ctx.log(f"{app_id}: the mounted share is dead ({look.why}); mounting it again")
         else:
             ctx.log(f"{app_id}: its container has a new address; mounting the share again")
         ctx.mark_acted()
-        if why := _take_away(app_id, target, [row["source"], source]):
+        if why := _take_away(app_id, target, [*sources, source]):
             return row, why
     elif source is None:
         return row, away
-    why = _mount(ctx, app_id, str(address), share, root, target)
-    return {"target": target, "source": source}, why
+    why = _mount(ctx, app_id, str(address), share, root, target, sources)
+    return {"target": target, "sources": _still(target, sources, source)}, why
 
 
 def reconcile(ctx: JobContext) -> None:
@@ -389,7 +436,7 @@ def release(ctx: JobContext, app_id: str) -> None:
         if target is None or _top(target) is None:
             return
         address = _server(rt, app_id)[0] if share else None
-        if why := _take_away(app_id, target, [kept.get("source"), f"//{address}/{share}" if address else None]):
+        if why := _take_away(app_id, target, [*_sources(kept), f"//{address}/{share}" if address else None]):
             ctx.log(f"warning: the share of {app_id} at {target}: {why}")
             return
         ctx.log(f"{app_id}: its share was unmounted from {target}")
@@ -405,7 +452,7 @@ def release_all(paths: Any) -> list[str]:
         try:
             if not target or _top(target) is None:
                 continue
-            why = _take_away(app_id, target, [kept.get("source")])
+            why = _take_away(app_id, target, _sources(kept))
         except Exception as exc:
             why = type(exc).__name__
         out.append(f"the share at {target} was left mounted: {why}" if why else f"share unmounted from {target}")
