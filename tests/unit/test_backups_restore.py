@@ -53,7 +53,7 @@ def calls(world, monkeypatch):  # noqa: F811
     world.rt.docker = Docker(got)
     monkeypatch.setattr(redeploy, "health_gate", lambda ctx, m, **k: got.append("gate"))
     monkeypatch.setattr(restore, "restart_app", lambda ctx, app: got.append(f"restart:{app}"))
-    monkeypatch.setattr(restore, "reapply_hooks", lambda ctx, app: got.append(f"hooks:{app}"))
+    monkeypatch.setattr(restore, "reapply_hooks", lambda ctx, app, *, mode: got.append(f"hooks:{app}"))
     monkeypatch.setattr(restore, "sync_links", lambda ctx, app: got.append(f"links:{app}"))
     return got
 

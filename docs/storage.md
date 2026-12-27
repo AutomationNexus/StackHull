@@ -83,7 +83,8 @@ set by default, and then no app gets anything from it.
 
 - **Provider and consumers.** The app that streams mounts its filesystem in a subfolder and has
   the folder read-write. An app that only plays the files has the folder read-only. Only built-in apps can
-  be either, never a pack or a custom app. No built-in app uses it yet.
+  be either, never a pack or a custom app. The provider is
+  [Clyde](apps.md#virtual-media-clyde), in the subfolder `clyde`.
 - **The parent folder is shared, never the mount itself.** A mount that goes away and comes back then
   shows up again in the running player. No restart is needed, and a dead mount never stops an app from
   starting. For the same reason `virtual_root` cannot be declared as a mount.

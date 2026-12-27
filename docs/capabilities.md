@@ -47,7 +47,7 @@ A step that fails fails the job with a reason, and the app does not become healt
 
 ## 2. The apps
 
-Fifty app manifests ship inside the package — forty-nine installable apps plus Traefik,
+Fifty-one app manifests ship inside the package — fifty installable apps plus Traefik,
 which is the built-in edge and is never installed or removed by hand. A new app or a changed
 manifest arrives with a StackHull release; an operator-defined app is added through the
 `custom` overlay (`hull custom`).
@@ -59,7 +59,7 @@ is the built-in edge and sits outside every stack.
 | App stack | Apps |
 |---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr |
-| Media servers | audiobookshelf, jellyfin, plex, stash, tautulli, threadfin, wizarr |
+| Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr |
 | Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, sabnzbd, trawl |
 | Mail | snappymail, stalwart |
 | Files and documents | immich, paperless, sftpgo |
@@ -95,7 +95,7 @@ the real app.
 | `usenet-client` | SABnzbd URL and API key (no path: the consumers' `Sabnzbd` schema adds `/api`) | sabnzbd → sonarr, radarr, whisparr, lidarr, cleanuparr, homepage |
 | `arr:tv` / `arr:movies` / `arr:adult` / `arr:music` | Servarr URL, API key, API version | sonarr / radarr / whisparr / lidarr → autobrr, bazarr, cleanuparr, crossseed, maintainerr, profilarr, prowlarr, seerr, homepage (`arr:adult` has no Homepage widget) |
 | `indexer-manager` | Prowlarr URL, API key, indexer list | prowlarr → crossseed, homepage |
-| `media-server` | Plex URL and token; Jellyfin URL and API key, sent as `Authorization: MediaBrowser Token="<key>"` | plex → lidarr, maintainerr, radarr, seerr, sonarr, tautulli, wizarr, homepage; jellyfin → homepage. The consumers that take one media server (Tautulli, Maintainerr, Seerr and Wizarr) `prefer: [plex]` and are Plex-only in code, so with Jellyfin they are pointed at it by hand; the Arrs (sonarr, radarr, lidarr) take `media-server` as `many` with no `prefer` and their hook skips the Plex notification when the provider is not Plex; Homepage takes both (one widget per stored key) |
+| `media-server` | Plex URL and token; Jellyfin URL and API key, sent as `Authorization: MediaBrowser Token="<key>"` | plex → clyde, lidarr, maintainerr, radarr, seerr, sonarr, tautulli, wizarr, homepage; jellyfin → homepage. The consumers that take one media server (Tautulli, Maintainerr, Seerr and Wizarr) `prefer: [plex]` and are Plex-only in code, so with Jellyfin they are pointed at it by hand; the Arrs (sonarr, radarr, lidarr) take `media-server` as `many` with no `prefer` and their hook skips the Plex notification when the provider is not Plex; Homepage takes both (one widget per stored key) |
 | `media-stats` | Tautulli URL and API key (no path: the key is the `apikey` query parameter) | tautulli → maintainerr |
 | `request-manager` | A Seerr-compatible request API: URL and API key, sent as `X-Api-Key` | seerr → maintainerr |
 | `cf-solver` | A FlareSolverr-compatible endpoint URL | flaresolverr, byparr → jackett, prowlarr |
@@ -200,6 +200,7 @@ What each link actually creates:
 | Profilarr ← Sonarr / Radarr | An Arr instance created as `admin` |
 | Autobrr ← qBittorrent / arrs | Download clients and connections |
 | Cleanuparr ← qBittorrent / SABnzbd / arrs | The qBittorrent and SABnzbd download clients and the Arr instances, with every cleaning rule off and dry run on |
+| Clyde ← Plex | `Plex.url` and `Plex.token` in `config.json`, written while Clyde is stopped, and the program's start with the container |
 | Tautulli ← Plex | `config.ini` server block |
 | Maintainerr ← Plex / Sonarr / Radarr | Its settings API |
 | Maintainerr ← Tautulli / Seerr | The URL and API key in its settings API (single slots; another server you entered is a conflict, not overwritten) |
