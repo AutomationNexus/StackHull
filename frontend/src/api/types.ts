@@ -4479,7 +4479,7 @@ export interface paths {
         };
         /**
          * List Updates
-         * @description Return every stored check result; helper images (Traefik) have no row.
+         * @description Return every stored check result; a built-in app (Traefik) has no row.
          */
         get: operations["list_updates_api_updates_get"];
         put?: never;

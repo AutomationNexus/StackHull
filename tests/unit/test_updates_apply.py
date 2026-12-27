@@ -331,7 +331,10 @@ def test_rollback_failure_keeps_the_snapshot_and_emits_update_failed(upd):
     assert names(upd.events) == ["update_failed"] and upd.events[0][1]["error"] == "rollback"
 
 
-def test_helper_images_never_selected(upd):
+@pytest.mark.parametrize("built_in", [True, False])
+def test_a_built_in_app_is_never_selected_and_its_image_in_another_app_is(upd, monkeypatch, built_in):
+    if built_in:
+        monkeypatch.setattr(apply, "follows_release", lambda rt, app_id: app_id == "web")
     ref = HELPER_IMAGES["traefik"].ref
     name, digest = ref.split("@")
     repo, tag = name.rsplit(":", 1)
@@ -339,8 +342,8 @@ def test_helper_images_never_selected(upd):
     with upd.rt.db.transaction() as conn:
         conn.execute("UPDATE deployments SET image_refs_json = ? WHERE status = 'active'", (refs,))
     upd.reg.answers = {name: NEW}
-    assert upd.run().status == "succeeded"
-    assert "pull_image" not in upd.methods()
+    upd.run()
+    assert ("pull_image" in upd.methods()) is not built_in
 
 
 def test_a_successful_update_baselines_the_new_active_and_keeps_the_old_rows(upd):

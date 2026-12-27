@@ -7,7 +7,7 @@ containers:
     # Cleanuparr has its own publisher (not lsio/hotio); tags carry no v, the release notes do. Pinned: the hooks use the
     # REST API of 2.11
     image: ghcr.io/cleanuparr/cleanuparr
-    tag: 2.11.3
+    tag: 2.11.5
     update:
       ceiling: "2.11"
       scheme: semver

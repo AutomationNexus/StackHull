@@ -415,7 +415,8 @@ half-applied when a set is incomplete.
   forward drop, a switch expiry and a self-update. A message that cannot be sent is tried again after
   10 seconds, 1 minute, 5 minutes, 30 minutes and 2 hours. A health failure that no channel could deliver
   is sent again by a later hourly check, at most 3 messages for one failure of an app (a restart of StackHull
-  starts that count again).
+  starts that count again). Messages that wait for another try are kept in memory only, so a restart of StackHull
+  drops them. Only the messages about a failed health check and about stale backups are sent again after it.
   With the bundled ntfy installed on a domain, StackHull adds a channel `ntfy-local` for it by itself (see
   [apps](apps.md)).
 

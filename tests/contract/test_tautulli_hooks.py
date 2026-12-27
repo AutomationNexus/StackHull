@@ -13,7 +13,9 @@ from _links_helpers import LinkCtx, rows
 from goldens_util import golden
 
 from stackhull.apps.manifest import load_manifest
-from stackhull.lifecycle import hookctx, login_guard
+from stackhull.core import naming
+from stackhull.docker.controller import DockerError
+from stackhull.lifecycle import alloc, hookctx, login_guard, records
 from stackhull.links.formats import ini_get
 from stackhull.links.harvest import tautulli_pbkdf2, tautulli_verify, tautulli_verify_legacy
 from stackhull.links.reconcile import sync, unlink
@@ -113,6 +115,242 @@ def test_configure_seeds_the_pbkdf2_login_once_with_one_restart(pilot):
     assert verify(ini_get(t, "General", "http_password"), env.key("tautulli", "admin_password"))
     again = phase(env, "configure", mode="reconcile")
     assert again.ok and stops(env) == 1 and not again.files_changed
+
+
+def expose(env, exposure, **network):
+    records.upsert_app(env.rt.db, "tautulli", options={"network": network} if network else {}, exposure=exposure,
+                       auth_mode="app")  # fmt: skip
+
+
+def proxied(env):
+    return (ini_get(text(env), "General", "http_proxy") or "").strip('" ')
+
+
+WEB = {"container": "main", "container_port": 8181, "proto": "tcp", "host_port": 8181}
+
+
+def test_behind_traefik_the_login_lock_sees_the_real_client(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 0"))
+    assert phase(env, "configure", mode="reconcile").ok
+    assert proxied(env) == "1" and stops(env) == 1
+    again = phase(env, "configure", mode="reconcile")
+    assert again.ok and stops(env) == 1 and not again.files_changed
+
+
+@pytest.mark.parametrize(("exposure", "network"), [
+    ("lan", {}), ("internal", {}), ("domain", {"binds": [WEB]}), ("domain", {"attach": [{"network": "other"}]})])  # fmt: skip
+def test_the_address_header_is_not_believed_while_there_is_a_way_past_traefik(pilot, exposure, network):
+    env = pilot("tautulli")
+    expose(env, exposure, **network)
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert proxied(env) == ""  # Tautulli's default: off
+
+
+def test_a_moved_lan_port_is_not_published_on_a_domain_and_does_not_count(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain", binds=[{**WEB, "auto": True}])
+    assert alloc.desired_binds(env.rt.registry.get("tautulli"), {"network": {"binds": [{**WEB, "auto": True}]}},
+                               "domain", env.rt.settings) == []  # fmt: skip
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+
+
+@pytest.mark.parametrize(("exposure", "network"), [("lan", {}), ("domain", {"binds": [WEB]})])
+def test_opening_a_way_past_traefik_turns_stackhulls_value_off_again(pilot, exposure, network):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+    put(env, text(env).replace("http_proxy = 1", 'http_proxy = "1"'))
+    expose(env, exposure, **network)
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "0"
+    before = stops(env)
+    put(env, text(env).replace("http_proxy = 0", "http_proxy = 1"))  # now the operator's, for a proxy of his own
+    assert phase(env, "configure", mode="reconcile").ok
+    assert proxied(env) == "1" and stops(env) == before
+
+
+WAYS_IN = [("lan", {}), ("internal", {}), ("domain", {"binds": [WEB]}), ("domain", {"attach": [{"network": "other"}]})]
+
+
+def behind_traefik(pilot):
+    """A Tautulli that only Traefik reaches, with the value and the note StackHull sets there."""
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert proxied(env) == "1" and note(env).exists()
+    return env
+
+
+def note(env):
+    return cfg(env).parent / naming.TAUTULLI_PROXY_ON
+
+
+@pytest.mark.parametrize(("exposure", "network"), WAYS_IN)
+@pytest.mark.parametrize("mode", ["redeploy", "install"])
+def test_the_value_is_off_before_containers_start_with_another_way_in(pilot, exposure, network, mode):
+    env = behind_traefik(pilot)
+    before = stops(env)
+    expose(env, exposure, **network)
+    res = phase(env, "before_start", mode=mode)
+    assert res.ok and res.status == "ok"
+    assert proxied(env) == "0" and not note(env).exists() and stops(env) == before + 1
+    assert phase(env, "before_start", mode=mode).ok and stops(env) == before + 1  # nothing left to do
+
+
+def test_the_value_stays_on_before_a_start_while_traefik_is_the_only_way_in(pilot):
+    env = behind_traefik(pilot)
+    held, before = text(env), stops(env)
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert text(env) == held and note(env).exists() and stops(env) == before
+
+
+def test_before_a_start_an_operators_own_proxy_setting_is_left_alone(pilot):
+    env = pilot("tautulli")
+    expose(env, "lan")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 1"))
+    held = text(env)
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert text(env) == held and stops(env) == 0
+
+
+def test_a_domain_backup_put_back_on_a_stopped_lan_app_is_off_before_it_starts(pilot):
+    env = behind_traefik(pilot)
+    backup = saved(env)
+    expose(env, "lan")
+    assert phase(env, "before_start", mode="redeploy").ok and proxied(env) == "0"
+    env.rt.docker.stop_container("hull-tautulli")
+    restore(env, backup)
+    assert proxied(env) == "1"
+    starts = len([c for c in env.rt.docker.calls if c.method == "start_container"])
+    assert phase(env, "before_start", mode="redeploy").ok and proxied(env) == "0"
+    assert len([c for c in env.rt.docker.calls if c.method == "start_container"]) == starts  # still stopped
+
+
+def test_before_a_first_start_without_a_config_file_nothing_is_waited_for_or_written(pilot):
+    env = behind_traefik(pilot)
+    cfg(env).unlink()
+    before = stops(env)
+    expose(env, "lan")
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert not cfg(env).exists() and not note(env).exists() and stops(env) == before
+
+
+@pytest.mark.parametrize("mode", ["redeploy", "install"])
+def test_the_value_is_off_before_a_start_while_there_is_no_container(pilot, mode):
+    """An install onto a kept config folder, or a container somebody removed."""
+    env = behind_traefik(pilot)
+    expose(env, "lan")
+    env.rt.docker.remove_container("hull-tautulli", force=True)
+    before = len(env.rt.docker.calls)
+    res = phase(env, "before_start", mode=mode)
+    assert res.ok and res.status == "ok"
+    assert proxied(env) == "0" and not note(env).exists()
+    assert not {"stop_container", "start_container"} & {c.method for c in env.rt.docker.calls[before:]}
+
+
+def test_a_start_docker_refuses_fails_configure_but_not_the_step_before_the_start(pilot):
+    """On a shared VPN the tunnel is replaced first: only the `up` after the hook moves the app onto the new one."""
+    env = behind_traefik(pilot)
+    gone = DockerError(500, "joining network namespace of container: No such container: 0a1b2c")
+    expose(env, "lan")
+    env.rt.docker.fail_next("start_container", gone)
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert proxied(env) == "0" and not note(env).exists()
+    env.rt.docker.start_container("hull-tautulli")
+    expose(env, "domain")
+    env.rt.docker.fail_next("start_container", gone)
+    assert not phase(env, "configure", mode="reconcile").ok  # nothing comes after it: the app would stay down
+
+
+def test_an_operators_own_proxy_setting_survives_a_move_to_a_domain_and_back(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 1"))
+    assert phase(env, "configure", mode="reconcile").ok
+    expose(env, "lan")
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+
+
+def saved(env):
+    """Return what a backup holds of the config folder: every file with its bytes."""
+    root = cfg(env).parent
+    return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def restore(env, files):
+    """Put it back the way ``backups/restore.py`` does: the whole folder is swapped, nothing of the old one stays."""
+    root = cfg(env).parent
+    for old in [p for p in root.rglob("*") if p.is_file()]:
+        old.unlink()
+    for rel, data in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(data)
+
+
+def test_a_backup_from_a_domain_restored_on_lan_is_turned_off_again(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env)
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+    backup = saved(env)
+    expose(env, "lan")
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "0"
+    restore(env, backup)
+    assert proxied(env) == "1"
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "0"
+
+
+def test_a_backup_with_the_operators_own_proxy_setting_stays_his(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 1"))
+    backup = saved(env)
+    put(env)  # he takes it out again and StackHull sets its own
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+    restore(env, backup)
+    expose(env, "lan")
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "1"
+
+
+def test_an_update_brings_the_proxy_setting_to_an_older_install_once(pilot):
+    """An install from before StackHull set it: neither an update nor an unchanged redeploy runs ``configure``."""
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env)
+    assert phase(env, "post_update", {"main": "v2.19.0-ls250"}, mode="update").ok
+    assert proxied(env) == "1" and stops(env) == 1
+    keys = ("api_enabled", "http_username", "http_password")  # nothing but the proxy setting
+    assert [ini_get(text(env), "General", k) for k in keys] == [ini_get(BASE, "General", k) for k in keys]
+    again = phase(env, "post_update", {}, mode="update")
+    assert again.ok and stops(env) == 1 and not again.files_changed
+    expose(env, "lan")  # it is known as StackHull's value: a way past Traefik turns it off again
+    assert phase(env, "configure", mode="reconcile").ok and proxied(env) == "0"
+
+
+def test_an_update_leaves_the_operators_own_proxy_setting(pilot):
+    env = pilot("tautulli")
+    expose(env, "domain")
+    put(env, BASE.replace("api_enabled = 0", "api_enabled = 1\nhttp_proxy = 1"))
+    before = text(env)
+    assert phase(env, "post_update", {"main": "v2.19.0-ls250"}, mode="update").status == "ok"
+    assert text(env) == before and stops(env) == 0
+    expose(env, "lan")  # still his: not taken back
+    assert phase(env, "post_update", {}, mode="update").status == "ok" and proxied(env) == "1"
+
+
+@pytest.mark.parametrize(("exposure", "network"), [
+    ("lan", {}), ("internal", {}), ("domain", {"binds": [WEB]}), ("domain", {"attach": [{"network": "other"}]})])  # fmt: skip
+def test_an_update_does_not_set_it_while_there_is_a_way_past_traefik(pilot, exposure, network):
+    env = pilot("tautulli")
+    expose(env, exposure, **network)
+    put(env)
+    assert phase(env, "post_update", {"main": "v2.19.0-ls250"}, mode="update").status == "ok"  # it ran
+    assert text(env) == BASE and stops(env) == 0
 
 
 def test_a_fresh_installs_quoted_empty_login_is_seeded_too(pilot):

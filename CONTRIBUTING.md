@@ -53,15 +53,24 @@ End-to-end tests need Playwright's Chromium: `cd frontend && npx playwright inst
 
 ## Releases
 
-A release is cut from `dev` in two steps. The package must ship release notes for
+A release is cut from `dev` in three steps. The package must ship release notes for
 its own version (`src/stackhull/updates/release_notes.md`), so the new version is
 prepared on `dev` first:
 
-1. **Prepare** — a `chore(release): prepare X.Y.Z` pull request onto `dev` sets
+1. **Lock** — when `src/stackhull/updates/requirements.lock` is older than a month (the weekly
+   **App pack versions** run shows its age), rebuild it in a pull request of its own onto `dev`:
+
+   ```
+   uv pip compile pyproject.toml --upgrade --generate-hashes --universal --python-version 3.12 -o src/stackhull/updates/requirements.lock
+   ```
+
+   This is the command in the head of the file plus `--upgrade`: without it uv keeps every version that is
+   already in the file. Hosts install exactly these versions, so read the diff and let CI install them first.
+2. **Prepare** — a `chore(release): prepare X.Y.Z` pull request onto `dev` sets
    `version` in `pyproject.toml`, adds the `## X.Y.Z` section (newest first) to
    `src/stackhull/updates/release_notes.md` and the `## [X.Y.Z] - YYYY-MM-DD`
    heading to `CHANGELOG.md`.
-2. **Promote** — a maintainer runs the **Promote dev to main** workflow with
+3. **Promote** — a maintainer runs the **Promote dev to main** workflow with
    `bump-type: none` (the default), which opens a promotion pull request and merges
    `dev` into `main` once CI is green, without changing the prepared version. `patch`, `minor`
    and `major` bump `pyproject.toml` from the latest `vX.Y.Z` tag on the promotion

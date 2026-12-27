@@ -5,6 +5,7 @@ manifest_version: 1
 containers:
   main:
     image: vaultwarden/server
+    # not 1.38.0: its arm64 image does not start on a kernel with 16 KiB pages (docs/development/ceilings.md)
     tag: 1.37.5
     update:
       ceiling: "1.37"

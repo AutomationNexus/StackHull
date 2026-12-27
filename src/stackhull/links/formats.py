@@ -20,6 +20,7 @@ from urllib.parse import quote, urlencode
 import yaml
 
 from stackhull.core import naming
+from stackhull.docker.controller import DockerError
 from stackhull.lifecycle.hooks import LinkFailed
 
 
@@ -312,17 +313,24 @@ def wait_for_config(ctx: Any, rel: str, *, timeout: float = WAIT_S, poll: float 
     return raw
 
 
-def edit_config(ctx: Any, rel: str, edit: Callable[[str], str]) -> bool:
+def edit_config(ctx: Any, rel: str, edit: Callable[[str], str], *, up_next: bool = False) -> bool:
     """Apply ``edit`` to the config file ``rel``; stop the app around a real change (LINKS rule 11).
 
     Returns True when the file changed. A no-op writes nothing and never cycles the app. A stopped
-    app is edited in place and left stopped: the operator stopped it.
+    app is edited in place and left stopped: the operator stopped it. So is an app without a container
+    (an install onto a kept config folder, a container somebody removed).
+
+    ``up_next`` is for ``before_start``: the containers come up right after the hook, so a start that Docker
+    refuses is only logged. On the shared VPN the tunnel may just have been replaced, and only the ``up`` that
+    follows can move the container onto the new one.
     """
     raw = wait_for_config(ctx, rel)
     if edit(raw.decode("utf-8", "replace")) == raw.decode("utf-8", "replace"):
         return False
     name = naming.project(ctx.app.id)
-    running = bool(((ctx.docker.inspect(name) or {}).get("State") or {}).get("Running"))
+    running = name in ctx.docker.containers() and bool(
+        ((ctx.docker.inspect(name) or {}).get("State") or {}).get("Running")
+    )
     if running:
         ctx.docker.stop(name)
     try:
@@ -330,5 +338,11 @@ def edit_config(ctx: Any, rel: str, edit: Callable[[str], str]) -> bool:
         ctx.files.write("config", rel, edit(cur).encode("utf-8"))
     finally:
         if running:
-            ctx.docker.start(name)
+            try:
+                ctx.docker.start(name)
+            except DockerError as exc:
+                if not up_next:
+                    raise
+                ctx.progress(f"{ctx.app.id} was not started again after the edit of {rel}: {exc}; "
+                             "the next step brings it up")  # fmt: skip
     return True

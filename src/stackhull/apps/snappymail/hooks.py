@@ -31,6 +31,7 @@ ADMIN = "/?admin/AdminAppData"  # the unauthenticated admin page that makes the 
 STARTTLS = 2
 IMAP_PORT = 143  # stalwart's provides port; ProviderView.port is its HTTP port, not this
 SMTP_PORT = 587  # the mail-server submission port; 143 and 587 take no PROXY header
+SIEVE_PORT = 4190
 SSL = {"verify_peer": False, "verify_peer_name": False, "allow_self_signed": True}  # "stalwart" is not on the cert
 _DOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 
@@ -40,6 +41,11 @@ def _managed(host, port):
         "IMAP": {"host": host, "port": port, "type": STARTTLS, "ssl": SSL},
         "SMTP": {"host": host, "port": SMTP_PORT, "type": STARTTLS, "useAuth": True, "ssl": SSL},
     }
+
+
+def _no_sieve():
+    """Mail filters switched off: at v3.2.1 ``Domain::fromArray`` fails every login when the ``Sieve`` part is missing."""
+    return {"enabled": False, "host": "", "port": SIEVE_PORT, "type": 0, "ssl": dict(SSL)}
 
 
 def _merge(cur, want):
@@ -72,6 +78,8 @@ def link_mail_server(ctx, provider):
         raise LinkFailed(f"{rel} is not a JSON object")
     new = _merge(cur, _managed(provider.alias, IMAP_PORT))
     new.setdefault("name", domain)
+    if new.get("Sieve") is None:  # a part that is there is the operator's, on or off
+        new["Sieve"] = _no_sieve()
     if new != cur or raw is None:
         ctx.files.write("config", rel, json.dumps(new, indent=4, sort_keys=True) + "\n")
     for old in ctx.link.managed_refs:

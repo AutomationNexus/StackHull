@@ -37,6 +37,7 @@ from typing import Any
 
 from stackhull.apps.prowlarr import hooks as prowlarr_hooks
 from stackhull.core.atomic import atomic_write
+from stackhull.core.limitedread import read_regular
 from stackhull.lifecycle.hookctx import build_context, run_phase
 from stackhull.links import crossseed as cs_cfg
 from stackhull.links import reconcile
@@ -55,7 +56,7 @@ FORCE_SAVE = frozenset({PROXIES})  # restored without the app's connection test 
 TAGS = "tag"  # prowlarr's tags, saved beside its entries (the ``cs-cf`` tag of the cf-solver link)
 ARR_TIMEOUT = 120.0
 SAVED = "links"
-CONFIG_JS_MAX = 1 << 20  # a v1 config.js is a few KiB; a bigger archive member is not read
+CONFIG_JS_MAX = 1 << 20  # a v1 config.js is a few KiB; a bigger file or archive member is not read
 FCHOWN: Any = None  # a test seam: ``(fd, uid, gid)`` of the restored config.js (None is os.fchown, as root only)
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
@@ -105,6 +106,20 @@ def _config_js(env: Env) -> Path | None:
         if (Path(host) / "config.js").is_file():
             return Path(host) / "config.js"
     return None
+
+
+def _read_js(env: Env, path: Path) -> bytes | None:
+    """Return crossseed's live ``config.js``; ``None``, with the reason in the log, when it cannot be read safely."""
+    try:
+        return read_regular(path, CONFIG_JS_MAX)
+    except OSError as exc:
+        env.ctx.log(f"links: crossseed's config.js was not read: {exc.strerror or exc}")
+        return None
+
+
+def _is_split(raw: bytes | None) -> bool:
+    """Return whether ``raw`` is a ``config.js`` with StackHull's managed block; an unread file is not."""
+    return raw is not None and cs_cfg.parse(raw.decode("utf-8", "replace")) is not None
 
 
 def _crossseed_migrated(env: Env) -> bool:
@@ -158,8 +173,8 @@ def _snapshot(env: Env) -> None:
     src = _config_js(env)
     if src is not None and not (out / "crossseed-config.js").exists():
         v1 = _v1_config_js(env)
-        if v1 is None and cs_cfg.parse(src.read_text("utf-8", "replace")) is None:
-            v1 = src.read_bytes()  # no archive, and the live file is still v1's own
+        if v1 is None and not _is_split(live := _read_js(env, src)):
+            v1 = live  # no archive, and the live file is still v1's own (``None``: it could not be read)
         if v1 is not None:
             atomic_write(out / "crossseed-config.js", v1, 0o600)
         else:
@@ -171,7 +186,7 @@ def _resplit(env: Env) -> None:
     src = _config_js(env)
     if src is None or not _crossseed_migrated(env):
         return
-    if cs_cfg.parse(src.read_text("utf-8", "replace")) is None and not run_phase(env.ctx, "crossseed", "configure", mode="install").ok:
+    if not _is_split(_read_js(env, src)) and not run_phase(env.ctx, "crossseed", "configure", mode="install").ok:
         raise StepError("crossseed_split")
 
 
@@ -194,7 +209,7 @@ def _check_results(env: Env) -> None:
         if not ((files / "sinks.json").is_file() and (files / "ext_webhooks.sh").is_file()
                 and any(x.kind == "pref" and x.id == "autorun" for x in refs)):  # fmt: skip
             raise StepError("qbit_autorun")
-    if _crossseed_migrated(env) and (src := _config_js(env)) is not None and cs_cfg.parse(src.read_text("utf-8")) is None:
+    if _crossseed_migrated(env) and (src := _config_js(env)) is not None and not _is_split(_read_js(env, src)):
         raise StepError("crossseed_split")
 
 

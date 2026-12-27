@@ -28,7 +28,7 @@ def compose(manifest):
 def test_the_manifest_is_a_downloads_app_on_the_pinned_image(manifest):
     main = manifest.containers.main
     assert (manifest.id, manifest.group) == ("cleanuparr", "downloads")
-    assert (main.image, main.tag, main.runs_as, main.web_port) == ("ghcr.io/cleanuparr/cleanuparr", "2.11.3", "uid", 11011)
+    assert (main.image, main.tag, main.runs_as, main.web_port) == ("ghcr.io/cleanuparr/cleanuparr", "2.11.5", "uid", 11011)
     assert not manifest.provides and manifest.id not in STACKS["downloads"].core  # a one-click install leaves it out
 
 
@@ -38,9 +38,9 @@ def test_a_cleaner_of_downloads_never_updates_by_itself(manifest):
 
 def test_the_tag_fits_its_update_series_and_the_release_notes_carry_the_v(manifest):
     update = manifest.containers.main.update
-    assert update.scheme == "semver" and re.fullmatch(update.series, "2.11.3") and re.fullmatch(update.series, "3.0.0")
+    assert update.scheme == "semver" and re.fullmatch(update.series, "2.11.5") and re.fullmatch(update.series, "3.0.0")
     assert not re.fullmatch(update.series, "v2.11.2") and not re.fullmatch(update.series, "2.11.2-rc.1")  # upstream's tags carry no v
-    assert update.release_notes.replace("{version}", "2.11.3") == "https://github.com/Cleanuparr/Cleanuparr/releases/tag/v2.11.3"
+    assert update.release_notes.replace("{version}", "2.11.5") == "https://github.com/Cleanuparr/Cleanuparr/releases/tag/v2.11.5"
     assert update.notes.repo == "Cleanuparr/Cleanuparr"
 
 

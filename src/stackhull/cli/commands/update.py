@@ -35,7 +35,13 @@ def _skip(r: dict[str, Any]) -> str | None:
         return "skip (toggle off)"
     if r["available_digest"] and r["available_digest"] == r.get("held_digest") and not _version_due(r):
         return "skip (rolled back)"
-    return None
+    return "skip (unverified)" if _unverified_digest(r) else None
+
+
+def _unverified_digest(r: dict[str, Any]) -> bool:
+    """Say whether the row is a digest move away from a 1.x image nothing names: no version offer, by hand only."""
+    return bool(r["available_digest"] and r["available_digest"] != r.get("held_digest")
+                and r.get("bump") == "track_manual" and not r.get("available_tag"))  # fmt: skip
 
 
 AUTO_BUMPS = ("patch", "minor", "track")  # what a scheduled run (and ``--all``) applies; the rest is by hand
@@ -48,6 +54,8 @@ def gated(r: dict[str, Any]) -> tuple[str, str] | None:
     ``hull updates apply``; a skipped offer is no offer.
     """
     offer = r.get("available_tag")
+    if _unverified_digest(r):
+        return "skip (unverified)", "the running version could not be identified, so the new image may be older"
     if not offer or offer == r.get("skipped_tag"):
         return None
     if r.get("bump") == "major":
@@ -134,6 +142,14 @@ def _show_gated(listed: list[dict[str, Any]], gated_rows: list[tuple[str, str, d
         say(f"{'':<18} {reason}: run {_hint(r['app'], listed)}")
 
 
+def _show_unversioned(todo: list[dict[str, Any]]) -> None:
+    """Say which listed digest moves the server may leave out of ``--all``: the rows do not name the catalog's tag."""
+    apps = sorted({r["app"] for r in todo if not r.get("available_tag") and not r.get("tags_checked_at")})
+    if apps:
+        say(f"no version to compare: {', '.join(apps)}. --all only takes a new build of the tag that runs; if StackHull "
+            f"pins another tag now, it leaves the app out: run {naming.cmd('update', '<app>')}")  # fmt: skip
+
+
 def _typed(a: Any, phrase: str) -> bool:
     """Return True when ``phrase`` came by ``--confirm`` or was typed on a terminal; ``--yes`` alone never counts."""
     if phrase in (a.confirm or []):
@@ -207,6 +223,7 @@ def _update_apps(client: LocalClient, a: Any) -> int:
     _show_update_plan(todo, skipped)
     if a.all:  # a gated offer is never queued; say why and name the command that applies it
         _show_gated(listed, _gated_plan(listed), todo + [r for _, r in skipped])
+        _show_unversioned(todo)
     _show_untested(listed, a.app, a.all)
     if not todo and not a.app:
         say("nothing to update")

@@ -36,8 +36,9 @@ What it is responsible for:
   app actually uses are opened; they are mapped by `edge.tcp_entrypoints` (see [Mail listeners](#mail-listeners-stalwart)
   and [Raw TCP routes](#raw-tcp-routes)).
 - **Client addresses.** `forwardedHeaders.trustedIPs` is the stack networks, so apps (and qBittorrent's login
-  ban) see the real client IP, not the proxy's. The manager in turn trusts forwarded headers only from the
-  local Traefik container.
+  ban) see the real client IP, not the proxy's. Tautulli believes the address header from anyone, so StackHull
+  turns it on there only for a `domain` install with no host port and no extra network of your own. The manager
+  in turn trusts forwarded headers only from the local Traefik container.
 - **Health and metrics.** `/ping` and Prometheus `/metrics` are on an internal entrypoint (port 8082) that
   only loopback, the core gateways and `hull-observe` may read; Prometheus scrapes it for the edge dashboard.
   The optional Traefik dashboard is served on `<dashboard host>.<domain>` behind the StackHull SSO login.

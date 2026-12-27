@@ -5,9 +5,9 @@ manifest_version: 1
 containers:
   main:
     image: lscr.io/linuxserver/code-server
-    tag: 4.149.1-ls382
+    tag: 4.151.0-ls386
     update:
-      ceiling: "4.149"
+      ceiling: "4.151"
       scheme: lsio
       series: '^\d+\.\d+\.\d+-ls\d+$'
       release_notes: https://github.com/linuxserver/docker-code-server/releases/tag/{tag}

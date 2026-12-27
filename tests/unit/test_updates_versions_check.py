@@ -51,7 +51,7 @@ def rt(life, tmp_path):
     rt = life.build()
     rt.runner = JobRunner(rt)
     rt.specs = {}
-    rt.registry = SimpleNamespace(get=lambda a: SimpleNamespace(all_containers=rt.specs[a]))
+    rt.registry = SimpleNamespace(get=lambda a: SimpleNamespace(group="media", all_containers=rt.specs[a]))
     yield rt
     rt.runner.stop(timeout=5)
 

@@ -99,6 +99,44 @@ def test_operator_keys_survive_and_only_managed_keys_change(pilot, restarts):
     assert out["IMAP"]["host"] == "stalwart" and out["IMAP"]["shortLogin"] is True and out["custom"] == {"keep": 1}
 
 
+def test_a_new_domain_file_has_the_mail_filters_switched_off(pilot, restarts):
+    """SnappyMail reads the ``Sieve`` part at every login and fails when the file has none."""
+    env = mk(pilot)
+    run(env)
+    data = load(env)
+    assert data["Sieve"] == {"enabled": False, "host": "", "port": 4190, "type": 0, "ssl": data["IMAP"]["ssl"]}
+
+
+@pytest.mark.parametrize("left", ["missing", "null"])
+def test_a_file_without_the_sieve_part_gets_it_once(pilot, restarts, left):
+    env = mk(pilot)
+    run(env)
+    data = load(env)
+    del data["Sieve"]
+    if left == "null":
+        data["Sieve"] = None
+    data["IMAP"]["shortLogin"] = True
+    domain_file(env).write_text(json.dumps(data), encoding="utf-8")
+    run(env)
+    out = load(env)
+    assert out["Sieve"]["enabled"] is False and out["IMAP"]["shortLogin"] is True
+    assert restarts == ["snappymail"] * 2  # the install and the repair
+    assert run(env).writes_total == 0 and restarts == ["snappymail"] * 2
+
+
+def test_a_sieve_part_that_exists_is_never_changed(pilot, restarts):
+    env = mk(pilot)
+    run(env)
+    data = load(env)
+    own = {"enabled": True, "host": "filters.example.com", "port": 4191, "type": 2}
+    data["Sieve"] = own
+    data["IMAP"]["host"] = "elsewhere"  # makes the sync write the file again
+    domain_file(env).write_text(json.dumps(data), encoding="utf-8")
+    run(env)
+    out = load(env)
+    assert out["IMAP"]["host"] == "stalwart" and out["Sieve"] == own
+
+
 def test_a_domain_change_moves_the_managed_file(pilot, restarts):
     env = mk(pilot)
     run(env)
