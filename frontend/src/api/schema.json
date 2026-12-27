@@ -955,7 +955,8 @@
               "config",
               "data",
               "host",
-              "config_root"
+              "config_root",
+              "virtual"
             ],
             "title": "Kind",
             "type": "string"
@@ -11855,7 +11856,7 @@
       },
       "PathsSettings": {
         "additionalProperties": false,
-        "description": "Where config and data live, and what kind of mount each declared path needs.\n\n``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the\nproduct creates it and owns it, exactly as before. Declaring an identity never changes how the\npath itself is stored; it only states what the mount table must show for it.",
+        "description": "Where config and data live, and what kind of mount each declared path needs.\n\n``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the\nproduct creates it and owns it, exactly as before. Declaring an identity never changes how the\npath itself is stored; it only states what the mount table must show for it.\n\n``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.\nIt is not declarable: an absent streaming mount never holds an app back.",
         "properties": {
           "backup_target": {
             "anyOf": [
@@ -11885,6 +11886,17 @@
             "default": {},
             "title": "Mounts",
             "type": "object"
+          },
+          "virtual_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Virtual Root"
           }
         },
         "title": "PathsSettings",
@@ -11939,6 +11951,17 @@
               }
             ],
             "title": "Mounts"
+          },
+          "virtual_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Virtual Root"
           }
         },
         "title": "PathsSettingsPatch",
