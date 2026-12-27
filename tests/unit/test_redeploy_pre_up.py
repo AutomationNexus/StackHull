@@ -5,9 +5,10 @@ from __future__ import annotations
 import pytest
 from _lifecycle_helpers import StubCtx, serve
 
-from stackhull.lifecycle import records, redeploy
+from stackhull.lifecycle import hookctx, records, redeploy
+from stackhull.lifecycle.hooks import HookLoader
 from stackhull.lifecycle.install import install_app
-from stackhull.lifecycle.redeploy import redeploy_app
+from stackhull.lifecycle.redeploy import LifecycleError, redeploy_app, start_app, stop_app
 
 
 @pytest.fixture
@@ -40,7 +41,8 @@ def test_pre_up_runs_after_pre_install_and_before_up(rt, monkeypatch):
     redeploy_app(ctx, "web", installing=True, pre_up=lambda c: (order.append("pre_up"), None)[1])
     i = order.index("pre_up")
     assert order.index("pre_install") < i
-    assert i < len(order) - 1 - order[::-1].index("mounts")  # the mount re-check after the seam
+    last_mounts = len(order) - 1 - order[::-1].index("mounts")
+    assert i < order.index("before_start") < last_mounts  # the hook sees what the seam did; then the mount re-check
     assert ctx.steps.index("pre_install hook") < ctx.steps.index("pre_up") < ctx.steps.index("up")
     assert records.get_app(rt.db, "web").installed
 
@@ -95,3 +97,35 @@ def test_pre_up_is_never_skipped_by_the_unchanged_render_shortcut(life, server):
     ctx = StubCtx(runtime)
     redeploy_app(ctx, "web", pre_up=seen.append)
     assert seen == [ctx] and "pre_up" in ctx.steps and "no changes" not in ctx.text
+
+
+@pytest.fixture
+def stopped(life, server, tmp_path, monkeypatch):
+    """A stopped app that gets its ``hooks.py`` after the install."""
+    runtime = life.build(web={"port": server.port})
+    install_app(StubCtx(runtime), "web")
+    stop_app(StubCtx(runtime), "web")
+
+    def hooks(text):
+        (tmp_path / "apps" / "web" / "hooks.py").write_text(text, encoding="utf-8")
+        loader = HookLoader(runtime.registry, root=tmp_path / "apps")
+        monkeypatch.setitem(hookctx._LOADERS, runtime.registry, loader)
+        runtime.docker.calls.clear()
+        return runtime
+
+    return hooks
+
+
+def test_an_app_whose_hooks_do_not_load_still_starts(stopped):
+    rt = stopped("def before_start(ctx:\n")
+    ctx = StubCtx(rt)
+    start_app(ctx, "web")
+    assert "warning: web before_start hook did not run: web/hooks.py: SyntaxError" in ctx.text
+    assert "compose_start" in methods(rt)
+
+
+def test_a_before_start_that_fails_stops_the_start(stopped):
+    rt = stopped("def before_start(ctx):\n    raise RuntimeError('the file is locked')\n")
+    with pytest.raises(LifecycleError, match="web before_start hook failed: .*the file is locked"):
+        start_app(StubCtx(rt), "web")
+    assert "compose_start" not in methods(rt) and "compose_up" not in methods(rt)

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from stackhull.lifecycle.hooks import LinkFailed
+from stackhull.docker.controller import DockerError
+from stackhull.lifecycle.hooks import LinkFailed, ScopeError
 from stackhull.links import formats
 
 YAML = "# keep me\nauth:\n  type: form\nsonarr:\n  ip: 127.0.0.1\n"
@@ -72,10 +73,15 @@ class _Files:
 
 
 class _Docker:
-    def __init__(self, running=True):
-        self.calls, self.running = [], running
+    def __init__(self, running=True, there=True, refuses=None):
+        self.calls, self.running, self.there, self.refuses = [], running, there, refuses
+
+    def containers(self):
+        return ["hull-bazarr"] if self.there else []
 
     def inspect(self, name):
+        if not self.there:  # as the real client answers for a name that is not the app's
+            raise ScopeError(f"container {name!r} is not part of hull-bazarr")
         return {"State": {"Running": self.running}}
 
     def stop(self, name):
@@ -83,14 +89,41 @@ class _Docker:
 
     def start(self, name):
         self.calls.append(("start", name))
+        if self.refuses:
+            raise self.refuses
 
 
 class _Ctx:
     class app:
         id = "bazarr"
 
-    def __init__(self, text, running=True):
-        self.files, self.docker = _Files(text), _Docker(running)
+    def __init__(self, text, running=True, **docker):
+        self.files, self.docker, self.lines = _Files(text), _Docker(running, **docker), []
+
+    def progress(self, msg):
+        self.lines.append(msg)
+
+
+def _two(text):
+    return text.replace("1", "2")
+
+
+def test_edit_config_edits_in_place_while_the_app_has_no_container():
+    ctx = _Ctx("a = 1\n", there=False)
+    assert formats.edit_config(ctx, "app.ini", _two)
+    assert ctx.files.text == "a = 2\n" and ctx.docker.calls == []
+
+
+def test_a_refused_start_after_an_edit_fails_the_hook_unless_the_containers_come_up_next():
+    gone = DockerError(500, "joining network namespace of container: No such container: 0a1b2c")
+    ctx = _Ctx("a = 1\n", refuses=gone)
+    with pytest.raises(DockerError):
+        formats.edit_config(ctx, "app.ini", _two)
+    assert ctx.files.text == "a = 2\n" and ctx.lines == []
+    ctx = _Ctx("a = 1\n", refuses=gone)
+    assert formats.edit_config(ctx, "app.ini", _two, up_next=True)
+    assert ctx.files.text == "a = 2\n" and [c[0] for c in ctx.docker.calls] == ["stop", "start"]
+    assert len(ctx.lines) == 1 and "No such container" in ctx.lines[0]
 
 
 def test_edit_config_stops_writes_and_starts_only_when_the_text_changes():
