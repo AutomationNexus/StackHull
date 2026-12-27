@@ -61,6 +61,7 @@ CONFIG_ROOT_ALLOWED = frozenset({("code-server", "main")})  # the option-gated c
 # those that may read it. A consumer is listed too: its bind is read-only, but a filesystem mounted below it later keeps
 # its own rights, so only the provider's filesystem refuses its writes.
 VIRTUAL_PROVIDER_ALLOWED: frozenset[tuple[str, str]] = frozenset({("clyde", "main")})
+VIEW_FOLDER = "library"  # beside the providers' mounts, ``<virtual_root>/<app id>``, so no provider may have this id
 VIRTUAL_CONSUMER_ALLOWED: frozenset[tuple[str, str]] = frozenset({("plex", "main")})
 # the bundled apps that may join a link network (hull-observe) or leave the StackHull network. Any other
 # app that declares link_networks or on_default_network is a load error, so a custom or lsio app never joins.
@@ -111,7 +112,8 @@ def _privilege_problems(m: AppManifest) -> Iterable[str]:
         if any(mo.kind == "config_root" for mo in c.mounts) and where not in CONFIG_ROOT_ALLOWED:
             yield f"{m.id}: containers.{key}.mounts config_root is not allowed"
         for role, allow in (("provider", VIRTUAL_PROVIDER_ALLOWED), ("consumer", VIRTUAL_CONSUMER_ALLOWED)):
-            if any(mo.kind == "virtual" and mo.role == role for mo in c.mounts) and (custom or where not in allow):
+            if any(mo.kind == "virtual" and mo.role == role for mo in c.mounts) and (
+                    custom or m.id == VIEW_FOLDER or where not in allow):
                 yield f"{m.id}: containers.{key}.mounts virtual {role} is not allowed"
         if getattr(c, "netns", None) is not None and (custom or where not in NETNS_ALLOWED):
             yield f"{m.id}: containers.{key}.netns is not allowed"

@@ -265,6 +265,9 @@ def test_a_provider_is_refused_while_the_folder_holds_something_else(rt, tmp_pat
     (root / "demo").mkdir(parents=True)
     with pytest.raises(FoldersReady):
         prepare(rt, manifest("provider"))  # its own folder is fine
+    (root / "library").mkdir()
+    with pytest.raises(FoldersReady):
+        prepare(rt, manifest("provider"))  # and the virtual library beside it
     (root / "photos").mkdir()
     with pytest.raises(LifecycleError, match="demo: the virtual media folder: .*'photos'"):
         prepare(rt, manifest("provider"))
@@ -276,3 +279,11 @@ def test_a_deploy_says_why_the_folder_cannot_be_used(rt, monkeypatch):
     monkeypatch.setattr(layout, "_only_root_writes", lambda st: False)
     with pytest.raises(LifecycleError, match="demo: the virtual media folder: .* must belong to root"):
         prepare(rt, manifest("consumer"))
+
+
+@pytest.mark.parametrize(("role", "allow"), [("provider", "VIRTUAL_PROVIDER_ALLOWED"), ("consumer", "VIRTUAL_CONSUMER_ALLOWED")])
+def test_the_folder_of_the_virtual_library_is_no_app_id(monkeypatch, role, allow):
+    monkeypatch.setattr(registry, allow, frozenset({("demo", "main"), ("library", "main")}))
+    named = manifest(role).model_copy(update={"id": "library"})
+    assert list(registry._privilege_problems(manifest(role))) == []
+    assert list(registry._privilege_problems(named)) == [f"library: containers.main.mounts virtual {role} is not allowed"]

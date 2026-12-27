@@ -6,6 +6,7 @@ import errno
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from types import SimpleNamespace
 
@@ -170,6 +171,74 @@ def test_the_real_look_lists_the_folder_and_opens_no_file(tmp_path):
 
 
 @linux
+def test_which_local_files_exist(tmp_path):
+    root, lock = tmp_path / "data", str(tmp_path / "lock")
+    for name in ("full", "emptied"):
+        (root / name).mkdir(parents=True)
+    (root / "full/film.mkv").write_bytes(b"x")
+    (root / "full/none.mkv").write_bytes(b"")
+    (root / "full/dangling.mkv").symlink_to(root / "nowhere")
+    files = {n: str(root / n) for n in ("full/film.mkv", "full/none.mkv", "full/dangling.mkv", "full/gone.mkv")}
+    folders = [str(root / n) for n in ("full", "emptied", "missing")]
+    state, away = virtual_probe.existing(files.values(), folders, str(root), "/mnt/virtual", lock)
+    assert {n: state[p] for n, p in files.items()} == {"full/film.mkv": "yes", "full/none.mkv": "no",
+                                                       "full/dangling.mkv": "unknown", "full/gone.mkv": "no"}  # fmt: skip
+    assert away == {str(root / "missing")}  # the emptied folder is on the disk of the media folder
+    empty = tmp_path / "empty"
+    (empty / "movies").mkdir(parents=True)
+    (empty / "movies").rmdir()
+    assert virtual_probe.existing([], [], str(empty), "/mnt/virtual", lock)[1] == {str(empty)}
+
+
+@linux
+@pytest.mark.parametrize("broken", ["raise OSError(5, 'broken')", "return b''"])
+def test_a_local_file_that_cannot_be_read_is_not_proven(monkeypatch, tmp_path, broken):
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    begin = f"import os\ndef _read(*_a):\n    {broken}\nos.read = _read\n"
+    monkeypatch.setattr(virtual_probe, "_EXISTING", begin + virtual_probe._EXISTING)
+    state, _ = virtual_probe.existing([str(film)], [], str(tmp_path), "/mnt/virtual", str(tmp_path / "lock"))
+    assert state == {str(film): "unknown"}
+
+
+@linux
+def test_a_local_file_whose_reading_hangs_ends_the_look(monkeypatch, tmp_path):
+    (tmp_path / "film.mkv").write_bytes(b"x")
+    begin = "import os, time\nos.read = lambda *_a: time.sleep(300)\n"
+    monkeypatch.setattr(virtual_probe, "_EXISTING", begin + virtual_probe._EXISTING)
+    monkeypatch.setattr(virtual_probe, "LONG_LIMIT_S", 1.0)
+    with pytest.raises(virtual_probe.ProbeError, match="within 1 seconds"):
+        virtual_probe.existing([str(tmp_path / "film.mkv")], [], str(tmp_path), "/mnt/virtual", str(tmp_path / "lock"))
+
+
+@linux
+def test_an_empty_folder_on_another_disk_may_be_unmounted(tmp_path):
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as other:
+        if os.stat(other).st_dev == os.stat(tmp_path).st_dev:
+            pytest.skip("no second filesystem here")
+        (tmp_path / "x").write_bytes(b"x")
+        assert virtual_probe.existing([], [other], str(tmp_path), "/mnt/virtual", str(tmp_path / "lock"))[1] == {other}
+
+
+@linux
+@pytest.mark.parametrize("script", ["_LISTING", "_EXISTING"])
+def test_a_long_look_that_sleeps_is_ended_and_gives_its_lock_back(monkeypatch, tmp_path, script):
+    lock = str(tmp_path / "lock")
+
+    def ask():
+        if script == "_LISTING":
+            return virtual_probe.listing(str(tmp_path), [], lock)
+        return virtual_probe.existing([], [], str(tmp_path), "/mnt/virtual", lock)
+
+    with monkeypatch.context() as m:
+        m.setattr(virtual_probe, script, virtual_probe._LOCKED + "time.sleep(300)\n")
+        m.setattr(virtual_probe, "LONG_LIMIT_S", 1.0)
+        with pytest.raises(virtual_probe.ProbeError, match="within 1 seconds"):
+            ask()
+    assert ask()  # nobody holds the lock any more
+
+
+@linux
 def test_a_stuck_look_keeps_the_next_one_from_starting(tmp_path):
     """The lock lives as long as the stuck process, whichever process started it."""
     lock = tmp_path / "lock"
@@ -184,3 +253,67 @@ def test_a_stuck_look_keeps_the_next_one_from_starting(tmp_path):
         child.wait()
         child.stdout.close()
     assert virtual_probe.problem(str(tmp_path), str(lock)) is None
+
+
+def test_a_long_question_ends_too_and_says_why(monkeypatch, tmp_path):
+    class Stuck:
+        stdin = stdout = SimpleNamespace(close=lambda: None)
+        killed = False
+
+        def __init__(self, *_a, **_k):
+            pass
+
+        def communicate(self, _question, limit):
+            raise subprocess.TimeoutExpired("look", limit)
+
+        def kill(self):
+            Stuck.killed = True
+
+        def wait(self, limit):  # not even the kill ends it
+            raise subprocess.TimeoutExpired("look", limit)
+
+    monkeypatch.setattr(virtual_probe.subprocess, "Popen", Stuck)
+    with pytest.raises(virtual_probe.ProbeError, match="did not answer within 90 seconds"):
+        virtual_probe.listing(str(tmp_path), {"a"}, str(tmp_path / "lock"))
+    assert Stuck.killed
+
+    def ended(code, out=b""):
+        monkeypatch.setattr(virtual_probe.subprocess, "Popen",
+                            lambda *_a, **_k: SimpleNamespace(communicate=lambda _q, _t: (out, None), returncode=code))  # fmt: skip
+
+    for code, out, why in ((errno.ENOTCONN, b"", "ENOTCONN"), (200, b"", "earlier check"), (0, b"[1, {", "cut off")):
+        ended(code, out)
+        with pytest.raises(virtual_probe.ProbeError, match=why):
+            virtual_probe.existing({"/a"}, {"/"}, "/", str(tmp_path), str(tmp_path / "lock"))
+
+
+@linux
+def test_the_listing_reads_the_wanted_folders_and_opens_no_file(tmp_path):
+    mount, lock = tmp_path / "mount", str(tmp_path / "lock")
+    for folder in ("Film", "Film (2)", "Other"):
+        (mount / folder).mkdir(parents=True)
+    (mount / "Film" / "a.mkv").write_bytes(b"123")
+    os.mkfifo(mount / "Film" / "pipe.mkv")
+    (mount / "Film" / "link.mkv").symlink_to("a.mkv")
+    (mount / "loose.mkv").write_bytes(b"1")
+    assert virtual_probe.listing(str(mount), {"Film", "loose.mkv", "gone"}, lock) == (4, {"Film": {"a.mkv": 3}, "Film (2)": {}})
+    with pytest.raises(virtual_probe.ProbeError, match="ENOENT"):
+        virtual_probe.listing(str(tmp_path / "gone"), {"Film"}, lock)
+
+
+@linux
+def test_a_file_is_gone_only_when_that_is_certain(tmp_path):
+    data, virtual = tmp_path / "data", tmp_path / "virtual"
+    for folder in (data / "films", data / "empty", virtual / "clyde"):
+        folder.mkdir(parents=True)
+    (data / "films" / "here.mkv").write_bytes(b"1")
+    (virtual / "clyde" / "far.mkv").write_bytes(b"1")
+    (data / "films" / "far.mkv").symlink_to(virtual / "clyde" / "far.mkv")
+    (data / "films" / "dead.mkv").symlink_to("/nowhere")
+    (data / "films" / "good.mkv").symlink_to("here.mkv")
+    names = {n: str(data / "films" / f"{n}.mkv") for n in ("here", "far", "dead", "good", "gone")}
+    state, away = virtual_probe.existing(names.values(), [str(data / "empty"), str(data / "no")], str(data), str(virtual),
+                                         str(tmp_path / "lock"))  # fmt: skip
+    assert {n: state[p] for n, p in names.items()} == {
+        "here": "yes", "good": "yes", "gone": "no", "far": "unknown", "dead": "unknown"}
+    assert away == {str(data / "no")}

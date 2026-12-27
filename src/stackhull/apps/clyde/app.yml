@@ -73,7 +73,7 @@ secrets:
 checklist:
   - { id: sources, title: "Clyde: choose where it looks for releases (Settings, Scrapers). Never add an indexer that uses a private tracker account" }
   - { id: lists, title: "Clyde: add content sources, small lists first, and check TorBox's fair-use limits before you grow them" }
-  - { id: libraries, title: "Clyde: give it test libraries in Plex first (folders /mnt/virtual/clyde/Movies and /mnt/virtual/clyde/TV Shows)" }
+  - { id: libraries, title: "Clyde: give it test libraries in Plex first (folders /mnt/virtual/clyde/Movies and /mnt/virtual/clyde/TV Shows; with Local files first on, the same two below /mnt/virtual/library)" }
 snapshot:
   exclude: ["cache/**", "logs/**"]
   sqlite: ["db_content/*.db"]

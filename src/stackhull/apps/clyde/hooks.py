@@ -12,6 +12,9 @@ Read in the source of build dev-1.0.13; not yet proven against a running contain
   operator may have to replace the key in Clyde (TorBox changes it after a warning), so a real key found in the file wins
   over the stored one, except after a restore: the file is then the older of the two.
 * An empty ``Webhooks.token`` accepts every call to ``/webhook``.
+* ``Plex.disable_plex_library_checks``: Clyde normally counts a title as collected once Plex shows the file, and fetches it
+  again when it never does. With the virtual library on, Plex does not see a title that has a local file. With this
+  setting on, the file on Clyde's own mount is enough.
 * The program needs ``Plex.url`` and ``Plex.token``; ``Debug.auto_run_program`` starts it with the container.
 
 Clyde can delete from every Plex library its token reaches, and with a Seerr key it deletes requests. So this hook never
@@ -28,6 +31,7 @@ from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed
 CONTAINER = naming.container("clyde")
 CONFIG = "config.json"
 DEBRID, WEBHOOKS, PLEX, DEBUG = "Debrid Provider", "Webhooks", "Plex", "Debug"
+NO_CHECKS, CHECKS_SAVED = "disable_plex_library_checks", naming.CLYDE_CHECKS_SAVED
 PLACEHOLDERS = ("", "demo_key")
 PLEX_ONLY = "media-server-plex-only"
 # a clean stop takes the mount down first (40 seconds), and Clyde needs a while to start
@@ -82,6 +86,28 @@ def _apply(ctx, change):
     return running
 
 
+def _plex_checks(ctx):
+    """Return the edit that makes Clyde look at its own mount, or puts the operator's value back; and what to do after.
+
+    The value Clyde had is kept in a file of ours, so a value the operator chose is never lost and one he sets himself
+    is never taken for ours.
+    """
+    saved = ctx.files.read("config", CHECKS_SAVED)
+    if getattr(ctx.settings, "virtual_library", False):
+        have = bool((_load(ctx).get(PLEX) or {}).get(NO_CHECKS))
+        if saved is None and not have:
+            ctx.files.write("config", CHECKS_SAVED, json.dumps({NO_CHECKS: have}))
+        return (lambda conf: _section(conf, PLEX).update({NO_CHECKS: True})), (lambda: None)
+    if saved is None:
+        return (lambda conf: None), (lambda: None)
+    try:
+        old = bool(json.loads(saved)[NO_CHECKS])
+    except (ValueError, KeyError, TypeError):
+        old = False  # Clyde's own default
+    return (lambda conf: _section(conf, PLEX).update({NO_CHECKS: old})), (
+        lambda: ctx.files.remove("config", CHECKS_SAVED))
+
+
 def _write(ctx, conf):
     ctx.files.write("config", CONFIG, json.dumps(conf, indent=4), secret=True)
 
@@ -109,13 +135,17 @@ def configure(ctx):
         key = current
     elif key:
         ctx.remember(key)
+    checks, done = _plex_checks(ctx)
 
     def change(conf):
+        checks(conf)
         if key:
             _section(conf, DEBRID)["api_key"] = key
         _section(conf, WEBHOOKS)["token"] = token
 
-    if _apply(ctx, change):
+    restarted = _apply(ctx, change)
+    done()
+    if restarted:
         ctx.http.wait_ready("/login")
 
 
@@ -126,14 +156,17 @@ def link_media_server(ctx, provider):
     token = provider.secret("token").reveal()
     ctx.remember(token)
     url = f"http://{provider.alias}:{provider.port}"
+    checks, done = _plex_checks(ctx)
 
     def change(conf):
+        checks(conf)
         plex = _section(conf, PLEX)
         if (plex.get("url"), plex.get("token")) != (url, token):  # an operator who stops the program later keeps it so
             _section(conf, DEBUG)["auto_run_program"] = True
         plex.update(url=url, token=token)
 
     _apply(ctx, change)
+    done()
     return []
 
 

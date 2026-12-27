@@ -13,7 +13,7 @@ afterEach(() => vi.unstubAllGlobals())
 const ROOT: Schemas['MountRequirement'] = { policy: 'required_external', identity: { fstype: 'nfs4' } }
 
 const paths = (mounts: Mounts = {}): Paths => ({
-  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, mounts },
+  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_library: false, mounts },
   read_only: [],
   read_only_reasons: {},
   own_route: {},

@@ -448,6 +448,16 @@ def test_a_cleanup_job_with_an_unknown_preview_is_refused(world):
     d.refused("system.cleanup", {"preview_id": "nope"}, "the cleanup preview is unknown or expired")
 
 
+@drives("storage.virtual_library")
+def test_a_virtual_library_job_holds_still_without_the_streaming_app(world):
+    d = world(shipped=("clyde", "plex"), installed=False)
+    assert "switched off; nothing to do" in d.ok("storage.virtual_library")
+    d.rt.store.update("paths", {"virtual_root": "/mnt/example-virtual", "virtual_library": True}, actor="operator")
+    assert "nothing was changed: Clyde is not installed or is stopped" in d.ok("storage.virtual_library")
+    preview = d.ok("storage.virtual_library", {"preview": True, "accept": False})
+    assert "a real run would change nothing: Clyde is not installed" in preview
+
+
 @drives("app.takeover_undo")
 def test_a_takeover_undo_job_with_no_takeover_is_refused(world):
     d = world()

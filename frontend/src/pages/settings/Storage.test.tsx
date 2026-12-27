@@ -16,7 +16,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const paths = (read_only: string[] = [], reasons: Record<string, string> = {}) => res({
-  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_root: null }, read_only, read_only_reasons: reasons, own_route: {},
+  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_root: null, virtual_library: false }, read_only, read_only_reasons: reasons, own_route: {},
 })
 const media = (over = {}) => res({
   values: { puid: 911, pgid: 911, umask: '002', categories: ['tv-sonarr', 'radarr'], libraries: ['movies'], ...over },
@@ -61,7 +61,7 @@ test('Save sends only the changed fields to their own group', async () => {
 test('the virtual media folder can be set, and an emptied one is saved as unset', async () => {
   const f = stubFetch(routes({
     'GET /api/settings/paths': res({
-      values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_root: '/mnt/virtual' },
+      values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_root: '/mnt/virtual', virtual_library: false },
       read_only: [], read_only_reasons: {}, own_route: {},
     }),
     'PUT /api/settings/paths': res({}),
@@ -73,6 +73,21 @@ test('the virtual media folder can be set, and an emptied one is saved as unset'
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
   expect(JSON.parse(sent(f, 'PUT /api/settings/paths')?.body as string)).toEqual({ virtual_root: null })
+})
+
+test('local files first is off, needs the virtual media folder, and is saved as a switch', async () => {
+  const f = stubFetch(routes({ 'PUT /api/settings/paths': res({}) }))
+  open()
+  const toggle = await screen.findByLabelText('Local files first')
+  expect(toggle).not.toBeChecked()
+  await userEvent.click(toggle)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect((await screen.findAllByText('Set the virtual media folder first, or turn this off.')).length).toBeGreaterThan(0)
+  expect(sentCount(f, 'PUT /api/settings/paths')).toBe(0)
+  await userEvent.type(screen.getByLabelText('Virtual media folder'), '/mnt/virtual')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'PUT /api/settings/paths')?.body as string)).toEqual({ virtual_root: '/mnt/virtual', virtual_library: true })
 })
 
 test('the hardlink badge is OK when both checks pass and shows the remedy when one fails', async () => {

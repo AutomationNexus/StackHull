@@ -4,23 +4,30 @@ A system call on a dead mount fails with ``ENOTCONN``, or never returns, and a p
 filesystem's answer may not even die from a kill. So the look runs in a child process, never in a thread: a stuck
 thread could not be ended, and would keep StackHull itself from stopping. The child first takes a file lock. A stuck
 child keeps it until the kernel lets go of it, so a later look, from the service or from a ``hull`` command, finds the
-lock taken and ends: there is never more than one child on a mount.
+lock taken and ends: there is never more than one child per question on a mount.
 
-The child lists the folder up to its first entry. It opens no file: that would count as streaming.
+The child lists the folder up to its first entry. It opens no file: that would count as streaming. The virtual library
+asks two longer questions the same way: what is in the release folders of the mount (``listing``), and which local files
+can be read (``existing``; a network share can hang just as well). Only that last one opens files, and never one in the
+virtual folder.
 """
 
 from __future__ import annotations
 
 import errno
+import json
 import os
 import subprocess  # nosec B404
 import sys
+from collections.abc import Iterable
+from typing import Any
 
 LIMIT_S = 5.0
+LONG_LIMIT_S = 90.0  # a listing of every release folder
 _LOCK_WAIT_S = 2.0  # an ordinary look by someone else is done by then
 _KILL_WAIT_S = 1.0
 _BUSY, _NO_LOCK = 200, 201  # exit codes above every errno
-_SCRIPT = f"""\
+_LOCKED = f"""\
 import fcntl, os, sys, time
 try:
     fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -35,12 +42,80 @@ while True:
         if time.monotonic() > end:
             sys.exit({_BUSY})
         time.sleep(0.05)
+"""
+_SCRIPT = f"""\
+{_LOCKED}
 try:
     with os.scandir(sys.argv[2]) as entries:
         next(entries, None)
 except OSError as exc:
     sys.exit(exc.errno or 5)
 """
+# a release folder may be asked for by its name without the " (2)" the mount gave it
+_LISTING = f"""\
+{_LOCKED}
+import json, re
+want = set(json.load(sys.stdin))
+out = {{}}
+try:
+    with os.scandir(sys.argv[2]) as entries:
+        names = [e.name for e in entries]
+    for name in names:
+        copy = re.fullmatch(r"(.+) \\([0-9]+\\)", name, re.DOTALL)
+        if name not in want and not (copy and copy[1] in want):
+            continue
+        try:
+            with os.scandir(os.path.join(sys.argv[2], name)) as entries:
+                out[name] = {{e.name: e.stat(follow_symlinks=False).st_size for e in entries
+                             if e.is_file(follow_symlinks=False)}}
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+except OSError as exc:
+    sys.exit(exc.errno or 5)
+json.dump([len(names), out], sys.stdout)
+"""
+# "yes": the file is there and its first bytes can be read. "no": its name is gone, or it is empty. Anything else is
+# "unknown": a file that can't be read, a link whose target is away, a link into the virtual folder. A folder that is
+# missing, unreadable or empty may be a disk that is not mounted, so it is reported as away; not so an empty one on the disk
+# of a media root that does hold something.
+_EXISTING = f"""\
+{_LOCKED}
+import json, stat
+virtual, root, ask = sys.argv[2], sys.argv[3], json.load(sys.stdin)
+def look(path):
+    try:
+        real = os.path.realpath(path)
+        if real == virtual or real.startswith(virtual + "/"):
+            return "unknown"
+        st = os.stat(path)
+        if not stat.S_ISREG(st.st_mode):
+            return "unknown"
+        if not st.st_size:
+            return "no"
+        fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            return "yes" if os.read(fd, 16) else "unknown"
+        finally:
+            os.close(fd)
+    except (FileNotFoundError, NotADirectoryError):
+        return "unknown" if os.path.islink(path) else "no"
+    except OSError:
+        pass
+    return "unknown"
+def there(path, disk):
+    try:
+        with os.scandir(path) as entries:
+            return next(entries, None) is not None or os.stat(path).st_dev == disk
+    except OSError:
+        return False
+disk = os.stat(root).st_dev if there(root, None) else None
+away = [p for p in sorted({{root, *ask["folders"]}}) if not there(p, disk)]
+json.dump([{{p: look(p) for p in ask["files"]}}, away], sys.stdout)
+"""
+
+
+class ProbeError(OSError):
+    """The question got no complete answer; the text says why."""
 
 
 def problem(path: str, lock: str) -> str | None:
@@ -62,6 +137,66 @@ def problem(path: str, lock: str) -> str | None:
         except subprocess.TimeoutExpired:  # stuck in the kernel: it ends with the mount; Popen reaps it later
             pass
         return f"it did not answer within {LIMIT_S:.0f} seconds"
+    return _why(code)
+
+
+def listing(path: str, names: Iterable[str], lock: str) -> tuple[int, dict[str, dict[str, int]]]:
+    """Return how many entries the folder has, and ``{folder: {file: size}}`` for the wanted ones among them.
+
+    Raises
+    ------
+    ProbeError
+        It could not be listed completely within ``LONG_LIMIT_S``.
+    """
+    count, folders = _ask(_LISTING, [lock, path], sorted(names))
+    return count, folders
+
+
+def existing(files: Iterable[str], folders: Iterable[str], root: str, virtual_root: str, lock: str) -> (
+        tuple[dict[str, str], set[str]]):  # fmt: skip
+    """Return ``{file: "yes" | "no" | "unknown"}``, and those of ``root`` and ``folders`` that may not be mounted.
+
+    That is a folder that is missing or unreadable, and an empty one unless it is on the disk of ``root`` and ``root``
+    holds something: then its last file was simply deleted.
+
+    Raises
+    ------
+    ProbeError
+        There was no answer within ``LONG_LIMIT_S``.
+    """
+    state, away = _ask(_EXISTING, [lock, virtual_root, root], {"files": sorted(files), "folders": sorted(folders)})
+    return state, set(away)
+
+
+def _ask(script: str, args: list[str], question: Any) -> Any:
+    try:
+        child = subprocess.Popen([sys.executable, "-I", "-S", "-c", script, *args], cwd=os.path.abspath(os.sep),  # noqa: S603 # nosec B603
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # fmt: skip
+    except OSError as exc:
+        raise ProbeError(f"it could not be checked ({_name(exc.errno)})") from None
+    try:
+        out, _ = child.communicate(json.dumps(question).encode(), LONG_LIMIT_S)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        try:
+            child.wait(_KILL_WAIT_S)
+        except subprocess.TimeoutExpired:  # as in ``problem``
+            pass
+        for pipe in (child.stdin, child.stdout):
+            try:
+                pipe.close()
+            except OSError:  # unsent input has nobody to go to
+                pass
+        raise ProbeError(f"it did not answer within {LONG_LIMIT_S:.0f} seconds") from None
+    if why := _why(child.returncode):
+        raise ProbeError(why)
+    try:
+        return json.loads(out)
+    except ValueError:
+        raise ProbeError("its answer was cut off") from None
+
+
+def _why(code: int) -> str | None:
     if code == 0:
         return None
     if code == _BUSY:

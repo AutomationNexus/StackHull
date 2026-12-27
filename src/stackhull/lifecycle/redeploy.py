@@ -18,7 +18,7 @@ from typing import Any
 from stackhull.apps import custom, vpn
 from stackhull.apps.generations import clear_generation, manifest_for, pin_fresh_generation
 from stackhull.apps.manifest import AppManifest
-from stackhull.apps.registry import RegistryError
+from stackhull.apps.registry import VIEW_FOLDER, RegistryError
 from stackhull.backups import cut_off
 from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
@@ -991,7 +991,7 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
             try:
                 ensure_virtual_root(s.paths.virtual_root)  # never gated on the mount below it
                 # a provider gets the folder read-write and shared: nothing of anybody else's may be in there
-                if provider and (why := virtual_root_path_problem(s.paths.virtual_root, owned={m.id})):
+                if provider and (why := virtual_root_path_problem(s.paths.virtual_root, owned={m.id, VIEW_FOLDER})):
                     raise PathEscapeError(why)
             except PathEscapeError as exc:
                 raise LifecycleError(f"{m.id}: the virtual media folder: {exc}") from None

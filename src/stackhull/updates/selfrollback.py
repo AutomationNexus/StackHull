@@ -93,6 +93,7 @@ SAFE_JOBS = frozenset({
     "jobs.prune",  # trims finished jobs
     "edge.reconcile",  # re-renders derived edge files from the database
     "app.pcd_check",  # judges profilarr's mirror by outcome; records the verdict the next run redoes
+    "storage.virtual_library",  # derives a folder of links from the apps and the disk; its record is a file
     # the net-grant expiry drafts no Docker layout of its own. A restored 1.6.x database has no
     # ``net_grants`` table and 1.6.x registers no such kind, so the row a restore forgets is only history; a live
     # grant join cannot outlive the segmentation revert that a ``net.segment`` / ``net.stack_reconcile`` row
