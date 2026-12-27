@@ -129,10 +129,14 @@ join them by their id and keep your watch history.
 **How a run decides.** It runs every ten minutes, or at once with `hull storage library`.
 
 - **What streams** comes from Clyde's own list: titles it has collected, with a TMDB or IMDb id, whose file is on the mount.
-- **What is local** comes from Plex: a film or episode with a file in the media folder that is really on the disk and not
-  empty. Plex keeps listing a file after it is gone, so StackHull looks.
-- They are compared by id, and by season and episode, never by title. A file counts for each episode its name gives
-  (`S01E01-E02`), and a file without such a name for the episode Plex shows it as.
+- **What is local** comes from Plex: a film or episode with a file in the media folder whose first bytes can be
+  read. Plex keeps listing a file after it is gone, so StackHull looks.
+- They are compared by id, and by season and episode, never by title. A file counts for each episode its name gives:
+  `S01E01-E03` and `S01E01-S01E03` are the episodes 1 to 3, `S01E01E02`, `S01E01-E02-E03` and `S01E01 - S01E02` the ones they
+  list. A file without such a name counts for the episode Plex shows it as.
+- Some names can be read in two ways. `S01E01-03` is a range, or the episodes 1 and 3; `S01E01-02-03` has numbers without an
+  "E", which can belong to a title; `S01E01E03` may leave episode 2 out. Then Plex decides: the file counts for those of
+  these episodes under which Plex lists it, and for no other. All six multi-episode styles of Sonarr work this way.
 - A new title without a usable id, or with ids that contradict each other, gets no link. It is counted and listed in the
   job's log, for review. So is a local show that Plex knows only by a TVDB id: Clyde has none of those, so its episodes can't
   hide a stream.
@@ -140,15 +144,17 @@ join them by their id and keep your watch history.
 - Plex is asked to scan the changed folders, and the folder above one that was removed.
 
 **When a link goes.** For two reasons only: a local file of exactly that film or episode is there, or the link's own file is
-gone from the mount in two runs in a row. While its file is on the mount, a link stays, also when Clyde drops the title, looks
-for a better version or lists contradicting ids. A title can also get another link in place of the old one, for a better
-version or a corrected name or id.
+gone from the mount: a run misses it, and a run at least five minutes later still does, with none in between that found it or
+held still. While its file is on the mount, a link stays, also when Clyde drops the title, looks for a better version or lists
+contradicting ids. A title can also get another link in place of the old one: for a better version, a corrected name or id, or
+when Clyde gives the same file another episode number.
 
 **When something is unknown, nothing changes.** A run holds still, and says why:
 
 - Clyde or Plex is stopped or does not answer completely, or Clyde still looks for its titles in Plex.
 - The streaming mount is away, empty or silent, or the media folder is away or empty.
-- Clyde's list is empty while there are links.
+- Clyde's list is empty while there are links. Look in Clyde whether its collection is still there; the runs go on by
+  themselves once it is back. `--accept` does not help for long here: the next run holds still again.
 - Plex lists no local title and had more than 10 at the last run, or it lists fewer by more than 25 titles and more than a
   quarter.
 
@@ -159,7 +165,7 @@ version or a corrected name or id.
 - More than 25 local titles, and more than a quarter of them, are gone at once. Their streams wait.
 
 If such a change is right, let it pass once with `hull storage library --accept`. It also removes links whose file is away
-without waiting for the second run. New links have no limit: a first fill or a long list in Clyde looks just like that, and
+without waiting for a later run. New links have no limit: a first fill or a long list in Clyde looks just like that, and
 the next run takes a link away again when there is a local file.
 
 **Titles that stay as they are.** StackHull can't always tell whether a local file is still there. Such a title keeps the link
@@ -168,7 +174,7 @@ it has and gets no new one:
 - Its library folder is missing, or is empty and on another disk than the media folder: that disk may not be mounted. An empty
   folder on the disk of the media folder counts as emptied, and its streams come back. So a disk whose mount point lies
   on the media folder's own disk looks emptied while it is not mounted; its streams show up until it is back.
-- Its file is in Plex's trash but still on the disk, or its name gives another episode than Plex shows.
+- Its file is in Plex's trash but still on the disk, can't be read, or its name gives another episode than Plex shows.
 - Its file lies outside the media folder (`/homeserver/data` in Plex). StackHull does not look there, also when Plex can. The
   doctor counts these apart.
 
@@ -181,8 +187,8 @@ media file, and never changes a file, folder or link of somebody else there.
 **Turn it off.** The switch in the panel asks for your password again when your login is not recent. The
 links stay as they are, and Clyde gets back the setting it had. Clyde then looks for its titles in Plex again, and may fetch
 those again that Plex shows only as a local file or not at all. So first take the two folders out of your Plex libraries and
-add Clyde's own ones, then turn it off. After that you can delete `<virtual_root>/library`: StackHull puts nothing but links
-there. Do the same before you uninstall Clyde: the links stay then too, and point at nothing.
+add Clyde's own ones, then turn it off. After that you can delete `<virtual_root>/library` when nothing of yours is in
+it: `hull doctor` counts the links that are left, and the entries StackHull did not make. Do the same before you uninstall Clyde: the links stay then too, and point at nothing.
 
 **Know this**
 
