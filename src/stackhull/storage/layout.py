@@ -32,6 +32,7 @@ from stackhull.core.mountinfo import (
     observe,
     read_table,
 )
+from stackhull.core.safecopy import low_mode
 from stackhull.storage.ownership import Chown, PathEscapeError
 
 DIR_MODE = 0o775
@@ -380,7 +381,7 @@ def close_app_config(config_root: str | Path, name: str) -> None:
     except FileNotFoundError:
         return  # every config folder of the app is an operator's own
     if stat.S_ISDIR(st.st_mode) and st.st_mode & 0o007:
-        os.chmod(path, stat.S_IMODE(st.st_mode) & ~0o007)
+        os.chmod(path, low_mode(st.st_mode) & ~0o007)  # the service may not set a setgid bit, not even keep one
 
 
 def ensure_app_config_dirs(

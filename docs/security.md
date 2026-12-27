@@ -385,8 +385,8 @@ than its general rules, because the feature needs it.
 - **Clyde** mounts a filesystem, so it runs with `SYS_ADMIN`, `/dev/fuse`, without Docker's AppArmor profile and without
   no-new-privileges. Treat whoever takes it over as root on the host. What it mounts in the virtual media folder also
   appears on the host and in the apps that read that folder. Its `config.json` holds the TorBox key and the Plex token,
-  and the image makes that file readable for everybody at each start, so StackHull closes Clyde's config folder to other
-  users of the host at every deploy. The key you enter at the install is an environment variable of the container until
+  and the image makes that file readable for everybody at each start, so StackHull closes Clyde's config folder at
+  every deploy to host users outside the media group; members of that group can still read the file. The key you enter at the install is an environment variable of the container until
   the install succeeds; after a failed one, `docker inspect` shows it until the container is recreated or removed. No
   other bundled app may ask for these rights.
 - **Portainer** gets the Docker socket. Installing it is the same as giving it root on the host.
