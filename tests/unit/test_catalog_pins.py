@@ -29,6 +29,7 @@ NO_UPDATE_BLOCK = {
     "whisparr/main": "hotio's `v2-2.3.0-release.455` carries a `v2-` prefix the version parser cannot read; digest-only",
     "immich/database": "the immich vectorchord/pgvectors Postgres tag (14-vectorchord0.4.3-pgvectors0.2.0) is not a "
                        "version of one series; pinned by tag with auto_update off, digest-only",
+    "clyde/main": "Clyde publishes development builds only (dev-1.0.13), no release series to follow; auto_update off",
 }
 
 # a container with no update block gets no floating-tag guard, so only its own manifest flag keeps the

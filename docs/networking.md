@@ -167,8 +167,8 @@ Every installable app belongs to exactly one stack, and its home network is that
 | Stack | Apps | Network |
 |---|---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr | `hull-arr` |
-| Media servers | audiobookshelf, jellyfin, plex, stash, tautulli, threadfin, wizarr | `hull-media` |
-| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, sabnzbd, trawl | `hull-downloads` |
+| Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr | `hull-media` |
+| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, qui, sabnzbd, trawl | `hull-downloads` |
 | Mail | snappymail, stalwart | `hull-mail` |
 | Files and documents | immich, paperless, sftpgo | `hull-files` |
 | Network | adguard, better-ccflare, wg-easy | `hull-network` |
@@ -622,7 +622,7 @@ These apps can run behind the VPN (their manifest marks them `vpn`):
 
 | VPN-capable (`vpn` capability) | Not VPN-capable |
 |---|---|
-| `autobrr`, `bazarr`, `byparr`, `chrome`, `code-server`, `crossseed`, `firefox`, `flaresolverr`, `heimdall`, `jackett`, `jellyfin`, `lidarr`, `maintainerr`, `paperless`, `plex`, `portainer`, `profilarr`, `prowlarr`, `qbittorrent`, `radarr`, `seerr`, `snappymail`, `sonarr`, `stash`, `tautulli`, `threadfin`, `trawl`, `vaultwarden`, `whisparr`, `wizarr` | `adguard`, `alloy`, `audiobookshelf`, `better-ccflare`, `betterdesk`, `cleanuparr`, `cortendesk`, `grafana`, `homepage`, `immich`, `loki`, `ntfy`, `prometheus`, `rustdesk`, `sabnzbd`, `sftpgo`, `stalwart`, `uptime-kuma`, `wg-easy` |
+| `autobrr`, `bazarr`, `byparr`, `chrome`, `code-server`, `crossseed`, `firefox`, `flaresolverr`, `heimdall`, `jackett`, `jellyfin`, `lidarr`, `maintainerr`, `paperless`, `plex`, `portainer`, `profilarr`, `prowlarr`, `qbittorrent`, `radarr`, `seerr`, `snappymail`, `sonarr`, `stash`, `tautulli`, `threadfin`, `trawl`, `vaultwarden`, `whisparr`, `wizarr` | `adguard`, `alloy`, `audiobookshelf`, `better-ccflare`, `betterdesk`, `cleanuparr`, `clyde`, `cortendesk`, `grafana`, `homepage`, `immich`, `loki`, `ntfy`, `prometheus`, `qui`, `rustdesk`, `sabnzbd`, `sftpgo`, `stalwart`, `uptime-kuma`, `wg-easy` |
 
 The right column is refused when you try. Seven of them carry an explicit reason in the app (AdGuard is
 the LAN's DNS server, Stalwart needs a clean sending IP on port 25, WG-Easy is itself a VPN server, SFTPGo

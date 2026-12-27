@@ -372,6 +372,17 @@ def virtual_root_path_problem(path: str, *, owned: Iterable[str] | None = None) 
     return None
 
 
+def close_app_config(config_root: str | Path, app_id: str) -> None:
+    """Take every right of other host users from ``<config_root>/<app_id>``; owner and group keep theirs."""
+    path = os.path.join(os.path.realpath(config_root), app_id)
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return  # every config folder of the app is an operator's own
+    if stat.S_ISDIR(st.st_mode) and st.st_mode & 0o007:
+        os.chmod(path, stat.S_IMODE(st.st_mode) & ~0o007)
+
+
 def ensure_app_config_dirs(
     dirs: list[str],
     uid: int,

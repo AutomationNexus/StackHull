@@ -61,6 +61,12 @@ def test_tautulli_provides_media_stats_on_its_web_port_with_no_path():
     assert (entry.port, entry.path, entry.auth) == (8181, None, None)  # no auth object: no header, no path
 
 
+def test_seerr_provides_request_manager_on_its_web_port_with_its_api_key():
+    entries = {e.capability: e for e in parse_provides(Registry.load().get("seerr"))}
+    entry = entries[str(Capability.REQUEST_MANAGER)]
+    assert (entry.port, entry.path, entry.auth.header, entry.auth.secret) == (5055, None, "X-Api-Key", "api_key")
+
+
 def test_traefik_provides_metrics_on_its_internal_port_with_no_auth():
     (entry,) = parse_provides(Registry.load().get("traefik"))
     assert (entry.capability, entry.port, entry.path, entry.auth) == ("metrics", 8082, "/metrics", None)

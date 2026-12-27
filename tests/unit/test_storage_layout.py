@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from stackhull.storage.layout import (
+    close_app_config,
     create_layout,
     ensure_app_config_dirs,
     nested_bind_stubs,
@@ -284,3 +285,13 @@ def test_raise_mode_refuses_a_swapped_inode(tmp_path):
     link = tmp_path / "l"
     link.symlink_to(a)
     assert _raise_mode(str(link), os.lstat(a)) is False and mode_of(a) == 0o755
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
+def test_a_private_config_folder_is_closed_to_other_users_again(tmp_path):
+    folder = tmp_path / "demo"
+    folder.mkdir()
+    folder.chmod(0o775)
+    close_app_config(tmp_path, "demo")
+    assert mode_of(folder) == 0o770
+    close_app_config(tmp_path, "absent")

@@ -909,6 +909,10 @@ def _service(
             c["security_opt"] = ["no-new-privileges:true"]
         if spec.pids_limit is not None:
             c["pids_limit"] = spec.pids_limit
+    if spec.apparmor:  # registry allowlist
+        c.setdefault("security_opt", []).append(f"apparmor:{spec.apparmor}")
+    if spec.stop_grace_seconds is not None:
+        c["stop_grace_period"] = f"{spec.stop_grace_seconds}s"
     if spec.sysctls:
         c["sysctls"] = dict(sorted(spec.sysctls.items()))
     if spec.mem_limit:

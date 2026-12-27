@@ -987,9 +987,10 @@ class Docker:
             self._managed(name).start()
 
     def stop_container(self, name: str, timeout: int = 30) -> None:
-        """Stop a managed container."""
+        """Stop a managed container; one that declares a longer stop time of its own gets that."""
         with self._errors():
-            self._managed(name).stop(timeout=timeout)
+            c = self._managed(name)
+            c.stop(timeout=max(timeout, int((c.attrs.get("Config") or {}).get("StopTimeout") or 0)))
 
     def remove_container(self, name: str, *, force: bool = False) -> None:
         """Remove one managed container by name; volumes are kept, ``force`` is for a throwaway helper."""

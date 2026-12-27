@@ -418,6 +418,23 @@ class Docker:
         self._d.start_container(self._own(name))
         self.cycled = self.cycled or self._stopped
 
+    @contextlib.contextmanager
+    def stopped(self, name: str) -> Iterator[None]:
+        """Keep one own container stopped for the block, then start it again.
+
+        The start goes to the daemon directly, not through the hook's context: a hook that fails, runs out of time
+        or is revoked inside the block still leaves the app running.
+        """
+        self._c.writable("docker.stop")
+        own = self._own(name)
+        try:
+            self._d.stop_container(own)  # inside: a stop that times out may still have stopped it
+            self._stopped = True
+            yield
+        finally:
+            self._d.start_container(own)
+            self.cycled = True
+
     def restart(self, name: str | None = None) -> Any:
         """Really restart (``StartedAt`` must move, else ``RestartNotObserved``)."""
         self._c.writable("docker.restart")

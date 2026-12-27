@@ -193,7 +193,7 @@ def test_the_rollup_counts_members_by_state_with_one_docker_pass(bundled, monkey
     assert {k: arr["rollup"][k] for k in ("installed", "total", "running", "attention")} == {
         "installed": 3, "total": 10, "running": 1, "attention": 2}
     assert {k: downloads["rollup"][k] for k in ("installed", "total", "running", "attention")} == {
-        "installed": 1, "total": 8, "running": 1, "attention": 0}
+        "installed": 1, "total": 9, "running": 1, "attention": 0}
     assert found["media"]["rollup"]["installed"] == 0 and found["media"]["rollup"]["attention"] == 0
     states_of = {m["id"]: m["state"] for m in arr["members"] if m["installed"]}
     assert states_of == {"sonarr": "running", "radarr": "stopped", "prowlarr": "absent"}
