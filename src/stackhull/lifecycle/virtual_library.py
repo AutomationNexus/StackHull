@@ -237,11 +237,12 @@ def _read_items(con: sqlite3.Connection) -> list[dict[str, Any]]:
 def _item(raw: Mapping[str, Any]) -> view.Row | None:
     """Turn one of Mycelium's rows into a ``Row``; ``None``: it is not on the share.
 
-    The share has the path of the row from its last ``movies`` or ``series`` on, always with the ending ``.mkv``. The names
-    in it are the title too: the row itself has the episode in its title.
+    The share has the path of the row from ``movies`` or ``series`` on, always with the ending ``.mkv``. A title may have
+    one of these names as well, so the start is the one from which the whole path has the shape of a film or an episode. The
+    names in it are the title too: the row itself has the episode in its title.
     """
     parts = [p for p in str(raw["strm_path"]).split("/") if p not in ("", ".")]
-    at = next((i for i in range(len(parts) - 1, -1, -1) if parts[i] in view.SHARE_TOPS), len(parts))
+    at = next((i for i in range(len(parts)) if view.share_folder("/".join(parts[i:-1]))), len(parts))
     folder, file = "/".join(parts[at:-1]), posixpath.splitext(parts[-1])[0] + ".mkv" if parts else ""
     if not view.share_folder(folder) or "\0" in file:
         return None

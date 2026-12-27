@@ -191,10 +191,15 @@ def test_an_unknown_list_holds(world):
 @pytest.mark.parametrize(("path", "values", "want"), [
     ("/data/media/movies/Up (2009)/Up (2009).strm", {}, ("movie", "Up", 2009, None, None, "movies/Up (2009)", "Up (2009).mkv")),
     ("movies/Up/Up.strm", {"year": 2009}, ("movie", "Up", 2009, None, None, "movies/Up", "Up.mkv")),
-    ("/old/series/media/series/Lost/Season 01/Lost S01E02.strm", {},  # the last one counts, and the name has the numbers
+    ("/old/series/media/series/Lost/Season 01/Lost S01E02.strm", {},  # the one that fits counts, and the name has the numbers
      ("episode", "Lost", None, 1, 2, "series/Lost/Season 01", "Lost S01E02.mkv")),
     ("/data/media/movies/Mr. Up (2009)/Mr. Up (2009).strm", {},
      ("movie", "Mr. Up", 2009, None, None, "movies/Mr. Up (2009)", "Mr. Up (2009).mkv")),
+    # a title with the name of one of the two folders: only the whole shape tells where the path begins
+    ("/data/media/series/movies/Season 01/movies S01E02.strm", {},
+     ("episode", "movies", None, 1, 2, "series/movies/Season 01", "movies S01E02.mkv")),
+    ("/data/media/movies/series/series.strm", {"year": 2009}, ("movie", "series", 2009, None, None, "movies/series", "series.mkv")),
+    ("/data/series/movies/Up (2009)/Up (2009).strm", {}, ("movie", "Up", 2009, None, None, "movies/Up (2009)", "Up (2009).mkv")),
     ("/data/media/series/Lost/Lost S01E02.strm", {}, None),  # no season folder: not a path Mycelium makes
     ("/data/media/movies/../x/x.strm", {}, None), ("/data/media/other/x.strm", {}, None), ("movies", {}, None), ("", {}, None),
 ])  # fmt: skip

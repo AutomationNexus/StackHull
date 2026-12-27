@@ -247,7 +247,8 @@ def _home(app: str) -> str:
 def share_folder(folder: str) -> bool:
     """Say whether this is a folder of Mycelium's share that holds films or episodes."""
     parts = folder.split("/")
-    return SHARE_TOPS.get(parts[0]) == len(parts) and not any(p in ("", ".", "..") or "\0" in p for p in parts)
+    return (SHARE_TOPS.get(parts[0]) == len(parts) and not any(p in ("", ".", "..") or "\0" in p for p in parts)
+            and (len(parts) == 2 or _SEASON.fullmatch(parts[2]) is not None))  # fmt: skip
 
 
 def target_of(path: str, text: str, app: str) -> tuple[str, str] | None:
