@@ -109,6 +109,14 @@ and `.claude/settings.json`.
 | `/prepush` | checks that the branch may be pushed |
 | `/release` | the prepare, promote and tag steps |
 
+## Waiting for other projects
+
+`.claude/hooks/upstream-waits.json` lists requests StackHull has open in other projects. A hook
+checks them when a session ends and shows any news at the next start. Tell the maintainer about
+the news. When a request is solved, plan the StackHull change its entry describes, and delete the
+entry in the same pull request. When only a comment or an unrelated release came, say so and
+update `release` in the entry.
+
 ## Stop points
 
 A maintainer confirms each of these at the time; an agent only prepares them: a promote, a tag, a
