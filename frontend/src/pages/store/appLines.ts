@@ -27,6 +27,7 @@ const LINES: Record<string, string> = {
   lidarr: 'Finds and sorts your music',
   loki: 'Stores the logs of your apps',
   maintainerr: 'Clears out media nobody watches, by your rules',
+  mycelium: 'Look up films and series and stream them into Plex',
   ntfy: 'Sends notifications to your phone',
   paperless: 'Scans, sorts and searches your documents',
   plex: 'Stream your library to any device',
