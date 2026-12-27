@@ -448,6 +448,11 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
   leave their Plex slot alone and show a checklist step: point the app at Jellyfin by hand. Homepage, which can show
   both, gets a widget for each one whose key is stored.
 
+## Maintainerr and Seerr
+
+With both installed, StackHull enters Seerr's address and API key in Maintainerr's settings (the `request-manager`
+link). A different Seerr you entered there yourself is shown as a conflict and left alone until you choose **Take over**.
+
 ## Remote desktop: three servers, one group
 
 `betterdesk`, `cortendesk` and `rustdesk` are the three members of the `remote-desktop` switch group. The group
