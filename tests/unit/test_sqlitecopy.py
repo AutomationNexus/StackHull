@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import tempfile
+import time
 from contextlib import closing
 
 import pytest
@@ -58,9 +59,37 @@ def test_the_copy_is_removed_and_is_read_only(db, tmp_path, monkeypatch):
 
 def test_a_database_that_keeps_changing_is_an_error(db, tmp_path, monkeypatch):
     states = iter(range(100))
-    monkeypatch.setattr(sqlitecopy, "_state", lambda base, rel: (next(states),))
+    monkeypatch.setattr(sqlitecopy, "WAIT_S", 0)
+    monkeypatch.setattr(sqlitecopy, "_state", lambda base, rel: (next(states), 0))
     with pytest.raises(sqlitecopy.CopyError, match="kept changing"):
         sqlitecopy.read_copy(tmp_path, "a.db", numbers)
+
+
+def test_rows_of_an_open_transaction_are_not_read(tmp_path, monkeypatch):
+    """With a rollback journal the database itself holds rows that the app may still take back."""
+    waits = []
+    with closing(sqlite3.connect(tmp_path / "a.db", isolation_level=None)) as con:
+        con.execute("PRAGMA journal_mode=DELETE")
+        con.execute("PRAGMA cache_spill=1")
+        con.execute("CREATE TABLE t (n)")
+        con.execute("BEGIN")
+        con.execute("INSERT INTO t VALUES (1)")
+        (tmp_path / "a.db-journal").write_bytes(b"x" * 512) if not (tmp_path / "a.db-journal").exists() else None
+        monkeypatch.setattr(sqlitecopy.time, "sleep", waits.append)
+        with pytest.raises(sqlitecopy.CopyError, match="kept changing"):
+            sqlitecopy.read_copy(tmp_path, "a.db", numbers)
+        assert waits == [sqlitecopy.WAIT_S] * (sqlitecopy.TRIES - 1)
+        monkeypatch.setattr(sqlitecopy.time, "sleep", lambda s: con.execute("COMMIT") if con.in_transaction else None)
+        assert sqlitecopy.read_copy(tmp_path, "a.db", numbers) == [1]  # it was done by the next try
+
+
+def test_a_reading_that_never_ends_is_ended(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(sqlitecopy, "READ_S", 0.3)
+    endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
+    start = time.monotonic()
+    with pytest.raises(sqlitecopy.CopyError, match="took more than"):
+        sqlitecopy.read_copy(tmp_path, "a.db", lambda con: con.execute(endless).fetchall())
+    assert time.monotonic() - start < 30
 
 
 def test_what_is_no_database_or_absent_is_an_error(tmp_path):
