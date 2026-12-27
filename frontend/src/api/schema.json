@@ -3873,12 +3873,17 @@
       },
       "DataMount": {
         "additionalProperties": false,
-        "description": "The whole ``data_root``; never a subpath.\n\n``read_only_option``: the app also works without write access, so the operator may turn it off with the app option\n``data_read_only`` (off by default).",
+        "description": "The whole ``data_root``; never a subpath.\n\n``read_only_option``: the app also works without write access, so the operator may turn it off with the app option\n``data_read_only`` (off by default).\n\n``optional``: the app works without the folder, so it is mounted only with the app option ``data_access`` (off by\ndefault). Such a mount is a view: it must say ``read_only``, and nothing makes it writable.",
         "properties": {
           "kind": {
             "const": "data",
             "title": "Kind",
             "type": "string"
+          },
+          "optional": {
+            "default": false,
+            "title": "Optional",
+            "type": "boolean"
           },
           "read_only": {
             "default": false,

@@ -165,9 +165,10 @@ apps each pack provides.
 
 `configure` runs after the health check, and only when that passes. What has to be true before anybody can
 reach the app goes into `before_start(ctx)` in `hooks.py`. StackHull calls it right before it pulls or starts
-containers: at an install, at a redeploy that changes something and when a stopped app is started. An update or
-a rotation of a secret does not run it. The bundled Tautulli uses it to stop trusting a proxy header before a
-port of its own opens.
+containers: at an install, at a redeploy that changes something, when a stopped app is started, at a restart, and
+before it starts the main container again that it had stopped for a missing mount. An update or a rotation of a
+secret does not run it. The bundled Tautulli uses it to stop trusting a proxy header before a port of its own
+opens.
 
 The app may be running, stopped or without a container, so the hook works on the files of the app and not on
 its API. It runs often and must change nothing when nothing is to be done. When it fails, the job ends before
@@ -175,6 +176,21 @@ any container of the app is started.
 
 A StackHull older than 2.6.1 does not know `before_start` and refuses to load a `hooks.py` that defines it, so
 none of that app's hooks run. A pack that ships it sets `min_manager: 2.6.1` in `pack.yml`.
+
+An update runs `before_update(ctx)` instead, after it has written the new stack files and while the old containers
+are still there. When it fails, the update stops and nothing is recreated. A pack that ships it sets
+`min_manager: 2.7.1`.
+
+## Data mounts that options change
+
+A `kind: data` mount takes two flags that an app option acts on:
+
+- `read_only_option: true` lets the operator mount that folder read-only with the option `data_read_only`.
+- `optional: true` (it needs `read_only: true`) leaves the mount out until the operator turns on the option
+  `data_access`. The view is always read-only.
+
+A pack that uses `optional` or `data_access` sets `min_manager: 2.7.1` in `pack.yml`: an older StackHull refuses the
+field, and this gives the clearer message.
 
 ## Extra settings that are secret
 

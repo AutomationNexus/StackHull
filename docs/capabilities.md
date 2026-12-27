@@ -205,7 +205,7 @@ What each link actually creates:
 | Profilarr ← Sonarr / Radarr | An Arr instance created as `admin` |
 | Autobrr ← qBittorrent / arrs | Download clients and connections |
 | Cleanuparr ← qBittorrent / SABnzbd / arrs | The qBittorrent and SABnzbd download clients and the Arr instances, with every cleaning rule off and dry run on |
-| qui ← qBittorrent | One qBittorrent instance with the WebUI login. No automation, orphan scan or cross-seed setting is written; **Take over** does not apply here, an instance you made yourself, or renamed so that it no longer ends in `(StackHull)`, is never changed or deleted |
+| qui ← qBittorrent | One qBittorrent instance with the WebUI login; its Local filesystem access follows qui's option `data_access` ([docs/apps.md](apps.md#qui-and-the-media-folder)). No automation, orphan scan or cross-seed setting is written; **Take over** does not apply here, an instance you made yourself, or renamed so that it no longer ends in `(StackHull)`, is never changed or deleted |
 | Clyde ← Plex | `Plex.url` and `Plex.token` in `config.json`, written while Clyde is stopped, and the program's start with the container |
 | Tautulli ← Plex | `config.ini` server block |
 | Maintainerr ← Plex / Sonarr / Radarr | Its settings API |

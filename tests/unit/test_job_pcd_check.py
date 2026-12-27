@@ -208,6 +208,8 @@ def test_a_failing_health_hook_rolls_the_update_back_and_the_rollback_does_not_r
 
     def fake(ctx, app, name, **kw):
         seen.append((name, kw.get("mode")))
+        if name != "health":
+            return HookResult(True, "ok")
         return HookResult(False, "failed", message="point 3: no profile 'Full HD'")
 
     monkeypatch.setattr(apply, "run_phase", fake)
