@@ -214,7 +214,8 @@ def _clear(ctx, info, *, others):
 
     ``others``: also refuse while an instance StackHull does not manage has it on (it is never changed here).
     """
-    how = ("start qui, then redeploy" if _view(info) else
+    how = ("start qui, then redeploy; if the start is refused too, put back the data source qBittorrent had before"
+           if _view(info) else
            "turn the option data_access on and redeploy, then turn it off and redeploy again")  # fmt: skip
     stop = f"qui may have local filesystem access on and would see every torrent as missing files; {how}"
     if not ((info or {}).get("State") or {}).get("Running"):

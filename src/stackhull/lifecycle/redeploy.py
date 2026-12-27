@@ -1294,7 +1294,10 @@ def redeploy_app(
                 if found := vpn_listeners.verify(rt, app_id, listening):
                     ctx.log(vpn_listeners.message(app_id, found))
         if view is not None and not upped:  # a later `compose up` (a rotation, a network change) must not drop the mount
-            (stack / "compose.yml").write_bytes(view)
+            try:
+                atomic_write(stack / "compose.yml", view)
+            except OSError as e:  # a full disk: keep the first error and finish the rollback
+                ctx.log(f"{app_id}: the previous compose.yml could not be put back ({e}); redeploy before the next start")
         if installing:  # a one-shot value is spent on a failed install too: retry asks for a fresh one
             with contextlib.suppress(Exception):
                 _spend_one_shots(ctx, m, sw, up=False)

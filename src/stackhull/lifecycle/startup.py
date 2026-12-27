@@ -134,8 +134,9 @@ def reconcile(ctx: JobContext) -> list[str]:
             if app is None or not owns_startup(m, required, bound_options(rt, m, app.options), declared):
                 continue  # its startup is not the manager's business
         except DockerError as exc:  # one app's failure, not the sweep's
-            ctx.log(f"{app_id}: {exc}")
-            refusals.append(f"{app_id}: {exc}")
+            if app_id not in refused:  # reconcile_mounts reported the same failure already
+                ctx.log(f"{app_id}: {exc}")
+                refusals.append(f"{app_id}: {exc}")
             continue
         if app_id in refused or any(entry.get("app") == app_id for entry in held.values()):
             continue  # reconcile_mounts just refused or held it: a declared mount is gone

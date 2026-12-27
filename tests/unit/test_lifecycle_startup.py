@@ -518,6 +518,6 @@ def test_the_sweep_counts_a_mount_the_old_container_binds_and_fails_one_app_alon
         return real(name)
 
     monkeypatch.setattr(rt.docker, "inspect_container", inspect)
-    with contextlib.suppress(LifecycleError):  # the sweep reports the refusal at its end
-        reconcile(Ctx(rt))
+    refusals = reconcile(Ctx(rt))
+    assert len(refusals) == 1 and refusals[0].startswith("web: ") and "boom" in refusals[0]
     assert status(rt, "hull-api") == "running"
