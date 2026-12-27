@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- BetterDesk: the setting **Calls from devices that share an address**, for devices behind one router that call without a BetterDesk login. It is off, as before. Turn it on when such a device reads that the ID does not exist although the other one is online; with 3.6.80 this can also happen to a single device after its UDP port has changed. While it is on, the server does not check whether a caller at a shared address is banned or not yet approved.
+
 ### Changed
 
 - Loki: new installs get Traefik v3.7.23 for the gateway in front of Loki, with its publisher's security fixes.
@@ -18,6 +22,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
+- SnappyMail: a login on a new install no longer ends in an error. The domain file StackHull writes had no part for mail filters (Sieve), which SnappyMail needs at every login. It is added, switched off, also to a file from before; a part that is there already is not changed.
 - Apps taken over from 1.x show the version that really runs. Before, a redeploy wrote the catalog's version beside the old image, so an old app looked current, and a step over a major version was offered as a patch that the schedule could apply. The version now comes from the registry or from the image itself, and is `unknown` when neither names it. An unknown version needs the same confirmation as a major, also for an app without version offers, and is never updated by the schedule. The next update check corrects existing installs, and no container is recreated for it.
 - A container without version offers, for example a sidecar, keeps the tag of the image it runs when a release of StackHull raises the pinned one. Before, the new tag was shown while the old image ran. The update is still offered, but the schedule and `hull update --all` no longer take it: there is no version to compare, so it can be a major, and you start it yourself. `hull update --all` says so under its list.
 - A raised pin alone no longer makes the next redeploy recreate the containers of such an app.

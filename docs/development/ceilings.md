@@ -35,8 +35,9 @@ Only `tests/integration/test_backup_restore_real.py` runs then. It installs the 
 restores it. It also installs the old version (`old`, by default the pin), updates it to the new one, checks health,
 stored logins and data, and rolls back. Last it installs the new version on the domain `example.com` and opens it
 through StackHull's own Traefik; for code-server it also signs in there, with a wrong and with the right password.
+For BetterDesk made-up devices also call each other, with the switch for shared addresses off and on.
 `app.yml` does not have to change first. `old` and `new` need `app`. Read `3 passed` in the job's log (`2 passed` for
-an app that cannot be on the domain with a login of its own).
+an app that cannot be on the domain with a login of its own, `4 passed` for BetterDesk).
 
 Its limits: the data is small and fresh, and only the apps in `tests/integration/_app_data.py` have data written
 through the app itself; for the others the test writes plain files. Behind the proxy it only sees that the app

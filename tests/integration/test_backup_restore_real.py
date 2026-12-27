@@ -39,7 +39,7 @@ from stackhull.backups import restore, run
 from stackhull.core import naming
 from stackhull.core.runtime import BootstrapConfig, bridge_endpoint, open_runtime
 from stackhull.docker.controller import MANAGED_LABEL, Docker, ProjectName
-from stackhull.lifecycle import credentials_verify, hookctx, records
+from stackhull.lifecycle import credentials_verify, hookctx, options, records
 from stackhull.lifecycle.health import container_name, probe_once
 from stackhull.updates import apply, check, versions
 
@@ -542,3 +542,47 @@ if "domain" in _manifest(APP)["exposure"]["allowed"] and (_manifest(APP).get("au
         data = host.install("domain")
         assert host.tags() == NEW
         data.behind_proxy()
+
+
+if APP == "betterdesk":
+    # test-only, pinned by the digest of its index: a Python for the made-up devices in _desk_calls.py
+    PYTHON = "docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e"
+
+    def _calls(host: Host) -> dict[str, bool]:
+        """Run the made-up devices, the called one and the caller each in a container; return which calls got through."""
+        script = Path(__file__).with_name("_desk_calls.py")
+        name = f"hull-test-desk-{os.getpid()}"
+        server = container_name(APP, "server")
+        network = next(iter(host.containers()[server]["NetworkSettings"]["Networks"]))
+        run_it = ["docker", "run", "--rm", "--network", network, "-v", f"{script}:/calls.py:ro"]
+        subprocess.run([*run_it, "-d", "--name", name, PYTHON, "python", "/calls.py", "target", server],
+                       capture_output=True, check=True, timeout=300)  # fmt: skip
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                said = subprocess.run(["docker", "logs", name], capture_output=True, text=True, timeout=30, check=False)
+                if "ready" in said.stdout:
+                    break
+                assert time.monotonic() < deadline, f"the called device did not register: {said.stdout}{said.stderr}"
+                time.sleep(1)
+            done = subprocess.run([*run_it, PYTHON, "python", "/calls.py", "caller", server],
+                                  capture_output=True, text=True, timeout=120, check=False)  # fmt: skip
+            assert done.returncode == 0, done.stdout + done.stderr
+            got = json.loads(done.stdout.splitlines()[-1])
+            print(f"{APP}: calls that got through: {got}")
+            return got
+        finally:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60, check=False)
+
+    def test_the_switch_for_shared_addresses_lets_devices_call(host):
+        """With it a device can call after its UDP port changed, and so can two devices behind one address."""
+        host.open("new", NEW)
+        host.install()
+        off = _calls(host)
+        assert (off["control"], off["first"], off["shared"]) == (False, True, False), off
+
+        saved = options.store(host.rt, host.app, {"settings": {"allow_shared_nat_initiator": True}})
+        assert saved["changed"]
+        host.job(host.rt.runner.submit("app.redeploy", {"app": APP}, app_id=APP, actor="operator"))
+        host.healthy()
+        assert _calls(host) == {"control": False, "first": True, "new-port": True, "key": True, "shared": True}
