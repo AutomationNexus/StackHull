@@ -105,6 +105,7 @@ Reviewed image: `3.6.80`.
 |---|---|---|---|---|
 | Device enrollment mode | `ENROLLMENT_MODE` | one of `open`, `managed`, `locked` | `open` | open lets any client register; managed queues new devices for approval; locked refuses them. |
 | Relay every connection | `ALWAYS_USE_RELAY` | bool | false | Skips direct peer-to-peer connections and relays every session through this host. |
+| Calls from devices that share an address | `ALLOW_SHARED_NAT_INITIATOR` | bool | false | Lets devices behind one router call without a BetterDesk login. Turn it on if a caller reads that an existing ID does not exist; this can hit a single device too, after its UDP port changed. The server then skips its checks for banned or unapproved callers there. |
 | Try peer-to-peer first | `P2P_FIRST` | bool | true | Waits for a direct connection before answering through the relay. Turn off to prefer the relay immediately. |
 | Signal registrations per IP/minute | `SIGNAL_RATE_LIMIT_PER_IP` | int | `20` | Limits signal registrations per client each minute; 0 disables the limit. |
 | Peer offline timeout (seconds) | `PEER_TIMEOUT_SECS` | int | `15` | Seconds before a peer is marked offline. Raise it for slow networks. |

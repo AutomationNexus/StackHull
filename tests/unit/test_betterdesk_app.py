@@ -55,6 +55,15 @@ def test_the_schedule_moves_neither_container_and_the_offer_warns_about_the_devi
     assert "docker exec hull-betterdesk-server" in section and "/bind" in section
 
 
+def test_calls_from_a_shared_address_are_the_operators_choice():
+    # on, the server lets such a caller in without its checks for banned and unapproved devices: never by default
+    (setting,) = [s for s in M.settings if s.key == "allow_shared_nat_initiator"]
+    assert (setting.env, setting.container, setting.type, setting.default) == (
+        "ALLOW_SHARED_NAT_INITIATOR", "server", "bool", False)  # fmt: skip
+    # the server reads TRUE and FALSE in any case (config.go at v3.6.80)
+    assert [setting.render(v) for v in (True, False)] == ["true", "false"]
+
+
 def test_every_upstream_port_is_published_or_kept_off_on_purpose():
     ours = declared("server") | declared("main")
     upstream = UPSTREAM_SERVER | UPSTREAM_CONSOLE

@@ -141,6 +141,13 @@ settings:
       help: open lets any client register; managed queues new devices for approval; locked refuses them. }
   - { key: always_use_relay, env: ALWAYS_USE_RELAY, container: server, type: bool, default: false,
       label: Relay every connection, help: Skips direct peer-to-peer connections and relays every session through this host. }
+  # off, as upstream has it: the server then takes such a caller without knowing which device it is, so the checks for
+  # a banned, removed or not yet approved device do not run for it (requireAuthorizedInitiator at v3.6.80)
+  - { key: allow_shared_nat_initiator, env: ALLOW_SHARED_NAT_INITIATOR, container: server, type: bool, default: false,
+      label: Calls from devices that share an address,
+      help: "Lets devices behind one router call without a BetterDesk login. Turn it on if a caller reads that an
+        existing ID does not exist; this can hit a single device too, after its UDP port changed. The server then
+        skips its checks for banned or unapproved callers there." }
   - { key: p2p_first, env: P2P_FIRST, container: server, type: bool, default: true, label: Try peer-to-peer first,
       help: Waits for a direct connection before answering through the relay. Turn off to prefer the relay immediately. }
   - { key: signal_rate_limit_per_ip, env: SIGNAL_RATE_LIMIT_PER_IP, container: server, type: int, default: 20, min: 0,
