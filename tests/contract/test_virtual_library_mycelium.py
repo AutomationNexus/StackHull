@@ -130,6 +130,38 @@ def test_a_local_file_that_arrives_takes_the_link_away(world):
     assert world.links == {LOST}
 
 
+@pytest.mark.parametrize("streamed", [(10,), tuple(range(1, 11))], ids=["only-the-missing-one", "the-whole-season"])
+@pytest.mark.parametrize("app", ["clyde", "mycelium"])
+def test_a_season_that_is_partly_local_streams_only_the_missing_episode(hosts, app, streamed):
+    """It is decided for each episode, not for the show or the season."""
+    world, ids = hosts(app), {"clyde": "tmdb-1399", "mycelium": "imdb-tt0944947"}[app]
+    for n in streamed:
+        if app == "clyde":
+            world.add(1399, "Thrones", 2011, season=1, episode=n)
+        else:
+            world.title(f"series/Thrones/Season 01/Thrones S01E{n:02}", "tt0944947", season=1, episode=n)
+    episodes = [(1, n, world.file(f"media/tv/Thrones/Season 01/Thrones - S01E{n:02}.mkv")) for n in range(1, 10)]
+    world.plex.show(1399, *episodes, guid=ids.replace("-", "://"))
+    others = {"clyde": {FILM, SHOW}, "mycelium": {MATRIX, LOST}}[app]
+    world.run()
+    assert world.links == others | {f"tv:{ids}:1:10"}
+    assert world.state["counts"]["hidden"] == len(streamed) - 1
+    files = {p: p.read_bytes() for p in Path(world.data, "media/tv/Thrones").rglob("*.mkv")}
+
+    late = world.file("media/tv/Thrones/Season 01/Thrones - S01E10.mkv")
+    world.plex.items["2"].append({**world.plex.items["2"][-1], "ratingKey": "e1399-1-10", "index": 10,
+                                  "Media": [{"Part": [{"file": late}]}]})  # fmt: skip
+    world.plex.scans.clear()
+    ctx = world.run()
+    assert world.links == others and world.state["counts"]["removed"] == 1, ctx.text
+    assert len(world.plex.scans) == 1 and "Thrones" in world.plex.scans[0][1]
+    assert {p: p.read_bytes() for p in files} == files and len(files) == 9
+
+    Path(world.data, "media/tv/Thrones/Season 01/Thrones - S01E10.mkv").unlink()
+    world.run()
+    assert world.links == others | {f"tv:{ids}:1:10"}  # and back, for that episode alone
+
+
 def test_a_local_title_without_an_imdb_id_is_named(world):
     world.plex.film(603, world.file("media/movies/m.mkv"))
     world.run()
