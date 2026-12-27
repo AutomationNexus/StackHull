@@ -258,13 +258,13 @@ class _Update:
         client, limited, sel, failed = check.make_client(self.rt), set(), {}, []
         rows = {r["container"]: r for r in running.views(self.rt, self.id)}
         held = {k: r["held_digest"] for k, r in rows.items()}
-        for key, ref in self.active.image_refs.items():
+        # a built-in app's image comes with the StackHull release, so it is never updated here
+        refs = {} if follows_release(self.rt, self.id) else self.active.image_refs
+        for key, ref in refs.items():
             spec = self.m.all_containers.get(key)
             if spec is not None and spec.follows is not None:
                 continue  # it moves with the container it follows, in the pass after this loop
             (repo, tag), pinned = update_source(self.rt, self.id, key, ref), ref["digest"]  # v1 repo -> manifest
-            if follows_release(f"{repo}:{tag}"):  # helper images are never updated here
-                continue
             self._key, self._offer = key, None  # for the activity notes of this container
             runs = running.tag_of(self.rt, self.id, key, ref)  # what the image is; not ``tag`` on a 1.x image
             try:

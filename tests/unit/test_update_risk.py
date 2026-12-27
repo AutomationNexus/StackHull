@@ -54,21 +54,26 @@ def spec(**kw) -> UpdateSpec:
 
 def test_the_warning_applies_to_the_move_that_crosses_it():
     s = spec(risks=(UpdateRisk(at="5.0.0", kind="breaking", note="the web API changed"),))
-    assert s.risk_for("4.6.9", "5.0.0").note == "the web API changed"
-    assert s.risk_for("4.6.9", "5.2.1").kind == "breaking"
-    assert s.risk_for("4.6.9", "4.7.0") is None  # below the threshold
-    assert s.risk_for("5.0.0", "5.0.1") is None  # already past it
-    assert s.risk_for(None, "5.0.1").kind == "breaking"  # a running version it cannot read warns
-    assert s.risk_for("4.6.9", None) is None  # no offer, no warning
+    assert [r.note for r in s.risks_for("4.6.9", "5.0.0")] == ["the web API changed"]
+    assert [r.kind for r in s.risks_for("4.6.9", "5.2.1")] == ["breaking"]
+    assert s.risks_for("4.6.9", "4.7.0") == ()  # below the threshold
+    assert s.risks_for("5.0.0", "5.0.1") == ()  # already past it
+    assert [r.kind for r in s.risks_for(None, "5.0.1")] == ["breaking"]  # a running version it cannot read warns
+    assert s.risks_for("4.6.9", None) == ()  # no offer, no warning
 
 
-def test_the_highest_crossed_warning_is_the_one_reported():
+def test_every_crossed_warning_is_reported_the_oldest_first():
+    from stackhull.api.routers.updates import declared_risk
+
     s = spec(risks=(
-        UpdateRisk(at="5.0.0", kind="breaking", note="first"),
-        UpdateRisk(at="6.0.0", kind="migration", note="second"),
+        UpdateRisk(at="6.0.0", kind="migration", note="Second."),
+        UpdateRisk(at="5.0.0", kind="breaking", note="First."),
+        UpdateRisk(at="7.0.0", kind="breaking", note="Third."),
     ))
-    assert s.risk_for("4.9.0", "6.1.0").note == "second"
-    assert s.risk_for("5.5.0", "6.0.0").note == "second"
+    assert declared_risk(s, "4.9.0", "6.1.0") == {"kind": "migration", "note": "First. Second."}
+    assert declared_risk(s, "5.5.0", "6.0.0") == {"kind": "migration", "note": "Second."}
+    assert declared_risk(s, "6.0.0", "7.0.0") == {"kind": "breaking", "note": "Third."}
+    assert declared_risk(s, "7.0.0", "7.0.1") is None
 
 
 @pytest.mark.parametrize("bad", [

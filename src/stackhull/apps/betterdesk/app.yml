@@ -7,7 +7,7 @@ containers:
     image: ghcr.io/unitronix/betterdesk-console
     # the console and the server (sidecar below) are released together and share one series: always give both
     # the same pin and move them together
-    tag: 3.6.20
+    tag: 3.6.80
     update:
       ceiling: "3.6"
       scheme: semver
@@ -15,13 +15,30 @@ containers:
       release_notes: https://github.com/UNITRONIX/BetterDesk/releases/tag/v{version}
       notes:
         repo: UNITRONIX/BetterDesk
+      risks:
+        # upstream brought it in with 3.6.55, which was never published as an image
+        - at: 3.6.56
+          kind: breaking
+          note: >-
+            CDAP devices that sign in with an API key are refused until an administrator binds the key to the
+            device, one key per device. docs/apps.md, "Remote desktop", has the commands. Ordinary RustDesk
+            clients do not use these keys.
+        # measured: 3.6.20 and 3.6.56 let such a call through, 3.6.80 counts the device twice
+        - at: 3.6.80
+          kind: breaking
+          note: >-
+            Calls from ordinary clients that are not signed in to BetterDesk can be refused with "ID does not exist"
+            after their UDP port has changed. If that happens, sign in there, or turn on "Calls from devices that
+            share an address" in the app's settings; docs/apps.md says what the server then skips.
     runs_as: uid
+    # both containers move by hand only: after 3.6.56 some devices need a step by the operator (the risk above)
+    auto_update: false
     web_port: 5000
     mounts:
       - { kind: config, subpath: server, target: /opt/rustdesk }
       - { kind: config, subpath: console, target: /app/data }
     ports:
-      # Upstream 3.6.20 puts the client API on 21114 (the Go API the console calls by its stack alias; it also
+      # Upstream 3.6.80 puts the client API on 21114 (the Go API the console calls by its stack alias; it also
       # serves the operator REST and admin API, so it stays off the host) and keeps 21121 only as the console's
       # legacy compat proxy in front of it. Neither is published by default: the relay and signal ports below are
       # what a client needs to connect at all, and a wildcard cleartext API port would be a new sign-in surface on
@@ -67,7 +84,7 @@ containers:
 sidecars:
   server:
     image: ghcr.io/unitronix/betterdesk-server
-    tag: 3.6.20
+    tag: 3.6.80
     update:
       ceiling: "3.6"
       scheme: semver
@@ -75,7 +92,23 @@ sidecars:
       release_notes: https://github.com/UNITRONIX/BetterDesk/releases/tag/v{version}
       notes:
         repo: UNITRONIX/BetterDesk
+      risks:
+        # upstream brought it in with 3.6.55, which was never published as an image
+        - at: 3.6.56
+          kind: breaking
+          note: >-
+            CDAP devices that sign in with an API key are refused until an administrator binds the key to the
+            device, one key per device. docs/apps.md, "Remote desktop", has the commands. Ordinary RustDesk
+            clients do not use these keys.
+        # as for the console above
+        - at: 3.6.80
+          kind: breaking
+          note: >-
+            Calls from ordinary clients that are not signed in to BetterDesk can be refused with "ID does not exist"
+            after their UDP port has changed. If that happens, sign in there, or turn on "Calls from devices that
+            share an address" in the app's settings; docs/apps.md says what the server then skips.
     runs_as: uid
+    auto_update: false  # as the console above: the two move together, by hand
     command: [/usr/local/bin/betterdesk-server, -mode, all, -key-file, /opt/rustdesk/id_ed25519]
     # the image HEALTHCHECK curls :21121, the console's client-API proxy, which this container never serves;
     # the :21114 probe below is the health signal
@@ -122,6 +155,13 @@ settings:
       help: open lets any client register; managed queues new devices for approval; locked refuses them. }
   - { key: always_use_relay, env: ALWAYS_USE_RELAY, container: server, type: bool, default: false,
       label: Relay every connection, help: Skips direct peer-to-peer connections and relays every session through this host. }
+  # off, as upstream has it: the server then takes such a caller without knowing which device it is, so the checks for
+  # a banned, removed or not yet approved device do not run for it (requireAuthorizedInitiator at v3.6.80)
+  - { key: allow_shared_nat_initiator, env: ALLOW_SHARED_NAT_INITIATOR, container: server, type: bool, default: false,
+      label: Calls from devices that share an address,
+      help: "Lets devices behind one router call without a BetterDesk login. Turn it on if a caller reads that an
+        existing ID does not exist; this can hit a single device too, after its UDP port changed. The server then
+        skips its checks for banned or unapproved callers there." }
   - { key: p2p_first, env: P2P_FIRST, container: server, type: bool, default: true, label: Try peer-to-peer first,
       help: Waits for a direct connection before answering through the relay. Turn off to prefer the relay immediately. }
   - { key: signal_rate_limit_per_ip, env: SIGNAL_RATE_LIMIT_PER_IP, container: server, type: int, default: 20, min: 0,

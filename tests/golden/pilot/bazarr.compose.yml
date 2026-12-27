@@ -16,10 +16,10 @@ services:
       io.stackhull.app: bazarr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:10044ea788d3e677217426463d46855017f3683407235c0c326b779115bfd5f7
+      io.stackhull.render-hash: sha256:83ee794e2782a60a6cf80b24675074550abfa0fc382e601c04f2f7e5588647a8
       io.stackhull.rev: '1'
       io.stackhull.service: bazarr
-      io.stackhull.tag: v1.6.2-ls375
+      io.stackhull.tag: v1.6.3-ls378
     logging:
       driver: json-file
       options:

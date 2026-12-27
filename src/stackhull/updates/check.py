@@ -222,6 +222,8 @@ def _series_infos(rt: Any, app_id: str, dep: Any, run: series.TagRun, limited: s
     """
     limited = set() if limited is None else limited
     infos: dict[str, series.SeriesInfo] = {}
+    if follows_release(rt, app_id):
+        return infos
     try:
         specs = manifest_for(rt, app_id).all_containers
     except (ValueError, KeyError, AttributeError):
@@ -233,8 +235,6 @@ def _series_infos(rt: Any, app_id: str, dep: Any, run: series.TagRun, limited: s
         if spec is None or spec.update is None:
             continue
         repo, tag = update_source(rt, app_id, key, ref)
-        if follows_release(f"{repo}:{tag}"):
-            continue
         if ref.get("v1"):
             found = _adopted_release(rt, run, app_id, key, ref, spec, repo, (heads or {}).get(key, "error:"), limited)
             if releases is not None:
@@ -285,11 +285,9 @@ def check_app(rt: Any, app_id: str, *, client: Any = None, limited: set[str] | N
     dep = records.active_deployment(rt.db, app_id)
     app = records.get_app(rt.db, app_id)
     results: list[CheckResult] = []
-    if dep is not None and app is not None and app.installed:
+    if dep is not None and app is not None and app.installed and not follows_release(rt, app_id):
         for key, ref in dep.image_refs.items():
             (repo, tag), pinned = update_source(rt, app_id, key, ref), ref["digest"]
-            if follows_release(f"{repo}:{tag}"):  # helper images are never requested
-                continue
             results.append(head(client, app_id, key, repo, tag, pinned, limited))
         heads = {r.container: r.result for r in results}
         infos = _series_infos(rt, app_id, dep, tag_run or series.TagRun(client), limited, heads, releases)

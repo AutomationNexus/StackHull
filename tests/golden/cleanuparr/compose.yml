@@ -13,10 +13,10 @@ services:
       io.stackhull.app: cleanuparr
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:223ee7c6e012bfb92d5933c41a9d524c255ea61887e23e5279d95d890973caf7
+      io.stackhull.render-hash: sha256:f82d76dc08d49c49924a6059f9e164efacbdc0c638db7605cec52a2b6a522326
       io.stackhull.rev: '1'
       io.stackhull.service: cleanuparr
-      io.stackhull.tag: 2.11.3
+      io.stackhull.tag: 2.11.5
     logging:
       driver: json-file
       options:

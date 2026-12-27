@@ -6,19 +6,30 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- BetterDesk: the setting **Calls from devices that share an address**, for devices behind one router that call without a BetterDesk login. It is off, as before. Turn it on when such a device reads that the ID does not exist although the other one is online; with 3.6.80 this can also happen to a single device after its UDP port has changed. While it is on, the server does not check whether a caller at a shared address is banned or not yet approved. The update to 3.6.80 warns about it.
+
 ### Changed
 
+- Loki: new installs get Traefik v3.7.23 for the gateway in front of Loki, with its publisher's security fixes.
+- Bazarr: new installs get 1.6.3, with its publisher's security fixes. From 1.6.3 on, Bazarr sees the visitor's own address behind the proxy, on a new install and after an update to it. An install that already runs 1.6.3 gets this with its next update. After five wrong passwords Bazarr now makes the next login wait for up to 30 seconds. The providers Subs4Free and Subs4Series are gone.
+- Loki: the gateway in front of Loki gets update offers of its own again. Until now StackHull skipped it whenever it ran the same Traefik version as the built-in proxy.
+- Cleanuparr: new installs get 2.11.5, with its publisher's security fixes.
+- BetterDesk: new installs get 3.6.80, with its publisher's security fixes. An existing install is never updated by itself: start the update by hand. **Devices that connect to the device bridge (CDAP, port 21122) with an API key need one step after it:** a device that is already registered is refused until an administrator binds its key to it, once. A key belongs to one device, so devices that share a key each need their own. [docs/apps.md](docs/apps.md#remote-desktop-three-servers-one-group) has the commands. Ordinary RustDesk clients do not use these keys. Accounts that sign in through OpenID Connect are linked again at the next login and need a verified e-mail address.
 - code-server: new installs get 4.151.0, and updates up to 4.151 count as tested. It fixes a flaw by which a crafted session cookie could use up the memory of code-server, and login cookies now carry the `Secure` attribute behind HTTPS. You may have to sign in once more after the update.
 - Paperless: new installs get 3.6.3, and updates up to 3.6 count as tested. Two things change in Paperless itself: a list of PDF passwords in a workflow is split at line breaks only, no longer at commas, and a user needs the general permission to view notes to see the notes of a document. Its helper Gotenberg moves from 8.7.0 to 8.38.1, the line Paperless itself names, and its page converter may only open its own temporary files.
 
 ### Fixed
 
+- An update that crosses several warnings of an app shows all of them. Before, only the newest one was shown.
+- SnappyMail: a login on a new install no longer ends in an error. The domain file StackHull writes had no part for mail filters (Sieve), which SnappyMail needs at every login. It is added, switched off; a file from before gets it at the next link sync, which runs every night. A part that is there already is not changed.
 - Apps taken over from 1.x show the version that really runs. Before, a redeploy wrote the catalog's version beside the old image, so an old app looked current, and a step over a major version was offered as a patch that the schedule could apply. The version now comes from the registry or from the image itself, and is `unknown` when neither names it. An unknown version needs the same confirmation as a major, also for an app without version offers, and is never updated by the schedule. The next update check corrects existing installs, and no container is recreated for it.
 - A container without version offers, for example a sidecar, keeps the tag of the image it runs when a release of StackHull raises the pinned one. Before, the new tag was shown while the old image ran. The update is still offered, but the schedule and `hull update --all` no longer take it: there is no version to compare, so it can be a major, and you start it yourself. `hull update --all` says so under its list.
 - A raised pin alone no longer makes the next redeploy recreate the containers of such an app.
 - An update check that breaks on one app still checks the others. The job then fails at its end and names the app.
 - The check before a Stalwart upgrade, and the rollback steps of a v1 migration for Plex, Stalwart and Cross-Seed, no longer follow a link (to a file or to a folder), wait on a pipe or read a file of any size in the config folder of the app. The Stalwart check now refuses such an `etc/config.toml` and says why; before, it passed or hung.
-- Tautulli on a domain now sees the address of each visitor instead of Traefik's, so wrong passwords from a stranger no longer lock everybody out. StackHull sets `http_proxy` in Tautulli's `config.ini` only while Traefik is the only way in: not on `lan` or `internal`, and not with a host port or an extra network of your own. A value you set yourself for another proxy stays. An installed Tautulli gets it when it is redeployed.
+- Tautulli on a domain now sees the address of each visitor instead of Traefik's, so wrong passwords from a stranger no longer lock everybody out. StackHull sets `http_proxy` in Tautulli's `config.ini` only while Traefik is the only way in: not on `lan` or `internal`, and not with a host port or an extra network of your own. A value you set yourself for another proxy stays. An installed Tautulli gets it with its next update.
 
 ## [2.6.0] - 2026-12-26
 

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 from stackhull.apps.generations import manifest_for
+from stackhull.apps.manifest import UpdateSpec
 from stackhull.api.auth import require_recent_reauth
 from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode
@@ -296,11 +297,21 @@ def ceiling_fields(rt: Any, row: Any) -> dict[str, Any]:
     return out
 
 
-def offer_risk(rt: Any, row: Any) -> dict[str, str] | None:
-    """Return the manifest's warning for the offered move (``{"kind", "note"}``), or ``None``.
+def declared_risk(spec: UpdateSpec, current: str | None, target: str | None) -> dict[str, str] | None:
+    """Return the manifest's warnings for a move as one (``{"kind", "note"}``), or ``None``.
 
-    The warning is the highest one the move crosses (``UpdateSpec.risk_for``); a row without an offer has none.
+    A move over several of them carries every sentence, the oldest first (``UpdateSpec.risks_for``): each can ask
+    for a step of its own. One migration among them makes the whole a migration.
     """
+    crossed = spec.risks_for(current, target)
+    if not crossed:
+        return None
+    kind = "migration" if any(r.kind == "migration" for r in crossed) else "breaking"
+    return {"kind": kind, "note": " ".join(r.note for r in crossed)}
+
+
+def offer_risk(rt: Any, row: Any) -> dict[str, str] | None:
+    """Return the manifest's warning for the offered move (``declared_risk``); a row without an offer has none."""
     if not row["available_tag"] and not row["available_version"]:
         return None
     try:
@@ -309,8 +320,7 @@ def offer_risk(rt: Any, row: Any) -> dict[str, str] | None:
         return None
     if spec is None:
         return None
-    hit = spec.risk_for(row["current_tag"] if "current_tag" in row.keys() else row["tag"], row["available_version"] or row["available_tag"])  # noqa: SIM118 - sqlite3.Row: `in row` tests values, not column names
-    return {"kind": hit.kind, "note": hit.note} if hit else None
+    return declared_risk(spec, row["current_tag"] if "current_tag" in row.keys() else row["tag"], row["available_version"] or row["available_tag"])  # noqa: SIM118 - sqlite3.Row: `in row` tests values, not column names
 
 
 class AppNote(BaseModel):
@@ -377,9 +387,9 @@ def notes_for(rt: Runtime, app: str, container: str = "main", refresh: bool = Fa
         if risk is not None and (top is None or (top["kind"] != "migration" and risk["kind"] == "migration")):
             top = risk
         notes.append({"version": n.version, "text": n.text, "risk": risk})
-    declared = spec.risk_for(row["tag"], target)
-    if declared is not None and (top is None or top["kind"] != "migration" or declared.kind == "migration"):
-        top = {"kind": declared.kind, "note": declared.note}
+    declared = declared_risk(spec, row["tag"], target)
+    if declared is not None and (top is None or top["kind"] != "migration" or declared["kind"] == "migration"):
+        top = declared
     return {"state": "ready", "reason": None, "source": repo, "from_version": row["tag"],
             "to_version": target, "notes": notes[:app_notes_source.MAX_NOTES], "risk": top, **seen}  # fmt: skip
 
@@ -401,7 +411,7 @@ def safe_plan(rt: Runtime) -> dict[str, Any]:
 
 @router.get("/updates", response_model=list[UpdateOut])
 def list_updates(rt: Runtime) -> list[dict[str, Any]]:
-    """Return every stored check result; helper images (Traefik) have no row."""
+    """Return every stored check result; a built-in app (Traefik) has no row."""
     out = []
     for r in running.views(rt):
         app = records.get_app(rt.db, r["app_id"])
@@ -412,7 +422,7 @@ def list_updates(rt: Runtime) -> list[dict[str, Any]]:
             "profile": policy.profile_of(rt, r["app_id"]),
             "auto_update_app": bool(app and app.auto_update),
             "auto_update_effective": policy.effective_auto_update(rt, r["app_id"], r["container"]),
-            "follows_release": policy.follows_release(f"{r['image']}:{r['tag']}"),
+            "follows_release": policy.follows_release(rt, r["app_id"]),
             "quarantined_until": r["quarantined_until"], "held_digest": r["held_digest"],
             "current_tag": r["tag"], "available_tag": r["available_tag"],
             "available_version": r["available_version"], "bump": r["bump"],

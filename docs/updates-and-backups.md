@@ -64,7 +64,8 @@ offer and why it is blocked).
 - **A warning the move carries** has two sources. The app's definition (`update.risks` in its `app.yml`) names a
   release version at which the app's own notes say something breaks or its data is migrated; that entry is
   curated against the notes, so it outranks anything read from them (one exception: a migration read from a
-  note outranks a curated breaking entry, because a migration is the stronger warning). And an app whose
+  note outranks a curated breaking entry, because a migration is the stronger warning). An update that crosses
+  several such entries shows all of them, the oldest first. And an app whose
   definition names a source (`update.notes: {provider: github, repo: owner/name}`) can have its real upstream
   release notes read from GitHub: `hull updates notes <app>` (or the "Read release notes" disclosure in the panel,
   on the Updates page and in an app's Actions tab, shown only where a source is defined) gives the notes for the
