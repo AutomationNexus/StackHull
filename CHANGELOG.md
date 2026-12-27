@@ -11,6 +11,7 @@ All notable changes to StackHull are documented here. The format follows
 ### Added
 
 - BetterDesk: the setting **Calls from devices that share an address**, for devices behind one router that call without a BetterDesk login. It is off, as before. Turn it on when such a device reads that the ID does not exist although the other one is online; with 3.6.80 this can also happen to a single device after its UDP port has changed. While it is on, the server does not check whether a caller at a shared address is banned or not yet approved. The update to 3.6.80 warns about it.
+- App packs: a hook `before_start(ctx)`, which runs right before an app's containers are pulled or started: at an install, at a redeploy that changes something and when a stopped app is started, but not at an update or a rotation of a secret. A pack that uses it sets `min_manager: 2.6.1`.
 
 ### Changed
 
@@ -31,7 +32,7 @@ All notable changes to StackHull are documented here. The format follows
 - A raised pin alone no longer makes the next redeploy recreate the containers of such an app.
 - An update check that breaks on one app still checks the others. The job then fails at its end and names the app.
 - The check before a Stalwart upgrade, and the rollback steps of a v1 migration for Plex, Stalwart and Cross-Seed, no longer follow a link (to a file or to a folder), wait on a pipe or read a file of any size in the config folder of the app. The Stalwart check now refuses such an `etc/config.toml` and says why; before, it passed or hung.
-- Tautulli on a domain now sees the address of each visitor instead of Traefik's, so wrong passwords from a stranger no longer lock everybody out. StackHull sets `http_proxy` in Tautulli's `config.ini` only while Traefik is the only way in: not on `lan` or `internal`, and not with a host port or an extra network of your own. A value you set yourself for another proxy stays. An installed Tautulli gets it with its next update.
+- Tautulli on a domain now sees the address of each visitor instead of Traefik's, so wrong passwords from a stranger no longer lock everybody out. StackHull sets `http_proxy` in Tautulli's `config.ini` only while Traefik is the only way in: not on `lan` or `internal`, and not with a host port or an extra network of your own. When you open such a way in later, StackHull takes the setting back before the containers start. A value you set yourself for another proxy stays. An installed Tautulli gets it with its next update.
 
 ## [2.6.0] - 2026-12-26
 
