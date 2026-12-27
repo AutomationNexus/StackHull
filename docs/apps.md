@@ -454,6 +454,14 @@ sudo docker exec -e KEY=<id> -e DEVICE=<device id> hull-betterdesk-server sh -c 
 Leave the key with the name `console-bridge` alone: it is the console's own. Devices that share one key each need a
 key of their own: bind the shared key to one of them, and make a new key for every other one, with its device id.
 
+**BetterDesk from 3.6.80 on: calls refused with "ID does not exist".** A client that is not signed in to BetterDesk
+is known to the server only by its address. The server can refuse its call when two or more devices are online at that
+address, and since 3.6.80 also when a single device has changed its UDP port. Signing in to BetterDesk in the client
+helps, because the server then knows the device by its login. The other way is the setting
+**Calls from devices that share an address** (off by default). While it is on, the server does not look up which
+device calls from such an address, so it does not check whether the caller is banned, removed or still waiting for
+approval. Leave it off if you rely on these checks, for example with the enrollment mode `managed` or `locked`.
+
 CortenDesk is a third-party image from a single maintainer (AGPL-3.0). StackHull pins it to an exact version and
 digest, but trusting that image is your decision.
 

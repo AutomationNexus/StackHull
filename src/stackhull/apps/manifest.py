@@ -413,17 +413,17 @@ class UpdateSpec(_Model):
             raise ValueError("each update risk needs its own at version")
         return v
 
-    def risk_for(self, current: str | None, target: str | None) -> UpdateRisk | None:
-        """Return the highest warning the move from ``current`` onto ``target`` crosses, else ``None``.
+    def risks_for(self, current: str | None, target: str | None) -> tuple[UpdateRisk, ...]:
+        """Return every warning the move from ``current`` onto ``target`` crosses, the oldest first.
 
         ``current`` that cannot be read (a floating tag) is treated as below every risk: warning is the safe side.
         """
         hi = _num(target)
         if hi is None:
-            return None
+            return ()
         lo = _num(current)
         crossed = [r for r in self.risks if hi >= _num(r.at) and (lo is None or lo < _num(r.at))]
-        return max(crossed, key=lambda r: _num(r.at) or ()) if crossed else None
+        return tuple(sorted(crossed, key=lambda r: _num(r.at) or ()))
 
     @field_validator("release_notes")
     @classmethod

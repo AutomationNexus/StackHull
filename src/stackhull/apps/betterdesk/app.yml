@@ -23,6 +23,13 @@ containers:
             CDAP devices that sign in with an API key are refused until an administrator binds the key to the
             device, one key per device. docs/apps.md, "Remote desktop", has the commands. Ordinary RustDesk
             clients do not use these keys.
+        # measured: 3.6.20 and 3.6.56 let such a call through, 3.6.80 counts the device twice
+        - at: 3.6.80
+          kind: breaking
+          note: >-
+            Calls from ordinary clients that are not signed in to BetterDesk can be refused with "ID does not exist"
+            after their UDP port has changed. If that happens, sign in there, or turn on "Calls from devices that
+            share an address" in the app's settings; docs/apps.md says what the server then skips.
     runs_as: uid
     # both containers move by hand only: after 3.6.56 some devices need a step by the operator (the risk above)
     auto_update: false
@@ -93,6 +100,13 @@ sidecars:
             CDAP devices that sign in with an API key are refused until an administrator binds the key to the
             device, one key per device. docs/apps.md, "Remote desktop", has the commands. Ordinary RustDesk
             clients do not use these keys.
+        # as for the console above
+        - at: 3.6.80
+          kind: breaking
+          note: >-
+            Calls from ordinary clients that are not signed in to BetterDesk can be refused with "ID does not exist"
+            after their UDP port has changed. If that happens, sign in there, or turn on "Calls from devices that
+            share an address" in the app's settings; docs/apps.md says what the server then skips.
     runs_as: uid
     auto_update: false  # as the console above: the two move together, by hand
     command: [/usr/local/bin/betterdesk-server, -mode, all, -key-file, /opt/rustdesk/id_ed25519]

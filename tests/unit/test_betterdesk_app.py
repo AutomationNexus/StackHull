@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from stackhull.api.routers import updates
 from stackhull.apps.registry import Registry
 from stackhull.core.settings import Settings
 from stackhull.lifecycle import alloc
@@ -44,15 +47,31 @@ def test_the_comparison_below_is_for_the_release_the_bundle_pins():
     assert M.containers.main.tag == M.sidecars["server"].tag == UPSTREAM_RELEASE
 
 
-def test_the_schedule_moves_neither_container_and_the_offer_warns_about_the_device_keys():
-    for spec in (M.containers.main, M.sidecars["server"]):
-        assert spec.auto_update is False
-        risk = spec.update.risk_for("3.6.20", UPSTREAM_RELEASE)
-        assert (risk.at, risk.kind) == ("3.6.56", "breaking") and "API key" in risk.note
-        assert spec.update.risk_for("3.6.56", UPSTREAM_RELEASE) is None  # the step is behind this install
-    # the note sends the operator to this section for the commands
+@pytest.mark.parametrize("container", ["main", "server"])
+def test_the_schedule_moves_neither_container_and_the_offer_shows_both_warnings(monkeypatch, container):
+    spec = M.all_containers[container]
+    assert spec.auto_update is False
+    monkeypatch.setattr(updates, "manifest_for", lambda rt, app_id: M)
+
+    def shown(current: str) -> str:
+        """The warning beside the offer, as the panel and ``hull updates`` get it."""
+        risk = updates.offer_risk(None, {"app_id": "betterdesk", "container": container, "current_tag": current,
+                                         "available_tag": UPSTREAM_RELEASE, "available_version": UPSTREAM_RELEASE})  # fmt: skip
+        assert risk["kind"] == "breaking"
+        return risk["note"]
+
+    both = shown("3.6.20")
+    assert "API key" in both and "ID does not exist" in both
+    later = shown("3.6.56")  # the keys are behind this install, the refused calls are not
+    assert "API key" not in later and "ID does not exist" in later
+    (setting,) = [s for s in M.settings if s.key == "allow_shared_nat_initiator"]
+    assert f'"{setting.label}"' in later
+
+
+def test_the_warnings_send_the_operator_to_a_section_that_helps():
     section = (DOCS / "apps.md").read_text(encoding="utf-8").split("## Remote desktop", 1)[1].split("\n## ", 1)[0]
     assert "docker exec hull-betterdesk-server" in section and "/bind" in section
+    assert "ID does not exist" in section and "Calls from devices that share an address" in section
 
 
 def test_calls_from_a_shared_address_are_the_operators_choice():
