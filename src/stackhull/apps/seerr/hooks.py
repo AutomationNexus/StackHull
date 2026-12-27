@@ -174,7 +174,8 @@ def _webhook(ctx):
     cur = _get(ctx, WEBHOOK, f"GET {WEBHOOK}")
     if not isinstance(cur, dict):
         raise LinkFailed(f"seerr GET {WEBHOOK} returned no settings", 200)
-    return cur, cur.get("options") if isinstance(cur.get("options"), dict) else {}
+    options = cur.get("options")
+    return cur, options if isinstance(options, dict) else {}
 
 
 def _post_webhook(ctx, body):
