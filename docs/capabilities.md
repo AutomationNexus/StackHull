@@ -100,7 +100,7 @@ the real app.
 | `request-manager` | A Seerr-compatible request API: URL and API key, sent as `X-Api-Key` | seerr → maintainerr |
 | `cf-solver` | A FlareSolverr-compatible endpoint URL | flaresolverr, byparr → jackett, prowlarr |
 | `webhook-sink` | A URL and path for "torrent finished" events, with its key | crossseed → qbittorrent |
-| `request-sink` | A URL that takes Seerr's "request approved" webhook, with its key, sent as `X-Api-Key` | clyde → seerr |
+| `request-sink` | A URL that takes Seerr's "request approved" webhook, with its key, sent in the header the provider names (`X-Api-Key` for Clyde, `X-Webhook-Secret` for Mycelium) | clyde, mycelium → seerr |
 | `mail-server` | Stalwart IMAP/SMTP on the bridge | stalwart → snappymail |
 | `metrics` | A Prometheus metrics endpoint: URL and path, with a credential (a basic login, a bearer token or a header of its own) only if the provider has one | alloy, lidarr, loki, ntfy, prowlarr, qbittorrent, radarr, sabnzbd, sonarr, traefik, uptime-kuma → prometheus |
 | `metrics-store` | A Prometheus-compatible query API URL | prometheus → grafana, homepage |
@@ -157,6 +157,7 @@ graph LR
   SEE -.->|arr settings: quality profile, root folder| RAD
   SEE -.->|checklist: first sign-in, choose the server| PLEX
   SEE -->|webhook: approved requests| CLY[clyde]
+  SEE -->|or: approved requests| MYC[mycelium]
   WIZ[wizarr] -.->|checklist: Plex setup| PLEX
   TAU[tautulli] -->|PMS block in config.ini| PLEX
   MAI[maintainerr] -->|settings API| PLEX
@@ -200,7 +201,7 @@ What each link actually creates:
 | qBittorrent ← Crossseed | Webhook script and environment file, and AutoRun enabled |
 | Bazarr ← Sonarr / Radarr | `config.yaml` blocks, then a restart |
 | Seerr ← Sonarr / Radarr | Settings entry with the arr's first quality profile and root folder |
-| Seerr ← Clyde | Its webhook, for approved and auto-approved requests only (a single slot; another address you entered is a conflict, not overwritten) |
+| Seerr ← Clyde / Mycelium | Its webhook, for approved and auto-approved requests only (a single slot, so one of the two; another address you entered is a conflict, not overwritten) |
 | Profilarr ← Sonarr / Radarr | An Arr instance created as `admin` |
 | Autobrr ← qBittorrent / arrs | Download clients and connections |
 | Cleanuparr ← qBittorrent / SABnzbd / arrs | The qBittorrent and SABnzbd download clients and the Arr instances, with every cleaning rule off and dry run on |

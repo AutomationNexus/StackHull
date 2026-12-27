@@ -360,8 +360,8 @@ Install one of the two; both together work, but [Local files first](storage.md#l
   without it. It offers its titles as a network share inside its own Docker network, and StackHull mounts that share, read-only, in
   `<virtual_root>/mycelium`, with the folders `movies` and `series`. [storage.md](storage.md#the-share-of-mycelium) says how.
 - **At the install** StackHull asks for two keys: the TorBox API key, and a TMDB API key, without which Mycelium finds no
-  title. It makes the account (`admin`, generated password), so nobody else can open the setup page, and stores both keys
-  in Mycelium. A key you change in Mycelium later is kept.
+  title. It makes the account (`admin`, generated password), so nobody else can open the setup page, stores both keys
+  in Mycelium and ends its setup wizard. A key you change in Mycelium later is kept.
 - **Plex:** add `/mnt/virtual/mycelium/movies` to a film library and `/mnt/virtual/mycelium/series` to a show library. With
   Local files first on, use the folders below `/mnt/virtual/library` instead. Plex itself has to be redeployed once after the virtual
   media folder was set.
@@ -379,7 +379,17 @@ Install one of the two; both together work, but [Local files first](storage.md#l
   counts for titles added after it. A language set inside Mycelium itself is taken out at the next redeploy; its other settings stay.
 - **On a domain** the StackHull sign-in always comes first, and Mycelium's own login after it. Its list of titles and its
   stream addresses answer without its own login, so this can't be switched off. It is `internal` by default and never on a LAN port.
-- **Seerr** is not linked to it. Requests go to Sonarr and Radarr as before.
+- **Seerr:** with both installed, Seerr's webhook sends every approved request to Mycelium, next to the request it makes in
+  Sonarr or Radarr; a request that still waits for approval is not sent. Mycelium gets the title's ids and the seasons,
+  not who asked. **For a title that is new to Seerr this is not enough:** Mycelium 0.6.3 goes by the IMDb id, Seerr
+  knows that id only for titles its library scan has already seen, and Mycelium refuses a request without one (error 400 in
+  Seerr's log). It does look the id up when you enter Seerr's address (`http://seerr:5055`) and API key in Mycelium's
+  settings under Connections. StackHull does not do that for you: the key gives full access to Seerr, and with it
+  Mycelium also goes through the last 20 approved requests at each start and adds what it misses. Without the key, look new titles up in
+  Mycelium itself.
+- **One webhook:** Seerr has a single one. If yours already sends elsewhere, the link is a conflict and nothing changes until you
+  choose **Take over**, which replaces it for good. With Clyde installed as well, the one that was linked first keeps it, and
+  Clyde comes first when both are new; choose the other one under Links on the Connections page.
 - **Updates** are off by default and stay within 0.6. A redeploy gives the container a new address; the mount follows
   within about a minute, and a film that plays at that moment stops.
 - TorBox removes files that nobody opens for some time. Mycelium adds such a title again when it is played.

@@ -9,11 +9,12 @@ from urllib.parse import urlsplit
 from _links_helpers import LinkCtx, rows
 from asserts import assert_literal_secret
 from fakes.clyde import FakeClyde
+from fakes.mycelium import FakeMycelium
 from goldens_util import golden
 
 from stackhull.apps.manifest import load_manifest
 from stackhull.lifecycle import hookctx
-from stackhull.links.reconcile import sync, unlink
+from stackhull.links.reconcile import _switch_job, sync, unlink
 
 BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 APPS = ("seerr", "plex", "sonarr", "radarr")
@@ -265,3 +266,100 @@ def test_unlink_leaves_a_webhook_the_operator_moved(pilot, monkeypatch):
     writes = env.seerr.writes
     (row,) = [r for r in rows(env.rt) if r["capability"] == "request-sink"]
     assert unlink(LinkCtx(env.rt), row) is None and env.seerr.writes == writes
+
+
+# -- the request-sink webhook to Mycelium ----------------------------------------------------------
+MYCELIUM_URL = "http://mycelium:8088/webhook"
+
+
+def mycelium_env(pilot, monkeypatch, *more):
+    env = pilot("seerr", "mycelium", *more)
+    env.app, others = FakeMycelium(env.dir("mycelium")), hookctx._transport
+    fakes = {"mycelium": env.app, **{app: FakeClyde(env.dir(app)) for app in more}}
+
+    def transport(method, url, headers, body, timeout):
+        u = urlsplit(url)
+        fake = fakes.get(u.hostname)
+        return fake.handle(method, u.path, headers, body) if fake else others(method, url, headers, body, timeout)
+
+    monkeypatch.setattr(hookctx, "_transport", transport)
+    env.seerr.initialized = True
+    return env
+
+
+def send(env, kind, media, extra=()):
+    """Send what Seerr's webhook agent makes of the stored template; return Mycelium's status."""
+    options = env.seerr.webhook["options"]
+    values = {"notification_type": kind, "subject": "A title", "request_id": "7",
+              **{f"media_{k}": str(v or "") for k, v in media.items()}}  # fmt: skip
+
+    def fill(node):
+        if isinstance(node, dict):
+            return {k.strip("{}"): list(extra) if k == "{{extra}}" else fill(v) for k, v in node.items()}
+        return values[node.strip("{}")]
+
+    headers = {h["key"]: h["value"] for h in options["customHeaders"]}
+    body = json.dumps(fill(json.loads(options["jsonPayload"]))).encode()
+    return env.app.handle("POST", urlsplit(options["webhookUrl"]).path, headers, body)[0]
+
+
+def test_approved_requests_go_to_mycelium_with_its_secret(pilot, monkeypatch):
+    env = mycelium_env(pilot, monkeypatch)
+    assert sink(env).status == "ok"
+    hook, options = env.seerr.webhook, env.seerr.webhook["options"]
+    assert (hook["enabled"], hook["types"], options["webhookUrl"]) == (True, 4 + 128, MYCELIUM_URL)  # 2, pending, is not in it
+    assert options["customHeaders"] == [{"key": "X-Webhook-Secret", "value": env.key("mycelium", "webhook_secret")}]
+    assert not any(word in options["jsonPayload"].lower() for word in ("email", "username", "avatar"))
+    assert env.seerr.key not in json.dumps(options) and "SEERR_API_KEY" not in env.app.settings
+    writes = env.seerr.writes
+    assert sink(env).status == "ok" and env.seerr.writes == writes
+
+
+def test_mycelium_reads_the_title_and_the_seasons_from_seerrs_message(pilot, monkeypatch):
+    env = mycelium_env(pilot, monkeypatch)
+    sink(env)
+    known = {"tmdbid": 1, "tvdbid": 2, "imdbid": "tt0000001"}
+    seasons = [{"name": "Requested Seasons", "value": "2, 3"}]
+    assert send(env, "MEDIA_APPROVED", {**known, "type": "tv"}, seasons) == 202
+    assert send(env, "MEDIA_AUTO_APPROVED", {**known, "type": "movie"}) == 202
+    assert env.app.requests == [("series", "tt0000001", [2, 3]), ("movie", "tt0000001", [])]
+    # Seerr has no IMDb id of a title that is new to it, and Mycelium then needs Seerr's address and key (docs/apps.md)
+    assert send(env, "MEDIA_APPROVED", {**known, "imdbid": None, "type": "movie"}) == 400
+
+
+def test_a_changed_secret_of_mycelium_is_written_again(pilot, monkeypatch):
+    env = mycelium_env(pilot, monkeypatch)
+    sink(env)
+    env.app.set(WEBHOOK_SECRET_AUTO="fake-webhook-secret-2")  # an emptied data folder gets a new one
+    assert sink(env).status == "ok"
+    assert env.seerr.webhook["options"]["customHeaders"][0]["value"] == "fake-webhook-secret-2"
+
+
+def test_a_webhook_that_sends_elsewhere_or_to_clyde_is_a_conflict_for_mycelium(pilot, monkeypatch):
+    env = mycelium_env(pilot, monkeypatch)
+    for other in ("https://hooks.example.com/fake-secret-path", SINK_URL):
+        env.seerr.webhook["options"]["webhookUrl"] = other
+        res = sink(env)
+        assert res.status == "conflict" and env.seerr.writes == 0 and other not in str(res)
+
+
+def test_with_both_installed_clyde_keeps_the_webhook_until_the_operator_switches(pilot, monkeypatch):
+    env = mycelium_env(pilot, monkeypatch, "clyde")
+    assert sink(env).status == "ok" and env.seerr.webhook["options"]["webhookUrl"] == SINK_URL
+    monkeypatch.setattr("stackhull.links.reconcile._reapply", lambda *a: None)  # the networks: not part of this
+    _switch_job(LinkCtx(env.rt), {"consumer": "seerr", "capability": "request-sink", "provider": "mycelium"})
+    options = env.seerr.webhook["options"]
+    assert options["webhookUrl"] == MYCELIUM_URL and [h["key"] for h in options["customHeaders"]] == ["X-Webhook-Secret"]
+    assert [r["provider"] for r in rows(env.rt) if r["capability"] == "request-sink"] == ["mycelium"]
+
+
+def test_unlink_empties_only_a_webhook_that_still_names_mycelium(pilot, monkeypatch):
+    env = mycelium_env(pilot, monkeypatch)
+    sink(env)
+    (row,) = [r for r in rows(env.rt) if r["capability"] == "request-sink"]
+    env.seerr.webhook["options"]["webhookUrl"], writes = SINK_URL, env.seerr.writes
+    assert unlink(LinkCtx(env.rt), row) is None and env.seerr.writes == writes
+    env.seerr.webhook["options"]["webhookUrl"] = MYCELIUM_URL
+    assert unlink(LinkCtx(env.rt), row) is None
+    options = env.seerr.webhook["options"]
+    assert (env.seerr.webhook["enabled"], options["webhookUrl"], options["customHeaders"]) == (False, "", [])

@@ -2,15 +2,18 @@
 
 The shapes are read from the source of 0.6.3 (``app.py``, ``auth.py``, ``db.py``, ``settings.py``), not from a running
 container: a token belongs to its session and a sign-in starts a new one, ``/setup/save`` refuses the whole call for a
-field it does not know, and an empty value removes a stored setting.
+field it does not know, and an empty value removes a stored setting. The secret of ``/webhook`` is made at the start.
 """
 
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 from urllib.parse import parse_qsl, urlsplit
 
 COOKIE = "session"
+WEBHOOK_SECRET = "fake-webhook-secret-1"  # noqa: S105 - not a real one
 ALLOWED = {"TORBOX_API_KEY", "TMDB_API_KEY", "AUDIO_LANGUAGE_PREFERENCE", "EXCLUDE_LANGUAGES", "MIN_SEEDERS"}
 
 
@@ -21,10 +24,12 @@ class FakeMycelium:
         folder.mkdir(parents=True, exist_ok=True)
         self.db = folder / "requests.db"
         self.calls: list[tuple[str, str]] = []
+        self.requests: list[tuple[str, str, list[int]]] = []  # what /webhook took: (type, IMDb id, seasons)
         self.sessions: dict[str, dict] = {}  # cookie -> {"token", "user"}
         with self._open() as con:
             con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT)")
             con.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
+        self.set(WEBHOOK_SECRET_AUTO=WEBHOOK_SECRET)
 
     def _open(self):
         return _Closing(self.db)
@@ -58,10 +63,27 @@ class FakeMycelium:
             self.sessions[cookie] = {"token": f"fake-token-{len(self.sessions) + 1}", "user": user}
         return self.sessions[cookie], [("Set-Cookie", f"{COOKIE}={cookie}; HttpOnly; Path=/; SameSite=Lax")]
 
+    def _webhook(self, headers, payload):
+        """``webhook_parser.parse``, without the call to Seerr it makes when it has Seerr's address and key."""
+        if headers.get("X-Webhook-Secret") != self.settings["WEBHOOK_SECRET_AUTO"]:
+            return 401, [], b""
+        if payload.get("notification_type") not in ("MEDIA_APPROVED", "MEDIA_AUTO_APPROVED", "MEDIA_PENDING"):
+            return 200, [], b'{"status": "ignored"}'
+        media = payload.get("media") or {}
+        if not media.get("imdbId"):
+            return 400, [], b'{"status": "error", "error": "No IMDB id found in webhook payload or Seerr API"}'
+        named = [x["value"] for x in payload.get("extra") or [] if "season" in x["name"].lower()]
+        seasons = [int(n) for value in named for n in re.findall(r"\d+", value)]
+        kind = {"movie": "movie", "tv": "series"}[media["media_type"]]
+        self.requests.append((kind, media["imdbId"], seasons or ([1] if kind == "series" else [])))
+        return 202, [], b'{"status": "accepted"}'
+
     def handle(self, method, path, headers, body):
         route = urlsplit(path).path
         self.calls.append((method, route))
         session, cookie = self._session(headers)
+        if (method, route) == ("POST", "/webhook"):
+            return self._webhook(headers, json.loads(body))
         form = dict(parse_qsl((body or b"").decode(), keep_blank_values=True))
         if (method, route) == ("GET", "/health"):
             return 200, [], b'{"status": "ok"}'
@@ -95,6 +117,9 @@ class FakeMycelium:
             if set(form) - ALLOWED:
                 return 400, [], b'{"error": "non-whitelisted keys rejected"}'
             self.set(**{k: v or None for k, v in form.items()}, SETUP_COMPLETE="true")
+            return 200, [], b'{"ok": true}'
+        if (method, route) == ("POST", "/setup/skip"):
+            self.set(SETUP_COMPLETE="true")
             return 200, [], b'{"ok": true}'
         return 200, [], b"{}"
 

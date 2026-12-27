@@ -10,6 +10,7 @@ All notable changes to StackHull are documented here. The format follows
 
 - New app **Mycelium**, an alternative to Clyde: films and series from a TorBox account for Plex, with its own web page to look titles up. It needs the virtual media folder, a TorBox key and a TMDB key. It is `internal` by default, a domain is allowed behind the StackHull sign-in, a LAN port is not. Its setting **Audio language** chooses the language of new titles. Add titles in small batches: each new one goes into TorBox once when Plex scans it, at most 9 a minute. Read [docs/apps.md](docs/apps.md#virtual-media-mycelium) before you install it.
 - Storage: StackHull mounts the network share of Mycelium in the virtual media folder by itself, read-only. It follows a new address after a redeploy, repairs a mount that no longer answers, and takes it off when the app stops or goes. The mount stays while StackHull restarts, and `hull doctor` says why when it is away. No other app may ask for this. [docs/storage.md](docs/storage.md#the-share-of-mycelium) explains it.
+- Seerr is linked to Mycelium: approved requests go to Mycelium through Seerr's webhook, next to Sonarr and Radarr. A webhook that already sends elsewhere, or to Clyde, is not overwritten. A title that is new to Seerr only arrives after you enter Seerr's address and API key in Mycelium yourself; [docs/apps.md](docs/apps.md#virtual-media-mycelium) says why.
 - **Local files first** also works with Mycelium. With Clyde and Mycelium both installed it follows one of them.
 
 ## [2.7.0] - 2026-12-27

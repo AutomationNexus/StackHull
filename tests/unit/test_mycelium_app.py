@@ -71,6 +71,13 @@ def test_no_key_is_left_in_the_environment(manifest):
     assert specs["tmdb_input"].label == "TMDB API key"
 
 
+def test_it_takes_seerrs_requests_and_no_download_client_calls_it(manifest):
+    (sink,) = manifest.provides
+    assert (str(sink.capability), sink.port, sink.path) == ("request-sink", 8088, None)
+    assert (sink.auth.header, sink.auth.secret) == ("X-Webhook-Secret", "webhook_secret")
+    assert "WEBHOOK_SECRET" not in service(manifest)["environment"]
+
+
 def test_nothing_fills_the_torbox_account_by_itself(manifest):
     env = service(manifest)["environment"]
     off = ("CATBOX_PRELOAD", "AUTO_UPGRADE_ENABLED", "SEASON_PACK_CONSOLIDATION_ENABLED", "PROWLARR_ENABLED", "SPORE_NFS_ENABLED")

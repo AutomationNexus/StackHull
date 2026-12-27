@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from _links_helpers import LinkCtx
-from fakes.mycelium import FakeMycelium
+from fakes.mycelium import WEBHOOK_SECRET, FakeMycelium
 
 from stackhull.lifecycle import hookctx
 
@@ -78,7 +78,8 @@ def test_a_foreign_account_fails_the_install_and_nothing_is_written(box):
     box.app.set_user("admin", "somebody-elses-password")
     res = phase(box, "harvest", mode="install", stage="readback")
     assert not res.ok and "refuses StackHull's password" in res.message
-    assert box.app.settings == {} and box.app.users == {"admin": "somebody-elses-password"}
+    assert box.app.posts() == ["/setup/create-admin", "/login"] and "TORBOX_API_KEY" not in box.app.settings
+    assert box.app.users == {"admin": "somebody-elses-password"}
 
 
 def test_an_install_over_kept_data_replaces_the_keys_with_the_ones_entered(box):
@@ -129,6 +130,54 @@ def test_a_password_changed_in_mycelium_is_said_and_does_not_fail_the_redeploy(b
     assert "the audio language stayed" in str(box.ctx.lines)
 
 
+def wizard_open(env):
+    return env.app.settings.get("SETUP_COMPLETE") != "true"  # what its page "/" looks at
+
+
+def test_the_setup_wizard_ends_once_the_login_and_the_torbox_key_are_there(box):
+    install(box)
+    assert not wizard_open(box)
+    box.app.set(SETUP_COMPLETE=None, MIN_SEEDERS="7")  # both keys are stored, so there is nothing else to save
+    before = box.app.settings
+    assert wizard_open(box)
+    configure(box)
+    assert box.app.posts() == ["/login", "/setup/skip"] and not wizard_open(box)
+    assert box.app.settings == {**before, "SETUP_COMPLETE": "true"}
+    configure(box)
+    assert box.app.posts() == []
+
+
+def test_the_wizard_stays_open_without_a_torbox_key(box):
+    install(box)
+    box.app.set(SETUP_COMPLETE=None, TORBOX_API_KEY=None)
+    box.rt.secrets.delete("mycelium.torbox_key")
+    configure(box)
+    assert box.app.posts() == [] and wizard_open(box)
+
+
+def test_a_wizard_that_cannot_be_ended_is_said(box, monkeypatch):
+    install(box)
+    box.app.set(SETUP_COMPLETE=None)
+    box.app.set_user("admin", "changed-in-mycelium")
+    configure(box)
+    assert "the setup page stayed" in str(box.ctx.lines) and wizard_open(box)
+    box.app.set_user("admin", box.key("mycelium", "admin_password"))
+    real = box.app.handle
+    monkeypatch.setattr(box.app, "handle", lambda m, p, h, b: (429, [], b"") if p == "/setup/skip" else real(m, p, h, b))
+    res = phase(box, "configure")
+    assert not res.ok and "429 on /setup/skip" in res.message
+
+
+def test_the_webhook_secret_is_taken_over_and_followed_without_a_sign_in(box):
+    install(box)
+    assert box.key("mycelium", "webhook_secret") == WEBHOOK_SECRET
+    for name, new in (("harvest", "fake-webhook-secret-2"), ("configure", "fake-webhook-secret-3")):
+        box.app.set(WEBHOOK_SECRET_AUTO=new)
+        box.app.calls.clear()
+        assert phase(box, name, **({"stage": "readback"} if name == "harvest" else {})).ok
+        assert box.key("mycelium", "webhook_secret") == new and box.app.posts() == []
+
+
 def test_an_unclear_answer_never_counts_as_a_closed_login(box, monkeypatch):
     install(box)
     monkeypatch.setattr(box.app, "handle", lambda *a: (503, [], b""))
@@ -145,5 +194,6 @@ def test_no_key_password_or_token_reaches_the_log_or_the_activity(box):
     box.app.set(AUDIO_LANGUAGE_PREFERENCE="ru")
     configure(box)
     text = str(box.ctx.lines) + str([dict(r) for r in box.rt.db.connection().execute("SELECT * FROM activity")])
-    secret = (TORBOX, TMDB, "fake-new-key", box.key("mycelium", "admin_password"), "fake-token", "fake-cookie")
+    secret = (TORBOX, TMDB, "fake-new-key", box.key("mycelium", "admin_password"), "fake-token", "fake-cookie",
+              WEBHOOK_SECRET)  # fmt: skip
     assert not [s for s in secret if s in text]

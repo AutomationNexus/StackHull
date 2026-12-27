@@ -1,4 +1,4 @@
-"""Mycelium hooks: the first account, the TorBox and TMDB keys, and the language choice StackHull keeps.
+"""Mycelium hooks: the first account, the TorBox and TMDB keys, the language choice, and the secret of its webhook.
 
 Notes
 -----
@@ -12,6 +12,10 @@ Read in the source of 0.6.3; the calls below are not yet proven against a runnin
 * Every other POST needs the CSRF token of the session, in ``X-CSRFToken``. The sign-in page and ``/app`` carry it.
 * ``POST /setup/save`` stores a fixed list of settings for a signed-in admin and refuses the whole call for any other
   field, so the CSRF token never goes in the form. The keys and the languages work at once, with no restart.
+* ``/`` opens the setup wizard until ``SETUP_COMPLETE`` is stored. ``/setup/save`` stores it, and so does
+  ``POST /setup/skip``, which changes nothing else.
+* ``/webhook`` takes Seerr's requests with the secret in ``X-Webhook-Secret``. Mycelium makes that secret at its first
+  start and keeps it as ``WEBHOOK_SECRET_AUTO``; its page ``/ui/api/webhook-secret`` shows the same value to an admin.
 * The sign-in allows 5 tries a minute and 30 an hour, so a run with nothing to write does not sign in.
 
 The language is a setting of StackHull (``app.yml``). A language stored inside Mycelium would win over it, so those two
@@ -30,6 +34,7 @@ DB = "requests.db"  # below the data folder
 # Mycelium's setting -> (the input asked for at an install, where StackHull keeps the value)
 KEYS = {"TORBOX_API_KEY": ("torbox_input", "torbox_key"), "TMDB_API_KEY": ("tmdb_input", "tmdb_key")}
 LANGUAGE = ("AUDIO_LANGUAGE_PREFERENCE", "EXCLUDE_LANGUAGES")
+WIZARD, WEBHOOK = "SETUP_COMPLETE", "WEBHOOK_SECRET_AUTO"
 _TAG = re.compile(r"<(?:meta|input)\b[^>]*>", re.I)
 _NAME = re.compile(r"\bname=[\"']csrf[-_]token[\"']", re.I)
 _VALUE = re.compile(r"\b(?:content|value)=[\"']([^\"']+)[\"']", re.I)
@@ -76,15 +81,30 @@ def _save(ctx, values):
         raise LinkFailed(f"Mycelium answered {resp.status} on /setup/save", http_status=resp.status)
 
 
+def _skip_wizard(ctx):
+    """Mark the setup as done, as its own "skip" button does; no setting changes."""
+    resp = ctx.http.post("/setup/skip", headers={"X-CSRFToken": _token(ctx, "/app")})
+    if resp.status != 200:
+        raise LinkFailed(f"Mycelium answered {resp.status} on /setup/skip", http_status=resp.status)
+
+
 def _stored(ctx):
     """Return the settings in Mycelium's database that matter here (never an empty one)."""
-    names = (*KEYS, *LANGUAGE)
+    names = (*KEYS, *LANGUAGE, WIZARD, WEBHOOK)
     marks = ",".join("?" * len(names))
     try:
         rows = ctx.files.sqlite_query("config", DB, f"SELECT key, value FROM settings WHERE key IN ({marks})", names)  # nosec B608 - marks only
     except (FileNotFoundError, SqliteQueryError) as exc:
         raise LinkFailed(f"Mycelium's {DB} is missing or unreadable") from exc
     return {key: str(value) for key, value in rows if value not in (None, "")}
+
+
+def _keep_webhook_secret(ctx, have):
+    """Take over the secret Seerr has to send; read from the database, so it needs no sign-in."""
+    if value := have.get(WEBHOOK):
+        ctx.remember(value)
+        if value != _secret(ctx, "webhook_secret"):
+            ctx.secrets.put("webhook_secret", value)
 
 
 def _claimed(ctx):
@@ -119,6 +139,7 @@ def harvest(ctx):
             ctx.secrets.put(kept, value)
             given[setting] = value
     ctx.http.wait_ready("/health")
+    _keep_webhook_secret(ctx, _stored(ctx))
     if ctx.mode != "install" and not given and _claimed(ctx):
         return
     _claim(ctx, ctx.secrets.get("admin_password").reveal())
@@ -128,9 +149,13 @@ def harvest(ctx):
 
 
 def configure(ctx):
-    """Keep the keys in step and take a language stored inside Mycelium out; do nothing when all is as it should be."""
+    """Keep the keys in step, take a language stored inside Mycelium out and end its setup wizard.
+
+    Does nothing, not even a sign-in, when all is as it should be.
+    """
     ctx.http.wait_ready("/health")
     have, change = _stored(ctx), {}
+    _keep_webhook_secret(ctx, have)
     for setting, (_, kept) in KEYS.items():
         ours, theirs = _secret(ctx, kept), have.get(setting)
         for value in (ours, theirs):
@@ -141,14 +166,20 @@ def configure(ctx):
         elif ours and theirs != ours:
             change[setting] = ours
     change.update({name: "" for name in LANGUAGE if name in have})
-    if not change:
+    # without a TorBox key the wizard is still the right page to land on
+    wizard = have.get(WIZARD) != "true" and bool(have.get("TORBOX_API_KEY"))
+    if not (change or wizard):
         return
     if not _signin(ctx, ctx.secrets.get("admin_password").reveal()):
         what = [text for text, names in (("the keys", KEYS), ("the audio language", LANGUAGE)) if set(names) & set(change)]
+        what += ["the setup page"] if wizard else []
         ctx.progress(f"Mycelium refuses the password under Credentials, so {' and '.join(what)} stayed as they are in "
                      "Mycelium. Change them there, or set the password of its user admin back")  # fmt: skip
         return
-    _save(ctx, change)
+    if change:
+        _save(ctx, change)  # ends the wizard as well
+    else:
+        _skip_wizard(ctx)
 
 
 def login_check(ctx):

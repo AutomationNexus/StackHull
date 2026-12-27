@@ -60,6 +60,9 @@ own_login: true
 private_config: true
 # /ui/api answers 401 even while the setup page is still open, so the hook looks at both
 login_check: hook
+provides:
+  # no path: /webhook takes POSTs only, so a link test does not call it. Never a webhook-sink: that is for torrents
+  - { capability: request-sink, port: 8088, auth: { header: X-Webhook-Secret, secret: webhook_secret } }
 health: { http: { container: main, port: 8088, path: /health, expect: [200] }, timeout: 180 }
 settings:
   - key: audio_language
@@ -76,6 +79,8 @@ secrets:
   - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
   # an empty value would let anybody on the network start a library scan
   - { name: torbox_webhook, kind: token, harvest: preseed, env: TORBOX_WEBHOOK_SECRET, rotatable: false }
+  # Mycelium makes this one itself at its first start
+  - { name: webhook_secret, kind: token, harvest: readback }
   # asked for at install. The two variables mean nothing to Mycelium: the hook gives it the keys through its own API, so
   # they are not in the container's environment once the install is done
   - { name: torbox_input, kind: api_key, harvest: none, env: HULL_TORBOX_INPUT, one_shot: true, unless_secret: torbox_key, label: TorBox API key }
@@ -84,6 +89,7 @@ secrets:
   - { name: tmdb_key, kind: api_key, harvest: none }
 checklist:
   - { id: libraries, title: "Mycelium: give it its own libraries in Plex (folders /mnt/virtual/mycelium/movies and /mnt/virtual/mycelium/series; with Local files first on, Movies and TV Shows below /mnt/virtual/library)" }
+  - { id: seerr, title: "Mycelium: with Seerr installed, a request for a new title only arrives after you enter Seerr's address and API key in Mycelium's settings. Read docs/apps.md first: Mycelium then also looks at older approved requests" }
   - { id: small, title: "Mycelium: add titles in small batches. Plex opens each new title once, and that adds it to TorBox (at most 9 a minute and 58 an hour)" }
 snapshot:
   # plex-media holds a cache of file headers, the backups are copies of the same database
