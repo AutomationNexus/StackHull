@@ -164,12 +164,12 @@ apps each pack provides.
 
 `configure` runs after the health check, and only when that passes. What has to be true before anybody can
 reach the app goes into `before_start(ctx)` in `hooks.py`. StackHull calls it right before it pulls or starts
-containers: at an install, at every redeploy and when a stopped app is started. The bundled Tautulli uses it
-to stop trusting a proxy header before a port of its own opens.
+containers: at an install, at a redeploy that changes something and when a stopped app is started. The bundled
+Tautulli uses it to stop trusting a proxy header before a port of its own opens.
 
-The app may be stopped, or not exist yet, so the hook works on the files of the app and not on its API. It
-runs often and must change nothing when nothing is to be done. When it fails, the job ends before any
-container is started.
+The app may be running, stopped or without a container, so the hook works on the files of the app and not on
+its API. It runs often and must change nothing when nothing is to be done. When it fails, the job ends before
+any container of the app is started.
 
 A StackHull older than 2.6.1 does not know `before_start` and refuses to load a `hooks.py` that defines it, so
 none of that app's hooks run. A pack that ships it sets `min_manager: 2.6.1` in `pack.yml`.

@@ -14,6 +14,7 @@ from goldens_util import golden
 
 from stackhull.apps.manifest import load_manifest
 from stackhull.core import naming
+from stackhull.docker.controller import DockerError
 from stackhull.lifecycle import alloc, hookctx, login_guard, records
 from stackhull.links.formats import ini_get
 from stackhull.links.harvest import tautulli_pbkdf2, tautulli_verify, tautulli_verify_legacy
@@ -237,6 +238,33 @@ def test_before_a_first_start_without_a_config_file_nothing_is_waited_for_or_wri
     expose(env, "lan")
     assert phase(env, "before_start", mode="redeploy").ok
     assert not cfg(env).exists() and not note(env).exists() and stops(env) == before
+
+
+@pytest.mark.parametrize("mode", ["redeploy", "install"])
+def test_the_value_is_off_before_a_start_while_there_is_no_container(pilot, mode):
+    """An install onto a kept config folder, or a container somebody removed."""
+    env = behind_traefik(pilot)
+    expose(env, "lan")
+    env.rt.docker.remove_container("hull-tautulli", force=True)
+    before = len(env.rt.docker.calls)
+    res = phase(env, "before_start", mode=mode)
+    assert res.ok and res.status == "ok"
+    assert proxied(env) == "0" and not note(env).exists()
+    assert not {"stop_container", "start_container"} & {c.method for c in env.rt.docker.calls[before:]}
+
+
+def test_a_start_docker_refuses_fails_configure_but_not_the_step_before_the_start(pilot):
+    """On a shared VPN the tunnel is replaced first: only the `up` after the hook moves the app onto the new one."""
+    env = behind_traefik(pilot)
+    gone = DockerError(500, "joining network namespace of container: No such container: 0a1b2c")
+    expose(env, "lan")
+    env.rt.docker.fail_next("start_container", gone)
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert proxied(env) == "0" and not note(env).exists()
+    env.rt.docker.start_container("hull-tautulli")
+    expose(env, "domain")
+    env.rt.docker.fail_next("start_container", gone)
+    assert not phase(env, "configure", mode="reconcile").ok  # nothing comes after it: the app would stay down
 
 
 def test_an_operators_own_proxy_setting_survives_a_move_to_a_domain_and_back(pilot):

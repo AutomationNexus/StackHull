@@ -56,6 +56,7 @@ from stackhull.lifecycle.health import (
     vpn_enabled,
 )
 from stackhull.lifecycle.hookctx import run_phase
+from stackhull.lifecycle.hooks import HookLoadError
 from stackhull.lifecycle.ownership import config_owner
 from stackhull.net.preflight import supports_gw_priority
 from stackhull.render.compose import (
@@ -627,7 +628,8 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
     if missing or namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False:
         refuse_interrupted(ctx.runtime, app_id)  # it would make containers, not only start them
     require_app_mounts(ctx, app_id, m=m)  # before the hook too: it may edit files in the app's folders
-    _hook(ctx, app_id, "before_start", mode="redeploy")  # a restored config dir can be older than the exposure
+    # a restored config dir can be older than the exposure; a pack whose hooks do not load still starts, as ever
+    _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy")
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose start` / `compose up`
     ctx.step("start")
     if missing:  # `compose start` has no container to start: create it from the active render
@@ -721,9 +723,15 @@ def stop_app(ctx: JobContext, app_id: str, *, keep_intent: bool = False) -> None
     release_holds(ctx, app_id, start=False)  # an intentional stop is never converted into a start
 
 
-def _hook(ctx: JobContext, app_id: str, phase: str, **opts: Any) -> None:
-    """Run one pipeline hook; a failure fails the job with the hook's message."""
+def _hook(ctx: JobContext, app_id: str, phase: str, *, unloadable_ok: bool = False, **opts: Any) -> None:
+    """Run one pipeline hook; a failure fails the job with the hook's message.
+
+    ``unloadable_ok``: a ``hooks.py`` that does not load is logged and passed over.
+    """
     res = run_phase(ctx, app_id, phase, **opts)
+    if unloadable_ok and isinstance(res.error, HookLoadError):
+        ctx.log(f"warning: {app_id} {phase} hook did not run: {res.message}")
+        return
     if not res.ok:
         raise LifecycleError(f"{app_id} {phase} hook {res.status}: {res.message}")
 
