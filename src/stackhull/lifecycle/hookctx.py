@@ -910,7 +910,10 @@ class Http:
             hdrs.setdefault("Content-Type", "application/json")
         if self.cookies:
             hdrs["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
-        status, raw, payload = self._send(method, self._base() + path, hdrs, body, min(self.cap, c.remaining()))
+        try:
+            status, raw, payload = self._send(method, self._base() + path, hdrs, body, min(self.cap, c.remaining()))
+        except http.client.HTTPException as exc:  # a half-answered request; a hook cannot import http.client
+            raise OSError(f"{type(exc).__name__}: {exc}") from None
         for k, v in raw:
             if k.lower() == "set-cookie":
                 name, _, rest = v.partition("=")

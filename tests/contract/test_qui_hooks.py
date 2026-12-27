@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import http.client
 import json
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -380,6 +381,22 @@ def test_a_change_qui_does_not_keep_stops_the_redeploy(qui_env, monkeypatch):
     monkeypatch.setattr(env.qui, "_instances", lambda m, r, d: real("GET", r, d) if m == "PUT" else real(m, r, d))
     res = phase(env, "before_start", mode="redeploy")
     assert not res.ok and "kept local filesystem access on" in res.message
+
+
+def test_a_half_answered_request_stops_the_redeploy_with_the_way_out(qui_env, monkeypatch):
+    env = qui_env("qbittorrent")
+    with_access(env)
+    option(env, False)
+    real = hookctx._transport
+
+    def half(method, url, headers, body, timeout):
+        if "/api/" in url:
+            raise http.client.BadStatusLine("x")
+        return real(method, url, headers, body, timeout)
+
+    monkeypatch.setattr(hookctx, "_transport", half)
+    res = phase(env, "before_start", mode="redeploy")
+    assert not res.ok and "qui does not answer" in res.message and "then redeploy" in res.message
 
 
 def test_a_qui_that_never_had_the_view_is_not_asked_anything(qui_env):

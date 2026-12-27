@@ -39,8 +39,6 @@ Read in the source and docs of the pinned release (v1.40.0), not measured on a r
 
 from __future__ import annotations
 
-import http.client
-import posixpath
 from dataclasses import replace
 
 from stackhull.core import naming
@@ -208,7 +206,7 @@ def _view(info):
 def _same_files(ctx, mine, theirs):
     if not (mine and theirs):
         return False
-    return posixpath.normpath(mine) == posixpath.normpath(theirs) or replace(ctx.paths, data_dir=mine).same_data_dir(theirs)
+    return replace(ctx.paths, data_dir=mine).same_data_dir(theirs)
 
 
 def _clear(ctx, info, *, others):
@@ -233,7 +231,7 @@ def _clear(ctx, info, *, others):
         left = [i for i in _connect(ctx) if isinstance(i, dict) and i.get(LOCAL)]
     except ChecklistPending:
         raise LinkFailed(f"qui refuses StackHull, so its instances cannot be checked (see the checklist): {stop}") from None
-    except (OSError, LookupError, http.client.HTTPException) as exc:
+    except (OSError, LookupError) as exc:
         raise LinkFailed(f"qui does not answer ({type(exc).__name__}): {stop}") from None
     if any(_managed(ctx.own_refs, i) for i in left):
         raise LinkFailed(f"qui kept local filesystem access on: {stop}")
@@ -270,7 +268,7 @@ def configure(ctx):
         return
     try:
         items = _with_key(ctx)
-    except (LinkFailed, OSError, LookupError, http.client.HTTPException):
+    except (LinkFailed, OSError, LookupError):
         return  # the note stays, and the next redeploy checks again
     if items is not None and not any(i.get(LOCAL) for i in items if isinstance(i, dict)):
         ctx.files.remove("config", MARK)
