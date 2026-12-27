@@ -407,24 +407,23 @@ def app_folders(manifest: AppManifest, settings: Settings, options: Mapping[str,
     for key, spec in manifest.all_containers.items():
         for m in spec.mounts:
             source: str | None
-            origin = "default"
+            origin, read_only = "default", bool(getattr(m, "read_only", False))
             if m.kind == "config":
                 source = config_mount_source(manifest, key, m, paths.config_root, overrides)
                 origin = "migrated" if f"{key}:{m.target}" in overrides else "default"
             elif m.kind == "data":
                 source, declared = data_mount_source(manifest.id, key, m.target, paths)
-                origin = "declared" if declared else "default"
+                origin, read_only = "declared" if declared else "default", m.is_read_only(opts)
             elif m.kind == "host":
                 source = m.source
             elif m.kind == "config_root" and opts.get("workspace_configs") is True:
                 source = paths.config_root
             elif m.kind == "virtual":
-                source = paths.virtual_root
+                source, read_only = paths.virtual_root, m.role == "consumer"
             else:
                 continue
             out.append({"container": key, "target": m.target, "source": source, "kind": m.kind,
-                        "read_only": m.role == "consumer" if m.kind == "virtual" else bool(getattr(m, "read_only", False)),
-                        "origin": origin})  # fmt: skip
+                        "read_only": read_only, "origin": origin})  # fmt: skip
     return out
 
 
@@ -476,7 +475,7 @@ def _mounts(
                     f"app {manifest.id}: mounts entry {app_mount_key(manifest.id, key, m.target)} "
                     "declares no path for its data mount"
                 )
-            mounts.append(_bind(data_source, m.target, m.read_only))
+            mounts.append(_bind(data_source, m.target, m.is_read_only(ctx.options)))
             continue
         if m.kind == "host":  # custom apps only; the custom-app guardrails judged the source
             mounts.append(_bind(m.source, m.target, m.read_only))

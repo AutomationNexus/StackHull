@@ -768,6 +768,31 @@ setting. Why some bundled apps opt out, and the memory limits you can set yourse
 `no_new_privileges: false` or `pids_limit: null` plus a `hardening_note` explaining why; a sidecar can ask main
 to wait for its image's HEALTHCHECK with `wait_healthy: true`.
 
+## Plex and virtual media
+
+With a [virtual media folder](storage.md#virtual-media) set, Plex gets it read-only at `/mnt/virtual`. An installed
+Plex gets it with its next redeploy or update. Without the setting nothing changes. Add the folders below it to a Plex
+library yourself. A streaming mount that is away never holds, stops or blocks Plex.
+
+**The library is protected while Plex has the folder.** StackHull switches two settings of Plex (Settings, Library)
+off, because a library entry whose file is away looks deleted to Plex, and because an app that holds the Plex token
+could delete media through it:
+
+- **Empty trash automatically after every scan** (`autoEmptyTrash`). Entries that are away then stay in the library,
+  marked as unavailable. Empty the trash by hand, and only while the streaming app runs.
+- **Allow media deletion** (`allowMediaDeletion`). This covers every library, also your own files.
+
+They are set at an install, a redeploy that changes something, an update, and a link sync when an app is linked to Plex.
+When the folder leaves Plex, your own two values come back. If trash emptying was on, the next scan then drops the
+entries of the virtual files.
+
+If StackHull cannot set them, the deploy goes on, because Plex itself works. The job log says so, and `hull doctor`
+warns with `apps.plex_library` until it worked. Set both by hand until then.
+
+**A read-only data folder.** The option `data_read_only` (default `false`) mounts `data_root` read-only in Plex, so that
+nothing in Plex can change or delete your media. Send `PUT /api/apps/plex/options` with `{"data_read_only": true}`, then
+redeploy Plex. Plex then cannot record DVR to that folder, delete media, or save anything beside the media files.
+
 ## Custom apps
 
 **code-server and the app configs.** code-server's workspace is `config_root/Code-Server/workspace`. To edit

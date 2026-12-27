@@ -53,7 +53,7 @@ CONFIG_ROOT_ALLOWED = frozenset({("code-server", "main")})  # the option-gated c
 # those that may read it. A consumer is listed too: its bind is read-only, but a filesystem mounted below it later keeps
 # its own rights, so only the provider's filesystem refuses its writes.
 VIRTUAL_PROVIDER_ALLOWED: frozenset[tuple[str, str]] = frozenset()
-VIRTUAL_CONSUMER_ALLOWED: frozenset[tuple[str, str]] = frozenset()
+VIRTUAL_CONSUMER_ALLOWED: frozenset[tuple[str, str]] = frozenset({("plex", "main")})
 # the bundled apps that may join a link network (hull-observe) or leave the StackHull network. Any other
 # app that declares link_networks or on_default_network is a load error, so a custom or lsio app never joins.
 # homepage: its metrics widget reads Prometheus, which is on hull-observe only

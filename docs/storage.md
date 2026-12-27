@@ -83,7 +83,7 @@ set by default, and then no app gets anything from it.
 
 - **Provider and consumers.** The app that streams mounts its filesystem in a subfolder and has
   the folder read-write. An app that only plays the files has the folder read-only. Only built-in apps can
-  be either, never a pack or a custom app. No built-in app uses it yet.
+  be either, never a pack or a custom app. Plex has it, at `/mnt/virtual`; no built-in app streams into it yet.
 - **The parent folder is shared, never the mount itself.** A mount that goes away and comes back then
   shows up again in the running player. No restart is needed, and a dead mount never stops an app from
   starting. For the same reason `virtual_root` cannot be declared as a mount.
@@ -96,6 +96,8 @@ set by default, and then no app gets anything from it.
   to start the provider and the players.
 - **Read-only covers the folder.** A filesystem that is mounted below it later keeps its own rights, so
   the streaming app must refuse writes itself.
+- **Plex protects its library.** While Plex has the folder, StackHull keeps its automatic trash emptying and its
+  media deletion off. See [Plex and virtual media](apps.md#plex-and-virtual-media).
 - Virtual files are not in `data_root`: the download apps and cross-seed never see them, and they are
   not backed up.
 

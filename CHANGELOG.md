@@ -8,7 +8,9 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Added
 
-- Storage: the setting **Virtual media folder** (`paths.virtual_root`), the parent folder for apps that stream remote files through a mount. It is not set by default, and nothing changes until you set it. No built-in app uses it yet. [docs/storage.md](docs/storage.md#virtual-media) explains it.
+- Storage: the setting **Virtual media folder** (`paths.virtual_root`), the parent folder for apps that stream remote files through a mount. It is not set by default, and nothing changes until you set it. [docs/storage.md](docs/storage.md#virtual-media) explains it.
+- Plex: reads the virtual media folder, read-only at `/mnt/virtual`, once the folder is set and Plex is redeployed or updated. While Plex has it, StackHull keeps its automatic trash emptying and media deletion off, so a streaming mount that is away cannot empty a library, and puts your own values back when the folder goes. The new doctor check `apps.plex_library` warns when that failed. [docs/apps.md](docs/apps.md#plex-and-virtual-media) explains it.
+- Plex: the option `data_read_only` mounts the data folder read-only in Plex. It is off by default.
 
 ## [2.6.1] - 2026-12-27
 
