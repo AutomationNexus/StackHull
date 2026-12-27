@@ -161,6 +161,21 @@ participates in updates (the same digest poll, ceilings and rollback), links, ba
 checks and the store. It is listed with its pack on the App packs page; `hull pack list` names the
 apps each pack provides.
 
+## A step before the containers start
+
+`configure` runs after the health check, and only when that passes. What has to be true before anybody can
+reach the app goes into `before_start(ctx)` in `hooks.py`. StackHull calls it right before it pulls or starts
+containers: at an install, at a redeploy that changes something and when a stopped app is started. An update or
+a rotation of a secret does not run it. The bundled Tautulli uses it to stop trusting a proxy header before a
+port of its own opens.
+
+The app may be running, stopped or without a container, so the hook works on the files of the app and not on
+its API. It runs often and must change nothing when nothing is to be done. When it fails, the job ends before
+any container of the app is started.
+
+A StackHull older than 2.6.1 does not know `before_start` and refuses to load a `hooks.py` that defines it, so
+none of that app's hooks run. A pack that ships it sets `min_manager: 2.6.1` in `pack.yml`.
+
 ## Extra settings that are secret
 
 An app can read a key from an environment variable that only some users need, such as an API key of another service.

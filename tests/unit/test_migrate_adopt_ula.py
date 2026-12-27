@@ -173,7 +173,7 @@ def stalwart_configure(adopted) -> str:
         app=SimpleNamespace(id="stalwart"),
         settings=SimpleNamespace(subnets=_subnets(adopted.rt.settings.network), domain="", mta_sts_mode="testing"),
         files=SimpleNamespace(read=lambda kind, rel: files.get(rel), write=lambda kind, rel, data: files.__setitem__(rel, data)),
-        docker=SimpleNamespace(inspect=lambda name: {"State": {"Running": False}, "Mounts": []}),
+        docker=SimpleNamespace(containers=lambda: ["stalwart"], inspect=lambda name: {"State": {"Running": False}, "Mounts": []}),
         secrets=SimpleNamespace(applied=lambda name: True),
     )  # fmt: skip
     stalwart_hooks.configure(ctx)
