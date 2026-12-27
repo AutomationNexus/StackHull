@@ -1,0 +1,186 @@
+"""``storage.data_usage`` and ``storage.virtual_mount``: advice that never blocks, and a look that never hangs."""
+
+from __future__ import annotations
+
+import errno
+import os
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+import pytest
+import yaml
+from test_manifest import main_with, make
+from test_storage_mountpoint import ROOT, Host, make_settings, nfs
+
+from stackhull.apps.manifest import parse_manifest
+from stackhull.core.checks import CheckContext
+from stackhull.lifecycle import records
+from stackhull.storage import preflight as pf
+from stackhull.storage import virtual_probe
+
+GIB = 1 << 30
+VROOT = "/mnt/virtual"
+CLYDE = ROOT + "90 22 0:77 / /mnt/virtual/clyde rw shared:9 - fuse.clyde clyde rw,user_id=0\n"
+linux = pytest.mark.linux
+
+
+def usage(tmp_path, monkeypatch, used_pct, total=10_000 * GIB, mounts=None, table=ROOT):
+    (tmp_path / "data").mkdir(exist_ok=True)
+    monkeypatch.setattr(pf, "_free", lambda _p: (int(total * (100 - used_pct) / 100), total))
+    settings = make_settings(config=(tmp_path / "config").as_posix(), data=(tmp_path / "data").as_posix(), mounts=mounts)
+    paths = SimpleNamespace(root=tmp_path / "state")
+    return CheckContext(settings, None, paths, 8080, Host(table))
+
+
+@pytest.mark.parametrize(("used", "status", "level"), [
+    (0, "ok", "ok"), (69.9, "ok", "ok"), (70, "info", "candidates"), (79.9, "info", "candidates"),
+    (80, "warn", "warning"), (85, "warn", "protect"), (89.9, "warn", "protect"), (90, "warn", "critical"),
+])  # fmt: skip
+def test_the_levels_of_the_data_root(tmp_path, monkeypatch, used, status, level):
+    res = pf.check_data_usage(usage(tmp_path, monkeypatch, used))
+    assert (res.status, res.data["level"]) == (status, level)
+    assert f"{int(used)}% full" in res.summary and res.summary.startswith("critical:") is (level == "critical")
+    assert (res.hint is None) is (level == "ok")
+
+
+@pytest.mark.parametrize(("used", "total", "free_space"), [(96, 10_000 * GIB, "warn"), (85, 50 * GIB, "warn"),
+                                                          (99.9, 500 * GIB, "fail")])  # fmt: skip
+def test_one_full_disk_raises_one_alarm(tmp_path, monkeypatch, used, total, free_space):
+    ctx = usage(tmp_path, monkeypatch, used, total)
+    assert pf.check_free_space(ctx).status == free_space
+    res = pf.check_data_usage(ctx)
+    assert res.status == "info" and "storage.free_space" in res.summary and res.data["level"] != "ok"
+
+
+def test_an_absent_external_data_root_is_not_measured(tmp_path, monkeypatch):
+    ctx = usage(tmp_path, monkeypatch, 95, mounts={"data_root": nfs()})
+    assert pf.check_data_usage(ctx) is None
+
+
+def test_a_read_error_is_left_to_the_free_space_check(tmp_path, monkeypatch):
+    ctx = usage(tmp_path, monkeypatch, 95)
+
+    def gone(_path):
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(pf, "_free", gone)
+    assert pf.check_data_usage(ctx) is None
+
+
+# ---------------------------------------------------------------- the streaming mount
+
+
+def app(role, app_id):
+    data = make(id=app_id, name=app_id.capitalize(),
+                containers=main_with(mounts=[{"kind": "virtual", "role": role, "target": "/mnt/virtual"}]))  # fmt: skip
+    return parse_manifest(yaml.safe_dump(data), f"{app_id}/app.yml")
+
+
+def virtual(monkeypatch, tmp_path, *, root=VROOT, installed=("clyde",), table=CLYDE, why=None):
+    """A context with one streaming app and one player, and the look replaced by its answer ``why``."""
+    looked = []
+    monkeypatch.setattr(records, "installed_apps", lambda _db: list(installed))
+    monkeypatch.setattr(virtual_probe, "problem", lambda path, lock: looked.append((path, lock)) or why)
+    settings = make_settings()
+    settings.paths.virtual_root = root
+    manifests = (app("provider", "clyde"), app("consumer", "player"))
+    return CheckContext(settings, None, SimpleNamespace(locks=tmp_path / "locks"), 8080, Host(table), db=object(),
+                        registry=SimpleNamespace(all=lambda: manifests)), looked  # fmt: skip
+
+
+@pytest.mark.parametrize("change", [{"root": None}, {"installed": ()}, {"installed": ("player",)}])
+def test_silent_without_the_setting_or_a_streaming_app(monkeypatch, tmp_path, change):
+    ctx, looked = virtual(monkeypatch, tmp_path, **change)
+    assert pf.check_virtual_mount(ctx) is None and looked == []
+
+
+def test_a_readable_mount_is_ok(monkeypatch, tmp_path):
+    ctx, looked = virtual(monkeypatch, tmp_path)
+    res = pf.check_virtual_mount(ctx)
+    assert res.status == "ok" and "Clyde" in res.summary
+    assert looked == [("/mnt/virtual/clyde", str(tmp_path / "locks" / "virtual-mount-clyde.lock"))]
+
+
+def test_a_dead_mount_warns_and_names_the_app(monkeypatch, tmp_path):
+    ctx, _ = virtual(monkeypatch, tmp_path, why="it did not answer within 5 seconds")
+    res = pf.check_virtual_mount(ctx)
+    assert res.status == "warn" and "Clyde (/mnt/virtual/clyde): it did not answer" in res.summary
+    assert "hull restart clyde" in res.hint and res.data == {"apps": ["clyde"]}
+
+
+def test_a_folder_without_a_mount_is_never_taken_for_a_live_one(monkeypatch, tmp_path):
+    """The empty folder below would read fine."""
+    ctx, looked = virtual(monkeypatch, tmp_path, table=ROOT)
+    res = pf.check_virtual_mount(ctx)
+    assert res.status == "warn" and "nothing is mounted there" in res.summary and looked == []
+
+
+def test_an_unreadable_mount_table_is_a_warning(monkeypatch, tmp_path):
+    ctx, looked = virtual(monkeypatch, tmp_path, table=None)
+    assert pf.check_virtual_mount(ctx).status == "warn" and looked == []
+
+
+def test_a_look_that_hangs_is_ended_within_its_limit(monkeypatch, tmp_path):
+    started = []
+    real = subprocess.Popen
+    monkeypatch.setattr(virtual_probe.subprocess, "Popen", lambda *a, **k: started.append(real(*a, **k)) or started[-1])
+    monkeypatch.setattr(virtual_probe, "_SCRIPT", "import time; time.sleep(120)")
+    monkeypatch.setattr(virtual_probe, "LIMIT_S", 1.0)
+    before = time.monotonic()
+    assert virtual_probe.problem(str(tmp_path), str(tmp_path / "lock")) == "it did not answer within 1 seconds"
+    assert time.monotonic() - before < 30 and started[0].poll() is not None  # no child is left
+
+
+def test_a_child_that_survives_the_kill_does_not_hold_the_check(monkeypatch, tmp_path):
+    """A process that waits in the kernel does not die from a kill: the check goes on without it."""
+    class Stuck:
+        killed = False
+
+        def __init__(self, *_a, **_k):
+            pass
+
+        def wait(self, timeout):
+            raise subprocess.TimeoutExpired("probe", timeout)
+
+        def kill(self):
+            Stuck.killed = True
+
+    monkeypatch.setattr(virtual_probe.subprocess, "Popen", Stuck)
+    assert "did not answer" in virtual_probe.problem(str(tmp_path), str(tmp_path / "lock")) and Stuck.killed
+
+
+@pytest.mark.parametrize(("code", "text"), [(errno.ENOTCONN, "ENOTCONN"), (errno.EACCES, "EACCES"), (200, "earlier check"),
+                                            (201, "could not be checked"), (-9, "could not be checked")])  # fmt: skip
+def test_the_answer_says_why(monkeypatch, tmp_path, code, text):
+    monkeypatch.setattr(virtual_probe.subprocess, "Popen", lambda *_a, **_k: SimpleNamespace(wait=lambda _t: code))
+    assert text in virtual_probe.problem(str(tmp_path), str(tmp_path / "lock"))
+
+
+@linux
+def test_the_real_look_lists_the_folder_and_opens_no_file(tmp_path):
+    media = tmp_path / "mount"
+    media.mkdir()
+    os.mkfifo(media / "film.mkv")  # opening it to read would block until the limit
+    lock = tmp_path / "lock"
+    assert virtual_probe.problem(str(media), str(lock)) is None
+    assert "ENOENT" in virtual_probe.problem(str(tmp_path / "gone"), str(lock))
+    assert "could not be checked" in virtual_probe.problem(str(media), str(tmp_path / "no" / "lock"))
+
+
+@linux
+def test_a_stuck_look_keeps_the_next_one_from_starting(tmp_path):
+    """The lock lives as long as the stuck process, whichever process started it."""
+    lock = tmp_path / "lock"
+    hold = "import fcntl, os, sys, time\nfd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)\n" \
+           "fcntl.flock(fd, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(120)\n"
+    child = subprocess.Popen([sys.executable, "-c", hold, str(lock)], stdout=subprocess.PIPE)
+    try:
+        assert child.stdout.readline().strip() == b"held"
+        assert "an earlier check" in virtual_probe.problem(str(tmp_path), str(lock))
+    finally:
+        child.kill()
+        child.wait()
+        child.stdout.close()
+    assert virtual_probe.problem(str(tmp_path), str(lock)) is None

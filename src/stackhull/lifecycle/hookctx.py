@@ -94,6 +94,7 @@ class SettingsView:
     mta_sts_mode: str = "testing"  # ``dns.mta_sts_mode`` (stalwart writes its MTA-STS policy with it)
     dns_mode: str = "off"  # ``dns.mode``: stalwart writes the MTA-STS policy only when it is not ``off``
     forwarded_port: int | None = None  # the VPN provider's forwarded port, handed over by the reconcile
+    virtual_root: str | None = None  # the setting; a running container has the mount only after its next redeploy
 
 
 @dataclass(frozen=True)
@@ -1066,7 +1067,7 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     sview = SettingsView(s.edge.domain or "", s.paths.config_root, s.paths.data_root,
                          s.media.puid, s.media.pgid, s.media.umask, own_net,
                          tuple(s.media.categories), _trusted(own_view, s.network), tuple(s.media.libraries),
-                         s.dns.mta_sts_mode, s.dns.mode, _forwarded(jctx, app_id))  # fmt: skip
+                         s.dns.mta_sts_mode, s.dns.mode, _forwarded(jctx, app_id), s.paths.virtual_root)  # fmt: skip
 
     def record(action: str, detail: dict[str, Any]) -> None:
         activity.record(rt.db, actor="system", action=action, target=app_id, detail=detail)  # actor is a closed set
