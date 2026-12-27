@@ -362,18 +362,23 @@ def virtual_root_problems(paths: Any, *, state_root: str, install_root: str, sou
 
 def _virtual_bind(manifest: AppManifest, m: Any, ctx: RenderContext) -> dict[str, Any] | None:
     """Return the bind of a ``virtual`` mount: ``rshared`` for the provider, read-only ``rslave`` for a consumer."""
+    provider = m.role == "provider"
+    if ctx.settings.paths.virtual_root is None and not provider:
+        return None
+    return _bind(_virtual_root(manifest, ctx), m.target, not provider, "rshared" if provider else "rslave")
+
+
+def _virtual_root(manifest: AppManifest, ctx: RenderContext) -> str:
+    """Return ``paths.virtual_root``; refuse a render that needs it while it is unset or overlaps something."""
     from stackhull.updates.selfupdate import install_root  # deferred: selfupdate imports the render stack
 
     paths = ctx.settings.paths
     if paths.virtual_root is None:
-        if m.role == "consumer":
-            return None
         raise RenderError(f"app {manifest.id}: set the virtual media folder (paths.virtual_root) first")
     if bad := virtual_root_problems(paths, state_root=ctx.state.root.as_posix(), install_root=install_root().as_posix(),
                                     sources=_mount_sources(manifest, ctx).values()):  # fmt: skip
         raise RenderError(f"app {manifest.id}: {bad[0]}")
-    provider = m.role == "provider"
-    return _bind(paths.virtual_root, m.target, not provider, "rshared" if provider else "rslave")
+    return paths.virtual_root
 
 
 def config_mount_source(manifest: AppManifest, key: str, mount: Any, config_root: str,
@@ -463,6 +468,8 @@ def _mounts(
     managed_dirs: list[str] = []
     override_dirs: list[str] = []
     config_binds: list[tuple[str, str]] = []
+    if spec.network_share is not None:
+        _virtual_root(manifest, ctx)  # nothing to bind, but its share has no place on the host without the folder
     for m in spec.mounts:
         if m.kind == "certs":
             if ctx.cert:  # an app outside certs.consumers renders without the mount

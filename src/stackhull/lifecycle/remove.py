@@ -21,7 +21,7 @@ from stackhull.apps.registry import RegistryError
 from stackhull.apps.generations import clear_generation
 from stackhull.core import activity, naming, runtime_state
 from stackhull.core.jobs import JobContext, register_kind
-from stackhull.lifecycle import alloc, edge, records, shared_vpn, switch_paths
+from stackhull.lifecycle import alloc, edge, network_share, records, shared_vpn, switch_paths
 from stackhull.lifecycle.health import PROJECT_LABEL
 from stackhull.lifecycle.order import removal_blockers
 from stackhull.links import reconcile
@@ -100,6 +100,7 @@ def remove_app(ctx: JobContext, app_id: str) -> None:
         )
     ctx.step("unlink")
     reconcile.on_app_removing(ctx, app_id)
+    network_share.release(ctx, app_id)  # while its server still answers
     ctx.step("down")
     if compose_file.is_file():
         _compose(ctx, "down", rt.docker.compose_down, app_id)

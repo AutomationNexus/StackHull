@@ -35,9 +35,9 @@ class SystemdError(RuntimeError):
     """A ``systemctl`` or ``systemd-run`` call failed; the message names the call, not the output."""
 
 
-def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+def _run(argv: list[str], *, timeout: float = TIMEOUT) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        argv, env=ENV, capture_output=True, text=True, timeout=TIMEOUT, check=False,
+        argv, env=ENV, capture_output=True, text=True, timeout=timeout, check=False,
         stdin=subprocess.DEVNULL,
     )  # fmt: skip
 
@@ -125,3 +125,29 @@ class Systemd:
             done = self.run([*head, *tail])
         if done.returncode != 0:
             raise SystemdError(f"systemd-run failed ({done.returncode}): {(done.stderr or '').strip()[:200]}")
+
+    def run_wait(self, unit: str, argv: Sequence[str], *, seconds: int) -> None:
+        """Run ``argv`` as the transient service ``unit`` and wait for its end: PID 1 starts it, in its own namespaces.
+
+        So a mount it makes is one of the host, not of this service's private mount namespace. systemd ends it after
+        ``seconds``. A program that is stuck in the kernel keeps the unit, and systemd refuses a second one of that
+        name: nothing piles up.
+
+        Raises
+        ------
+        SystemdError
+            The program could not start, failed or was ended; the message holds the last line it printed.
+        """
+        if not argv or not str(argv[0]).startswith("/"):
+            raise ValueError("a transient unit needs an absolute program path")
+        words = [str(a).replace("$", "$$") for a in argv]  # systemd would put a variable of its own environment there
+        try:
+            done = self.run([SYSTEMD_RUN, "--unit", _name(unit), "--collect", "--wait", "--pipe", "--quiet",
+                             f"--property=RuntimeMaxSec={seconds}", "--property=TimeoutStopSec=5", *words])  # fmt: skip
+        except subprocess.TimeoutExpired:
+            raise SystemdError(f"{words[0]} did not end in time") from None
+        except OSError as exc:
+            raise SystemdError(f"systemd-run could not be started ({type(exc).__name__})") from None
+        if done.returncode != 0:
+            said = (done.stderr or "").strip().splitlines()
+            raise SystemdError(f"{words[0]} failed ({done.returncode}): {said[-1][:200] if said else 'it said nothing'}")
