@@ -61,8 +61,12 @@ def test_the_start_values_are_torbox_only_cached_only_and_hold_no_secret(manifes
     assert conf["Built-in Mount"]["mount_path"] == "/mnt/virtual/clyde" and conf["Built-in Mount"]["cache_size_gb"] == 30
     assert conf["Plex"]["mounted_file_location"] == conf["File Management"]["original_files_path"] == "/mnt/virtual/clyde/__all__"
     text = json.dumps(conf).lower()
-    assert not any(word in text for word in ("api_key", "token", "prowlarr", "jackett", "overseerr"))
+    assert not any(word in text for word in ("api_key", "token", "prowlarr", "jackett", "http"))
+    # Clyde drops webhook requests without an enabled Overseerr source; no address and no key, so it cannot delete requests
+    (source,) = conf["Content Sources"].items()
+    assert source[0].startswith("Overseerr") and source[1]["enabled"] and "url" not in source[1]
 
 
 def test_it_offers_no_webhook_sink_so_no_download_client_calls_it(manifest):
-    assert not manifest.provides and [c.capability for c in manifest.consumes] == ["media-server"]
+    assert [str(p.capability) for p in manifest.provides] == ["request-sink"]
+    assert [c.capability for c in manifest.consumes] == ["media-server"]

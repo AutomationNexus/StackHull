@@ -329,6 +329,13 @@ may use, and within TorBox's terms.
   values: Clyde's own settings page owns them afterwards. A key you change in Clyde later is kept.
 - **Plex:** the link writes Plex's address and token into Clyde and lets its program start with the container. Clyde
   needs both to work.
+- **Seerr:** with both installed, Seerr's webhook sends every approved request to Clyde, next to the request it makes in
+  Sonarr or Radarr. Clyde gets the title's ids and the seasons, not who asked. Seerr has one webhook: if yours already
+  sends elsewhere, the link is a conflict and nothing changes until you choose **Take over**. That replaces your webhook
+  for good: unlinking later empties it and does not bring yours back, so note its settings first. Clyde takes these requests
+  through its content source **Seerr**; keep it switched on, and leave its address and API key empty. Requests made before
+  the link are not sent. A title Clyde has added counts as available in Seerr and can then no longer be requested there;
+  add it in Sonarr or Radarr when you also want it on disk.
 - **Left to you:** where it looks for releases, which lists it follows, and its libraries in Plex. Clyde has no access to
   your Prowlarr, your download clients or `data_root`; never give it an indexer that uses a private tracker account.
 - **Clyde can delete Plex library entries** through its Plex token, in every library. Turn off "Allow media deletion" in

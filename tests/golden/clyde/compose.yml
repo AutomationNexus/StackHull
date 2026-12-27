@@ -11,7 +11,7 @@ services:
     devices:
     - /dev/fuse:/dev/fuse
     environment:
-      CLI_DEBRID_CONFIG_JSON: '{"Debrid Provider": {"provider": "Torbox"}, "Plex": {"mounted_file_location": "/mnt/virtual/clyde/__all__", "update_plex_on_file_discovery": true}, "File Management": {"file_collection_management": "Plex", "original_files_path": "/mnt/virtual/clyde/__all__"}, "Built-in Mount": {"enabled": true, "mount_path": "/mnt/virtual/clyde", "cache_dir": "/user/cache/engine", "cache_size_gb": 30, "webdav_enabled": false}, "Scraping": {"uncached_content_handling": "None", "hybrid_mode": false, "accept_uncached_within_hours": 0}, "Custom Post-Processing": {"enable_custom_script": false}, "Plex Reported Issues": {"enabled": false}, "Debug": {"auto_run_program": false}}'
+      CLI_DEBRID_CONFIG_JSON: '{"Debrid Provider": {"provider": "Torbox"}, "Plex": {"mounted_file_location": "/mnt/virtual/clyde/__all__", "update_plex_on_file_discovery": true}, "File Management": {"file_collection_management": "Plex", "original_files_path": "/mnt/virtual/clyde/__all__"}, "Built-in Mount": {"enabled": true, "mount_path": "/mnt/virtual/clyde", "cache_dir": "/user/cache/engine", "cache_size_gb": 30, "webdav_enabled": false}, "Scraping": {"uncached_content_handling": "None", "hybrid_mode": false, "accept_uncached_within_hours": 0}, "Custom Post-Processing": {"enable_custom_script": false}, "Plex Reported Issues": {"enabled": false}, "Content Sources": {"Overseerr_1": {"enabled": true, "display_name": "Seerr", "versions": {"Default": true}, "media_type": "All", "allow_partial_requests": true, "allowed_requesters": ["__all__"]}}, "Debug": {"auto_run_program": false}}'
       DEFAULT_ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       DEFAULT_ADMIN_USER: admin
       DISABLE_ONBOARDING: 'true'
@@ -26,7 +26,7 @@ services:
       io.stackhull.app: clyde
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:4c02a2ae411ec2e77e466e5dc69d73eb9e3dee147859ede7d1cc17f1e0429457
+      io.stackhull.render-hash: sha256:bcf4ed175fa551f180d385e51effa35827f6603ee5f41e61245481784dd4930d
       io.stackhull.rev: '1'
       io.stackhull.service: clyde
       io.stackhull.tag: dev-1.0.13

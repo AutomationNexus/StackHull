@@ -16,6 +16,7 @@ All notable changes to StackHull are documented here. The format follows
 - Plex: the option `data_read_only` mounts the data folder read-only in Plex. It is off by default.
 - Doctor check `storage.data_usage`: how full the data folder is, as info from 70 %, a warning from 80 % and 85 %, and marked critical from 90 %. It only advises and never blocks an install. [docs/storage.md](docs/storage.md#free-space) has the levels.
 - Doctor check `storage.virtual_mount`: warns when the mount of an app that streams into the virtual media folder is missing or does not answer. It never opens a media file.
+- Seerr is linked to Clyde: approved requests go to Clyde through Seerr's webhook, next to Sonarr and Radarr. A webhook address you entered yourself shows as a conflict and is not overwritten.
 
 ## [2.6.1] - 2026-12-27
 
