@@ -191,6 +191,27 @@ def test_which_local_files_exist(tmp_path):
 
 
 @linux
+@pytest.mark.parametrize("broken", ["raise OSError(5, 'broken')", "return b''"])
+def test_a_local_file_that_cannot_be_read_is_not_proven(monkeypatch, tmp_path, broken):
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    begin = f"import os\ndef _read(*_a):\n    {broken}\nos.read = _read\n"
+    monkeypatch.setattr(virtual_probe, "_EXISTING", begin + virtual_probe._EXISTING)
+    state, _ = virtual_probe.existing([str(film)], [], str(tmp_path), "/mnt/virtual", str(tmp_path / "lock"))
+    assert state == {str(film): "unknown"}
+
+
+@linux
+def test_a_local_file_whose_reading_hangs_ends_the_look(monkeypatch, tmp_path):
+    (tmp_path / "film.mkv").write_bytes(b"x")
+    begin = "import os, time\nos.read = lambda *_a: time.sleep(300)\n"
+    monkeypatch.setattr(virtual_probe, "_EXISTING", begin + virtual_probe._EXISTING)
+    monkeypatch.setattr(virtual_probe, "LONG_LIMIT_S", 1.0)
+    with pytest.raises(virtual_probe.ProbeError, match="within 1 seconds"):
+        virtual_probe.existing([str(tmp_path / "film.mkv")], [], str(tmp_path), "/mnt/virtual", str(tmp_path / "lock"))
+
+
+@linux
 def test_an_empty_folder_on_another_disk_may_be_unmounted(tmp_path):
     with tempfile.TemporaryDirectory(dir="/dev/shm") as other:
         if os.stat(other).st_dev == os.stat(tmp_path).st_dev:

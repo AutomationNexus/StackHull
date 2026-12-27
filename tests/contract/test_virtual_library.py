@@ -147,6 +147,7 @@ class World:
             self.file(f"media/{folder}/keep.txt")
         self.setting(virtual_library=True)
         self.mounted = [f"{self.root}/clyde"]
+        self.now = 1_700_000_000.0  # the job's clock
         self.config = env.dir("clyde") / "config.json"
         self.config.parent.mkdir(parents=True, exist_ok=True)
         self.checks_off(True)
@@ -238,6 +239,7 @@ def world(pilot, tmp_path, monkeypatch):
         return w.plex.handle(url, headers)
 
     monkeypatch.setattr(hookctx, "_transport", transport)
+    monkeypatch.setattr(vl, "_clock", lambda: w.now)
     monkeypatch.setattr(vl, "_db_folder", lambda rt: str(w.db))
     monkeypatch.setattr(layout, "_only_root_writes", lambda st: True)
     monkeypatch.setattr(layout, "read_host_mount_table",
@@ -505,18 +507,65 @@ def test_a_mount_that_is_only_partly_there_does_not_empty_a_small_view(world):
     assert len(world.links) == 3
 
 
-def test_a_file_that_leaves_the_mount_takes_its_link_along_in_the_second_run(world):
+def test_a_file_that_leaves_the_mount_takes_its_link_along_in_a_later_run(world):
     many(world, 4)
     world.off_mount(1000)
     world.run()
     assert len(world.links) == 6 and world.state["counts"]["waiting"] == 1
+    world.now += 600
     world.plex.fail = {"/library/sections": (500, b"")}
     world.run()  # a run that sees nothing in between starts the count again
     world.plex.fail = {}
     world.run()
     assert len(world.links) == 6
+    world.now += 600
     world.run()
     assert len(world.links) == 5 and world.state["held"] is None
+
+
+def test_a_missing_file_is_confirmed_only_after_five_minutes(world):
+    many(world, 58)
+    world.off_mount(*range(1000, 1024))
+    for wait in (0, 5, 294):  # runs by hand; the first sighting counts, not the last one
+        world.now += wait
+        world.run()
+        assert len(world.links) == 60 and world.state["counts"]["waiting"] == 24
+    world.now += 1
+    world.run()
+    assert len(world.links) == 36 and world.state["away"] == {}
+
+
+def test_a_clock_that_was_set_back_confirms_nothing(world):
+    many(world, 4)
+    world.off_mount(1000)
+    world.run()
+    world.now -= 86400
+    world.run()
+    world.now += 299
+    world.run()
+    assert len(world.links) == 6
+    world.now += 1
+    world.run()
+    assert len(world.links) == 5
+
+
+@pytest.mark.parametrize("old", ["the target", ["the target"], ["the target", "yesterday"], None])
+def test_what_an_older_version_noted_confirms_nothing(world, old):
+    many(world, 4)
+    world.off_mount(1000)
+    world.run()
+    state = world.state
+    vl._save(world.rt, {**state, "away": {p: v[0] if old == "the target" else old for p, v in state["away"].items()}})
+    world.now += 600
+    world.run()
+    assert len(world.links) == 6
+
+
+def test_a_renumbered_episode_moves_its_link(world):
+    world.run()
+    world.sql("UPDATE media_items SET episode_number = 3 WHERE type = 'episode'")
+    world.run()
+    assert world.links == {FILM, "tv:tmdb-4607:1:3"}
 
 
 def test_a_large_growth_is_not_held(world):
@@ -528,7 +577,9 @@ def test_a_large_growth_is_not_held(world):
 def test_an_empty_list_holds_while_there_is_a_link(world):
     world.run()
     world.sql("DELETE FROM media_items")
-    world.holds("Clyde's list is empty, but the view has 2 titles")
+    ctx = world.holds("Clyde's list is empty, but the view has 2 titles")
+    hint = check(world).hint
+    assert hint in ctx.text and "look in Clyde" in hint and "--accept" not in hint  # it would hold again at the next run
 
 
 def test_a_library_that_shrinks_at_once_holds(world):
@@ -622,7 +673,7 @@ def test_a_list_that_is_no_plain_table(linked, made):
 
 def test_a_list_in_the_middle_of_a_transaction(linked, monkeypatch):
     monkeypatch.setattr(sqlitecopy, "WAIT_S", 0)
-    (linked.db / "media_items.db-journal").write_bytes(b"x" * 512)
+    (linked.db / "media_items.db-journal").write_bytes(bytes.fromhex("d9d505f920a163d7") + b"\0" * 504)
     linked.holds("Clyde's list can't be read (the database kept changing")
 
 
@@ -771,7 +822,8 @@ def test_the_doctor_says_how_it_goes(world):
     assert got.status == "warn" and "holds still: the streaming mount is away" in got.summary and got.data["linked"] == 2
     world.setting(virtual_library=False)
     got = check(world)
-    assert got.status == "ok" and "is off; the 2 links" in got.summary and got.data == {"on": False, "linked": 2}
+    assert got.status == "ok" and "is off; the 2 links" in got.summary and got.data == {"on": False, "linked": 2, "foreign": 0}
+    assert "holds only links" in got.hint
     if POSIX:
         for link in Path(world.root, "library").rglob("*.mkv"):
             link.unlink()
@@ -780,6 +832,33 @@ def test_the_doctor_says_how_it_goes(world):
     assert check(world).summary == "the virtual library is off"  # it looks, and does not repeat the last run
     world.setting(virtual_root=None)
     assert check(world) is None
+
+
+@pytest.mark.skipif(not POSIX, reason="needs the real folder and child processes")
+@pytest.mark.parametrize("links", [True, False])
+def test_the_doctor_advises_to_delete_the_folder_only_when_it_holds_nothing_else(world, links):
+    if not links:
+        world.sql("DELETE FROM media_items")
+    world.run()
+    Path(world.root, "library", "Photos").mkdir()
+    Path(world.root, "library", "Movies", "note.txt").write_text("mine")
+    world.setting(virtual_library=False)
+    got = check(world)
+    assert f"still holds {2 * links} links it made and 2 entries it did not make" in got.summary
+    assert "Do not delete it as a whole" in got.hint and got.data == {"on": False, "linked": 2 * links, "foreign": 2}
+
+
+def test_the_doctor_says_when_the_folder_cannot_be_read(world, monkeypatch):
+    world.run()
+    world.setting(virtual_library=False)
+
+    def broken(self):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(view.Tree, "read", broken)
+    got = check(world)
+    assert got.status == "warn" and "library cannot be read (Permission denied)" in got.summary
+    assert "is off" not in got.summary and "delete nothing" in got.hint
 
 
 def test_the_doctor_wants_the_view_in_plex_and_the_mount_out_of_it(world):

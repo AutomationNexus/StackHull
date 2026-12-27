@@ -8,7 +8,8 @@ lock taken and ends: there is never more than one child per question on a mount.
 
 The child lists the folder up to its first entry. It opens no file: that would count as streaming. The virtual library
 asks two longer questions the same way: what is in the release folders of the mount (``listing``), and which local files
-exist (``existing``; a network share can hang just as well).
+can be read (``existing``; a network share can hang just as well). Only that last one opens files, and never one in the
+virtual folder.
 """
 
 from __future__ import annotations
@@ -73,9 +74,10 @@ except OSError as exc:
     sys.exit(exc.errno or 5)
 json.dump([len(names), out], sys.stdout)
 """
-# "yes": the file is there and holds something. "no": its name is gone, or it is empty. Anything else is "unknown": a link
-# whose target is away, a link into the virtual folder. A folder that is missing, unreadable or empty may be a disk that
-# is not mounted, so it is reported as away; not so an empty one on the disk of a media root that does hold something.
+# "yes": the file is there and its first bytes can be read. "no": its name is gone, or it is empty. Anything else is
+# "unknown": a file that can't be read, a link whose target is away, a link into the virtual folder. A folder that is
+# missing, unreadable or empty may be a disk that is not mounted, so it is reported as away; not so an empty one on the disk
+# of a media root that does hold something.
 _EXISTING = f"""\
 {_LOCKED}
 import json, stat
@@ -86,8 +88,15 @@ def look(path):
         if real == virtual or real.startswith(virtual + "/"):
             return "unknown"
         st = os.stat(path)
-        if stat.S_ISREG(st.st_mode):
-            return "yes" if st.st_size else "no"
+        if not stat.S_ISREG(st.st_mode):
+            return "unknown"
+        if not st.st_size:
+            return "no"
+        fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            return "yes" if os.read(fd, 16) else "unknown"
+        finally:
+            os.close(fd)
     except (FileNotFoundError, NotADirectoryError):
         return "unknown" if os.path.islink(path) else "no"
     except OSError:

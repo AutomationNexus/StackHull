@@ -19,8 +19,10 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import os
 import posixpath
 import sqlite3
+import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -50,6 +52,8 @@ MANY = 10  # no local title at all is suspicious when there were more than this
 PAGE = 300  # titles per request: an answer is read up to 8 MiB
 SCANS = 40  # folder scans per run; above that each view folder is scanned once
 STALE_S = 3600
+AWAY_S = 300  # a file must be missing for this long before its link goes
+_clock = time.time
 SAMPLES = 20
 _COLLECTED, _FETCHING = ("Collected", "Upgrading"), ("Checking",)
 _NEEDED = ("type", "state", "title", "imdb_id", "tmdb_id", "season_number", "episode_number", "filled_by_file")
@@ -381,6 +385,16 @@ def _mount(rt: Any, root: str, rows: list[view.Row], current: Mapping[str, str])
     return folders
 
 
+def _missing(last: Mapping[str, Any], now: float) -> dict[str, tuple[str, float]]:
+    """Return the links whose file the last run did not find, and when it was first missed: path -> (text, time).
+
+    A time that lies ahead says that the clock was set back. It proves nothing, so the count starts again.
+    """
+    away = last.get("away")
+    return {p: (v[0], v[1]) for p, v in (away.items() if isinstance(away, dict) else ())
+            if isinstance(v, list) and len(v) == 2 and isinstance(v[1], int | float) and v[1] <= now}  # fmt: skip
+
+
 _WORD = f"when that is right, accept it once: `{naming.cmd('storage', 'library', '--accept')}`"
 
 
@@ -388,7 +402,10 @@ def _doubt(last: Mapping[str, Any], *, rows: int, links: int, local: int) -> Hol
     """Return why a complete answer is too odd to act on without somebody's word."""
     seen = int(last.get("local") or 0)
     if not rows and links:
-        return Hold(f"Clyde's list is empty, but the view has {links} titles", _WORD)
+        return Hold(f"Clyde's list is empty, but the view has {links} titles",
+                    "look in Clyde whether its collection is still there; the runs go on by themselves once its list is "
+                    "back. If you emptied it on purpose, take the view out of your Plex libraries and switch the virtual "
+                    "library off")  # fmt: skip
     if seen > MANY and (not local or view.is_mass(seen - local, seen)):
         return Hold(f"Plex lists {local} local titles, and {seen} at the last run", _WORD)
     return None
@@ -430,9 +447,11 @@ def _run(ctx: JobContext, *, preview: bool, accept: bool) -> None:
         found = view.match(view.tracked(offer, current), library.local)
         hidden, frozen, outside = _on_disk(rt, root, found, library, plex.data)
         playing = _playing(plex, library)  # last: somebody may have started a title meanwhile
+        now = _clock()
+        missed = _missing(last, now)
         plan = view.plan(offer, current, app=SOURCE, foreign=tree.foreign, hidden=hidden,
-                         refused=found.conflict, frozen=frozen, playing=playing, away=last.get("away") or {}, accept=accept,
-                         on_mount=mount)  # fmt: skip
+                         refused=found.conflict, frozen=frozen, playing=playing, accept=accept, on_mount=mount,
+                         away={p: text for p, (text, since) in missed.items() if now - since >= AWAY_S})  # fmt: skip
         odd = None if accept else _doubt(last, rows=len(rows), links=len(current), local=len(library.local))
         held, back = ([], set()) if accept or odd else _hold_back(plan, last, hidden)
         review = {**offer.review, **{k: "its ids contradict those of a local title" for k in found.conflict},
@@ -463,9 +482,11 @@ def _run(ctx: JobContext, *, preview: bool, accept: bool) -> None:
     left, asked = _scan(plex, library, pending)
     ctx.log(f"asked Plex for {asked} scans")
     why = "; ".join(held) or None
+    away = {p: [text, missed[p][1] if missed.get(p, ("",))[0] == text else now] for p, text in plan.away.items()
+            if p not in plan.remove}  # fmt: skip
     hidden |= back | (frozen & set(last.get("hidden") or []))  # hidden until the opposite is certain
     _save(rt, {"at": now_iso(), "tried": now_iso(), "held": why, "hint": _WORD if held else "",
-               "partly": bool(held), "counts": counts, "hidden": sorted(hidden), "away": plan.away,
+               "partly": bool(held), "counts": counts, "hidden": sorted(hidden), "away": away,
                "local": len(library.local), "review": dict(sorted(review.items())[:SAMPLES]), "scan": left,
                "in_plex": bool(library.views), "direct": library.direct})  # fmt: skip
     if done != (0, 0) or last.get("held") != why:
@@ -553,7 +574,7 @@ def _held(ctx: JobContext, why: str, hint: str, preview: bool) -> None:
     if last.get("held") != why:
         ctx.mark_acted()
         activity.record(rt.db, actor="system", action=KIND, target=view.LIBRARY, detail={"ok": False, "error": why})
-    _save(rt, {**last, "tried": now_iso(), "held": why, "hint": hint, "partly": False, "away": {}})  # two runs in a row, not two of three
+    _save(rt, {**last, "tried": now_iso(), "held": why, "hint": hint, "partly": False, "away": {}})  # it was not seen missing all the time
 
 
 # ---------------------------------------------------------------- schedule and status
@@ -586,17 +607,26 @@ def _age(at: Any) -> float:
 
 def _switched_off(ctx: CheckContext, root: str) -> CheckResult | None:
     """Look at the folder itself: the numbers of the last run say nothing about what somebody did since."""
+    folder = f"{root}/{view.LIBRARY}"
+    left = others = 0
     try:
         with view.Tree(root, SOURCE) as tree:
-            left = len(tree.read())
-    except OSError:
-        left = 0
-    if not left and not records.get_app(ctx.db, SOURCE):
+            left, others = len(tree.read()), len(tree.foreign)
+    except OSError as exc:
+        if not isinstance(exc, FileNotFoundError) or os.path.lexists(root):
+            return CheckResult(KIND, "warn", f"{folder} cannot be read ({exc.strerror or exc}), so it is not known what the "
+                               "virtual library left there", "look at the owner and the rights of the folder, and delete "
+                               "nothing in it before it can be read", {"on": False, "linked": None, "foreign": None})  # fmt: skip
+    if not (left or others or records.get_app(ctx.db, SOURCE)):
         return None
-    facts = {"on": False, "linked": left}
+    facts = {"on": False, "linked": left, "foreign": others}
+    if others:
+        return CheckResult(KIND, "ok", f"the virtual library is off; {folder} still holds {left} links it made and {others} "
+                           "entries it did not make", "take the folder out of your Plex libraries. Do not delete it as a "
+                           "whole: look at the other entries first", facts)  # fmt: skip
     if not left:
         return CheckResult(KIND, "ok", "the virtual library is off", data=facts)
-    return CheckResult(KIND, "ok", f"the virtual library is off; the {left} links it made are still in {root}/{view.LIBRARY}",
+    return CheckResult(KIND, "ok", f"the virtual library is off; the {left} links it made are still in {folder}",
                        "take the folder out of your Plex libraries, then you can delete it: it holds only links", facts)  # fmt: skip
 
 

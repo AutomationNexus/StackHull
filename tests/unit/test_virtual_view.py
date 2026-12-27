@@ -178,7 +178,45 @@ def test_an_episode_matches_only_its_own_number():
     ("S01E01-E02-E03.mkv", {1, 2, 3}), ("S01E01-E02-E05.mkv", {1, 2, 5}),
 ])  # fmt: skip
 def test_episodes_in_a_file_name(name, want):
-    assert {e for s, e in view.episodes(f"/homeserver/data/s01e09/{name}") if s == 1} == want
+    assert {e for s, e in view.episodes(f"/homeserver/data/s01e09/{name}")[0] if s == 1} == want
+
+
+STYLES = [
+    ("Extend", "Lost - S01E01-02-03 - Pilot.mkv"), ("Duplicate", "Lost - S01E01 - S01E02 - S01E03 - Pilot.mkv"),
+    ("Duplicate with dots", "Lost.S01E01.S01E02.S01E03.mkv"), ("Repeat", "Lost - S01E01E02E03 - Pilot.mkv"),
+    ("Repeat with spaces", "Lost - S01 E01 E02 E03 - Pilot.mkv"), ("Scene", "Lost - S01E01-E02-E03 - Pilot.mkv"),
+    ("Range", "Lost - S01E01-03 - Pilot.mkv"), ("Prefixed Range", "Lost - S01E01-E03 - Pilot.mkv"),
+    ("Prefixed Range with spaces", "Lost - S01 E01- E03 - Pilot.mkv"), ("a range in full", "Lost.S01E01-S01E03.mkv"),
+    ("Range with an x", "Lost - 1x01-03 - Pilot.mkv"), ("Prefixed Range with an x", "Lost - 1x01-x03 - Pilot.mkv"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", [name for _, name in STYLES], ids=[style for style, _ in STYLES])
+def test_every_way_sonarr_names_a_file_with_three_episodes_counts_for_the_three(name):
+    """Plex lists the one file under each of its numbers."""
+    got = view.match(titles(*(episode(n) for n in range(1, 5))), [number(n, name) for n in (1, 2, 3)])
+    assert got.files.keys() == {f"tv:tmdb-4607:1:{n}" for n in (1, 2, 3)} and not got.maybe
+
+
+@pytest.mark.parametrize(("name", "listed", "want"), [
+    ("Lost.S01E01-03.mkv", (1, 3), {1, 3}),  # Extend with the episodes 1 and 3, not a range
+    ("Lost.S01E01E03.mkv", (1, 3), {1, 3}), ("Lost.S01E01 - S01E03.mkv", (1, 3), {1, 3}),
+    ("Lost.S01E01-03.mkv", (1,), {1}), ("Lost.S01E01-S01E03.mkv", (1,), {1, 2, 3}),
+    ("Lost.S01E03-10 Things.mkv", (3,), {3}), ("Lost - S01E01 - E04 thing.mkv", (1,), {1}),  # a title
+    ("Lost.S01E01-004.mkv", (1,), {1}), ("Lost - S01E01 - 004 - Pilot.mkv", (1,), {1}),  # an absolute number
+    ("Lost.S01E01-2004.mkv", (1,), {1}), ("Lost.S01E01-1080p.mkv", (1,), {1}), ("Lost.S01E01-4k.mkv", (1,), {1}),
+    ("Lost.2004.S01E01.720p.mkv", (1,), {1}),
+])  # fmt: skip
+def test_plexs_numbers_settle_what_a_name_leaves_open(name, listed, want):
+    got = view.match(titles(*(episode(n) for n in range(1, 11))), [number(n, name) for n in listed])
+    assert got.files.keys() == {f"tv:tmdb-4607:1:{n}" for n in want} and not got.maybe
+
+
+@pytest.mark.parametrize("name", ["Lost.S01E01-2004.mkv", "Lost.S01E01-1080p.mkv", "Lost.S01E01-4k.mkv", "Lost.S01E05-005.mkv",
+                                  "Lost.2004.S01E01.2160p.mkv", "Lost - S01E01 - 108 - 2004.mkv"])  # fmt: skip
+def test_a_year_a_resolution_or_an_absolute_number_is_not_even_possible(name):
+    named, possible = view.episodes(name)
+    assert len(named) == 1 and not possible
 
 
 def test_a_file_with_two_episodes_hides_both():
@@ -251,6 +289,39 @@ def test_a_link_goes_when_its_file_is_away_twice_in_a_row():
     assert second.remove == {FILM: FILM_TEXT} and second.waiting == 0 and second.linked == 0
     assert make_plan(view.Streams(), {FILM: FILM_TEXT}, {"other": {}}, accept=True).remove
     assert not make_plan(view.Streams(), {FILM: FILM_TEXT}, {}, away={FILM: "another target"}).remove
+
+
+def renumbered(file):
+    """Return the link of episode 5, and what the app offers now that the same file is episode 6."""
+    old, new = episode(5, file=file), episode(6, file=file)
+    (link,) = view.streams([old], on_mount(old)).titles.values()
+    return {link.path: view.link_text(link.path, link.target, "clyde")}, new
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_renumbered_episode_keeps_only_its_new_link(linked):
+    current, new = renumbered("lost.s01e05.mkv")
+    offer = view.streams([new], on_mount(new))
+    add = make_plan(offer).add
+    out = make_plan(offer, current | (add if linked else {}), on_mount(new))
+    assert out.remove == current and out.add == ({} if linked else add) and not out.lost and not out.gained and out.linked == 1
+
+
+def test_the_old_link_of_a_renumbered_episode_stays_while_it_may_be_needed():
+    current, new = renumbered("lost.s01e05.mkv")
+    offer = view.streams([new], on_mount(new))
+    key, old = "tv:tmdb-4607:1:6", "tv:tmdb-4607:1:5"
+    assert not make_plan(offer, current, on_mount(new), frozen={key}).remove  # the new one is not made
+    for playing in (key, old):
+        out = make_plan(offer, current, on_mount(new), playing={playing})
+        assert not out.remove and out.playing == 1
+    both = view.streams([episode(5, file="lost.s01e05.mkv", ready=False), new], on_mount(new))
+    assert not make_plan(both, current, on_mount(new)).remove  # the app still has the old number too
+    current, new = renumbered("lost.s01e05e06.mkv")
+    assert not make_plan(view.streams([new], on_mount(new)), current, on_mount(new)).remove  # the file has both
+    other = Row("episode", "Else", 2004, {"tmdb": "9"}, 1, 6, new.file, new.folders)
+    current, _ = renumbered(new.file)
+    assert not make_plan(view.streams([other], on_mount(other)), current, on_mount(other)).remove  # another show
 
 
 def test_a_dropped_title_with_a_local_file_still_loses_its_link():
@@ -367,6 +438,14 @@ def test_the_two_folders_are_there_before_the_first_link(tree, tmp_path):
     tree.make()
     tree.make()
     assert sorted(os.listdir(tmp_path / "library")) == ["Movies", "TV Shows"] and tree.read() == {}
+
+
+@posix
+def test_what_lies_beside_the_two_folders_is_foreign_too(tree, tmp_path):
+    tree.add(FILM, FILM_TEXT)
+    (tmp_path / "library" / "Photos").mkdir()
+    (tmp_path / "library" / "note.txt").write_text("mine")
+    assert tree.read() == {FILM: FILM_TEXT} and tree.foreign == {"Photos", "note.txt"}
 
 
 @posix

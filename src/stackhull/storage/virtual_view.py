@@ -37,8 +37,9 @@ _FOLDER = re.compile(r".*\{(tmdb|imdb|tvdb)-([0-9a-z]+)\}")
 _SEASON = re.compile(r"Season ([0-9]{2,5})")
 _EPISODE = re.compile(r".* - S([0-9]{2,5})E([0-9]{2,5})\.[0-9a-z]+")
 _COPY = re.compile(r"(.+) \([0-9]+\)", re.DOTALL)
-# further episodes follow without a space: after one, "E10" is the start of a title and "E2160" is something else
-_SPAN = re.compile(r"(?<![0-9a-z])s([0-9]{1,4})[ ._-]*e([0-9]{1,4})(?![0-9])((?:[._-]?e[0-9]{1,4}(?![0-9]))*)", re.IGNORECASE)
+_FIRST = re.compile(r"(?<![0-9a-z])s([0-9]{1,4})[ ._-]*e([0-9]{1,4})(?![0-9])", re.IGNORECASE)
+_NEXT = re.compile(r"([ ._-]{0,3})(?:s([0-9]{1,4})[ ._-]*)?e([0-9]{1,4})(?![0-9])", re.IGNORECASE)  # E02, -E02, " - S01E02"
+_BARE = re.compile(r"-([0-9]{1,4})(?![0-9a-z])", re.IGNORECASE)  # the -02 of S01E01-02, not the one of -1080p
 _RESOLUTION = ((re.compile(r"2160p|\b4k\b|\buhd\b", re.IGNORECASE), 4), (re.compile(r"1080[pi]", re.IGNORECASE), 3),
                (re.compile(r"720p", re.IGNORECASE), 2))  # fmt: skip
 
@@ -181,15 +182,37 @@ def guid_ids(guids: Iterable[str]) -> dict[str, frozenset[str]]:
     return {k: frozenset(v) for k, v in out.items()}
 
 
-def episodes(file: str) -> set[tuple[int, int]]:
-    """Return the ``(season, episode)`` pairs that a file name such as ``S01E01-E03`` or ``S01E01E02`` names."""
-    out: set[tuple[int, int]] = set()
-    for hit in _SPAN.finditer(file.rpartition("/")[2]):
+def episodes(file: str) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    """Return the ``(season, episode)`` pairs a file name names, and those it may mean as well.
+
+    It reads what Sonarr writes for a file with several episodes: ``S01E01-02-03`` (Extend), ``S01E01 - S01E02``
+    (Duplicate), ``S01E01E02`` (Repeat), ``S01E01-E02`` (Scene), ``S01E01-03`` (Range) and ``S01E01-E03`` (Prefixed Range).
+
+    The name alone does not settle everything. ``S01E01-03`` is a range or the episodes 1 and 3, a number without an "E"
+    or an "E10" after a space can belong to the title, and a list may leave an episode out. Those are only possible: they
+    count when Plex shows the file under that number.
+    """
+    name, at = file.rpartition("/")[2], 0
+    named: set[tuple[int, int]] = set()
+    possible: set[tuple[int, int]] = set()
+    while hit := _FIRST.search(name, at):
         season, first = int(hit[1]), int(hit[2])
-        more = [n for n in map(int, re.findall(r"[0-9]+", hit[3])) if abs(n - first) <= SPAN]
-        numbers = range(first, more[0] + 1) if len(more) == 1 and hit[3][0] == "-" and more[0] > first else [first, *more]
-        out.update((season, n) for n in numbers)
-    return out
+        at, last, marked = hit.end(), first, []  # marked: the further ones with an "E", and what stands before each
+        named.add((season, first))
+        while more := _NEXT.match(name, at) or _BARE.match(name, at):
+            bare = more.re is _BARE
+            number = int(more[1] if bare else more[3])
+            own_season = not bare and more[2] is not None
+            if (own_season and int(more[2]) != season) or abs(number - first) > SPAN or (bare and number <= last):
+                break
+            (possible if bare or (" " in more[1] and not own_season) else named).add((season, number))
+            if not bare:
+                marked.append((more[1], number))
+            at, last = more.end(), number
+            possible.update((season, n) for n in range(first + 1, number))
+        if len(marked) == 1 and marked[0][0] == "-":  # S01E01-E03 and S01E01-S01E03
+            named.update((season, n) for n in range(first, marked[0][1]))
+    return named, possible - named
 
 
 def _key(kind: str, scheme: str, value: str, season: int | None = None, episode: int | None = None) -> str:
@@ -354,12 +377,12 @@ def _from_key(key: str) -> Stream:
 def _holds(item: Local, file: str) -> tuple[set[tuple[int | None, int | None]], bool]:
     """Return the episodes one local file holds, and whether that is certain.
 
-    Its name says it. A name without numbers counts only for Plex's own number, and when the two disagree nothing is
-    certain.
+    Its name says it. Plex's own number settles what the name leaves open, and is all there is for a name without
+    numbers. When the two disagree nothing is certain.
     """
     own = (item.season, item.episode)
-    named: set[tuple[int | None, int | None]] = {*episodes(file)} if item.kind == "episode" else set()
-    return named | {own}, file not in item.trashed and (not named or own in named)
+    named, possible = episodes(file) if item.kind == "episode" else (set(), set())
+    return {*named, own}, file not in item.trashed and (not named or own in named or own in possible)
 
 
 def match(titles: Iterable[Stream], local: Iterable[Local]) -> Matches:
@@ -399,9 +422,10 @@ def plan(offer: Streams, current: Mapping[str, str], *, app: str, foreign: Itera
     """Decide the changes. ``current`` is the view's own links; the other names are sets of title keys.
 
     A link goes for two reasons only: a local file of its title is proven (``hidden``), or its own file is away for the
-    second run in a row (``away``: what the last run found; ``accept``: at once). A title that is ``refused`` (its ids
-    contradict the local ones) or ``frozen`` (unknown) gets no new link and keeps the one it has, and so does a title the
-    app no longer lists, or lists in another state. ``playing``: it stays as it is until it ends.
+    second time (``away``: those the caller has seen missing for long enough; ``accept``: at once). A title that is
+    ``refused`` (its ids contradict the local ones) or ``frozen`` (unknown) gets no new link and keeps the one it has, and
+    so does a title the app no longer lists, or lists in another state. ``playing``: it stays as it is until it ends.
+    A file that now has a link under another number of the same show needs the old one no more.
     """
     playing, unsure = set(playing), {*refused, *frozen}
     hidden = set(hidden) - unsure
@@ -439,7 +463,36 @@ def plan(offer: Streams, current: Mapping[str, str], *, app: str, foreign: Itera
     had = {target_of(p, t, app) for p, t in current.items()}
     out.lost = {k: ps for k, ps in out.lost.items() if any(target_of(p, current[p], app) not in after for p in ps)}
     out.gained = {k: p for k, p in out.gained.items() if target_of(p, out.add[p], app) not in had}
+    for path, number in _renumbered(offer, current, out, app).items():
+        if playing & {key_of(path), number}:
+            out.playing += 1
+        else:
+            out.remove[path] = current[path]
     return out
+
+
+def _renumbered(offer: Streams, current: Mapping[str, str], out: Plan, app: str) -> dict[str, str]:
+    """Return the links under a number the app no longer lists, whose file has a link under its new number: path -> title.
+
+    A file whose name holds both numbers has two episodes, so both links are right.
+    """
+    after = {p: t for p, t in {**current, **out.add}.items() if p not in out.remove}
+    now: dict[tuple[str, str], list[Stream]] = {}
+    for t in offer.titles.values():
+        if t.kind == "episode" and target_of(t.path, after.get(t.path, ""), app) == t.target:
+            now.setdefault(t.target, []).append(t)
+    found: dict[str, str] = {}
+    for path, text in current.items():
+        own, target = key_of(path), target_of(path, text, app)
+        if own is None or target is None or path not in after or own in offer.titles or own in offer.others:
+            continue
+        old = _from_key(own)
+        holds = set().union(*episodes(target[1]))
+        for t in now.get(target, ()):
+            same_show = any(values & t.ids.get(k, frozenset()) for k, values in old.ids.items())
+            if same_show and not {(old.season, old.episode), (t.season, t.episode)} <= holds:
+                found[path] = t.key
+    return found
 
 
 def _by_title(offer: Streams, current: Mapping[str, str], app: str) -> tuple[dict[str, dict[str, str]], dict[str, set[str]]]:
@@ -533,6 +586,9 @@ class Tree:
         if top is None:
             return
         try:
+            with os.scandir(top) as entries:
+                others = sorted(e.name for e in entries if e.name not in (MOVIES, SHOWS))
+            yield from ((name, "") for name in others)
             for name in (MOVIES, SHOWS):
                 at = self._below(top, name, strict=True)
                 if at is not None:
