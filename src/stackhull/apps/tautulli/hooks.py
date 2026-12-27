@@ -21,6 +21,8 @@ come from Traefik, so a stranger's wrong passwords lock the owner out too. With 
 of that header from anyone who reaches it, so it is on only while Traefik is the only way in from outside the
 StackHull networks: exposure ``domain`` (which publishes no web port), no host port the operator bound himself and no
 extra network. Traefik drops the header a client sends (``render/traefik.py``, ``trustedIPs``).
+A change that opens another way in takes it back before the containers start (``before_start``), not only after the
+health gate (``configure``): a gate that fails leaves them running.
 """
 
 from __future__ import annotations
@@ -90,10 +92,10 @@ def _proxied(text):
     return _bare(ini_get(text, "General", "http_proxy")) == "1"
 
 
-def _edit_with_proxy(ctx, edit):
+def _edit_with_proxy(ctx, edit, *, up_next=False):
     """Apply ``edit`` to ``config.ini`` and follow the exposure with ``http_proxy``, in one stop/start.
 
-    An ``http_proxy = 1`` the operator set for a proxy of his own stays.
+    An ``http_proxy = 1`` the operator set for a proxy of his own stays. ``up_next``: see ``edit_config``.
     """
     traefik_only = _only_through_traefik(ctx)
     if traefik_only and not _proxied(_text(ctx)):  # noted first: a run cut off here must not leave a 1 nobody owns
@@ -107,9 +109,22 @@ def _edit_with_proxy(ctx, edit):
             text = ini_set(text, "General", "http_proxy", "0")
         return edit(text)
 
-    edit_config(ctx, CFG, both)
+    edit_config(ctx, CFG, both, up_next=up_next)
     if take_back:
         ctx.files.remove("config", PROXY_OURS)
+
+
+def before_start(ctx):
+    """Take StackHull's ``http_proxy = 1`` back before containers start that are reachable past Traefik.
+
+    ``configure`` runs only after the health gate: a gate that fails would leave the new way in open with it.
+    """
+    if _only_through_traefik(ctx) or not ctx.files.exists("config", PROXY_OURS):
+        return
+    if not ctx.files.exists("config", CFG):  # no config.ini, so no flag either: Tautulli writes its own without it
+        ctx.files.remove("config", PROXY_OURS)
+        return
+    _edit_with_proxy(ctx, lambda text: text, up_next=True)
 
 
 def configure(ctx):

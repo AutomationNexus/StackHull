@@ -27,6 +27,7 @@ LINK_TIMEOUT = 60
 PHASES: dict[str, tuple[tuple[str, ...], int]] = {
     "harvest": ((), 120),
     "pre_install": ((), 120),
+    "before_start": ((), 120),  # what must be true before the containers start: Tautulli's trusted-proxy flag off
     "health": ((), 30),
     "post_install": ((), 300),
     "post_update": (("previous",), 300),
