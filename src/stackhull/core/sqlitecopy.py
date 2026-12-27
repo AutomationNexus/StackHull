@@ -21,6 +21,7 @@ from stackhull.core.limitedread import copy_fd, open_below
 LIMIT = 4 << 30
 TRIES, WAIT_S = 3, 1.0
 READ_S = 60.0  # for everything that is asked of the copy
+_JOURNAL = bytes.fromhex("d9d505f920a163d7")  # how a rollback journal in use starts
 
 
 class CopyError(OSError):
@@ -37,11 +38,18 @@ def _state(base: str | Path, rel: str) -> tuple[int, ...]:
 
 
 def _in_transaction(base: str | Path, rel: str) -> bool:
-    """Say whether the app writes with a rollback journal now: the database then holds rows it may still take back."""
+    """Say whether the app writes with a rollback journal now: the database then holds rows it may still take back.
+
+    With ``journal_mode=PERSIST`` the file stays after a transaction, with zeros for its header.
+    """
     try:
-        return _state(base, f"{rel}-journal")[1] > 0
+        fd = open_below(base, f"{rel}-journal")
     except FileNotFoundError:
         return False
+    try:
+        return os.read(fd, len(_JOURNAL)) == _JOURNAL
+    finally:
+        os.close(fd)
 
 
 def read_copy(base: str | Path, rel: str, read: Callable[[sqlite3.Connection], Any]) -> Any:

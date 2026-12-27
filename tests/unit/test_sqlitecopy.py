@@ -70,17 +70,26 @@ def test_rows_of_an_open_transaction_are_not_read(tmp_path, monkeypatch):
     waits = []
     with closing(sqlite3.connect(tmp_path / "a.db", isolation_level=None)) as con:
         con.execute("PRAGMA journal_mode=DELETE")
-        con.execute("PRAGMA cache_spill=1")
-        con.execute("CREATE TABLE t (n)")
+        con.execute("PRAGMA cache_size=1")
+        con.execute("CREATE TABLE t (n, x)")
         con.execute("BEGIN")
-        con.execute("INSERT INTO t VALUES (1)")
-        (tmp_path / "a.db-journal").write_bytes(b"x" * 512) if not (tmp_path / "a.db-journal").exists() else None
+        con.execute("INSERT INTO t VALUES (1, randomblob(300000))")
+        assert (tmp_path / "a.db").stat().st_size > 100_000  # the row is in the file, and not committed
         monkeypatch.setattr(sqlitecopy.time, "sleep", waits.append)
         with pytest.raises(sqlitecopy.CopyError, match="kept changing"):
             sqlitecopy.read_copy(tmp_path, "a.db", numbers)
         assert waits == [sqlitecopy.WAIT_S] * (sqlitecopy.TRIES - 1)
         monkeypatch.setattr(sqlitecopy.time, "sleep", lambda s: con.execute("COMMIT") if con.in_transaction else None)
         assert sqlitecopy.read_copy(tmp_path, "a.db", numbers) == [1]  # it was done by the next try
+
+
+def test_the_journal_that_persist_leaves_is_no_open_transaction(tmp_path):
+    with closing(sqlite3.connect(tmp_path / "a.db", isolation_level=None)) as con:
+        con.execute("PRAGMA journal_mode=PERSIST")
+        con.execute("CREATE TABLE t (n)")
+        con.execute("INSERT INTO t VALUES (1)")
+        assert (tmp_path / "a.db-journal").stat().st_size > 0
+        assert sqlitecopy.read_copy(tmp_path, "a.db", numbers) == [1]
 
 
 def test_a_reading_that_never_ends_is_ended(db, tmp_path, monkeypatch):
