@@ -59,8 +59,7 @@ already installed and linked keeps working.
 
 Because pack apps are not in the bundled privilege allowlists, they cannot add capabilities, set
 sysctls, bind the Docker socket, open the Docker API, join link networks, use `config_root` or be
-the `provider` of a `virtual` mount (a read-only `consumer` is allowed, see
-[storage.md](storage.md#virtual-media)). A
+have a `virtual` mount, as `provider` or as `consumer` (see [storage.md](storage.md#virtual-media)). A
 pack that needs one of those belongs in the bundled catalog.
 
 ## Trust

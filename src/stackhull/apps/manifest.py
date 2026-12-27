@@ -10,7 +10,7 @@ import ipaddress
 import re
 from collections.abc import Iterator, Mapping
 from contextvars import ContextVar
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
 import yaml
@@ -62,7 +62,7 @@ _DOCKER_CLIENT_ENV = frozenset(
 SECRET_SLOT = "{secret}"  # where ``ProvideAuth.value`` takes the provider's secret
 _STATUS_CLASSES = frozenset({"2xx", "3xx", "4xx"})
 # pydantic puts the union tag after an index in a location; drop it for readability
-_MOUNT_KINDS = frozenset({"config", "data", "files", "certs", "state", "host", "config_root"})
+_MOUNT_KINDS = frozenset({"config", "data", "files", "certs", "state", "host", "config_root", "virtual"})
 # state-dir sub-paths a built-in app may mount; never secrets, hull.db, local-token or stacks
 STATE_MOUNT_SUBPATHS = frozenset({"traefik", "certs"})
 
@@ -250,8 +250,8 @@ class VirtualMount(_Model):
     The ``provider`` mounts its filesystem in a subfolder of ``target``; the bind is read-write and shared, so that
     mount reaches the host. A ``consumer`` gets the folder read-only and sees mounts come and go while it runs. Both
     bind the parent, never the mount point: a bind of the mount point itself would keep a dead mount until a restart.
-    With ``virtual_root`` unset a consumer has no such mount, and a provider is not rendered. Registry allowlist: who
-    may be a provider.
+    With ``virtual_root`` unset a consumer has no such mount, and a provider is not rendered. Registry allowlists: who
+    may be a provider and who a consumer. No other mount of the container may be at, above or below ``target``.
     """
 
     kind: Literal["virtual"]
@@ -614,6 +614,10 @@ class ContainerSpec(_Model):
         dup = sorted({t for t in targets if targets.count(t) > 1})
         if dup:
             raise ValueError(f"duplicate mount target(s): {', '.join(dup)}")
+        for v in (PurePosixPath(m.target) for m in self.mounts if m.kind == "virtual"):
+            for t in map(PurePosixPath, targets):
+                if t != v and (t.is_relative_to(v) or v.is_relative_to(t)):
+                    raise ValueError(f"mount targets {v} and {t}: nothing may be inside or around a virtual mount")
         keys = [(p.container if p.container is not None else p.setting, p.proto) for p in self.ports]
         if len(set(keys)) != len(keys):
             raise ValueError("duplicate (container or setting, proto) in ports")

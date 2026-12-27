@@ -337,19 +337,25 @@ def _bind(source: str, target: str, read_only: bool, propagation: str | None = N
     }
 
 
-def virtual_root_problems(paths: Any, *, state_root: str, install_root: str) -> list[str]:
+def virtual_root_problems(paths: Any, *, state_root: str, install_root: str, sources: Iterable[str] = (),
+                          resolve: bool = False) -> list[str]:  # fmt: skip
     """Return why ``paths.virtual_root`` may not be mounted; empty when it may.
 
-    It may not overlap StackHull's own directories or the other roots, in either direction, by text or once symlinks
-    are resolved: the provider writes to it, and a consumer would show what is in it.
+    It may not overlap StackHull's own directories, the other roots or an app's own folder (``sources``), in either
+    direction: the provider writes to it, and a consumer would show what is in it. ``resolve`` also compares the other
+    paths with their symlinks resolved, when the setting is saved. A render never does: a hung network mount behind one
+    of them would block the job.
     """
     root = paths.virtual_root
-    named = (("the state root", state_root), ("the install root", install_root), ("config_root", paths.config_root),
-             ("data_root", paths.data_root), ("backup_target", getattr(paths, "backup_target", None)))  # fmt: skip
+    named = [("the state root", state_root), ("the install root", install_root), ("config_root", paths.config_root),
+             ("data_root", paths.data_root), ("backup_target", getattr(paths, "backup_target", None)),
+             *(("the app data source", r.path) for r in (getattr(paths, "mounts", None) or {}).values()),
+             *(("the app folder", p) for p in sources)]  # fmt: skip
+    roots = {posixpath.normpath(root), _real(root)}
     out = []
     for what, p in named:
-        if p and any(_under(a, b) or _under(b, a) for a, b in (
-                (posixpath.normpath(root), posixpath.normpath(p)), (_real(root), _real(p)))):  # fmt: skip
+        others = {posixpath.normpath(p), *([_real(p)] if resolve else [])} if p else set()
+        if any(_under(a, b) or _under(b, a) for a in roots for b in others):
             out.append(f"virtual_root {root} overlaps {what} {p}")
     return out
 
@@ -363,7 +369,8 @@ def _virtual_bind(manifest: AppManifest, m: Any, ctx: RenderContext) -> dict[str
         if m.role == "consumer":
             return None
         raise RenderError(f"app {manifest.id}: set the virtual media folder (paths.virtual_root) first")
-    if bad := virtual_root_problems(paths, state_root=ctx.state.root.as_posix(), install_root=install_root().as_posix()):
+    if bad := virtual_root_problems(paths, state_root=ctx.state.root.as_posix(), install_root=install_root().as_posix(),
+                                    sources=_mount_sources(manifest, ctx).values()):  # fmt: skip
         raise RenderError(f"app {manifest.id}: {bad[0]}")
     provider = m.role == "provider"
     return _bind(paths.virtual_root, m.target, not provider, "rshared" if provider else "rslave")
@@ -411,7 +418,7 @@ def app_folders(manifest: AppManifest, settings: Settings, options: Mapping[str,
                 source = m.source
             elif m.kind == "config_root" and opts.get("workspace_configs") is True:
                 source = paths.config_root
-            elif m.kind == "virtual" and (paths.virtual_root is not None or m.role == "provider"):
+            elif m.kind == "virtual":
                 source = paths.virtual_root
             else:
                 continue

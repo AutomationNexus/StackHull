@@ -21,7 +21,7 @@ import re
 import stat
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from stackhull.core.mountinfo import (
@@ -328,11 +328,42 @@ def ensure_virtual_root(path: str) -> bool:
 
     Docker refuses a bind whose source is missing. An existing folder is never changed, and nothing below it is looked
     at: a dead streaming mount in there may not hold an app back.
+
+    Raises
+    ------
+    PathEscapeError
+        The folder or one above it is a link or a file, or somebody other than root can replace it.
     """
-    created = _ensure_root(path, None, None, 0o755)
-    if not created and not os.path.isdir(path):
-        raise PathEscapeError(f"virtual_root {path} is not a directory")
-    return created
+    if problem := virtual_root_path_problem(path):
+        raise PathEscapeError(problem)
+    return _ensure_root(path, None, None, 0o755)
+
+
+def _only_root_writes(st: os.stat_result) -> bool:
+    return os.name != "posix" or (st.st_uid == 0 and not st.st_mode & 0o022)
+
+
+def virtual_root_path_problem(path: str, *, owned: Iterable[str] | None = None) -> str | None:
+    """Return why ``path`` cannot be the virtual media folder; ``None`` when it can, absent or not.
+
+    Every existing folder on the way must be a real directory that only root can change, so nobody can point the bind
+    somewhere else later. With ``owned`` (the names a provider mounts under) an existing folder must hold nothing else:
+    the provider gets it read-write. Only names are read, never what is mounted there.
+    """
+    for p in (*reversed(PurePosixPath(path).parents), PurePosixPath(path)):
+        try:
+            st = os.lstat(str(p))
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            return f"{p} can't be read ({exc.strerror})"
+        if not stat.S_ISDIR(st.st_mode):
+            return f"{p} is a link or a file, not a folder"
+        if not _only_root_writes(st):
+            return f"{p} must belong to root, and only root may write to it"
+    if owned is not None and (other := sorted(set(os.listdir(path)) - set(owned))):
+        return f"{path} is not empty (it holds {other[0]!r}): choose a new or an empty folder"
+    return None
 
 
 def ensure_app_config_dirs(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import sys
+from pathlib import PurePosixPath
 
 import pytest
 from _api_helpers import make_api
@@ -590,8 +591,27 @@ def test_the_virtual_folder_can_be_set_beside_installed_apps_after_a_reauth(api,
     # the app that mounts into it keeps it in place
     monkeypatch.setattr(settings_router, "VIRTUAL_PROVIDER_ALLOWED", frozenset({("base", "main")}))
     r = b.request("PUT", "/api/settings/paths", json={"virtual_root": None})
-    assert r.status_code >= 400 and "virtual_root" in r.text
+    assert (r.status_code, r.json()["code"], r.json()["detail"]) == (409, "read_only", {"fields": ["virtual_root"]})
     assert api.rt.store.get("paths").virtual_root == "/mnt/virtual"
+
+
+def test_a_virtual_folder_that_a_deploy_would_refuse_is_refused_when_it_is_saved(api, monkeypatch):
+    c = api.client()
+
+    def refused(path):
+        r = c.put("/api/settings/paths", json={"virtual_root": path})
+        assert r.status_code == 422 and api.rt.settings.paths.virtual_root is None, r.text
+        return r.text
+
+    records.upsert_app(api.rt.db, "base", options={"mount_sources": {"main:/data": "/mnt/disk/media"}}, exposure="lan",
+                       auth_mode="none")  # fmt: skip
+    assert "overlaps the app folder" not in refused("/etc/virtual")
+    records.mark_installed(api.rt.db, "base", 1)
+    assert "overlaps the app folder /mnt/disk/media" in refused("/mnt/disk")
+    monkeypatch.setattr(settings_router, "install_root", lambda: PurePosixPath("/srv/app/hull"))
+    assert "overlaps the install root" in refused("/srv/app")
+    monkeypatch.setattr(settings_router, "virtual_root_path_problem", lambda p, owned: f"{p} is not empty")
+    assert "/mnt/virtual is not empty" in refused("/mnt/virtual")
 
 
 def test_a_federation_change_needs_a_fresh_reauth(api, monkeypatch):

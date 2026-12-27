@@ -23,7 +23,7 @@ them before you install it.
 | `config_root` and `data_root` | Only while no app is installed. See [Move a root](#move-a-root) |
 | One app's data folder | Only while that app is not installed. See [An app's own data source](#an-apps-own-data-source) and [Move one app's data](#move-one-apps-data) |
 | One app's config folder | No. It is always under `<config_root>/<Name>`; only a v1 migration can keep an older path |
-| `virtual_root` | At any time, with a recent login, unless the app that mounts into it is installed. An installed app follows with its next redeploy |
+| `virtual_root` | At any time (with a recent login once an app is installed), unless the app that mounts into it is installed. An installed app follows with its next redeploy |
 | A custom app's mounts | Yes, in the app's own definition ([apps.md](apps.md#custom-apps)) |
 
 ## The data layout and hardlinks
@@ -82,14 +82,15 @@ A streaming app can show remote files as a normal folder through a FUSE mount. S
 set by default, and then no app gets anything from it.
 
 - **Provider and consumers.** The app that streams mounts its filesystem in a subfolder and has
-  the folder read-write. An app that only plays the files has the folder read-only. No built-in app uses
-  either yet.
+  the folder read-write. An app that only plays the files has the folder read-only. Only built-in apps can
+  be either, never a pack or a custom app. No built-in app uses it yet.
 - **The parent folder is shared, never the mount itself.** A mount that goes away and comes back then
   shows up again in the running player. No restart is needed, and a dead mount never stops an app from
   starting. For the same reason `virtual_root` cannot be declared as a mount.
-- **It is a folder of its own**: at least two levels deep, not in a system folder, and neither inside nor
-  around `config_root`, `data_root`, `backup_target`, an app's own data source or StackHull's own
-  directories. StackHull creates it when it is missing.
+- **It is a folder of its own**, below `/mnt`, `/media` or `/srv`, and neither inside nor around
+  `config_root`, `data_root`, `backup_target`, an app's own data source or StackHull's own directories.
+  When you set it, it must be absent or empty; StackHull creates it when it is missing. It and every
+  folder above it must be a real folder (no link) that belongs to root and that only root may write to.
 - **The host must share mounts.** The filesystem that holds `virtual_root` must be a shared mount, which is
   the default with systemd (`findmnt -no PROPAGATION -T /mnt` prints `shared`). Without it Docker refuses
   to start the provider and the players.

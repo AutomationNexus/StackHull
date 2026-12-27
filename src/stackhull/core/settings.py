@@ -107,9 +107,8 @@ class GeneralSettings(_Group):
 
 
 _DECLARABLE_ROOTS = frozenset({"config_root", "data_root", "backup_target"})  # paths with a mount
-# never a virtual_root, nor anything below them: a provider gets that folder read-write
-_SYSTEM_DIRS = ("/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys",
-                "/usr", "/var/lib/docker", "/var/lib/containerd", "/var/run")  # fmt: skip
+# where a virtual_root may be: a provider gets that folder read-write, so it is never a system or home folder
+_VIRTUAL_PARENTS = ("/mnt", "/media", "/srv")
 
 
 def _overlap(a: str, b: str) -> bool:
@@ -141,10 +140,8 @@ class PathsSettings(_Group):
             return v
         if v.startswith("//") or posixpath.normpath(v) != v:
             raise ValueError("must be a normalized path, without a trailing slash")
-        if len(PurePosixPath(v).parts) < 3:
-            raise ValueError("must be a folder of its own, for example /mnt/virtual")
-        if any(_overlap(v, d) for d in _SYSTEM_DIRS):
-            raise ValueError("must not be inside, or hold, a system folder")
+        if len(PurePosixPath(v).parts) < 3 or not any(PurePosixPath(v).is_relative_to(d) for d in _VIRTUAL_PARENTS):
+            raise ValueError("must be a folder of its own below /mnt, /media or /srv, for example /mnt/virtual")
         return v
 
     @model_validator(mode="after")
