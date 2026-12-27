@@ -10,6 +10,7 @@ stored token masked to its first and last 3 characters around ``...``. ``/api/se
 follows v3.32.0's controller: ``GET`` answers ``{url, api_key}`` unmasked, ``POST`` takes both through
 ``tautulliSettingSchema`` (an http(s) ``url`` with its trailing slashes stripped, a non-empty ``api_key``) and
 ``DELETE`` clears both.
+``/api/settings/seerr`` follows v3.33.0's controller, which has the same shape.
 """
 
 from __future__ import annotations
@@ -23,7 +24,8 @@ class FakeMaintainerr:
 
     def __init__(self):
         self.settings = {"plex_hostname": "", "plex_port": 32400, "plex_ssl": 0, "plex_auth_token": None,
-                         "media_server_type": None, "tautulli_url": None, "tautulli_api_key": None}  # fmt: skip
+                         "media_server_type": None, "tautulli_url": None, "tautulli_api_key": None,
+                         "seerr_url": None, "seerr_api_key": None}  # fmt: skip
         self.servers = {"sonarr": {}, "radarr": {}}
         self.next_id, self.writes, self.requests = 1, 0, []
 
@@ -44,8 +46,8 @@ class FakeMaintainerr:
                 return self._r(400, {})
             self.settings["plex_auth_token"] = data["plex_auth_token"]
             return self._r(201, self._env(None))
-        if route == ["tautulli"]:
-            return self._tautulli(method, data)
+        if route in (["tautulli"], ["seerr"]):
+            return self._pair(route[0], method, data)
         if route == ["plex", "auth"] and method == "DELETE":
             self.writes += 1
             self.settings["plex_auth_token"] = None
@@ -71,12 +73,13 @@ class FakeMaintainerr:
             return self._r(200 if items.pop(item, None) else 404, {})
         return self._r(404, {})
 
-    def _tautulli(self, method, data):
+    def _pair(self, name, method, data):
+        columns = f"{name}_url", f"{name}_api_key"
         if method == "GET":
-            return self._r(200, {"url": self.settings["tautulli_url"], "api_key": self.settings["tautulli_api_key"]})
+            return self._r(200, {"url": self.settings[columns[0]], "api_key": self.settings[columns[1]]})
         self.writes += 1
         if method == "DELETE":
-            self.settings.update(tautulli_url=None, tautulli_api_key=None)
+            self.settings.update(dict.fromkeys(columns))
             return self._r(200, {"status": "OK", "code": 1, "message": "Success"})
         url = data.get("url") if isinstance(data, dict) else None
         key = data.get("api_key") if isinstance(data, dict) else None
@@ -87,7 +90,7 @@ class FakeMaintainerr:
             url = url[:-1]
         if not (url.startswith("http://") or url.startswith("https://")):
             return self._r(400, {})  # serviceUrlSchema accepts only http(s)
-        self.settings.update(tautulli_url=url, tautulli_api_key=key.strip())
+        self.settings.update({columns[0]: url, columns[1]: key.strip()})
         return self._r(201, {"status": "OK", "code": 1, "message": "Success"})
 
     def _settings(self, method, data):

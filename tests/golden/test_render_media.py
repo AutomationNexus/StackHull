@@ -25,7 +25,8 @@ SETTINGS = {"network": NETWORK, "edge": {"domain": "example.com"}}
 EXPOSURE = {"audiobookshelf": "domain", "plex": "lan", "tautulli": "domain", "seerr": "domain", "wizarr": "domain",
             "maintainerr": "domain", "cleanuparr": "domain", "jellyfin": "domain",
             "stash": "domain", "threadfin": "domain", "flaresolverr": "internal", "byparr": "internal",
-            "trawl": "internal", "clyde": "internal", "crossseed": "internal", "autobrr": "domain"}
+            "trawl": "internal", "clyde": "internal", "crossseed": "internal", "autobrr": "domain",
+             "qui": "internal"}
 
 
 def render(app_id, settings=None):
@@ -127,6 +128,13 @@ def test_autobrr_has_a_config_mount_only_and_no_vpn_wiring():
     text = render("autobrr").compose_yaml.decode()
     assert "target: /config" in text and "/homeserver/data" not in text
     assert "gluetun" not in text and "network_mode" not in text and "CS_SECRET" not in text
+
+
+def test_qui_has_a_config_mount_only_and_never_a_lan_port():
+    """No data mount: qui's orphan scan deletes files no torrent uses, hardlinked library files included."""
+    text = render("qui").compose_yaml.decode()
+    assert "target: /config" in text and "/homeserver/data" not in text and "docker.sock" not in text
+    assert "ports:" not in text and "user: 911:911" in text and "network_mode" not in text
 
 
 def test_cleanuparr_has_a_config_mount_only_and_never_a_lan_port():

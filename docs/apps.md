@@ -6,7 +6,7 @@
 |---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr |
 | Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr |
-| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, sabnzbd, trawl |
+| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, qui, sabnzbd, trawl |
 | Mail | snappymail, stalwart |
 | Files and documents | immich, paperless, sftpgo |
 | Network | adguard, better-ccflare, wg-easy |
@@ -329,6 +329,13 @@ may use, and within TorBox's terms.
   values: Clyde's own settings page owns them afterwards. A key you change in Clyde later is kept.
 - **Plex:** the link writes Plex's address and token into Clyde and lets its program start with the container. Clyde
   needs both to work.
+- **Seerr:** with both installed, Seerr's webhook sends every approved request to Clyde, next to the request it makes in
+  Sonarr or Radarr. Clyde gets the title's ids and the seasons, not who asked. Seerr has one webhook: if yours already
+  sends elsewhere, the link is a conflict and nothing changes until you choose **Take over**. That replaces your webhook
+  for good: unlinking later empties it and does not bring yours back, so note its settings first. Clyde takes these requests
+  through its content source **Seerr**; keep it switched on, and leave its address and API key empty. Requests made before
+  the link are not sent. A title Clyde has added counts as available in Seerr and can then no longer be requested there;
+  add it in Sonarr or Radarr when you also want it on disk.
 - **Left to you:** where it looks for releases, which lists it follows, and its libraries in Plex. Clyde has no access to
   your Prowlarr, your download clients or `data_root`; never give it an indexer that uses a private tracker account.
 - **A title you also have on disk** shows up twice in Plex. Turn on
@@ -398,6 +405,35 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   against Whisparr was not tried. **Cleanuparr has none** either (exportarr has no command for it), and it provides no
   `metrics` of its own in this release.
 
+## qui: a web interface for qBittorrent
+
+**qui** ([project](https://github.com/autobrr/qui), GPL-2.0-or-later) runs `ghcr.io/autobrr/qui` (pinned, on port 7476)
+in the Downloads stack. It shows and manages the torrents of qBittorrent, which keeps its own web UI.
+
+- **Exposure and login.** It is `internal` by default, a `domain` is allowed, a LAN port is not: whoever gets in
+  controls every torrent. StackHull makes the only account at install (`admin`, the password is under Credentials), so
+  no visitor can claim the setup. On a domain it starts behind the StackHull sign-in and moves to its own login once
+  that is verified.
+- **The connection is made for you.** With qBittorrent installed, StackHull adds one instance,
+  `Qbittorrent (StackHull)`, and keeps its address and login right. Unlinking removes that instance and what qui
+  stored for it (its rules, for example), never a torrent. An instance you made yourself is never changed: when it
+  points at the same qBittorrent, StackHull adds no second one, and **Take over** changes nothing here. An instance
+  you rename so that it no longer ends in `(StackHull)` counts as yours too.
+- **StackHull's API key** can manage instances only. It cannot reach torrents, automations, the orphan scan or
+  cross-seeding. It can change qBittorrent's own preferences, among them the limits that remove torrents. StackHull never
+  does that, and qui has no narrower permission, so guard the key like qBittorrent's login. If the account is not the one StackHull made, make a key in qui (Settings, API keys) with the
+  permission Instances: write and no instance limit, and save it as the app's API key under Credentials.
+- **Automations, orphan scan and cross-seed are off**, and StackHull never turns one on. Before you do:
+  - **Run now** runs an automation even while it is disabled, and a rule can delete torrents with their files.
+  - An **orphan scan** deletes files that no torrent uses. A hardlink in your library is such a file for qui, so a scan
+    over the media folders can delete the library. qui gets **no data mount** from StackHull, so it cannot reach
+    those files; the hardlink and path features of its rules do not work for the same reason.
+  - **Cross-seeding** stays the job of the CrossSeed app. Do not run both.
+- **Updates are off by default** (`auto_update: false`), and qui's own self-update is switched off: StackHull updates
+  the image.
+- **Backups** keep `config.toml` next to the database. It holds the secret that decrypts the stored qBittorrent
+  password, so restore both together.
+
 ## Media servers and the start page: Jellyfin, Audiobookshelf, Immich and Homepage
 
 Two more media servers (Jellyfin, Audiobookshelf), a photo and video library (Immich) and the Manage stack's start
@@ -451,6 +487,13 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
   Wizarr) **prefer Plex** (`prefer: [plex]`), so their link keeps pointing at Plex. With Jellyfin alone those hooks
   leave their Plex slot alone and show a checklist step: point the app at Jellyfin by hand. Homepage, which can show
   both, gets a widget for each one whose key is stored.
+
+## Maintainerr and Seerr
+
+With both installed, StackHull enters Seerr's address and API key in Maintainerr's settings (the `request-manager`
+link). A different Seerr you entered there yourself is shown as a conflict and left alone until you choose **Take over**.
+The same Seerr entered under another address, such as its LAN address or domain, shows as a conflict too. **Take over**
+is safe there: it only switches to the internal address.
 
 ## Remote desktop: three servers, one group
 

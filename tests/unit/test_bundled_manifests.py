@@ -94,6 +94,7 @@ def test_an_app_sets_own_login_only_when_it_has_a_login_to_check():
 # verified key, never to make the test pass.
 _UPSTREAM_ENV = {
     "byparr": {"LOG_LEVEL"},  # v3.1.1 src/consts.py: log_level, port, proxy_*, block_media, ... (extra="ignore")
+    "qui": {"QUI__DISABLE_SELF_UPDATE"},  # v1.40.0 internal/config/config.go: BindEnv("disableSelfUpdate", ...)
 }
 
 

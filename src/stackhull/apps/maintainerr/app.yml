@@ -37,8 +37,7 @@ consumes:
   - { capability: media-stats, need: optional, cardinality: one, prefer: [tautulli] }  # Tautulli's URL and key
   - { capability: arr:tv, need: optional, cardinality: one }
   - { capability: arr:movies, need: optional, cardinality: one }
-checklist:
-  - { id: integrations, title: "Maintainerr: connect Seerr in its settings" }
+  - { capability: request-manager, need: optional, cardinality: one }  # Seerr's URL and key
 snapshot: { exclude: [config/logs], sqlite: [config/maintainerr.sqlite] }  # relative to the app config root
 auto_update: { default: true }
 v1: { container_names: [Maintainerr] }
