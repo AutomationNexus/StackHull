@@ -48,7 +48,7 @@ def test_every_read_only_field_carries_a_reason_on_get_and_put(api):
     records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "base", 1)
     paths = c.get("/api/settings/paths").json()
-    assert set(paths["read_only_reasons"]) == set(GROUPS["paths"].model_fields) - {"virtual_root"}
+    assert set(paths["read_only_reasons"]) == set(GROUPS["paths"].model_fields) - {"virtual_root", "virtual_library"}
     assert all("Apps are installed" in v for v in paths["read_only_reasons"].values())
     assert c.get("/api/settings/media").json()["read_only_reasons"] == {}
 
@@ -138,7 +138,7 @@ def test_paths_are_read_only_once_an_app_is_installed(api):
     assert c.put("/api/settings/paths", json=other).status_code == 200
     records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "base", 1)
-    assert set(c.get("/api/settings/paths").json()["read_only"]) == set(GROUPS["paths"].model_fields) - {"virtual_root"}
+    assert set(c.get("/api/settings/paths").json()["read_only"]) == set(GROUPS["paths"].model_fields) - {"virtual_root", "virtual_library"}
     r = c.put("/api/settings/paths", json={"config_root": "/srv/third/config"})
     assert r.status_code == 409 and r.json()["code"] == "read_only"
     assert r.json()["detail"] == {"fields": ["config_root"]}
@@ -292,7 +292,7 @@ def test_the_settings_hook_fires_once_after_commit_and_a_raising_listener_is_har
 def test_storage_check_returns_the_storage_checks(api):
     body = api.client().post("/api/settings/storage/check").json()
     assert {c["id"] for c in body["checks"]} == set(settings_router.STORAGE_CHECKS) - {
-        "storage.virtual_mount"}  # silent without a streaming app
+        "storage.virtual_mount", "storage.virtual_library"}  # silent without a streaming app
     assert set(body) == {"version", "checks", "summary"}
 
 

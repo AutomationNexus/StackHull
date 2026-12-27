@@ -188,6 +188,7 @@ PLEX_VPN_PREFS = f"{PREFIX}vpn-prefs.json"
 PLEX_VPN_FAILED = f"{PREFIX}vpn-prefs.failed"
 PLEX_LIBRARY_PREFS = f"{PREFIX}library-prefs.json"
 PLEX_LIBRARY_FAILED = f"{PREFIX}library-prefs.failed"
+CLYDE_CHECKS_SAVED = f"{PREFIX}plex-checks.json"
 ADGUARD_TLS_FAILED = f"{PREFIX}tls.failed"
 TAUTULLI_PROXY_ON = f"{PREFIX}http-proxy.on"
 STALWART_CERT_ID = TAG

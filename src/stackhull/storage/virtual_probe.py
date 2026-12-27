@@ -4,23 +4,29 @@ A system call on a dead mount fails with ``ENOTCONN``, or never returns, and a p
 filesystem's answer may not even die from a kill. So the look runs in a child process, never in a thread: a stuck
 thread could not be ended, and would keep StackHull itself from stopping. The child first takes a file lock. A stuck
 child keeps it until the kernel lets go of it, so a later look, from the service or from a ``hull`` command, finds the
-lock taken and ends: there is never more than one child on a mount.
+lock taken and ends: there is never more than one child per question on a mount.
 
-The child lists the folder up to its first entry. It opens no file: that would count as streaming.
+The child lists the folder up to its first entry. It opens no file: that would count as streaming. The virtual library
+asks two longer questions the same way: what is in the release folders of the mount (``listing``), and which local files
+exist (``existing``; a network share can hang just as well).
 """
 
 from __future__ import annotations
 
 import errno
+import json
 import os
 import subprocess  # nosec B404
 import sys
+from collections.abc import Iterable
+from typing import Any
 
 LIMIT_S = 5.0
+LONG_LIMIT_S = 90.0  # a listing of every release folder
 _LOCK_WAIT_S = 2.0  # an ordinary look by someone else is done by then
 _KILL_WAIT_S = 1.0
 _BUSY, _NO_LOCK = 200, 201  # exit codes above every errno
-_SCRIPT = f"""\
+_LOCKED = f"""\
 import fcntl, os, sys, time
 try:
     fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -35,12 +41,68 @@ while True:
         if time.monotonic() > end:
             sys.exit({_BUSY})
         time.sleep(0.05)
+"""
+_SCRIPT = f"""\
+{_LOCKED}
 try:
     with os.scandir(sys.argv[2]) as entries:
         next(entries, None)
 except OSError as exc:
     sys.exit(exc.errno or 5)
 """
+# a release folder may be asked for by its name without the " (2)" the mount gave it
+_LISTING = f"""\
+{_LOCKED}
+import json, re
+want = set(json.load(sys.stdin))
+out = {{}}
+try:
+    with os.scandir(sys.argv[2]) as entries:
+        names = [e.name for e in entries]
+    for name in names:
+        copy = re.fullmatch(r"(.+) \\([0-9]+\\)", name, re.DOTALL)
+        if name not in want and not (copy and copy[1] in want):
+            continue
+        try:
+            with os.scandir(os.path.join(sys.argv[2], name)) as entries:
+                out[name] = {{e.name: e.stat(follow_symlinks=False).st_size for e in entries
+                             if e.is_file(follow_symlinks=False)}}
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+except OSError as exc:
+    sys.exit(exc.errno or 5)
+json.dump([len(names), out], sys.stdout)
+"""
+# "yes": the file is there. "no": its name is gone from a folder that can be read. Anything else is "unknown": a link
+# whose target is away, a link into the virtual folder, a folder that is missing or empty (a disk that is not mounted)
+_EXISTING = f"""\
+{_LOCKED}
+import json, stat
+virtual, ask = sys.argv[2], json.load(sys.stdin)
+def look(path):
+    try:
+        real = os.path.realpath(path)
+        if real == virtual or real.startswith(virtual + "/"):
+            return "unknown"
+        if stat.S_ISREG(os.stat(path).st_mode):
+            return "yes"
+    except (FileNotFoundError, NotADirectoryError):
+        return "unknown" if os.path.islink(path) else "no"
+    except OSError:
+        pass
+    return "unknown"
+def filled(path):
+    try:
+        with os.scandir(path) as entries:
+            return next(entries, None) is not None
+    except OSError:
+        return False
+json.dump([{{p: look(p) for p in ask["files"]}}, [p for p in ask["folders"] if not filled(p)]], sys.stdout)
+"""
+
+
+class ProbeError(OSError):
+    """The question got no complete answer; the text says why."""
 
 
 def problem(path: str, lock: str) -> str | None:
@@ -62,6 +124,62 @@ def problem(path: str, lock: str) -> str | None:
         except subprocess.TimeoutExpired:  # stuck in the kernel: it ends with the mount; Popen reaps it later
             pass
         return f"it did not answer within {LIMIT_S:.0f} seconds"
+    return _why(code)
+
+
+def listing(path: str, names: Iterable[str], lock: str) -> tuple[int, dict[str, dict[str, int]]]:
+    """Return how many entries the folder has, and ``{folder: {file: size}}`` for the wanted ones among them.
+
+    Raises
+    ------
+    ProbeError
+        It could not be listed completely within ``LONG_LIMIT_S``.
+    """
+    count, folders = _ask(_LISTING, [lock, path], sorted(names))
+    return count, folders
+
+
+def existing(files: Iterable[str], folders: Iterable[str], virtual_root: str, lock: str) -> tuple[dict[str, str], set[str]]:
+    """Return ``{file: "yes" | "no" | "unknown"}``, and those of ``folders`` that are missing, unreadable or empty.
+
+    Raises
+    ------
+    ProbeError
+        There was no answer within ``LONG_LIMIT_S``.
+    """
+    state, away = _ask(_EXISTING, [lock, virtual_root], {"files": sorted(files), "folders": sorted(folders)})
+    return state, set(away)
+
+
+def _ask(script: str, args: list[str], question: Any) -> Any:
+    try:
+        child = subprocess.Popen([sys.executable, "-I", "-S", "-c", script, *args], cwd=os.path.abspath(os.sep),  # noqa: S603 # nosec B603
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # fmt: skip
+    except OSError as exc:
+        raise ProbeError(f"it could not be checked ({_name(exc.errno)})") from None
+    try:
+        out, _ = child.communicate(json.dumps(question).encode(), LONG_LIMIT_S)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        try:
+            child.wait(_KILL_WAIT_S)
+        except subprocess.TimeoutExpired:  # as in ``problem``
+            pass
+        for pipe in (child.stdin, child.stdout):
+            try:
+                pipe.close()
+            except OSError:  # unsent input has nobody to go to
+                pass
+        raise ProbeError(f"it did not answer within {LONG_LIMIT_S:.0f} seconds") from None
+    if why := _why(child.returncode):
+        raise ProbeError(why)
+    try:
+        return json.loads(out)
+    except ValueError:
+        raise ProbeError("its answer was cut off") from None
+
+
+def _why(code: int) -> str | None:
     if code == 0:
         return None
     if code == _BUSY:
