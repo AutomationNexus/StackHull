@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-27
+
 ### Added
 
 - BetterDesk: the setting **Calls from devices that share an address**, for devices behind one router that call without a BetterDesk login. It is off, as before. Turn it on when such a device reads that the ID does not exist although the other one is online; with 3.6.80 this can also happen to a single device after its UDP port has changed. While it is on, the server does not check whether a caller at a shared address is banned or not yet approved. The update to 3.6.80 warns about it.
