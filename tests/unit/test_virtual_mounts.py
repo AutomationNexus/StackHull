@@ -211,6 +211,14 @@ def test_a_folder_with_other_files_is_refused_when_it_is_set(tmp_path):
     assert virtual_root_path_problem(str(tmp_path)) is None  # a deploy doesn't look inside
 
 
+def test_an_unreadable_folder_is_reported_when_it_is_set(tmp_path, monkeypatch):
+    def refuse(path):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(layout.os, "listdir", refuse)
+    assert "can't be read (Permission denied)" in (virtual_root_path_problem(str(tmp_path), owned=()) or "")
+
+
 @pytest.fixture
 def rt(state_dir, tmp_path, monkeypatch):
     (tmp_path / "apps").mkdir()
