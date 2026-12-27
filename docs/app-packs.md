@@ -58,7 +58,8 @@ A `webhook-sink` provide declares the `webhook:` block its endpoint accepts (`fi
 already installed and linked keeps working.
 
 Because pack apps are not in the bundled privilege allowlists, they cannot add capabilities, set
-sysctls, bind the Docker socket, open the Docker API, join link networks or use `config_root`. A
+sysctls, bind the Docker socket, open the Docker API, join link networks, use `config_root` or
+have a `virtual` mount, as `provider` or as `consumer` (see [storage.md](storage.md#virtual-media)). A
 pack that needs one of those belongs in the bundled catalog.
 
 ## Trust

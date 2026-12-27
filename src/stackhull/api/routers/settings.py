@@ -16,6 +16,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode, field_errors
 from stackhull.api.routers.apps import JobAccepted, accepted
 from stackhull.api.routers.system import Doctor
+from stackhull.apps.registry import VIRTUAL_PROVIDER_ALLOWED
 from stackhull.certs import swap
 from stackhull.core import activity, naming, remote_access
 from stackhull.core.checks import checks_document, run_checks
@@ -27,11 +28,13 @@ from stackhull.lifecycle.edge import edge_apps
 from stackhull.net.ipam import gateway_for
 from stackhull.net.network import _live_pools
 from stackhull.net.probe_v6 import target_error
+from stackhull.render.compose import virtual_root_problems
 from stackhull.render.traefik import EdgeRenderError, check_raw_route_ports
 from stackhull.storage import layout_job as _layout_job  # noqa: F401  (registers the kind)
 from stackhull.storage import ownership
-from stackhull.storage.layout import create_layout, validate_segment
+from stackhull.storage.layout import create_layout, validate_segment, virtual_root_path_problem
 from stackhull.storage.ownership import Budget, Chown
+from stackhull.updates.selfupdate import install_root
 
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
@@ -55,12 +58,33 @@ OWN_ROUTES = {  # fields with their own sensitive route: the generic PUT can't c
 }
 
 
+def _check_virtual_root(rt: Any, patch: dict[str, Any], current: Any) -> None:
+    """Refuse a virtual media folder that a deploy would refuse later, or that holds somebody's files."""
+    try:
+        paths = type(current).model_validate(current.model_dump(exclude=set(type(current).model_computed_fields)) | patch)
+    except ValidationError:
+        return  # the store refuses it with the same errors
+    apps = [records.get_app(rt.db, a) for a in records.installed_apps(rt.db)]
+    sources = [p for a in apps if a for p in (a.options.get("mount_sources") or {}).values()]
+    problems = virtual_root_problems(paths, state_root=rt.paths.root.as_posix(), install_root=install_root().as_posix(),
+                                     sources=sources, resolve=True)  # fmt: skip
+    if not problems and (why := virtual_root_path_problem(
+            paths.virtual_root, owned={app for app, _ in VIRTUAL_PROVIDER_ALLOWED})):  # fmt: skip
+        problems = [why]
+    if problems:
+        raise field_errors({"virtual_root": problems}, "invalid paths settings")
+
+
 def read_only_reasons(rt: Any, group: str) -> dict[str, str]:
     """Fields of ``group`` that can't change right now (derived ones always), each with the reason."""
     model = GROUPS[group]
     fixed = {name: "Worked out from other settings, so it can't be edited." for name in model.model_computed_fields}
     if group == "paths" and records.installed_apps(rt.db):
         fixed |= dict.fromkeys(model.model_fields, "Apps are installed, so this can't change; remove them first.")
+        # no installed app depends on the virtual folder but the one that mounts into it; a consumer follows a change
+        # with its next redeploy
+        if not {app for app, _ in VIRTUAL_PROVIDER_ALLOWED} & set(records.installed_apps(rt.db)):
+            del fixed["virtual_root"]
     elif group == "network" and _network_may_exist(rt):
         why = "The Docker network already exists (or Docker can't say), so this can't change."
         fixed |= dict.fromkeys(NETWORK_FIXED, why)
@@ -316,6 +340,9 @@ def _routes(group: str) -> None:
         now = current.model_dump()  # plain values, to compare with the plain patch
         if group == "auth" and _auth_sensitive(patch, current):
             require_recent_reauth(request)
+        if group == "paths" and "virtual_root" in patch and patch["virtual_root"] != now["virtual_root"] and (
+                records.installed_apps(rt.db)):  # fmt: skip
+            require_recent_reauth(request)  # a host folder that installed apps get at their next redeploy
         if group == "dns" and any(v != now[k] for k, v in patch.items()):
             require_recent_reauth(request)  # every dns change can write or delete public records
         if group == "edge" and _domain_choice_changes(patch, now) and domain_step_ever_done(rt.db, current):
@@ -359,6 +386,8 @@ def _routes(group: str) -> None:
                 target != now["probe_target"] and (why := target_error(target))):  # fmt: skip
             # here, not in the model: a value stored before this check must still load
             raise field_errors({"probe_target": [why]}, "invalid network settings")
+        if group == "paths" and (folder := patch.get("virtual_root")) and folder != now["virtual_root"]:
+            _check_virtual_root(rt, patch, current)
         try:
             rt.store.update(group, patch, actor="operator")
         except ValidationError as exc:  # never echo the input values

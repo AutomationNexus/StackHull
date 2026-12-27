@@ -7,6 +7,7 @@ export type AppFolder = Schemas['AppFolder']
 
 const KINDS: readonly [AppFolder['kind'], string][] = [
   ['config', 'Config'], ['data', 'Data'], ['host', 'Host folders'], ['config_root', 'All app configs'],
+  ['virtual', 'Virtual media'],
 ]
 
 interface Props {
@@ -26,6 +27,7 @@ export function AppFolders({ folders, installed, custom = false, extra = [] }: P
   })
   const storage = <Link className="inline-link" to="/settings/storage">Settings, Storage</Link>
   const hasData = folders.some((f) => f.kind === 'data')
+  const hasVirtual = folders.some((f) => f.kind === 'virtual')
   return (
     <>
       {items.length === 0 && <p>This app uses none of your folders.</p>}
@@ -33,7 +35,7 @@ export function AppFolders({ folders, installed, custom = false, extra = [] }: P
       {items.length > 0 && (
         <p className="muted">
           {custom ? <>This app's own definition sets its mounts. Config and data folders sit under the roots in {storage}.</>
-            : installed ? <>The folders inside the container are fixed. The host folders come from {storage}, and stay as they are while the app is installed.</>
+            : installed ? <>The folders inside the container are fixed. The host folders come from {storage}, and stay as they are while the app is installed.{hasVirtual && ' Only the virtual media folder can change; the app follows with its next redeploy.'}</>
               : hasData ? <>To keep this app's data in another folder, add an app data source in {storage} before you install it.</>
                 : <>The config folder sits under the config root in {storage}.</>}
         </p>
@@ -45,7 +47,8 @@ export function AppFolders({ folders, installed, custom = false, extra = [] }: P
 function Row({ folder: f }: { folder: AppFolder }) {
   return (
     <li>
-      {f.source === null ? <Badge tone="warn">no folder set</Badge> : <code>{f.source}</code>}
+      {f.source !== null ? <code>{f.source}</code>
+        : f.kind === 'virtual' && f.read_only ? <Badge>not set, not used</Badge> : <Badge tone="warn">no folder set</Badge>}
       <small className="muted">
         {'seen as '}<code>{f.target}</code>{f.container === 'main' ? '' : ` in ${f.container}`}{f.read_only ? ', read-only' : ''}
       </small>

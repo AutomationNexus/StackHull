@@ -74,10 +74,12 @@ from stackhull.storage.layout import (
     MountUnavailableError,
     declared_mounts,
     ensure_app_config_dirs,
+    ensure_virtual_root,
     mount_problem,
     read_host_mount_table,
     require_mounted,
 )
+from stackhull.storage.ownership import PathEscapeError
 from stackhull.updates import running as running_release
 from stackhull.updates import versions
 
@@ -979,6 +981,11 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
             result.managed_config_dirs, *owner, config_root=s.paths.config_root,
             mounts=getattr(s.paths, "mounts", None) or {},
         )  # fmt: skip
+        if s.paths.virtual_root and any(mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts):
+            try:
+                ensure_virtual_root(s.paths.virtual_root)  # never gated on the mount below it
+            except PathEscapeError as exc:
+                raise LifecycleError(f"{m.id}: the virtual media folder: {exc}") from None
     except MountUnavailableError as exc:
         raise LifecycleError(f"{m.id}: {exc}") from None
     sw = replace(write_stack(result, m, secrets or rt.secrets, rt.paths, files_gid=s.media.pgid), render=result)

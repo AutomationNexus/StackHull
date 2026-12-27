@@ -5160,7 +5160,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "config" | "data" | "host" | "config_root";
+            kind: "config" | "data" | "host" | "config_root" | "virtual";
             /**
              * Origin
              * @enum {string}
@@ -9477,6 +9477,9 @@ export interface components {
          *     ``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the
          *     product creates it and owns it, exactly as before. Declaring an identity never changes how the
          *     path itself is stored; it only states what the mount table must show for it.
+         *
+         *     ``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.
+         *     It is not declarable: an absent streaming mount never holds an app back.
          */
         PathsSettings: {
             /** Backup Target */
@@ -9498,6 +9501,8 @@ export interface components {
             mounts: {
                 [key: string]: components["schemas"]["MountRequirement"];
             };
+            /** Virtual Root */
+            virtual_root?: string | null;
         };
         /** PathsSettingsPatch */
         PathsSettingsPatch: {
@@ -9511,6 +9516,8 @@ export interface components {
             mounts?: {
                 [key: string]: components["schemas"]["MountRequirement"];
             } | null;
+            /** Virtual Root */
+            virtual_root?: string | null;
         };
         /** PathsSettingsResponse */
         PathsSettingsResponse: {
