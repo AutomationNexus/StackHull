@@ -361,7 +361,13 @@ def virtual_root_path_problem(path: str, *, owned: Iterable[str] | None = None) 
             return f"{p} is a link or a file, not a folder"
         if not _only_root_writes(st):
             return f"{p} must belong to root, and only root may write to it"
-    if owned is not None and (other := sorted(set(os.listdir(path)) - set(owned))):
+    if owned is None:
+        return None
+    try:
+        other = sorted(set(os.listdir(path)) - set(owned))
+    except OSError as exc:
+        return f"{path} can't be read ({exc.strerror})"
+    if other:
         return f"{path} is not empty (it holds {other[0]!r}): choose a new or an empty folder"
     return None
 
