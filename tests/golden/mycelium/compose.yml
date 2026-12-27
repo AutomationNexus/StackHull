@@ -1,0 +1,66 @@
+name: hull-mycelium
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  mycelium:
+    container_name: hull-mycelium
+    environment:
+      AUDIO_LANGUAGE_PREFERENCE: en
+      AUTH_ENABLED: 'true'
+      AUTO_UPGRADE_ENABLED: 'false'
+      CATBOX_IDLE_MINUTES: '60'
+      CATBOX_LAZY_ADD: 'true'
+      CATBOX_MODE: 'true'
+      CATBOX_PRELOAD: 'false'
+      EXCLUDE_LANGUAGES: ru,nl
+      HULL_AUDIO_LANGUAGE: English
+      HULL_TMDB_INPUT: ${HULL_SECRET__TMDB_INPUT:-}
+      HULL_TORBOX_INPUT: ${HULL_SECRET__TORBOX_INPUT:-}
+      PROWLARR_ENABLED: 'false'
+      SEASON_PACK_CONSOLIDATION_ENABLED: 'false'
+      SPORE_ENABLED: 'true'
+      SPORE_NFS_ENABLED: 'false'
+      SPORE_SMB_ENABLED: 'true'
+      STRICT_NO_CAM: 'true'
+      TORBOX_WEBHOOK_SECRET: ${HULL_SECRET__TORBOX_WEBHOOK:?missing}
+      TRENDING_PRECACHE_COUNT: '0'
+      TRENDING_TV_COUNT: '0'
+      TZ: Etc/UTC
+    image: ghcr.io/corveck79/mycelium@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: mycelium
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:1acddb085bea4171e05b1d2e4ec0de18d9b45f16d9681f4b412cb612c9ba32c8
+      io.stackhull.rev: '1'
+      io.stackhull.service: mycelium
+      io.stackhull.tag: 0.6.3
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    mem_limit: 2g
+    networks:
+      stackhull:
+        aliases:
+        - mycelium
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/Mycelium/data
+      target: /data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

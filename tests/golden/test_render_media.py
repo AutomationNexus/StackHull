@@ -25,14 +25,14 @@ SETTINGS = {"network": NETWORK, "edge": {"domain": "example.com"}}
 EXPOSURE = {"audiobookshelf": "domain", "plex": "lan", "tautulli": "domain", "seerr": "domain", "wizarr": "domain",
             "maintainerr": "domain", "cleanuparr": "domain", "jellyfin": "domain",
             "stash": "domain", "threadfin": "domain", "flaresolverr": "internal", "byparr": "internal",
-            "trawl": "internal", "clyde": "internal", "crossseed": "internal", "autobrr": "domain",
+            "trawl": "internal", "clyde": "internal", "mycelium": "internal", "crossseed": "internal", "autobrr": "domain",
              "qui": "internal"}
 
 
 def render(app_id, settings=None):
     m = load_manifest(BUNDLED / app_id / "app.yml")
     settings = settings or Settings.model_validate(
-        {**SETTINGS, "paths": {"virtual_root": "/mnt/virtual"}} if app_id == "clyde" else SETTINGS)  # it needs the folder
+        {**SETTINGS, "paths": {"virtual_root": "/mnt/virtual"}} if app_id in ("clyde", "mycelium") else SETTINGS)  # they need it
     ctx = RenderContext(
         settings=settings, state=STATE, digests={"main": DIGEST, "redis": DIGEST}, rev=1, options={},
         binds=desired_binds(m, {}, EXPOSURE[app_id], settings), addresses={}, exposure=EXPOSURE[app_id],

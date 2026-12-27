@@ -1,0 +1,92 @@
+id: mycelium
+name: Mycelium
+group: media
+manifest_version: 1
+containers:
+  main:
+    # an alternative to Clyde, by one author (MIT); tags carry no v. Pinned: the hook uses the setup and sign-in calls of
+    # 0.6, and the share's behaviour was tested on this build
+    image: ghcr.io/corveck79/mycelium
+    tag: 0.6.3
+    update:
+      ceiling: "0.6"
+      scheme: semver
+      series: '^\d+\.\d+\.\d+$'
+      release_notes: https://github.com/corveck79/mycelium/releases/tag/v{version}
+      notes:
+        repo: corveck79/mycelium
+    # the image has no other user, and its SMB server binds port 445
+    runs_as: image
+    web_port: 8088
+    # its SMB server. Guest access, read-only, and never published: the host mounts it at the container's own address
+    listens: [445]
+    network_share: { kind: smb, share: media }
+    env:
+      # it does not start without this. The hook makes the first account, so its setup page is closed after the install
+      AUTH_ENABLED: "true"
+      # a film or series is a small entry until something plays or scans it, and only then goes into TorBox
+      CATBOX_MODE: "true"
+      CATBOX_LAZY_ADD: "true"
+      CATBOX_PRELOAD: "false"
+      CATBOX_IDLE_MINUTES: "60"
+      SPORE_ENABLED: "true"
+      # its NFS server crashes when a player reads in parallel; the SMB server does not
+      SPORE_NFS_ENABLED: "false"
+      SPORE_SMB_ENABLED: "true"
+      PROWLARR_ENABLED: "false"
+      # nothing fills the TorBox account by itself
+      AUTO_UPGRADE_ENABLED: "false"
+      SEASON_PACK_CONSOLIDATION_ENABLED: "false"
+      TRENDING_PRECACHE_COUNT: "0"
+      TRENDING_TV_COUNT: "0"
+      STRICT_NO_CAM: "true"
+      # both follow the setting "Audio language". The codes are the ones its release-name filter knows
+      AUDIO_LANGUAGE_PREFERENCE: >-
+        {{ {'English': 'en', 'Dutch': 'nl', 'Dutch, then English': 'nl,en', 'Russian': 'ru', 'No preference': ''}.get(
+        (options.get('settings') or {}).get('audio_language'), 'en') }}
+      EXCLUDE_LANGUAGES: >-
+        {{ {'English': 'ru,nl', 'Dutch': 'ru', 'Dutch, then English': 'ru', 'Russian': 'nl', 'No preference': ''}.get(
+        (options.get('settings') or {}).get('audio_language'), 'ru,nl') }}
+    mounts:
+      - { kind: config, subpath: data, target: /data }
+    mem_limit: 2g
+    auto_update: false
+# it holds the TorBox and TMDB keys, and its share and its stream addresses ask for no password: never on a LAN port
+exposure: { default: internal, allowed: [internal, domain] }
+# behind the StackHull sign-in as well: /spore-nfs/tree and the stream addresses it lists answer without Mycelium's login
+auth: { default: sso, allowed: [sso] }
+own_login: true
+# requests.db holds both keys
+private_config: true
+# /ui/api answers 401 even while the setup page is still open, so the hook looks at both
+login_check: hook
+health: { http: { container: main, port: 8088, path: /health, expect: [200] }, timeout: 180 }
+settings:
+  - key: audio_language
+    env: HULL_AUDIO_LANGUAGE
+    type: enum
+    choices: [English, Dutch, "Dutch, then English", Russian, No preference]
+    default: English
+    label: Audio language
+    help: >-
+      For newly added titles. Mycelium knows only these languages, from the release name. A release with several
+      languages is always allowed. A language it avoids is used only when no other release was found.
+secrets:
+  # the hook makes the account once; a later change belongs in Mycelium
+  - { name: admin_password, kind: password, harvest: preseed, rotatable: false }
+  # an empty value would let anybody on the network start a library scan
+  - { name: torbox_webhook, kind: token, harvest: preseed, env: TORBOX_WEBHOOK_SECRET, rotatable: false }
+  # asked for at install. The two variables mean nothing to Mycelium: the hook gives it the keys through its own API, so
+  # they are not in the container's environment once the install is done
+  - { name: torbox_input, kind: api_key, harvest: none, env: HULL_TORBOX_INPUT, one_shot: true, unless_secret: torbox_key, label: TorBox API key }
+  - { name: torbox_key, kind: api_key, harvest: none }
+  - { name: tmdb_input, kind: api_key, harvest: none, env: HULL_TMDB_INPUT, one_shot: true, unless_secret: tmdb_key, label: TMDB API key }
+  - { name: tmdb_key, kind: api_key, harvest: none }
+checklist:
+  - { id: libraries, title: "Mycelium: give it its own libraries in Plex (folders /mnt/virtual/mycelium/movies and /mnt/virtual/mycelium/series; with Local files first on, Movies and TV Shows below /mnt/virtual/library)" }
+  - { id: small, title: "Mycelium: add titles in small batches. Plex opens each new title once, and that adds it to TorBox (at most 9 a minute and 58 an hour)" }
+snapshot:
+  # plex-media holds a cache of file headers, the backups are copies of the same database
+  exclude: ["data/plex-media/**", "data/backups/**", "data/zilean_native.db*"]
+  sqlite: ["data/requests.db"]
+auto_update: { default: false }
