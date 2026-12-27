@@ -412,8 +412,7 @@ def test_a_half_answered_request_stops_the_redeploy_with_the_way_out(qui_env, mo
     assert not res.ok and "qui does not answer" in res.message and "then redeploy" in res.message
 
 
-@pytest.mark.parametrize("restart", [True, False])
-def test_a_restart_of_a_stopped_qui_with_access_and_no_view_is_refused(qui_env, monkeypatch, restart):
+def test_a_restart_of_a_stopped_qui_with_access_and_no_view_is_refused(qui_env, monkeypatch):
     env = qui_env("qbittorrent")
     with_access(env)
     option(env, False)
