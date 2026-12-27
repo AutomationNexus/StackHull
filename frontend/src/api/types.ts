@@ -3686,6 +3686,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/storage/virtual-library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Storage Virtual Library
+         * @description Queue one run of the virtual library (re-auth needed); a preview works while it is switched off.
+         */
+        post: operations["storage_virtual_library_api_settings_storage_virtual_library_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/updates": {
         parameters: {
             query?: never;
@@ -9487,7 +9507,8 @@ export interface components {
          *     path itself is stored; it only states what the mount table must show for it.
          *
          *     ``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.
-         *     It is not declarable: an absent streaming mount never holds an app back.
+         *     It is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links
+         *     in it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).
          */
         PathsSettings: {
             /** Backup Target */
@@ -9509,6 +9530,11 @@ export interface components {
             mounts: {
                 [key: string]: components["schemas"]["MountRequirement"];
             };
+            /**
+             * Virtual Library
+             * @default false
+             */
+            virtual_library: boolean;
             /** Virtual Root */
             virtual_root?: string | null;
         };
@@ -9524,6 +9550,8 @@ export interface components {
             mounts?: {
                 [key: string]: components["schemas"]["MountRequirement"];
             } | null;
+            /** Virtual Library */
+            virtual_library?: boolean | null;
             /** Virtual Root */
             virtual_root?: string | null;
         };
@@ -11618,6 +11646,22 @@ export interface components {
         VerifyBody: {
             /** Recovery Key */
             recovery_key?: string | null;
+        };
+        /**
+         * VirtualLibraryRequest
+         * @description How the virtual library runs: ``preview`` changes nothing, ``accept`` lets one unusually large change pass.
+         */
+        VirtualLibraryRequest: {
+            /**
+             * Accept
+             * @default false
+             */
+            accept: boolean;
+            /**
+             * Preview
+             * @default false
+             */
+            preview: boolean;
         };
         /**
          * VpnProblem
@@ -17919,6 +17963,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnershipPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    storage_virtual_library_api_settings_storage_virtual_library_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VirtualLibraryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
                 };
             };
             /** @description Validation Error */
