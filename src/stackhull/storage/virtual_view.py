@@ -474,7 +474,8 @@ def plan(offer: Streams, current: Mapping[str, str], *, app: str, foreign: Itera
 def _renumbered(offer: Streams, current: Mapping[str, str], out: Plan, app: str) -> dict[str, str]:
     """Return the links under a number the app no longer lists, whose file has a link under its new number: path -> title.
 
-    A file whose name holds both numbers has two episodes, so both links are right.
+    A file whose name holds both numbers has two episodes, so both links are right. A name without numbers does not tell, so
+    then the new link must come from this run: two links from earlier runs stay.
     """
     after = {p: t for p, t in {**current, **out.add}.items() if p not in out.remove}
     now: dict[tuple[str, str], list[Stream]] = {}
@@ -490,7 +491,8 @@ def _renumbered(offer: Streams, current: Mapping[str, str], out: Plan, app: str)
         holds = set().union(*episodes(target[1]))
         for t in now.get(target, ()):
             same_show = any(values & t.ids.get(k, frozenset()) for k, values in old.ids.items())
-            if same_show and not {(old.season, old.episode), (t.season, t.episode)} <= holds:
+            told = bool(holds) or t.path in out.add
+            if same_show and told and not {(old.season, old.episode), (t.season, t.episode)} <= holds:
                 found[path] = t.key
     return found
 
