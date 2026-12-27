@@ -170,6 +170,19 @@ Reviewed image: `2.11.5`.
 
 No tunable settings.
 
+## Clyde (`clyde`)
+
+Reviewed image: `dev-1.0.13`.
+
+No tunable settings.
+
+Set by StackHull, not tunable:
+
+- `CLI_DEBRID_CONFIG_JSON` — start values, merged only while Clyde has no config.json; its own settings page owns them
+- `DEFAULT_ADMIN_USER` — the login account StackHull provisions
+- `DISABLE_ONBOARDING` — StackHull makes the account, so the first-run wizard must stay closed
+- `MALLOC_ARENA_MAX` — upstream's own value, it keeps the memory use down
+
 ## Code-Server (`code-server`)
 
 Reviewed image: `4.151.0-ls386`.

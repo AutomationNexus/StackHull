@@ -5,7 +5,7 @@
 | App stack | Apps |
 |---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr |
-| Media servers | audiobookshelf, jellyfin, plex, stash, tautulli, threadfin, wizarr |
+| Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr |
 | Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, qui, sabnzbd, trawl |
 | Mail | snappymail, stalwart |
 | Files and documents | immich, paperless, sftpgo |
@@ -315,6 +315,30 @@ serving and running with the hub off, and the hub never connects to a site (see 
 - **Data.** `<config_root>/Grafana/data` holds `grafana.db` (dashboards, users, preferences; SQLite, backed up with
   the online backup API). Telemetry, update checks, sign-up and plugin downloads are off.
 
+## Virtual media: Clyde
+
+[Clyde](https://github.com/godver3/clyde) (formerly CLI Debrid) adds films and series from a TorBox account and shows
+them as ordinary files through a mount, so Plex can play them next to the files on your disks. Use it only for media you
+may use, and within TorBox's terms.
+
+- **Before the install,** set the **Virtual media folder** ([storage.md](storage.md#virtual-media)). Clyde is refused
+  without it, and while the folder holds anything that is not its own. The mount appears in `<virtual_root>/clyde`, with
+  the folders `Movies` and `TV Shows`.
+- **At the install** StackHull asks for the TorBox API key. It makes the account (`admin`, generated password), closes the
+  public default login, and sets TorBox as the only provider, cached releases only and a 30 GB cache. These are start
+  values: Clyde's own settings page owns them afterwards. A key you change in Clyde later is kept.
+- **Plex:** the link writes Plex's address and token into Clyde and lets its program start with the container. Clyde
+  needs both to work.
+- **Left to you:** where it looks for releases, which lists it follows, and its libraries in Plex. Clyde has no access to
+  your Prowlarr, your download clients or `data_root`; never give it an indexer that uses a private tracker account.
+- **Clyde can delete Plex library entries** through its Plex token, in every library. Turn off "Allow media deletion" in
+  Plex, and do not give Clyde a Seerr API key: with one it also deletes requests.
+- **It has more rights than other apps:** `SYS_ADMIN`, `/dev/fuse` and no AppArmor profile, because it mounts a filesystem
+  ([security.md](security.md)). It is `internal` by default, `domain` at your choice, never on a LAN port.
+- **Development builds only.** The project publishes no stable release and no licence file. StackHull pins one exact
+  build and offers no updates for it.
+- TorBox removes files that nobody opens for about 30 days. An entry can then be unavailable until Clyde fetches it again.
+
 ## Music, Usenet and download cleanup: Lidarr, SABnzbd and Cleanuparr
 
 Three apps complete the Arr automation and Downloads stacks. Each is an ordinary bundled app: StackHull installs it, creates
@@ -452,6 +476,13 @@ applies (see [capabilities.md](capabilities.md#3-app-to-app-wiring)).
   Wizarr) **prefer Plex** (`prefer: [plex]`), so their link keeps pointing at Plex. With Jellyfin alone those hooks
   leave their Plex slot alone and show a checklist step: point the app at Jellyfin by hand. Homepage, which can show
   both, gets a widget for each one whose key is stored.
+
+## Maintainerr and Seerr
+
+With both installed, StackHull enters Seerr's address and API key in Maintainerr's settings (the `request-manager`
+link). A different Seerr you entered there yourself is shown as a conflict and left alone until you choose **Take over**.
+The same Seerr entered under another address, such as its LAN address or domain, shows as a conflict too. **Take over**
+is safe there: it only switches to the internal address.
 
 ## Remote desktop: three servers, one group
 

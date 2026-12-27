@@ -260,6 +260,18 @@ def test_a_deploy_creates_the_folder_only_for_an_app_that_uses_it(rt, tmp_path):
     assert root.is_dir()
 
 
+def test_a_provider_is_refused_while_the_folder_holds_something_else(rt, tmp_path):
+    root = tmp_path / "v"
+    (root / "demo").mkdir(parents=True)
+    with pytest.raises(FoldersReady):
+        prepare(rt, manifest("provider"))  # its own folder is fine
+    (root / "photos").mkdir()
+    with pytest.raises(LifecycleError, match="demo: the virtual media folder: .*'photos'"):
+        prepare(rt, manifest("provider"))
+    with pytest.raises(FoldersReady):
+        prepare(rt, manifest("consumer"))  # it only reads
+
+
 def test_a_deploy_says_why_the_folder_cannot_be_used(rt, monkeypatch):
     monkeypatch.setattr(layout, "_only_root_writes", lambda st: False)
     with pytest.raises(LifecycleError, match="demo: the virtual media folder: .* must belong to root"):

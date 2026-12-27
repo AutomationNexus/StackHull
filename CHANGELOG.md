@@ -8,8 +8,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Added
 
+- Storage: the setting **Virtual media folder** (`paths.virtual_root`), the parent folder for apps that stream remote files through a mount. It is not set by default, and nothing changes until you set it. [docs/storage.md](docs/storage.md#virtual-media) explains it.
+- New app **Clyde**: films and series from a TorBox account as files Plex can play, through a mount in the virtual media folder. It is internal by default and needs more rights than other apps. Read [docs/apps.md](docs/apps.md#virtual-media-clyde) before you install it.
+- Maintainerr is linked to Seerr by StackHull: with both installed, Seerr's address and API key are entered in Maintainerr's settings, and the manual step to connect Seerr is gone. A different Seerr that you entered there yourself shows as a conflict and is not overwritten. So does the same Seerr under another address; there **Take over** only switches it to the internal one.
 - New app **qui**, a web interface for qBittorrent, in the Downloads stack. StackHull makes its account and connects it to qBittorrent. It is `internal` by default, a domain is allowed, a LAN port is not. It gets no access to your media files, and StackHull turns on none of its automations, orphan scan or cross-seed. Automatic updates are off for it.
-- Storage: the setting **Virtual media folder** (`paths.virtual_root`), the parent folder for apps that stream remote files through a mount. It is not set by default, and nothing changes until you set it. No built-in app uses it yet. [docs/storage.md](docs/storage.md#virtual-media) explains it.
 
 ## [2.6.1] - 2026-12-27
 

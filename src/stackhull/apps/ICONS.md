@@ -19,6 +19,7 @@ prometheus and uptime-kuma: fetched 2026-11-28; audiobookshelf, jellyfin and imm
 | byparr | byparr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/byparr.svg | Apache-2.0 (collection); mark (c) its owner |
 | chrome | chrome/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/chrome.svg | Apache-2.0 (collection); mark (c) its owner |
 | cleanuparr | cleanuparr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/cleanuperr.svg | Apache-2.0 (collection); mark (c) its owner |
+| clyde | clyde/icon.svg | https://github.com/AutomationNexus/StackHull (a plain cloud drawn for this app; upstream's logo has no licence) | MIT (this repository); not Clyde's own logo |
 | firefox | firefox/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/firefox.svg | Apache-2.0 (collection); mark (c) its owner |
 | flaresolverr | flaresolverr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/flaresolverr.svg | Apache-2.0 (collection); mark (c) its owner |
 | grafana | grafana/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/grafana.svg | Apache-2.0 (collection); mark (c) its owner |

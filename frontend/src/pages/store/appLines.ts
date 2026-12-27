@@ -12,6 +12,7 @@ const LINES: Record<string, string> = {
   byparr: 'Gets past browser checks on trackers',
   chrome: 'A Chrome browser that runs on this host',
   cleanuparr: 'Removes stalled, failed and blocked downloads',
+  clyde: 'Streams films and series from TorBox into Plex',
   'code-server': 'A code editor in your browser',
   cortendesk: 'Remote desktop server for RustDesk, with a web console',
   crossseed: 'Finds more trackers for files you already share',

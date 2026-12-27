@@ -25,11 +25,12 @@ BUNDLED = Path(__file__).parents[2] / "src" / "stackhull" / "apps"
 IMMICH_DATA = "app:immich:main:/homeserver/data"
 LOCAL_VOLUME = "/mnt/immich-data"
 NAS_ROOT = "/mnt/homeserver/data"
+VIRTUAL_ROOT = "/mnt/virtual"
 
 
 def settings(mounts: dict | None = None) -> Settings:
     return Settings.model_validate({
-        "paths": {"config_root": "/srv/stackhull/config", "data_root": NAS_ROOT,
+        "paths": {"config_root": "/srv/stackhull/config", "data_root": NAS_ROOT, "virtual_root": VIRTUAL_ROOT,
                   "mounts": mounts or {}},  # fmt: skip
         "network": {"v4_subnet": "172.30.0.0/24", "v4_gateway": "172.30.0.1",
                     "v6_subnet": "2001:db8:30::/64", "v6_gateway": "2001:db8:30::1"},  # fmt: skip
@@ -204,7 +205,7 @@ def test_the_folders_are_the_binds_the_render_makes(app):
     assert got <= bound
     # and none of the operator's folders is left out, but for a read-only part of another app's config
     borrowed = {mf.target for spec in m.all_containers.values() for mf in spec.mounts_from}
-    roots = ("/srv/stackhull/config", NAS_ROOT)
+    roots = ("/srv/stackhull/config", NAS_ROOT, VIRTUAL_ROOT)
     assert {b for b in bound if b[1].startswith(roots) and b[0] not in borrowed} == got
 
 

@@ -34,6 +34,8 @@ first_visitor_admin: true  # with no user yet, the first media-server sign-in be
 # /api/v1/status asks api.github.com for the latest release with no timeout, so it hangs while the host cannot reach it;
 # /api/v1/settings/public is local only (and is the path upstream's own health check uses)
 health: { http: { container: main, port: 5055, path: /api/v1/settings/public, expect: [200] }, timeout: 120 }
+provides:
+  - { capability: request-manager, port: 5055, auth: { header: X-Api-Key, secret: api_key } }
 consumes:
   - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only
   - { capability: arr:tv, need: optional, cardinality: one }
