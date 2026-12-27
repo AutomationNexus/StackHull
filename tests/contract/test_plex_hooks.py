@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
+import pytest
 from _links_helpers import LinkCtx
 
 from stackhull.apps.manifest import load_manifest
 from stackhull.apps.plex import hooks
+from stackhull.core import activity
 from stackhull.lifecycle import hookctx, records
 from stackhull.lifecycle.hooks import CertInfo, V1App
 
@@ -243,3 +246,126 @@ def test_configure_does_not_retry_a_prefs_put_with_another_error(pilot, fake_con
     res = phase(env, "configure", mode="reconcile")
     assert res.ok and env.plex.puts == [] and fake_config_wait[0] == 0
     assert sum(1 for m, p in env.plex.requests if m == "PUT") == 1
+
+
+def _virtual(env, setting="/mnt/virtual", mounted=True):
+    """The setting, and whether the running container was rendered with the mount."""
+    s = env.rt.settings
+    env.rt.settings = s.model_copy(update={"paths": s.paths.model_copy(update={"virtual_root": setting})})
+    mounts = [{"Type": "bind", "Source": "/mnt/virtual", "Destination": "/mnt/virtual", "RW": False}] if mounted else []
+    env.rt.docker.containers["hull-plex"].inspect_extra = {"Mounts": mounts}
+
+
+@pytest.fixture
+def library(pilot):
+    """A claimed Plex with libraries, with both library settings at their default (on)."""
+    env = pilot("plex")
+    env.plex.sections.append({"key": "1", "title": "Mine", "type": "movie"})
+    env.plex.prefs.update({"autoEmptyTrash": True, "allowMediaDeletion": True, "FriendlyName": "Living Room"})
+    return env
+
+
+def _row(env):
+    rows = activity.list_recent(env.rt.db, 1, action="hook.plex.library_protection", target="plex")
+    return rows[0].detail if rows else None
+
+
+def _protection(env):
+    return {k: env.plex.prefs[k] for k in ("autoEmptyTrash", "allowMediaDeletion")}
+
+
+OFF = {"autoEmptyTrash": "0", "allowMediaDeletion": "0"}
+ON = {"autoEmptyTrash": "1", "allowMediaDeletion": "1"}
+
+
+def test_configure_protects_the_library_while_plex_has_the_virtual_mount(library):
+    env = library
+    _virtual(env)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert _protection(env) == OFF and env.plex.puts == [OFF] and env.plex.prefs["FriendlyName"] == "Living Room"
+    assert json.loads((env.dir("plex") / hooks.LIBRARY_SAVED).read_text()) == ON
+    assert _row(env)["ok"] is True
+    again = phase(env, "configure", mode="reconcile")  # nothing differs: no write, and the saved values stay the operator's
+    assert again.ok and again.writes == 0 and env.plex.puts == [OFF]
+    assert json.loads((env.dir("plex") / hooks.LIBRARY_SAVED).read_text()) == ON
+
+
+def test_configure_sets_a_protection_the_operator_switched_back(library):
+    env = library
+    _virtual(env)
+    phase(env, "configure", mode="reconcile")
+    env.plex.prefs["allowMediaDeletion"] = True
+    assert phase(env, "configure", mode="reconcile").ok and _protection(env) == OFF
+    assert json.loads((env.dir("plex") / hooks.LIBRARY_SAVED).read_text()) == ON
+
+
+def test_the_operators_values_come_back_when_the_mount_goes(library):
+    env = library
+    env.plex.prefs["allowMediaDeletion"] = False  # already off: it must stay off afterwards
+    _virtual(env)
+    phase(env, "configure", mode="reconcile")
+    _virtual(env, setting=None)  # the setting is gone, the container still has the mount: still protected
+    phase(env, "configure", mode="reconcile")
+    assert _protection(env) == {"autoEmptyTrash": "0", "allowMediaDeletion": False}
+    _virtual(env, setting=None, mounted=False)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert _protection(env) == {"autoEmptyTrash": "1", "allowMediaDeletion": False}
+    assert not (env.dir("plex") / hooks.LIBRARY_SAVED).exists()
+    done = len(env.plex.puts)
+    assert phase(env, "configure", mode="reconcile").writes == 0 and len(env.plex.puts) == done
+
+
+@pytest.mark.parametrize("setting", [None, "/mnt/virtual"])
+def test_a_plex_without_the_mount_is_left_alone(library, setting):
+    env = library
+    _virtual(env, setting=setting, mounted=False)  # the setting alone: it reaches Plex with its next redeploy
+    res = phase(env, "configure", mode="reconcile")
+    assert res.ok and res.writes == 0 and _protection(env) == {"autoEmptyTrash": True, "allowMediaDeletion": True}
+    assert not any(path.startswith("/:/prefs") for _, path in env.plex.requests) and _row(env) is None
+
+
+def test_a_failed_protection_is_recorded_and_never_fails_the_deploy(library):
+    env = library
+    _virtual(env)
+    env.plex.put_error = 500
+    res = phase(env, "configure", mode="reconcile")
+    assert res.ok and _row(env) == {"ok": False, "error": "PUT /:/prefs answered 500"}
+    assert "PUT /:/prefs answered 500" in (env.dir("plex") / hooks.LIBRARY_FAILED).read_text()
+    env.plex.put_error = 0
+    assert phase(env, "configure", mode="reconcile").ok
+    assert _protection(env) == OFF and _row(env)["ok"] is True
+    assert not (env.dir("plex") / hooks.LIBRARY_FAILED).exists()
+
+
+def test_a_protection_plex_did_not_take_is_a_failure(library, monkeypatch):
+    env = library
+    _virtual(env)
+    handle = env.plex.handle
+
+    def ignores_one(method, path, headers, body):
+        got = handle(method, path, headers, body)
+        env.plex.prefs["allowMediaDeletion"] = True
+        return got
+
+    monkeypatch.setattr(env.plex, "handle", ignores_one)
+    assert phase(env, "configure", mode="reconcile").ok
+    assert _row(env) == {"ok": False, "error": "Plex did not take allowMediaDeletion"}
+
+
+def test_a_failing_library_create_does_not_skip_the_protection(pilot, fake_config_wait):
+    env = pilot("plex")
+    _virtual(env)
+    env.plex.create_error = 500
+    assert not phase(env, "configure", mode="reconcile").ok
+    assert _protection(env) == OFF
+
+
+def test_an_update_that_brings_the_mount_sets_the_protection_too(library):
+    """``configure`` does not run at an update, but the update renders the settings of today."""
+    env = library
+    assert phase(env, "post_update", {}, mode="update").ok and env.plex.requests == []
+    _virtual(env)
+    assert phase(env, "post_update", {}, mode="update").ok and _protection(env) == OFF
+    env.rt.secrets.delete("plex.token")
+    done = len(env.plex.requests)
+    assert phase(env, "post_update", {}, mode="update").ok and len(env.plex.requests) == done

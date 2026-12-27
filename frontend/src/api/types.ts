@@ -6331,6 +6331,9 @@ export interface components {
         /**
          * DataMount
          * @description The whole ``data_root``; never a subpath.
+         *
+         *     ``read_only_option``: the app also works without write access, so the operator may turn it off with the app option
+         *     ``data_read_only`` (off by default).
          */
         DataMount: {
             /**
@@ -6343,6 +6346,11 @@ export interface components {
              * @default false
              */
             read_only: boolean;
+            /**
+             * Read Only Option
+             * @default false
+             */
+            read_only_option: boolean;
             /** Target */
             target: string;
         };

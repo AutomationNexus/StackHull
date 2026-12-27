@@ -269,7 +269,7 @@ def _plex(http, files, vpn_on=True, host=None, log=None):
     log = [] if log is None else log
     return SimpleNamespace(
         secrets=SimpleNamespace(get=lambda name: SimpleNamespace(reveal=lambda: "token-synthetic")), http=http,
-        files=files, settings=SimpleNamespace(domain="example.com", libraries=["movies"]),
+        files=files, settings=SimpleNamespace(domain="example.com", libraries=["movies"], virtual_root=None),
         app=SimpleNamespace(options={"vpn": {"enabled": vpn_on, "mode": "shared"}}, exposure="domain", host=host),
         progress=lambda msg: log.append(("progress", msg)),
         activity=SimpleNamespace(log=lambda action, detail=None: log.append((action, detail))))  # fmt: skip

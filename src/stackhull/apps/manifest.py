@@ -186,11 +186,20 @@ class ConfigMount(_Model):
 
 
 class DataMount(_Model):
-    """The whole ``data_root``; never a subpath."""
+    """The whole ``data_root``; never a subpath.
+
+    ``read_only_option``: the app also works without write access, so the operator may turn it off with the app option
+    ``data_read_only`` (off by default).
+    """
 
     kind: Literal["data"]
     target: Target
     read_only: bool = False
+    read_only_option: bool = False
+
+    def is_read_only(self, options: Mapping[str, Any]) -> bool:
+        """Say whether the bind is read-only with the app's stored ``options``."""
+        return self.read_only or (self.read_only_option and options.get("data_read_only") is True)
 
 
 class FilesMount(_Model):

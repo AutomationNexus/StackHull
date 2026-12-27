@@ -84,7 +84,7 @@ set by default, and then no app gets anything from it.
 - **Provider and consumers.** The app that streams mounts its filesystem in a subfolder and has
   the folder read-write. An app that only plays the files has the folder read-only. Only built-in apps can
   be either, never a pack or a custom app. The provider is
-  [Clyde](apps.md#virtual-media-clyde), in the subfolder `clyde`.
+  [Clyde](apps.md#virtual-media-clyde), in the subfolder `clyde`. Plex reads the folder at `/mnt/virtual`.
 - **The parent folder is shared, never the mount itself.** A mount that goes away and comes back then
   shows up again in the running player. No restart is needed, and a dead mount never stops an app from
   starting. For the same reason `virtual_root` cannot be declared as a mount.
@@ -97,6 +97,11 @@ set by default, and then no app gets anything from it.
   to start the provider and the players.
 - **Read-only covers the folder.** A filesystem that is mounted below it later keeps its own rights, so
   the streaming app must refuse writes itself.
+- **The doctor watches the mount.** While an app that streams is installed, `storage.virtual_mount` warns when its mount,
+  in the subfolder named after the app, is missing or does not answer within 5 seconds. It lists the folder and
+  opens no file, so it never counts as streaming. It is a warning only and holds no other app.
+- **Plex protects its library.** While Plex has the folder, StackHull keeps its automatic trash emptying and its
+  media deletion off. See [Plex and virtual media](apps.md#plex-and-virtual-media).
 - Virtual files are not in `data_root`: the download apps and cross-seed never see them, and they are
   not backed up.
 
@@ -252,3 +257,16 @@ and is removed, at most 5000 per run. `runner.lock`, a symlink and any other nam
 
 The doctor reports low free space on each root (`storage.free_space`) and how full the Plex
 transcode scratch is (`storage.transcode_capacity`). See [troubleshooting.md](troubleshooting.md).
+
+`storage.data_usage` speaks up earlier, by how full `data_root` is. It only advises: nothing is deleted, paused or
+blocked.
+
+| Used | Shown as | What to do |
+|---|---|---|
+| 70 % | info | Look for media you no longer need |
+| 80 % | warning | Free up space, or plan a bigger disk |
+| 85 % | warning | Protect the space that is left: pause large downloads |
+| 90 % | warning, marked critical | Free up space now |
+
+While `storage.free_space` already warns or fails for `data_root`, this check is shown as info, so one full disk is not
+counted twice.

@@ -7,6 +7,10 @@ claim, and the ``customCertificate*`` names of ``PUT /:/prefs`` (Plex support ar
 location" and "Server Settings: Network"; the linuxserver/plex README for the claim variable).
 Expected, unverified (the Campaign D gate proves them): ``customConnections`` ("Custom server access
 URLs") and ``PublishServerOnPlexOnlineKey`` (the Remote Access toggle, which drives its port mapping).
+The ids ``autoEmptyTrash`` ("Empty trash automatically after every scan") and ``allowMediaDeletion`` ("Allow media
+deletion"), both on by default, are in python-plexapi's settings list, and its tests write the first one through
+``PUT /:/prefs``. Unverified on the pinned image: both ids, and that Plex refuses a delete sent with the owner's
+token while ``allowMediaDeletion`` is off. So the hook reads both back after it wrote them.
 """
 
 from __future__ import annotations
@@ -36,6 +40,13 @@ VPN_SAVED = naming.PLEX_VPN_PREFS
 # and the ``vpn.notes`` doctor check reads the newest ``hook.plex.remote_access`` row
 VPN_FAILED = naming.PLEX_VPN_FAILED
 REMOTE_ACCESS = "plex.remote_access"
+VIRTUAL = "/mnt/virtual"  # the ``virtual`` mount of the container; it is there only with ``paths.virtual_root`` set
+# while Plex has that mount: a streaming mount that is away must not make a scan drop its entries, and an app that
+# holds the Plex token must not delete media. The operator's own values come back when the mount goes
+PROTECT = {"autoEmptyTrash": "0", "allowMediaDeletion": "0"}
+LIBRARY_SAVED = naming.PLEX_LIBRARY_PREFS
+LIBRARY_FAILED = naming.PLEX_LIBRARY_FAILED  # as VPN_FAILED; the ``apps.plex_library`` doctor check reads the row
+LIBRARY = "plex.library_protection"
 
 
 def _token(ctx):
@@ -113,20 +124,39 @@ def on_cert_renew(ctx, cert):
 def configure(ctx):
     """Create the ``movies``/``tvshows`` library sections on a Plex that has none; never touch an existing one.
 
-    The remote-access preferences come after: ``_sections`` waits out a fresh claim's sign-in, so they ride
-    the same wait, and a failure there is logged rather than failing the install.
+    The preferences come after ``_sections``, which waits out a fresh claim's sign-in, so they ride the same wait.
+    The library protection goes first, so no other step can keep it from running. A failure of either group is
+    logged and shown by the doctor rather than raised: a failed ``configure`` fails the deploy job although Plex runs
+    fine, and a streaming mount that hangs can make Plex slow to answer. It must not hold a deploy of Plex.
     """
-    try:
-        token = ctx.secrets.get("token").reveal()
-    except Exception:  # not claimed yet: nothing to do
+    if not _sign_in(ctx):
         return
-    ctx.http.headers.update({"X-Plex-Token": token, "Accept": "application/json"})
     got = _sections(ctx)
     if got.status != 200:
         raise LinkFailed(f"GET /library/sections answered {got.status}")
+    _logged(ctx, _protect_library, "library protection", LIBRARY, LIBRARY_FAILED)
     if not (got.json().get("MediaContainer") or {}).get("Directory"):
         _create_libraries(ctx)
-    _remote_access_logged(ctx)
+    _logged(ctx, _remote_access, "remote-access", REMOTE_ACCESS, VPN_FAILED)
+
+
+def post_update(ctx, previous):
+    """Set the library protection: an update renders the settings of today, so it can bring or drop the mount.
+
+    ``configure`` does not run at an update.
+    """
+    if _sign_in(ctx):
+        _logged(ctx, _protect_library, "library protection", LIBRARY, LIBRARY_FAILED)
+
+
+def _sign_in(ctx):
+    """Send the server's token from here on; False while Plex is not claimed yet."""
+    try:
+        token = ctx.secrets.get("token").reveal()
+    except Exception:  # not claimed yet: nothing to do
+        return False
+    ctx.http.headers.update({"X-Plex-Token": token, "Accept": "application/json"})
+    return True
 
 
 def _create_libraries(ctx):
@@ -164,28 +194,50 @@ def _host(ctx):
     return f"plex.{ctx.settings.domain}" if ctx.settings.domain else None
 
 
-def _remote_access_logged(ctx):
-    """Run ``_remote_access``; a failure is logged and recorded for the doctor, never raised."""
+def _logged(ctx, step, what, action, failed):
+    """Run ``step``; a failure is logged and recorded for the doctor (``action``), never raised."""
     try:
-        changed = _remote_access(ctx)
+        changed = step(ctx)
     except HookRevoked:
         raise
-    except Exception as exc:  # the libraries matter more than the advertised URL
-        msg = f"the remote-access preferences were not set: {exc}"
+    except Exception as exc:  # Plex runs; its libraries matter more
+        msg = f"the {what} preferences were not set: {exc}"
         ctx.progress(f"plex: {msg}; the next configure retries")
         try:
-            ctx.activity.log(REMOTE_ACCESS, {"ok": False, "error": str(exc)})
-            ctx.files.write("config", VPN_FAILED, msg)
+            ctx.activity.log(action, {"ok": False, "error": str(exc)})
+            ctx.files.write("config", failed, msg)
         except HookRevoked:
             raise
         except Exception as again:  # nothing else to report it through
             ctx.progress(f"plex: the failure could not be recorded: {again}")
         return
-    if ctx.files.read("config", VPN_FAILED) is not None:
-        ctx.files.remove("config", VPN_FAILED)
+    if ctx.files.read("config", failed) is not None:
+        ctx.files.remove("config", failed)
         changed = True
     if changed:
-        ctx.activity.log(REMOTE_ACCESS, {"ok": True})
+        ctx.activity.log(action, {"ok": True})
+
+
+def _protect_library(ctx):
+    """While Plex has the virtual mount: no automatic trash emptying, no media deletion; restore both after.
+
+    What counts is the running container, not the setting: a changed ``virtual_root`` reaches Plex with its next
+    redeploy or update only. Without the setting and without saved values it asks Plex nothing. True when it wrote.
+    """
+    saved = ctx.files.read("config", LIBRARY_SAVED)
+    if not ctx.settings.virtual_root and saved is None:
+        return False
+    info = ctx.docker.inspect(CONTAINER)
+    if info is None:  # unknown is not "gone": never put deletion back on a guess
+        raise LinkFailed("the container could not be inspected")
+    if not any(m.get("Destination") == VIRTUAL for m in info.get("Mounts") or []):
+        return _put_back(ctx, LIBRARY_SAVED, saved)
+    changed = _hold(ctx, LIBRARY_SAVED, saved, PROTECT)
+    if changed:
+        have = _prefs(ctx)
+        if left := sorted(k for k, v in PROTECT.items() if have.get(k) != v):
+            raise LinkFailed(f"Plex did not take {', '.join(left)}")
+    return changed
 
 
 def _behind_vpn(ctx):
@@ -196,17 +248,29 @@ def _remote_access(ctx):
     """Behind a VPN on ``domain``: advertise the edge URL and stop the port mapping; restore both after.
 
     The tunnel's exit IP is not the operator's, so Plex's own mapping can never work there. The values
-    the operator had are kept in the config dir until the VPN goes, then put back; a preference Plex did
-    not list is not saved, so nothing is put back for it (never an empty value). True when it wrote.
+    the operator had are kept in the config dir until the VPN goes, then put back. True when it wrote.
     """
     saved = ctx.files.read("config", VPN_SAVED)
     host = _behind_vpn(ctx) and _host(ctx)
     if host:
-        have = _prefs(ctx)
         want = {"customConnections": f"https://{host}:443", "PublishServerOnPlexOnlineKey": "0"}
-        if saved is None:
-            ctx.files.write("config", VPN_SAVED, json.dumps({k: have[k] for k in want if k in have}, sort_keys=True))
-        return _set_prefs(ctx, want, have) or saved is None
+        return _hold(ctx, VPN_SAVED, saved, want)
+    return _put_back(ctx, VPN_SAVED, saved)
+
+
+def _hold(ctx, name, saved, want):
+    """Set ``want``, after keeping the operator's values in the file ``name`` once; True when it wrote.
+
+    A preference Plex did not list is not saved, so nothing is put back for it (never an empty value).
+    """
+    have = _prefs(ctx)
+    if saved is None:
+        ctx.files.write("config", name, json.dumps({k: have[k] for k in want if k in have}, sort_keys=True))
+    return _set_prefs(ctx, want, have) or saved is None
+
+
+def _put_back(ctx, name, saved):
+    """Put the values of ``_hold`` back and drop their file; True when there was one."""
     if saved is None:
         return False
     try:
@@ -215,7 +279,7 @@ def _remote_access(ctx):
         old = {}
     if old:
         _set_prefs(ctx, old, _prefs(ctx))
-    ctx.files.remove("config", VPN_SAVED)
+    ctx.files.remove("config", name)
     return True
 
 

@@ -57,6 +57,8 @@ DERIVED = {
     "CROSSSEED_VAR": "hull",
     "PLEX_VPN_PREFS": "hull-vpn-prefs.json",
     "PLEX_VPN_FAILED": "hull-vpn-prefs.failed",
+    "PLEX_LIBRARY_PREFS": "hull-library-prefs.json",
+    "PLEX_LIBRARY_FAILED": "hull-library-prefs.failed",
     "ADGUARD_TLS_FAILED": "hull-tls.failed",
     "TAUTULLI_PROXY_ON": "hull-http-proxy.on",
     "STALWART_CERT_ID": "hull",
