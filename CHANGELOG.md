@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-27
+
 ### Added
 
 - Storage: the setting **Virtual media folder** (`paths.virtual_root`), the parent folder for apps that stream remote files through a mount. It is not set by default, and nothing changes until you set it. [docs/storage.md](docs/storage.md#virtual-media) explains it.
