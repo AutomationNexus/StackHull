@@ -164,8 +164,12 @@ def test_a_wizard_that_cannot_be_ended_is_said(box, monkeypatch):
     box.app.set_user("admin", box.key("mycelium", "admin_password"))
     real = box.app.handle
     monkeypatch.setattr(box.app, "handle", lambda m, p, h, b: (429, [], b"") if p == "/setup/skip" else real(m, p, h, b))
-    res = phase(box, "configure")
-    assert not res.ok and "429 on /setup/skip" in res.message
+    res = phase(box, "configure")  # only a welcome page: it does not fail the step
+    assert res.ok, res.message
+    assert "429 on /setup/skip" in str(box.ctx.lines) and wizard_open(box)
+    monkeypatch.setattr(box.app, "handle", real)
+    configure(box)  # the next run tries again
+    assert not wizard_open(box)
 
 
 def test_the_webhook_secret_is_taken_over_and_followed_without_a_sign_in(box):

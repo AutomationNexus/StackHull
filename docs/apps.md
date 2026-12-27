@@ -357,7 +357,7 @@ its own web page, and Plex can play it from a TorBox account. Use it only for me
 Install one of the two; both together work, but [Local files first](storage.md#local-files-first) follows only one.
 
 - **Before the install,** set the **Virtual media folder** ([storage.md](storage.md#virtual-media)). Mycelium is refused
-  without it. It offers its titles as a network share inside its own Docker network, and StackHull mounts that share, read-only, in
+  without it. It offers its titles as a network share on the Docker network of the media apps, and StackHull mounts that share, read-only, in
   `<virtual_root>/mycelium`, with the folders `movies` and `series`. [storage.md](storage.md#the-share-of-mycelium) says how.
 - **At the install** StackHull asks for two keys: the TorBox API key, and a TMDB API key, without which Mycelium finds no
   title. It makes the account (`admin`, generated password), so nobody else can open the setup page, stores both keys

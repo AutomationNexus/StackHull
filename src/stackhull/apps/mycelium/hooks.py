@@ -166,7 +166,7 @@ def configure(ctx):
         elif ours and theirs != ours:
             change[setting] = ours
     change.update({name: "" for name in LANGUAGE if name in have})
-    # without a TorBox key the wizard is still the right page to land on
+    # without a TorBox key the wizard is not ended for its own sake; saving a setting ends it all the same
     wizard = have.get(WIZARD) != "true" and bool(have.get("TORBOX_API_KEY"))
     if not (change or wizard):
         return
@@ -178,8 +178,11 @@ def configure(ctx):
         return
     if change:
         _save(ctx, change)  # ends the wizard as well
-    else:
+        return
+    try:
         _skip_wizard(ctx)
+    except LinkFailed as exc:  # only a welcome page: the next run tries again
+        ctx.progress(f"The setup page of Mycelium stays open for now: {exc}")
 
 
 def login_check(ctx):
