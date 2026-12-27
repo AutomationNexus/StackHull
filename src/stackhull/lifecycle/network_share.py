@@ -23,12 +23,12 @@ joins it, and a failure is a reason in the doctor, never an error of another app
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import json
 import logging
 import os
 import posixpath
-import stat
 import time
 from collections.abc import Iterable, Mapping
 from contextlib import suppress
@@ -220,18 +220,42 @@ def _folder(root: str, target: str) -> str | None:
         return "an earlier mount is still being taken away"
     try:
         ensure_virtual_root(root)
-        with suppress(FileExistsError):
-            os.mkdir(target)
-            os.chmod(target, 0o755)  # the service's umask took the others' rights
-        if not stat.S_ISDIR(os.lstat(target).st_mode):
-            return "it is a link or a file, not a folder"
-        if there := sorted(os.listdir(target)):
+        if there := _made(root, posixpath.basename(target)):
             return f"the folder is not empty (it holds {there[0]!r}); move that away first"
     except PathEscapeError as exc:
         return str(exc)
     except OSError as exc:
+        if exc.errno in (errno.ENOTDIR, errno.ELOOP):
+            return "it is a link or a file, not a folder"
         return f"the folder can't be used ({exc.strerror or type(exc).__name__})"
     return None
+
+
+def _made(root: str, name: str) -> list[str]:
+    """Create the folder ``name`` in ``root`` if it is absent; return what it holds.
+
+    An app that streams may write in ``root``, so every step goes through a descriptor that is no link. Windows has none
+    and is never a deploy host.
+    """
+    if not hasattr(os, "O_NOFOLLOW"):
+        with suppress(FileExistsError):
+            os.mkdir(f"{root}/{name}")
+        return sorted(os.listdir(f"{root}/{name}"))
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    at, fd, new = os.open(root, flags), None, False
+    try:
+        with suppress(FileExistsError):
+            os.mkdir(name, dir_fd=at)
+            new = True
+        fd = os.open(name, flags, dir_fd=at)
+        there = sorted(os.listdir(fd))
+        if new and not there:  # the service's umask took the others' rights
+            os.fchmod(fd, 0o755)  # nosec B103 - like virtual_root: containers pass it while nothing is mounted
+        return there
+    finally:
+        for each in (fd, at):
+            if each is not None:
+                os.close(each)
 
 
 def _mount(ctx: JobContext, app_id: str, address: str, share: str, root: str, target: str) -> str | None:

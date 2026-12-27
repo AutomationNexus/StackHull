@@ -270,6 +270,43 @@ def test_a_file_in_the_folders_place_is_refused(world):
     assert world.host.calls == [] and "a link or a file" in world.why()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="links and modes")
+def test_a_link_in_the_folders_place_is_refused_and_its_target_left_alone(world, tmp_path):
+    os.makedirs(world.root)
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    os.symlink(other, world.target)
+    world.settle()
+    assert world.host.calls == [] and "a link or a file" in world.why()
+    assert other.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links and modes")
+def test_the_new_folder_can_be_passed_by_the_containers_whatever_the_umask(world):
+    old = os.umask(0o077)
+    try:
+        world.settle()
+    finally:
+        os.umask(old)
+    assert os.stat(world.target).st_mode & 0o777 == 0o755
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links and modes")
+def test_a_folder_swapped_for_a_link_before_it_is_opened_is_refused(world, tmp_path, monkeypatch):
+    other, real = tmp_path / "other", os.mkdir
+    other.mkdir(mode=0o700)
+
+    def mkdir(path, *a, dir_fd=None, **k):
+        if dir_fd is None:
+            return real(path, *a, **k)
+        os.symlink(other, path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "mkdir", mkdir)
+    world.settle()
+    assert world.host.calls == [] and "a link or a file" in world.why()
+    assert other.stat().st_mode & 0o777 == 0o700
+
+
 def test_an_unreadable_mount_table_changes_nothing(world):
     world.settle()
     world.host.readable, world.docker.ip = False, NEW_IP
