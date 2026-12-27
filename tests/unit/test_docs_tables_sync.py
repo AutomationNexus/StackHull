@@ -130,7 +130,7 @@ def after_install(m) -> str:
 def how_to_change(m) -> str:
     if m.has_login_toggle:
         return "Login switch"
-    if m.own_login:
+    if m.own_login and "app" in m.auth_allowed:  # an app may have a login and still stay behind the sign-in
         return "Locked to its own login"
     if list(m.exposure.allowed) == ["internal"]:
         return "Locked (internal only)"
