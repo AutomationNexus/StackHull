@@ -254,6 +254,19 @@ def binds(env, *, mounted, rw=False, source=None):
 def option(env, on):
     rec = records.get_app(env.rt.db, "qui")
     records.upsert_app(env.rt.db, "qui", options={"data_access": on}, exposure=rec.exposure, auth_mode=rec.auth_mode)
+    stack = env.rt.paths.stacks / "qui" / "compose.yml"
+    if not (stack.is_file() and stack.read_text(encoding="utf-8").startswith("name:")):  # a real render stays
+        rendered(env, view=on)  # what a redeploy writes before its hook
+
+
+def rendered(env, *, view):
+    """Write the ``compose.yml`` a render would leave: with or without the read-only data mount."""
+    source = env.rt.settings.paths.data_root
+    mounts = [{"type": "bind", "source": source, "target": "/homeserver/data", "read_only": True}] if view else []
+    stack = env.rt.paths.stacks / "qui"
+    stack.mkdir(parents=True, exist_ok=True)
+    doc = {"services": {"qui": {"container_name": "hull-qui", "volumes": mounts}}}
+    (stack / "compose.yml").write_text(json.dumps(doc), encoding="utf-8")
 
 
 def view(env, *, option: bool, mounted, rw=False):
@@ -397,6 +410,77 @@ def test_a_half_answered_request_stops_the_redeploy_with_the_way_out(qui_env, mo
     monkeypatch.setattr(hookctx, "_transport", half)
     res = phase(env, "before_start", mode="redeploy")
     assert not res.ok and "qui does not answer" in res.message and "then redeploy" in res.message
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_a_restart_of_a_stopped_qui_with_access_and_no_view_is_refused(qui_env, monkeypatch, restart):
+    env = qui_env("qbittorrent")
+    with_access(env)
+    option(env, False)
+    binds(env, mounted=False)  # an older backup: qui.db says access is on, this container has no view
+    env.rt.docker.containers["hull-qui"].status = "exited"
+    monkeypatch.setattr(env.rt.docker, "compose_restart", lambda *a, **kw: pytest.fail("qui was started"))
+    with pytest.raises(LifecycleError, match="qui is not running"), hold(env.rt, "network", "app:qui"):
+        redeploy.restart_app(LinkCtx(env.rt), "qui")
+
+
+@pytest.mark.parametrize("may", [False, True])
+def test_a_released_hold_runs_before_start_first(qui_env, may):
+    env = qui_env("qbittorrent")
+    with_access(env)
+    if not may:
+        option(env, False)
+        binds(env, mounted=False)
+    env.rt.docker.containers["hull-qui"].status = "exited"
+    redeploy._save_holds(env.rt, {"hull-qui": {"app": "qui", "mount": "data_root", "held_at": "t"}})
+    records.set_desired_state(env.rt.db, "qui", "running")
+    assert redeploy.release_holds(LinkCtx(env.rt), "qui") == (["hull-qui"] if may else [])
+    assert env.rt.docker.containers["hull-qui"].status == ("running" if may else "exited")
+    assert redeploy.load_holds(env.rt) == {}
+
+
+@pytest.mark.parametrize("saved,view", [(True, False), (False, True)])
+def test_containers_made_anew_are_judged_by_the_compose_file_not_the_saved_option(qui_env, saved, view):
+    env = qui_env("qbittorrent")
+    iid = with_access(env)
+    option(env, saved)
+    rendered(env, view=view)  # a cut-off redeploy, or an option that changed after the render
+    assert phase(env, "before_start", mode="redeploy").ok
+    assert env.qui.instances[iid][LOCAL] is view
+
+
+def test_a_redeploy_that_fails_before_up_puts_the_old_compose_file_back(qui_env, monkeypatch, tmp_path):
+    env = qui_env("qbittorrent")
+    real_folders(env, tmp_path)
+    monkeypatch.setattr(redeploy, "health_gate", lambda *a, **kw: None)
+    with_access(env)
+    with hold(env.rt, "network", "app:qui"):
+        redeploy_app(LinkCtx(env.rt), "qui")
+    binds(env, mounted=True)
+    stack = env.rt.paths.stacks / "qui" / "compose.yml"
+    before = stack.read_bytes()
+    option(env, False)
+    monkeypatch.setattr(env.rt.docker, "compose_pull", lambda *a, **kw: ComposeResult(False, 1, ("no",), 0.0))
+    with pytest.raises(LifecycleError, match="pull"), hold(env.rt, "network", "app:qui"):
+        redeploy_app(LinkCtx(env.rt), "qui")
+    assert stack.read_bytes() == before
+
+
+@pytest.mark.parametrize("folder,left", [("elsewhere", False), (None, True)])
+def test_ssh_does_not_keep_access_over_another_host_folder(qui_env, folder, left):
+    env = qui_env("qbittorrent")
+    iid = with_access(env)
+    env.qui.instances[iid]["sshHost"] = "files.example.com"
+    binds(env, mounted=True, source=folder)
+    assert run(env).status == "ok"
+    assert env.qui.instances[iid][LOCAL] is left
+
+
+def test_own_refs_are_read_only_by_a_hook_that_asks(qui_env, monkeypatch):
+    env = qui_env("qbittorrent")
+    harvest(env)
+    monkeypatch.setattr(hookctx, "_own_refs", lambda *a: pytest.fail("read without being asked"))
+    assert phase(env, "login_check", mode="check").value == "on"
 
 
 def test_a_qui_that_never_had_the_view_is_not_asked_anything(qui_env):

@@ -245,12 +245,13 @@ def before_start(ctx):
     """Never let qui run with local access on and no view of the files it would judge by."""
     info = _info(ctx)
     marked = ctx.files.exists("config", MARK)
-    on = bool(_view(info)) if ctx.keeps_containers else ctx.app.options.get("data_access") is True
-    if not on:
+    # what will run: the containers that are kept, else the compose.yml on disk, never the saved option
+    view = _view(info if ctx.keeps_containers else ctx.rendered_main)
+    if view is None:
         if marked or _view(info):
             _clear(ctx, info, others=True)
         return
-    source = _view(info).get("Source") if ctx.keeps_containers else ctx.paths.data_dir
+    source = view.get("Source")
     provider = ctx.providers.get("qbittorrent")
     if marked and any(r.kind == KIND for r in ctx.own_refs) and not _same_files(ctx, source, provider and provider.data_dir):
         _clear(ctx, info, others=False)
@@ -283,15 +284,15 @@ def _wanted_access(ctx, provider, cur):
     view = _view(_info(ctx))
     if view is None:
         return False  # also with SSH set up: local access wins over it, and there is nothing to read
-    if (cur or {}).get("sshHost"):
-        ctx.progress("qui: SSH is set up on the StackHull instance, so local filesystem access is left as it is")
-        return None
     if ctx.app.options.get("data_access") is not True:
         return False
     if not _same_files(ctx, view.get("Source"), provider.data_dir):
         ctx.progress(f"qui: local filesystem access stays off: qui sees {view.get('Source')} at {DATA}, "
                      f"{provider.name} uses {provider.data_dir}")  # fmt: skip
         return False
+    if (cur or {}).get("sshHost"):
+        ctx.progress("qui: SSH is set up on the StackHull instance, so local filesystem access is left as it is")
+        return None
     if not ctx.files.exists("config", MARK):
         ctx.progress("qui: redeploy qui to switch local filesystem access on")
         return False

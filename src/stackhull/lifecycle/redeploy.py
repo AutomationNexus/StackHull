@@ -25,7 +25,7 @@ from stackhull.core.atomic import atomic_write
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.mountinfo import MountObservation, MountTable, observe, read_table, split_app_key
-from stackhull.docker.controller import ProjectName
+from stackhull.docker.controller import DockerError, ProjectName
 from stackhull.docker.images import pin_parts
 from stackhull.docker.registry_client import RegistryError as ImageError
 from stackhull.docker.registry_client import parse_image_ref, write_docker_config
@@ -303,6 +303,12 @@ def release_holds(ctx: JobContext, app_id: str, *, start: bool = True) -> list[s
         if name == container_name(app_id, "main") and tunnel_ok(rt, app_id) is False:
             ctx.log(f"{name} stays stopped: its container has no tunnel (start the app to recreate it)")
             continue  # a held VPN main never comes back on its old plain network
+        if name == container_name(app_id, "main"):
+            try:
+                _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy", keeps_containers=True)
+            except LifecycleError as exc:
+                ctx.log(f"{name} stays stopped: {exc}")
+                continue
         rt.docker.start_container(name)
         started.append(name)
         ctx.log(f"released the mount hold on {name}")
@@ -401,6 +407,8 @@ def reconcile_mounts(ctx: JobContext, *, table: MountTable | None = None) -> lis
             require_app_mounts(ctx, app_id, table=table)
         except LifecycleError as exc:
             refusals.append(str(exc))
+        except DockerError as exc:  # one app's failure, not the sweep's
+            refusals.append(f"{app_id}: {exc}")
         except RegistryError:  # a removed custom app has nothing running to hold
             continue
     held = load_holds(rt)
@@ -625,7 +633,10 @@ def restart_app(ctx: JobContext, app_id: str, *, timeout: float | None = None
         return stamps
     refuse_vpn_held(ctx.runtime, app_id)
     refuse_cut_restore(ctx.runtime, app_id)
-    require_app_mounts(ctx, app_id, m=m)  # immediately before `compose restart`, and before any step
+    require_app_mounts(ctx, app_id, m=m)  # before the hook: it may edit files in the app's folders
+    keeps = not (namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False)
+    _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy", keeps_containers=keeps)  # a restart starts too
+    require_app_mounts(ctx, app_id, m=m)  # immediately before `compose restart`
     ctx.step("restart")
     recreate_if_gone(ctx, app_id)  # a stopped member on a replaced tunnel cannot be restarted
     stamps = _restart_containers(ctx, app_id)
@@ -1154,7 +1165,7 @@ def redeploy_app(
     plan = alloc.Plan()
     listening = vpn_listeners.snapshot(rt, app_id)  # the shared namespace's live listeners, before it moves
     checked = False
-    # an optional data mount the next render may drop: a refused before_start puts this file back
+    # an optional data mount the next render may drop: a failure before `up` puts this file back
     view = (stack / "compose.yml").read_bytes() if (stack / "compose.yml").is_file() and any(
         mo.kind == "data" and mo.optional for mo in m.containers.main.mounts) else None
     try:
@@ -1209,12 +1220,7 @@ def redeploy_app(
         if pre_up is not None:
             ctx.step("pre_up")
             pre_up(ctx)
-        try:
-            _hook(ctx, app_id, "before_start", mode=mode)  # `configure` comes after the gate, and only when that passes
-        except BaseException:
-            if view is not None:  # a later `compose up` (a rotation, a network change) must not drop the mount either
-                (stack / "compose.yml").write_bytes(view)
-            raise
+        _hook(ctx, app_id, "before_start", mode=mode)  # `configure` comes after the gate, and only when that passes
         # the last check before the first mutating compose call (`pull`/`up`/`restart`):
         # the mount can vanish while a hook runs, so this is the gate the compose call sees.
         require_app_mounts(ctx, app_id, m=m, app=app)
@@ -1287,6 +1293,8 @@ def redeploy_app(
             with contextlib.suppress(Exception):
                 if found := vpn_listeners.verify(rt, app_id, listening):
                     ctx.log(vpn_listeners.message(app_id, found))
+        if view is not None and not upped:  # a later `compose up` (a rotation, a network change) must not drop the mount
+            (stack / "compose.yml").write_bytes(view)
         if installing:  # a one-shot value is spent on a failed install too: retry asks for a fresh one
             with contextlib.suppress(Exception):
                 _spend_one_shots(ctx, m, sw, up=False)

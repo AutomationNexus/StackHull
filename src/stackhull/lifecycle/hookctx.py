@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from functools import cached_property
 from dataclasses import dataclass, field
 from itertools import islice
 from pathlib import Path
@@ -164,7 +165,8 @@ class HookContext:
                  stage: str | None, dry_run: bool, link: Any, log: Callable[[str], None],
                  record: Callable[[str, dict[str, Any]], None]) -> None:  # fmt: skip
         self.keeps_containers = False  # a start of the existing containers: their mounts stay, whatever the options say
-        self.own_refs: tuple[Any, ...] = ()  # what the app's links as consumer manage, for a phase without ``link``
+        self.load_own_refs: Callable[[], tuple[Any, ...]] = tuple
+        self.load_rendered_main: Callable[[], dict[str, Any]] = dict
         self.app, self.settings, self.paths, self.mode = app, settings, paths, mode
         self.stage, self.dry_run, self.link, self._log, self._record = stage, dry_run, link, log, record
         self._deadline, self._revoked, self._seen = float("inf"), False, set[str]()
@@ -172,6 +174,16 @@ class HookContext:
         self.providers: dict[str, Any] = {}
         self.activity = _Activity(self)
         self.checklist = _Checklist(self, lambda _item: False)
+
+    @cached_property
+    def own_refs(self) -> tuple[Any, ...]:
+        """Return what the app's links as consumer manage, for a phase without ``link``; read only when asked."""
+        return self.load_own_refs()
+
+    @cached_property
+    def rendered_main(self) -> dict[str, Any]:
+        """Return the main container's mounts in ``compose.yml`` on disk, shaped like an inspect's ``Mounts``."""
+        return self.load_rendered_main()
 
     def arm(self, timeout: float) -> None:
         """Start the clock (the runner calls this)."""
@@ -934,10 +946,8 @@ class Http:
             try:
                 self.get(path)
                 return
-            except (OSError, LookupError, http.client.HTTPException) as exc:
+            except (OSError, LookupError):  # a half-answered request is an OSError too (``request``)
                 if time.monotonic() > end:
-                    if isinstance(exc, http.client.HTTPException):  # a half-answered request counts as not ready
-                        raise OSError(str(exc)) from None
                     raise
                 time.sleep(2)
 
@@ -1086,7 +1096,9 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
     ctx.secrets = Secrets(ctx, rt.secrets, {x.name: x for x in m.secrets},
                           is_linked or _db_linked(rt.db), pfx, pending)  # fmt: skip
     ctx.docker = Docker(ctx, rt.docker)
-    ctx.keeps_containers, ctx.own_refs = keeps_containers, _own_refs(rt.db, app_id)
+    ctx.keeps_containers = keeps_containers
+    ctx.load_own_refs = lambda: _own_refs(rt.db, app_id)
+    ctx.load_rendered_main = lambda: _rendered_main(rt.paths.stacks / app_id / "compose.yml", app_id)
     ctx.checklist = _Checklist(ctx, lambda item: checklist.is_done(rt, app_id, item))
     ctx.files = Files(ctx, {"stack": paths.stack_files, "config": paths.config_dir, "source": source},
                       load_templates(app_id, rt.registry.app_root(app_id)),
@@ -1102,6 +1114,18 @@ def build_context(jctx: Any, app_id: str, *, mode: str, stage: str | None = None
             with contextlib.suppress(RegistryError):
                 ctx.providers[name] = _view(ctx, rt, name, transport)
     return ctx
+
+
+def _rendered_main(path: Path, app_id: str) -> dict[str, Any]:
+    """Return ``{"Mounts": [...]}`` for the main service of a rendered ``compose.yml``; empty without a readable one."""
+    import yaml
+
+    try:
+        volumes = (yaml.safe_load(path.read_text(encoding="utf-8")) or {})["services"][app_id].get("volumes") or []
+    except (OSError, yaml.YAMLError, LookupError, TypeError, AttributeError):
+        return {}
+    return {"Mounts": [{"Destination": v.get("target"), "Source": v.get("source"), "RW": not v.get("read_only")}
+                       for v in volumes if isinstance(v, dict)]}  # fmt: skip
 
 
 def _own_refs(db: Any, consumer: str) -> tuple[Any, ...]:
