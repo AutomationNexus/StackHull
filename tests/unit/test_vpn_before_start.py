@@ -38,7 +38,10 @@ def life(life, tmp_path, monkeypatch):
     return life
 
 
-def test_a_port_that_opens_finds_the_edit_done_and_the_app_on_the_new_tunnel(srt, monkeypatch):  # noqa: F811
+def test_a_port_that_opens_finds_the_edit_done_and_the_app_on_the_new_tunnel(srt, tmp_path, monkeypatch):  # noqa: F811
+    # the default root is /srv/cs, which a test never writes to
+    paths = srt.settings.paths.model_copy(update={"config_root": str(tmp_path / "config")})
+    srt.settings = srt.settings.model_copy(update={"paths": paths})
     for mod in (redeploy, shared_vpn):
         monkeypatch.setattr(mod, "health_gate", lambda *a, **k: None)
     monkeypatch.setattr(redeploy.vpn_listeners, "verify", lambda *a, **k: None)
