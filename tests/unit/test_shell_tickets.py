@@ -238,3 +238,11 @@ def test_a_shell_closed_before_its_threads_start_finishes_cleanly():
     assert not closer.is_alive() and tty.closed
     assert all(not t.is_alive() for t in live._threads)
     assert rows == ["shell.open", "shell.close"] and not mgr.live()
+
+
+@pytest.mark.parametrize(("cap", "risks"), [("SYS_ADMIN", ["sys_admin"]), ("CAP_SYS_ADMIN", ["sys_admin"]),
+                                            ("ALL", ["sys_admin"]), ("CHOWN", [])])  # fmt: skip
+def test_a_container_that_may_mount_is_named_as_a_risk(cap, risks):
+    from stackhull.api.routers.exec import _risks
+
+    assert _risks({"HostConfig": {"CapAdd": [cap]}}) == risks

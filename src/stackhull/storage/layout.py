@@ -372,9 +372,9 @@ def virtual_root_path_problem(path: str, *, owned: Iterable[str] | None = None) 
     return None
 
 
-def close_app_config(config_root: str | Path, app_id: str) -> None:
-    """Take every right of other host users from ``<config_root>/<app_id>``; owner and group keep theirs."""
-    path = os.path.join(os.path.realpath(config_root), app_id)
+def close_app_config(config_root: str | Path, name: str) -> None:
+    """Take every right of other host users from ``<config_root>/<Name>``; owner and group keep theirs."""
+    path = os.path.join(os.path.realpath(config_root), name)
     try:
         st = os.lstat(path)
     except FileNotFoundError:
