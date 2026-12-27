@@ -369,3 +369,21 @@ def test_an_update_that_brings_the_mount_sets_the_protection_too(library):
     env.rt.secrets.delete("plex.token")
     done = len(env.plex.requests)
     assert phase(env, "post_update", {}, mode="update").ok and len(env.plex.requests) == done
+
+
+def test_an_update_waits_out_a_plex_that_is_still_signing_in(library, fake_config_wait):
+    """``/identity`` is healthy before Plex accepts the token; one refused read must not leave deletion on."""
+    env = library
+    _virtual(env)
+    env.plex.refused_gets = 2
+    assert phase(env, "post_update", {}, mode="update").ok
+    assert _protection(env) == OFF and _row(env)["ok"] is True
+    assert 0 < fake_config_wait[0] < hooks.SIGNIN_WAIT_S
+
+
+def test_a_failing_section_list_does_not_skip_the_protection(library):
+    env = library
+    _virtual(env)
+    env.plex.sections_error = 503
+    assert not phase(env, "configure", mode="reconcile").ok
+    assert _protection(env) == OFF
