@@ -324,6 +324,15 @@ def test_the_old_link_of_a_renumbered_episode_stays_while_it_may_be_needed():
     assert not make_plan(view.streams([other], on_mount(other)), current, on_mount(other)).remove  # another show
 
 
+@pytest.mark.parametrize("name", ["Lost.1x05-06.mkv", "Lost.105.106.mkv"])
+def test_a_name_without_readable_numbers_keeps_two_links_of_earlier_runs(name):
+    current, new = renumbered(name)
+    offer = view.streams([new], on_mount(new))
+    add = make_plan(offer).add
+    assert not make_plan(offer, current | add, on_mount(new)).remove  # the file may hold both episodes
+    assert make_plan(offer, current, on_mount(new)).remove == current  # the number changed in this run
+
+
 def test_a_dropped_title_with_a_local_file_still_loses_its_link():
     current = {FILM: FILM_TEXT}
     tracked = view.tracked(view.Streams(), current)

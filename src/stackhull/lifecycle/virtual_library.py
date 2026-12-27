@@ -668,7 +668,8 @@ def check_virtual_library(ctx: CheckContext) -> CheckResult | None:
                            f"file is still there, and leaves them as they are ({numbers})",
                            "a folder of a Plex library is missing, empty or not mounted: mount its disk, or take the "
                            "folder out of the library when you no longer use it. If all are there, look for files in "
-                           "Plex's trash and for files whose name has another episode number than Plex shows", facts)  # fmt: skip
+                           "Plex's trash, for files StackHull may not read (an NFS share can refuse root) and for files whose "
+                           "name has another episode number than Plex shows", facts)  # fmt: skip
     return CheckResult(KIND, "ok", f"the virtual library is on: {numbers} (last run {state['at']})", data=facts)
 
 
