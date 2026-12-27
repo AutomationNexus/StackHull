@@ -23,7 +23,9 @@ from stackhull.core import naming
 
 LIBRARY = "library"  # the view's folder in ``virtual_root``; never an app id (``registry.VIEW_FOLDER``)
 MOVIES, SHOWS = "Movies", "TV Shows"
-ALL = "__all__"  # the folder of the streaming mount that holds one folder per release
+ALL = "__all__"  # the folder of Clyde's mount that holds one folder per release
+SHARE_TOPS = {"movies": 2, "series": 3}  # the folders of Mycelium's share, and how deep below the share a file's folder is
+SOURCES = ("clyde", "mycelium")  # the apps a link may point to
 VIDEO = frozenset({".mkv", ".mp4", ".m4v", ".avi", ".mov", ".ts", ".m2ts", ".mts", ".wmv", ".mpg", ".mpeg", ".webm",
                    ".flv", ".vob", ".iso"})  # fmt: skip
 TITLE_BYTES = 150  # a file name holds 255 bytes; the year, the id, the episode and the ending come after the title
@@ -89,7 +91,7 @@ class Stream:
     season: int | None
     episode: int | None
     path: str  # below the view
-    target: tuple[str, str]  # folder and file on the mount
+    target: tuple[str, str]  # folder and file on the mount; the folder can have several parts (``target_of``)
 
 
 @dataclass
@@ -235,16 +237,36 @@ def key_of(path: str) -> str | None:
 
 def link_text(path: str, target: tuple[str, str], app: str) -> str:
     """Return the relative link from ``path`` in the view to a file on the mount of ``app``."""
-    return "../" * (path.count("/") + 1) + "/".join((app, ALL, *target))
+    return "../" * (path.count("/") + 1) + _home(app) + "/".join(target)
+
+
+def _home(app: str) -> str:
+    return f"{app}/" if app == "mycelium" else f"{app}/{ALL}/"
+
+
+def share_folder(folder: str) -> bool:
+    """Say whether this is a folder of Mycelium's share that holds films or episodes."""
+    parts = folder.split("/")
+    return SHARE_TOPS.get(parts[0]) == len(parts) and not any(p in ("", ".", "..") or "\0" in p for p in parts)
 
 
 def target_of(path: str, text: str, app: str) -> tuple[str, str] | None:
-    """Return the folder and file a link points to, or ``None`` when it is not a link the view makes."""
-    prefix = "../" * (path.count("/") + 1) + f"{app}/{ALL}/"
-    parts = text[len(prefix):].split("/") if text.startswith(prefix) else []
-    if key_of(path) is None or len(parts) != 2 or any(p in ("", ".", "..") for p in parts):
+    """Return the folder and file a link points to, or ``None`` when it is not a link the view makes for ``app``.
+
+    Clyde has one folder per release. The folder of a file from Mycelium is ``movies/<film>`` or ``series/<show>/<season>``.
+    """
+    prefix = "../" * (path.count("/") + 1) + _home(app)
+    folder, _, file = text[len(prefix):].rpartition("/") if text.startswith(prefix) else ("", "", "")
+    if key_of(path) is None or file in ("", ".", ".."):
         return None
-    return parts[0], parts[1]
+    if not share_folder(folder) if app == "mycelium" else folder in ("", ".", "..") or "/" in folder:
+        return None
+    return folder, file
+
+
+def is_link(path: str, text: str) -> bool:
+    """Say whether the view makes such a link, for any app: those of an app that is gone are still the view's own."""
+    return any(target_of(path, text, app) is not None for app in SOURCES)
 
 
 # ---------------------------------------------------------------- what streams
@@ -459,10 +481,13 @@ def plan(offer: Streams, current: Mapping[str, str], *, app: str, foreign: Itera
         if new and not links:
             out.gained[key] = next(iter(new))
     # a file that keeps or had a link under another id is neither lost nor gained
-    after = {target_of(p, t, app) for p, t in ({**current, **out.add}).items() if p not in out.remove}
-    had = {target_of(p, t, app) for p, t in current.items()}
-    out.lost = {k: ps for k, ps in out.lost.items() if any(target_of(p, current[p], app) not in after for p in ps)}
-    out.gained = {k: p for k, p in out.gained.items() if target_of(p, out.add[p], app) not in had}
+    def file(p: str, t: str) -> tuple[str, str]:
+        return target_of(p, t, app) or ("", t)  # a link to the app the view followed before
+
+    after = {file(p, t) for p, t in ({**current, **out.add}).items() if p not in out.remove}
+    had = {file(p, t) for p, t in current.items()}
+    out.lost = {k: ps for k, ps in out.lost.items() if any(file(p, current[p]) not in after for p in ps)}
+    out.gained = {k: p for k, p in out.gained.items() if file(p, out.add[p]) not in had}
     for path, number in _renumbered(offer, current, out, app).items():
         if playing & {key_of(path), number}:
             out.playing += 1
@@ -576,7 +601,7 @@ class Tree:
                 raise ViewError(f"{LIBRARY} holds more than {_MAX_ENTRIES} entries")
             if entry is None:
                 self._empty.append(path)
-            elif target_of(path, entry, self._app) is not None:
+            elif is_link(path, entry):
                 links[path] = entry
             else:
                 self.foreign.add(path)
@@ -687,7 +712,7 @@ class Tree:
         try:
             try:
                 have = self._link(at, name)
-                if have is None or target_of(path, have, self._app) is None:
+                if have is None or not is_link(path, have):
                     return False
             except FileNotFoundError:
                 pass
@@ -711,7 +736,7 @@ class Tree:
 
     def remove(self, path: str, text: str) -> bool:
         """Delete one link of the view if it still is the link that was read; nothing else, ever."""
-        if target_of(path, text, self._app) is None:
+        if not is_link(path, text):
             raise ValueError("not a link of the view")
         at = self._parent(path, create=False)
         if at is None:

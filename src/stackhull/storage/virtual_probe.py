@@ -7,9 +7,9 @@ child keeps it until the kernel lets go of it, so a later look, from the service
 lock taken and ends: there is never more than one child per question on a mount.
 
 The child lists the folder up to its first entry. It opens no file: that would count as streaming. The virtual library
-asks two longer questions the same way: what is in the release folders of the mount (``listing``), and which local files
-can be read (``existing``; a network share can hang just as well). Only that last one opens files, and never one in the
-virtual folder.
+asks longer questions the same way: what is in the release folders of the mount (``listing``), which folders a share has
+(``folders``), and which local files can be read (``existing``; a network share can hang just as well). Only that last one
+opens files, and never one in the virtual folder.
 """
 
 from __future__ import annotations
@@ -73,6 +73,36 @@ try:
 except OSError as exc:
     sys.exit(exc.errno or 5)
 json.dump([len(names), out], sys.stdout)
+"""
+# It lists only folders that hold folders: Mycelium asks TorBox for the size of every file that is listed.
+_FOLDERS = f"""\
+{_LOCKED}
+import json
+tops, want = json.load(sys.stdin)
+out, count = [], 0
+def names(path):
+    try:
+        with os.scandir(os.path.join(sys.argv[2], path)) as entries:
+            return {{e.name for e in entries}}
+    except (FileNotFoundError, NotADirectoryError):
+        return set()
+try:
+    with os.scandir(sys.argv[2]) as entries:
+        next(entries, None)
+    have = {{top: names(top) for top in tops}}
+    count = sum(map(len, have.values()))
+    for folder in want:
+        parent, _, name = folder.rpartition("/")
+        top, _, inner = parent.partition("/")
+        if inner and inner not in have.get(top, ()):
+            continue
+        if parent not in have:
+            have[parent] = names(parent)
+        if name in have[parent]:
+            out.append(folder)
+except OSError as exc:
+    sys.exit(exc.errno or 5)
+json.dump([count, out], sys.stdout)
 """
 # "yes": the file is there and its first bytes can be read. "no": its name is gone, or it is empty. Anything else is
 # "unknown": a file that can't be read, a link whose target is away, a link into the virtual folder. A folder that is
@@ -150,6 +180,20 @@ def listing(path: str, names: Iterable[str], lock: str) -> tuple[int, dict[str, 
     """
     count, folders = _ask(_LISTING, [lock, path], sorted(names))
     return count, folders
+
+
+def folders(path: str, tops: Iterable[str], names: Iterable[str], lock: str) -> tuple[int, set[str]]:
+    """Return how many entries the folders ``tops`` have, and which of ``names`` (``top/.../name``) are there.
+
+    No folder in ``names`` is opened, so no file is listed.
+
+    Raises
+    ------
+    ProbeError
+        It could not be listed completely within ``LONG_LIMIT_S``.
+    """
+    count, found = _ask(_FOLDERS, [lock, path], [sorted(tops), sorted(names)])
+    return count, set(found)
 
 
 def existing(files: Iterable[str], folders: Iterable[str], root: str, virtual_root: str, lock: str) -> (
