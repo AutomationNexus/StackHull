@@ -322,7 +322,7 @@ class _Files:
 def _plex_ctx(http, files, vpn_on, exposure="domain"):
     return SimpleNamespace(
         secrets=SimpleNamespace(get=lambda name: SimpleNamespace(reveal=lambda: "token-synthetic")), http=http,
-        files=files, settings=SimpleNamespace(domain="example.com", libraries=["movies"]),
+        files=files, settings=SimpleNamespace(domain="example.com", libraries=["movies"], virtual_root=None),
         app=SimpleNamespace(options={"vpn": {"enabled": vpn_on, "mode": "shared"}}, exposure=exposure),
         progress=lambda msg: None, activity=SimpleNamespace(log=lambda action, detail=None: None))  # fmt: skip
 

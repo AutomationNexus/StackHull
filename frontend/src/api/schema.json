@@ -3873,7 +3873,7 @@
       },
       "DataMount": {
         "additionalProperties": false,
-        "description": "The whole ``data_root``; never a subpath.",
+        "description": "The whole ``data_root``; never a subpath.\n\n``read_only_option``: the app also works without write access, so the operator may turn it off with the app option\n``data_read_only`` (off by default).",
         "properties": {
           "kind": {
             "const": "data",
@@ -3883,6 +3883,11 @@
           "read_only": {
             "default": false,
             "title": "Read Only",
+            "type": "boolean"
+          },
+          "read_only_option": {
+            "default": false,
+            "title": "Read Only Option",
             "type": "boolean"
           },
           "target": {

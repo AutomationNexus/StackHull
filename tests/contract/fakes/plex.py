@@ -30,6 +30,8 @@ class FakePlex:
         self.create_error = 0  # a status every section POST answers instead (a hard error, never waited out)
         self.refused_puts = 0  # prefs PUTs answered 403 first (the same sign-in window)
         self.put_error = 0  # a status every prefs PUT answers instead
+        self.refused_gets = 0  # prefs GETs answered 401 first (a server that is still signing in after a start)
+        self.sections_error = 0  # a status every section GET answers instead
         self.requests: list[tuple[str, str]] = []
 
     def handle(self, method, path, headers, body):
@@ -40,6 +42,9 @@ class FakePlex:
         if headers.get("X-Plex-Token") != self.token:
             return 401, [], b""
         if u.path == "/:/prefs" and method == "GET":
+            if self.refused_gets:
+                self.refused_gets -= 1
+                return 401, [], b""
             doc = {"MediaContainer": {"Setting": [{"id": k, "value": v} for k, v in self.prefs.items()]}}
             return 200, [("Content-Type", "application/json")], json.dumps(doc).encode()
         if u.path == "/:/prefs" and method == "PUT":
@@ -53,6 +58,8 @@ class FakePlex:
             self.prefs.update(changes)
             return 200, [], b""
         if u.path == "/library/sections" and method == "GET":
+            if self.sections_error:
+                return self.sections_error, [], b""
             doc = {"MediaContainer": {"size": len(self.sections), **({"Directory": self.sections} if self.sections else {})}}
             return 200, [("Content-Type", "application/json")], json.dumps(doc).encode()
         if u.path == "/library/sections" and method == "POST":

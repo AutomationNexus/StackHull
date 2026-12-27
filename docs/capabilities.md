@@ -47,7 +47,7 @@ A step that fails fails the job with a reason, and the app does not become healt
 
 ## 2. The apps
 
-Fifty-one app manifests ship inside the package — fifty installable apps plus Traefik,
+Fifty-two app manifests ship inside the package — fifty-one installable apps plus Traefik,
 which is the built-in edge and is never installed or removed by hand. A new app or a changed
 manifest arrives with a StackHull release; an operator-defined app is added through the
 `custom` overlay (`hull custom`).
@@ -60,7 +60,7 @@ is the built-in edge and sits outside every stack.
 |---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr |
 | Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr |
-| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, sabnzbd, trawl |
+| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, qui, sabnzbd, trawl |
 | Mail | snappymail, stalwart |
 | Files and documents | immich, paperless, sftpgo |
 | Network | adguard, better-ccflare, wg-easy |
@@ -91,7 +91,7 @@ the real app.
 
 | Capability | Provider data handed to consumers | Providers → consumers |
 |---|---|---|
-| `torrent-client` | qBittorrent URL, username, password | qbittorrent → sonarr, radarr, whisparr, lidarr, autobrr, cleanuparr, crossseed, homepage |
+| `torrent-client` | qBittorrent URL, username, password | qbittorrent → sonarr, radarr, whisparr, lidarr, autobrr, cleanuparr, crossseed, homepage, qui |
 | `usenet-client` | SABnzbd URL and API key (no path: the consumers' `Sabnzbd` schema adds `/api`) | sabnzbd → sonarr, radarr, whisparr, lidarr, cleanuparr, homepage |
 | `arr:tv` / `arr:movies` / `arr:adult` / `arr:music` | Servarr URL, API key, API version | sonarr / radarr / whisparr / lidarr → autobrr, bazarr, cleanuparr, crossseed, maintainerr, profilarr, prowlarr, seerr, homepage (`arr:adult` has no Homepage widget) |
 | `indexer-manager` | Prowlarr URL, API key, indexer list | prowlarr → crossseed, homepage |
@@ -166,6 +166,7 @@ graph LR
   PRO[profilarr] -->|arr instance| SON
   PRO -->|arr instance| RAD
   AUT[autobrr] -->|download clients, connections| QBT
+  QUI[qui] -->|instance| QBT
   AUT -->|download clients, connections| SON
   AUT -->|download clients, connections| RAD
   AUT -->|download clients, connections| WHI
@@ -203,6 +204,7 @@ What each link actually creates:
 | Profilarr ← Sonarr / Radarr | An Arr instance created as `admin` |
 | Autobrr ← qBittorrent / arrs | Download clients and connections |
 | Cleanuparr ← qBittorrent / SABnzbd / arrs | The qBittorrent and SABnzbd download clients and the Arr instances, with every cleaning rule off and dry run on |
+| qui ← qBittorrent | One qBittorrent instance with the WebUI login. No automation, orphan scan or cross-seed setting is written; **Take over** does not apply here, an instance you made yourself, or renamed so that it no longer ends in `(StackHull)`, is never changed or deleted |
 | Clyde ← Plex | `Plex.url` and `Plex.token` in `config.json`, written while Clyde is stopped, and the program's start with the container |
 | Tautulli ← Plex | `config.ini` server block |
 | Maintainerr ← Plex / Sonarr / Radarr | Its settings API |

@@ -10,8 +10,13 @@ All notable changes to StackHull are documented here. The format follows
 
 - Storage: the setting **Virtual media folder** (`paths.virtual_root`), the parent folder for apps that stream remote files through a mount. It is not set by default, and nothing changes until you set it. [docs/storage.md](docs/storage.md#virtual-media) explains it.
 - New app **Clyde**: films and series from a TorBox account as files Plex can play, through a mount in the virtual media folder. It is internal by default and needs more rights than other apps. Read [docs/apps.md](docs/apps.md#virtual-media-clyde) before you install it.
-- Seerr is linked to Clyde: approved requests go to Clyde through Seerr's webhook, next to Sonarr and Radarr. A webhook address you entered yourself shows as a conflict and is not overwritten.
 - Maintainerr is linked to Seerr by StackHull: with both installed, Seerr's address and API key are entered in Maintainerr's settings, and the manual step to connect Seerr is gone. A different Seerr that you entered there yourself shows as a conflict and is not overwritten. So does the same Seerr under another address; there **Take over** only switches it to the internal one.
+- New app **qui**, a web interface for qBittorrent, in the Downloads stack. StackHull makes its account and connects it to qBittorrent. It is `internal` by default, a domain is allowed, a LAN port is not. It gets no access to your media files, and StackHull turns on none of its automations, orphan scan or cross-seed. Automatic updates are off for it.
+- Plex: reads the virtual media folder, read-only at `/mnt/virtual`, once the folder is set and Plex is redeployed or updated. While Plex has it, StackHull keeps its automatic trash emptying and media deletion off, so a streaming mount that is away cannot empty a library, and puts your own values back when the folder goes. The new doctor check `apps.plex_library` warns when that failed. [docs/apps.md](docs/apps.md#plex-and-virtual-media) explains it.
+- Plex: the option `data_read_only` mounts the data folder read-only in Plex. It is off by default.
+- Doctor check `storage.data_usage`: how full the data folder is, as info from 70 %, a warning from 80 % and 85 %, and marked critical from 90 %. It only advises and never blocks an install. [docs/storage.md](docs/storage.md#free-space) has the levels.
+- Doctor check `storage.virtual_mount`: warns when the mount of an app that streams into the virtual media folder is missing or does not answer. It never opens a media file.
+- Seerr is linked to Clyde: approved requests go to Clyde through Seerr's webhook, next to Sonarr and Radarr. A webhook address you entered yourself shows as a conflict and is not overwritten.
 
 ## [2.6.1] - 2026-12-27
 
