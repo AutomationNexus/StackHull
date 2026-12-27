@@ -627,6 +627,23 @@ def test_the_virtual_library_is_off_and_needs_the_virtual_folder(api):
     assert r.status_code == 422 and api.rt.settings.paths.virtual_root == "/mnt/virtual"
 
 
+@pytest.mark.usefixtures("cheap_hash")
+def test_switching_the_virtual_library_needs_a_fresh_reauth(api, monkeypatch):
+    clock = freeze(monkeypatch)
+    setup_admin(api)
+    b = Browser(api)
+    assert b.login().status_code == 200
+    for value in (True, False):
+        clock.advance(seconds=400)
+        patch = {"virtual_root": "/mnt/virtual", "virtual_library": value}
+        r = b.request("PUT", "/api/settings/paths", json=patch)
+        assert (r.status_code, r.json()["code"]) == (403, "reauth_required")
+        assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+        assert b.request("PUT", "/api/settings/paths", json=patch).status_code == 200
+        clock.advance(seconds=400)
+        assert b.request("PUT", "/api/settings/paths", json=patch).status_code == 200  # nothing changes
+
+
 def test_the_switch_of_the_virtual_library_tells_an_installed_clyde(api, monkeypatch):
     from stackhull.links import reconcile
 

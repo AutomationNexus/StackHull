@@ -360,6 +360,8 @@ def _routes(group: str) -> None:
         if group == "paths" and "virtual_root" in patch and patch["virtual_root"] != now["virtual_root"] and (
                 records.installed_apps(rt.db)):  # fmt: skip
             require_recent_reauth(request)  # a host folder that installed apps get at their next redeploy
+        if group == "paths" and patch.get("virtual_library", now.get("virtual_library")) != now.get("virtual_library"):
+            require_recent_reauth(request)  # it changes what Plex shows and restarts Clyde, like the run by hand
         if group == "dns" and any(v != now[k] for k, v in patch.items()):
             require_recent_reauth(request)  # every dns change can write or delete public records
         if group == "edge" and _domain_choice_changes(patch, now) and domain_step_ever_done(rt.db, current):
