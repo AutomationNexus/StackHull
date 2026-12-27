@@ -47,7 +47,7 @@ A step that fails fails the job with a reason, and the app does not become healt
 
 ## 2. The apps
 
-Fifty app manifests ship inside the package — forty-nine installable apps plus Traefik,
+Fifty-one app manifests ship inside the package — fifty installable apps plus Traefik,
 which is the built-in edge and is never installed or removed by hand. A new app or a changed
 manifest arrives with a StackHull release; an operator-defined app is added through the
 `custom` overlay (`hull custom`).
