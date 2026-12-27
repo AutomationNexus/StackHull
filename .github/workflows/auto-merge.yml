@@ -102,7 +102,7 @@ jobs:
           # Security-sensitive source (auth, secrets, sessions, the self-update trust path, app
           # manifests and hooks, packs) is always reviewed and merged by hand. Grouped Dependabot
           # minor/patch updates may still touch the dependency manifest and lock on their own.
-          sensitive='^(src/stackhull/(api/(auth|deps|shell_sessions)\.py|api/routers/auth\.py|cli/commands/auth\.py|core/(auth|secrets|totp)\.py|core/migrations/|lifecycle/login_(guard|policy)\.py|migrate/steps/s03_secrets\.py|updates/|apps/[^/]+/(app\.yml|hooks\.py)$|packs/)|CODEOWNERS$)'
+          sensitive='^(src/stackhull/(api/(auth|deps|shell_sessions)\.py|api/routers/auth\.py|cli/commands/auth\.py|core/(auth|secrets|totp)\.py|core/migrations/|lifecycle/login_(guard|policy)\.py|migrate/steps/s03_secrets\.py|updates/|apps/[^/]+/(app\.yml|hooks\.py)$|packs/)|\.claude/(hooks/|settings\.json$)|CODEOWNERS$)'
           case "$head_ref" in
             dependabot/*) ;;
             *) sensitive="${sensitive%)}|pyproject\.toml$)" ;;
