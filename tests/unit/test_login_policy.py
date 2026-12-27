@@ -27,7 +27,7 @@ from stackhull.lifecycle import edge, exposure_default, login_guard, login_polic
 
 BUNDLED = Registry.load()
 POLICY_APPS = ("audiobookshelf", "bazarr", "better-ccflare", "cleanuparr", "immich", "jackett", "jellyfin", "lidarr",
-               "profilarr", "prowlarr", "radarr", "snappymail", "sonarr", "stash", "tautulli",
+               "profilarr", "prowlarr", "qui", "radarr", "snappymail", "sonarr", "stash", "tautulli",
                "uptime-kuma", "whisparr")  # fmt: skip
 
 

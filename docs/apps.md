@@ -6,7 +6,7 @@
 |---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr |
 | Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr |
-| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, sabnzbd, trawl |
+| Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, qui, sabnzbd, trawl |
 | Mail | snappymail, stalwart |
 | Files and documents | immich, paperless, sftpgo |
 | Network | adguard, better-ccflare, wg-easy |
@@ -393,6 +393,35 @@ its login, and links it to the apps that are there (see [capabilities.md](capabi
   above). **Whisparr has none**: the exporter image (exportarr) has no Whisparr command, and running its Sonarr command
   against Whisparr was not tried. **Cleanuparr has none** either (exportarr has no command for it), and it provides no
   `metrics` of its own in this release.
+
+## qui: a web interface for qBittorrent
+
+**qui** ([project](https://github.com/autobrr/qui), GPL-2.0-or-later) runs `ghcr.io/autobrr/qui` (pinned, on port 7476)
+in the Downloads stack. It shows and manages the torrents of qBittorrent, which keeps its own web UI.
+
+- **Exposure and login.** It is `internal` by default, a `domain` is allowed, a LAN port is not: whoever gets in
+  controls every torrent. StackHull makes the only account at install (`admin`, the password is under Credentials), so
+  no visitor can claim the setup. On a domain it starts behind the StackHull sign-in and moves to its own login once
+  that is verified.
+- **The connection is made for you.** With qBittorrent installed, StackHull adds one instance,
+  `Qbittorrent (StackHull)`, and keeps its address and login right. Unlinking removes that instance and what qui
+  stored for it (its rules, for example), never a torrent. An instance you made yourself is never changed: when it
+  points at the same qBittorrent, StackHull adds no second one, and **Take over** changes nothing here. An instance
+  you rename so that it no longer ends in `(StackHull)` counts as yours too.
+- **StackHull's API key** can manage instances only. It cannot reach torrents, automations, the orphan scan or
+  cross-seeding. It can change qBittorrent's own preferences, among them the limits that remove torrents. StackHull never
+  does that, and qui has no narrower permission, so guard the key like qBittorrent's login. If the account is not the one StackHull made, make a key in qui (Settings, API keys) with the
+  permission Instances: write and no instance limit, and save it as the app's API key under Credentials.
+- **Automations, orphan scan and cross-seed are off**, and StackHull never turns one on. Before you do:
+  - **Run now** runs an automation even while it is disabled, and a rule can delete torrents with their files.
+  - An **orphan scan** deletes files that no torrent uses. A hardlink in your library is such a file for qui, so a scan
+    over the media folders can delete the library. qui gets **no data mount** from StackHull, so it cannot reach
+    those files; the hardlink and path features of its rules do not work for the same reason.
+  - **Cross-seeding** stays the job of the CrossSeed app. Do not run both.
+- **Updates are off by default** (`auto_update: false`), and qui's own self-update is switched off: StackHull updates
+  the image.
+- **Backups** keep `config.toml` next to the database. It holds the secret that decrypts the stored qBittorrent
+  password, so restore both together.
 
 ## Media servers and the start page: Jellyfin, Audiobookshelf, Immich and Homepage
 

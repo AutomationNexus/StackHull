@@ -459,6 +459,16 @@ Set by StackHull, not tunable:
 - `QBITTORRENT_BASE_URL` — the app's internal address on the StackHull network
 - `QBITTORRENT_COOKIE_NAME` — names its session cookie after the URL's scheme
 
+## qui (`qui`)
+
+Reviewed image: `v1.40.0`.
+
+No tunable settings.
+
+Set by StackHull, not tunable:
+
+- `QUI__DISABLE_SELF_UPDATE` — StackHull pins and updates the image, so the app must not replace itself
+
 ## Radarr (`radarr`)
 
 Reviewed image: `7.0.3.10918-ls330`.
