@@ -7,6 +7,7 @@ export type AppFolder = Schemas['AppFolder']
 
 const KINDS: readonly [AppFolder['kind'], string][] = [
   ['config', 'Config'], ['data', 'Data'], ['host', 'Host folders'], ['config_root', 'All app configs'],
+  ['virtual', 'Virtual media'],
 ]
 
 interface Props {

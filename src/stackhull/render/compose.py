@@ -327,14 +327,46 @@ def _mount_sources(manifest: AppManifest, ctx: RenderContext) -> dict[str, str]:
 _DOCKER_SOCK = "/var/run/docker.sock"
 
 
-def _bind(source: str, target: str, read_only: bool) -> dict[str, Any]:
+def _bind(source: str, target: str, read_only: bool, propagation: str | None = None) -> dict[str, Any]:
     return {
         "type": "bind",
         "source": source,
         "target": target,
         "read_only": read_only,
-        "bind": {"create_host_path": False},
+        "bind": {"create_host_path": False} | ({"propagation": propagation} if propagation else {}),
     }
+
+
+def virtual_root_problems(paths: Any, *, state_root: str, install_root: str) -> list[str]:
+    """Return why ``paths.virtual_root`` may not be mounted; empty when it may.
+
+    It may not overlap StackHull's own directories or the other roots, in either direction, by text or once symlinks
+    are resolved: the provider writes to it, and a consumer would show what is in it.
+    """
+    root = paths.virtual_root
+    named = (("the state root", state_root), ("the install root", install_root), ("config_root", paths.config_root),
+             ("data_root", paths.data_root), ("backup_target", getattr(paths, "backup_target", None)))  # fmt: skip
+    out = []
+    for what, p in named:
+        if p and any(_under(a, b) or _under(b, a) for a, b in (
+                (posixpath.normpath(root), posixpath.normpath(p)), (_real(root), _real(p)))):  # fmt: skip
+            out.append(f"virtual_root {root} overlaps {what} {p}")
+    return out
+
+
+def _virtual_bind(manifest: AppManifest, m: Any, ctx: RenderContext) -> dict[str, Any] | None:
+    """Return the bind of a ``virtual`` mount: ``rshared`` for the provider, read-only ``rslave`` for a consumer."""
+    from stackhull.updates.selfupdate import install_root  # deferred: selfupdate imports the render stack
+
+    paths = ctx.settings.paths
+    if paths.virtual_root is None:
+        if m.role == "consumer":
+            return None
+        raise RenderError(f"app {manifest.id}: set the virtual media folder (paths.virtual_root) first")
+    if bad := virtual_root_problems(paths, state_root=ctx.state.root.as_posix(), install_root=install_root().as_posix()):
+        raise RenderError(f"app {manifest.id}: {bad[0]}")
+    provider = m.role == "provider"
+    return _bind(paths.virtual_root, m.target, not provider, "rshared" if provider else "rslave")
 
 
 def config_mount_source(manifest: AppManifest, key: str, mount: Any, config_root: str,
@@ -379,10 +411,13 @@ def app_folders(manifest: AppManifest, settings: Settings, options: Mapping[str,
                 source = m.source
             elif m.kind == "config_root" and opts.get("workspace_configs") is True:
                 source = paths.config_root
+            elif m.kind == "virtual" and (paths.virtual_root is not None or m.role == "provider"):
+                source = paths.virtual_root
             else:
                 continue
             out.append({"container": key, "target": m.target, "source": source, "kind": m.kind,
-                        "read_only": bool(getattr(m, "read_only", False)), "origin": origin})  # fmt: skip
+                        "read_only": m.role == "consumer" if m.kind == "virtual" else bool(getattr(m, "read_only", False)),
+                        "origin": origin})  # fmt: skip
     return out
 
 
@@ -444,6 +479,10 @@ def _mounts(
                 _config_root_guard(manifest, ctx)
                 mounts.append(_bind(paths.config_root, m.target, False))
                 config_binds.append((paths.config_root, m.target))
+            continue
+        if m.kind == "virtual":
+            if (bind := _virtual_bind(manifest, m, ctx)) is not None:
+                mounts.append(bind)
             continue
         if m.kind == "state":
             mounts.append(_bind(f"{ctx.state.root.as_posix()}/{m.subpath}", m.target, True))

@@ -16,6 +16,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode, field_errors
 from stackhull.api.routers.apps import JobAccepted, accepted
 from stackhull.api.routers.system import Doctor
+from stackhull.apps.registry import VIRTUAL_PROVIDER_ALLOWED
 from stackhull.certs import swap
 from stackhull.core import activity, naming, remote_access
 from stackhull.core.checks import checks_document, run_checks
@@ -61,6 +62,10 @@ def read_only_reasons(rt: Any, group: str) -> dict[str, str]:
     fixed = {name: "Worked out from other settings, so it can't be edited." for name in model.model_computed_fields}
     if group == "paths" and records.installed_apps(rt.db):
         fixed |= dict.fromkeys(model.model_fields, "Apps are installed, so this can't change; remove them first.")
+        # no installed app depends on the virtual folder but the one that mounts into it; a consumer follows a change
+        # with its next redeploy
+        if not {app for app, _ in VIRTUAL_PROVIDER_ALLOWED} & set(records.installed_apps(rt.db)):
+            del fixed["virtual_root"]
     elif group == "network" and _network_may_exist(rt):
         why = "The Docker network already exists (or Docker can't say), so this can't change."
         fixed |= dict.fromkeys(NETWORK_FIXED, why)
@@ -316,6 +321,9 @@ def _routes(group: str) -> None:
         now = current.model_dump()  # plain values, to compare with the plain patch
         if group == "auth" and _auth_sensitive(patch, current):
             require_recent_reauth(request)
+        if group == "paths" and "virtual_root" in patch and patch["virtual_root"] != now["virtual_root"] and (
+                records.installed_apps(rt.db)):  # fmt: skip
+            require_recent_reauth(request)  # a host folder that installed apps get at their next redeploy
         if group == "dns" and any(v != now[k] for k, v in patch.items()):
             require_recent_reauth(request)  # every dns change can write or delete public records
         if group == "edge" and _domain_choice_changes(patch, now) and domain_step_ever_done(rt.db, current):

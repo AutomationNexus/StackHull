@@ -6,6 +6,7 @@ import contextlib
 import ipaddress
 import json
 import logging
+import posixpath
 import re
 import zoneinfo
 from collections.abc import Callable
@@ -106,6 +107,14 @@ class GeneralSettings(_Group):
 
 
 _DECLARABLE_ROOTS = frozenset({"config_root", "data_root", "backup_target"})  # paths with a mount
+# never a virtual_root, nor anything below them: a provider gets that folder read-write
+_SYSTEM_DIRS = ("/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys",
+                "/usr", "/var/lib/docker", "/var/lib/containerd", "/var/run")  # fmt: skip
+
+
+def _overlap(a: str, b: str) -> bool:
+    pa, pb = PurePosixPath(posixpath.normpath(a)), PurePosixPath(posixpath.normpath(b))
+    return pa.is_relative_to(pb) or pb.is_relative_to(pa)
 
 
 class PathsSettings(_Group):
@@ -114,12 +123,40 @@ class PathsSettings(_Group):
     ``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the
     product creates it and owns it, exactly as before. Declaring an identity never changes how the
     path itself is stored; it only states what the mount table must show for it.
+
+    ``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.
+    It is not declarable: an absent streaming mount never holds an app back.
     """
 
     config_root: AbsPath = "/srv/stackhull/config"
     data_root: AbsPath = "/srv/stackhull/data"
     backup_target: AbsPath | None = None
+    virtual_root: AbsPath | None = None
     mounts: dict[str, MountRequirement] = {}
+
+    @field_validator("virtual_root")
+    @classmethod
+    def _virtual_path(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        if v.startswith("//") or posixpath.normpath(v) != v:
+            raise ValueError("must be a normalized path, without a trailing slash")
+        if len(PurePosixPath(v).parts) < 3:
+            raise ValueError("must be a folder of its own, for example /mnt/virtual")
+        if any(_overlap(v, d) for d in _SYSTEM_DIRS):
+            raise ValueError("must not be inside, or hold, a system folder")
+        return v
+
+    @model_validator(mode="after")
+    def _virtual_root(self) -> Self:
+        if self.virtual_root is None:
+            return self
+        others = {"config_root": self.config_root, "data_root": self.data_root, "backup_target": self.backup_target}
+        others |= {f"the source of {k}": r.path for k, r in self.mounts.items()}
+        for what, path in others.items():
+            if path and _overlap(self.virtual_root, path):
+                raise ValueError(f"virtual_root and {what} must not be the same folder or inside each other")
+        return self
 
     @model_validator(mode="after")
     def _mounts(self) -> Self:

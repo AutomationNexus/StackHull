@@ -323,6 +323,18 @@ def ensure_data_dir(
     return False
 
 
+def ensure_virtual_root(path: str) -> bool:
+    """Create ``paths.virtual_root`` (``root:root 0755``) when it is absent; say whether it was created.
+
+    Docker refuses a bind whose source is missing. An existing folder is never changed, and nothing below it is looked
+    at: a dead streaming mount in there may not hold an app back.
+    """
+    created = _ensure_root(path, None, None, 0o755)
+    if not created and not os.path.isdir(path):
+        raise PathEscapeError(f"virtual_root {path} is not a directory")
+    return created
+
+
 def ensure_app_config_dirs(
     dirs: list[str],
     uid: int,

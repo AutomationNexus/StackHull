@@ -47,7 +47,7 @@ def test_every_read_only_field_carries_a_reason_on_get_and_put(api):
     records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "base", 1)
     paths = c.get("/api/settings/paths").json()
-    assert set(paths["read_only_reasons"]) == set(GROUPS["paths"].model_fields)
+    assert set(paths["read_only_reasons"]) == set(GROUPS["paths"].model_fields) - {"virtual_root"}
     assert all("Apps are installed" in v for v in paths["read_only_reasons"].values())
     assert c.get("/api/settings/media").json()["read_only_reasons"] == {}
 
@@ -137,7 +137,7 @@ def test_paths_are_read_only_once_an_app_is_installed(api):
     assert c.put("/api/settings/paths", json=other).status_code == 200
     records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "base", 1)
-    assert set(c.get("/api/settings/paths").json()["read_only"]) == set(GROUPS["paths"].model_fields)
+    assert set(c.get("/api/settings/paths").json()["read_only"]) == set(GROUPS["paths"].model_fields) - {"virtual_root"}
     r = c.put("/api/settings/paths", json={"config_root": "/srv/third/config"})
     assert r.status_code == 409 and r.json()["code"] == "read_only"
     assert r.json()["detail"] == {"fields": ["config_root"]}
@@ -574,6 +574,26 @@ def test_observe_agents_have_their_own_route_and_are_not_read_only(api):
 
 
 @pytest.mark.usefixtures("cheap_hash")
+def test_the_virtual_folder_can_be_set_beside_installed_apps_after_a_reauth(api, monkeypatch):
+    clock = freeze(monkeypatch)
+    setup_admin(api)
+    records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
+    records.mark_installed(api.rt.db, "base", 1)
+    b = Browser(api)
+    assert b.login().status_code == 200
+    clock.advance(seconds=400)
+    r = b.request("PUT", "/api/settings/paths", json={"virtual_root": "/mnt/virtual"})
+    assert (r.status_code, r.json()["code"]) == (403, "reauth_required")
+    assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
+    r = b.request("PUT", "/api/settings/paths", json={"virtual_root": "/mnt/virtual"})
+    assert r.status_code == 200, r.text
+    # the app that mounts into it keeps it in place
+    monkeypatch.setattr(settings_router, "VIRTUAL_PROVIDER_ALLOWED", frozenset({("base", "main")}))
+    r = b.request("PUT", "/api/settings/paths", json={"virtual_root": None})
+    assert r.status_code >= 400 and "virtual_root" in r.text
+    assert api.rt.store.get("paths").virtual_root == "/mnt/virtual"
+
+
 def test_a_federation_change_needs_a_fresh_reauth(api, monkeypatch):
     # the role and the hub URL decide where this site sends its push token and its logs
     clock = freeze(monkeypatch)

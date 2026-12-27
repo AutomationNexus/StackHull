@@ -244,8 +244,23 @@ class ConfigRootMount(_Model):
     target: Target
 
 
+class VirtualMount(_Model):
+    """The whole ``paths.virtual_root``, the parent folder of streaming filesystems.
+
+    The ``provider`` mounts its filesystem in a subfolder of ``target``; the bind is read-write and shared, so that
+    mount reaches the host. A ``consumer`` gets the folder read-only and sees mounts come and go while it runs. Both
+    bind the parent, never the mount point: a bind of the mount point itself would keep a dead mount until a restart.
+    With ``virtual_root`` unset a consumer has no such mount, and a provider is not rendered. Registry allowlist: who
+    may be a provider.
+    """
+
+    kind: Literal["virtual"]
+    role: Literal["provider", "consumer"]
+    target: Target
+
+
 Mount = Annotated[
-    ConfigMount | DataMount | FilesMount | CertsMount | StateMount | HostMount | ConfigRootMount,
+    ConfigMount | DataMount | FilesMount | CertsMount | StateMount | HostMount | ConfigRootMount | VirtualMount,
     Field(discriminator="kind"),
 ]
 
