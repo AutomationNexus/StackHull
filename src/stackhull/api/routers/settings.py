@@ -16,7 +16,7 @@ from stackhull.api.deps import get_runtime
 from stackhull.api.errors import ApiError, ErrorCode, field_errors
 from stackhull.api.routers.apps import JobAccepted, accepted
 from stackhull.api.routers.system import Doctor
-from stackhull.apps.registry import VIEW_FOLDER, VIRTUAL_PROVIDER_ALLOWED
+from stackhull.apps.registry import VIEW_FOLDER, virtual_names
 from stackhull.certs import swap
 from stackhull.core import activity, naming, remote_access
 from stackhull.core.checks import checks_document, run_checks
@@ -69,8 +69,7 @@ def _check_virtual_root(rt: Any, patch: dict[str, Any], current: Any) -> None:
     sources = [p for a in apps if a for p in (a.options.get("mount_sources") or {}).values()]
     problems = virtual_root_problems(paths, state_root=rt.paths.root.as_posix(), install_root=install_root().as_posix(),
                                      sources=sources, resolve=True)  # fmt: skip
-    if not problems and (why := virtual_root_path_problem(
-            paths.virtual_root, owned={VIEW_FOLDER, *(app for app, _ in VIRTUAL_PROVIDER_ALLOWED)})):  # fmt: skip
+    if not problems and (why := virtual_root_path_problem(paths.virtual_root, owned=virtual_names())):
         problems = [why]
     if problems:
         raise field_errors({"virtual_root": problems}, "invalid paths settings")
@@ -82,9 +81,9 @@ def read_only_reasons(rt: Any, group: str) -> dict[str, str]:
     fixed = {name: "Worked out from other settings, so it can't be edited." for name in model.model_computed_fields}
     if group == "paths" and records.installed_apps(rt.db):
         fixed |= dict.fromkeys(model.model_fields, "Apps are installed, so this can't change; remove them first.")
-        # no installed app depends on the virtual folder but the one that mounts into it; a consumer follows a change
+        # no installed app depends on the virtual folder but one that streams into it; a consumer follows a change
         # with its next redeploy
-        if not {app for app, _ in VIRTUAL_PROVIDER_ALLOWED} & set(records.installed_apps(rt.db)):
+        if not (virtual_names() - {VIEW_FOLDER}) & set(records.installed_apps(rt.db)):
             del fixed["virtual_root"]
         del fixed["virtual_library"]  # no container is rendered with it
     elif group == "network" and _network_may_exist(rt):

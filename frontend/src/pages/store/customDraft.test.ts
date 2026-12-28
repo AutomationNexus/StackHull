@@ -42,7 +42,7 @@ test('toBody trims, numbers ports, folds host networking and sends only what eac
     ],
     mounts: [
       { kind: 'host', source: '/srv/x', target: '/data', read_only: true },
-      { kind: 'data', target: '/d', read_only: false, read_only_option: false },
+      { kind: 'data', target: '/d', read_only: false, read_only_option: false, optional: false },
       { kind: 'config', target: '/cfg', subpath: null, read_only: false },
     ],
     ports: [{ container: 8080, host: 9090, proto: 'tcp' }, { container: 9000, host: null, proto: 'udp' }],
@@ -62,7 +62,7 @@ test('fromOut never returns a secret value and blanks the optional fields', () =
     mounts: [
       { kind: 'host', source: '/srv', target: '/t', read_only: true },
       { kind: 'config', target: '/cfg', subpath: null, read_only: false },
-      { kind: 'data', target: '/d', read_only: false, read_only_option: false },
+      { kind: 'data', target: '/d', read_only: false, read_only_option: false, optional: false },
     ],
     ports: [{ container: 80, host: 8080, proto: 'tcp' }, { container: 53, host: null, proto: 'udp' }],
     exposure: 'internal', auth: 'sso', own_login: false, login_check: null, auto_update: false,

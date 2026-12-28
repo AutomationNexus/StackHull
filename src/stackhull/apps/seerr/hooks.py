@@ -166,6 +166,7 @@ PAYLOAD = {
     "{{request}}": {"request_id": "{{request_id}}"},
     "{{extra}}": [],
 }
+BY_IMDB = ("mycelium",)  # it goes by the IMDb id; Seerr knows that one only for a title its library scan has seen
 
 
 def _webhook(ctx):
@@ -191,22 +192,30 @@ def _payload(text):
         return None
 
 
+def _template(provider):
+    """Return the payload for this receiver; ``extra`` carries the requested seasons."""
+    if provider.id not in BY_IMDB:
+        return PAYLOAD
+    return {**PAYLOAD, "{{media}}": {**PAYLOAD["{{media}}"], "imdbId": "{{media_imdbid}}"}}
+
+
 def link_request_sink(ctx, provider):
     """Send approved requests to the provider. Seerr has one webhook: another address in it is the operator's."""
     _gate(ctx)
-    token = provider.secret("webhook_token").reveal()
+    auth, payload = provider.provides.auth, _template(provider)
+    token = provider.secret(auth.secret).reveal()
     ctx.remember(token)
     cur, options = _webhook(ctx)
     url, have = f"{provider.url}/webhook", str(options.get("webhookUrl") or "").strip()
     if have and have != url and not ctx.link.takeover:
         raise SlotConflict("seerr's webhook already sends to another address")  # the address may hold a token
-    want = {"webhookUrl": url, "authHeader": "", "customHeaders": [{"key": "X-Api-Key", "value": token}],
+    want = {"webhookUrl": url, "authHeader": "", "customHeaders": [{"key": auth.header, "value": token}],
             "supportVariables": False}  # fmt: skip
     same = all((options.get(k) or type(v)()) == v for k, v in want.items())
     if not (same and cur.get("enabled") is True and cur.get("types") == APPROVED
-            and _payload(options.get("jsonPayload")) == PAYLOAD):  # fmt: skip
+            and _payload(options.get("jsonPayload")) == payload):  # fmt: skip
         _post_webhook(ctx, {**cur, "enabled": True, "types": APPROVED,
-                            "options": {**options, **want, "jsonPayload": json.dumps(PAYLOAD)}})  # fmt: skip
+                            "options": {**options, **want, "jsonPayload": json.dumps(payload)}})  # fmt: skip
     return [ManagedRef("config", "webhook", "Webhook")]
 
 

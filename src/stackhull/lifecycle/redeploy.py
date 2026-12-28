@@ -18,14 +18,14 @@ from typing import Any
 from stackhull.apps import custom, vpn
 from stackhull.apps.generations import clear_generation, manifest_for, pin_fresh_generation
 from stackhull.apps.manifest import AppManifest
-from stackhull.apps.registry import VIEW_FOLDER, RegistryError
+from stackhull.apps.registry import RegistryError, virtual_names
 from stackhull.backups import cut_off
 from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobContext, register_kind
 from stackhull.core.mountinfo import MountObservation, MountTable, observe, read_table, split_app_key
-from stackhull.docker.controller import ProjectName
+from stackhull.docker.controller import DockerError, ProjectName
 from stackhull.docker.images import pin_parts
 from stackhull.docker.registry_client import RegistryError as ImageError
 from stackhull.docker.registry_client import parse_image_ref, write_docker_config
@@ -33,6 +33,7 @@ from stackhull.lifecycle import (
     alloc,
     gpu,
     link_net,
+    network_share,
     records,
     reinstall,
     sidecar_net,
@@ -198,11 +199,12 @@ def mount_consumers(m: AppManifest, options: Mapping[str, Any] | None = None,
         parts = split_app_key(key)
         spec = m.all_containers.get(parts[1]) if parts and parts[0] == m.id else None
         if spec is not None and any(
-            mo.kind in ("config", "data") and mo.target == parts[2] for mo in spec.mounts
+            (mo.kind == "config" or (mo.kind == "data" and mo.is_mounted(options or {}))) and mo.target == parts[2]
+            for mo in spec.mounts
         ):
             out[key] = [parts[1]]
     for key, spec in sorted(m.all_containers.items()):
-        data_mounts = [mo for mo in spec.mounts if mo.kind == "data"]
+        data_mounts = [mo for mo in spec.mounts if mo.kind == "data" and mo.is_mounted(options or {})]
         if any(f"app:{m.id}:{key}:{mo.target}" not in declared_set for mo in data_mounts):
             out.setdefault("data_root", []).append(key)
         if spec.mounts_from or any(
@@ -302,6 +304,12 @@ def release_holds(ctx: JobContext, app_id: str, *, start: bool = True) -> list[s
         if name == container_name(app_id, "main") and tunnel_ok(rt, app_id) is False:
             ctx.log(f"{name} stays stopped: its container has no tunnel (start the app to recreate it)")
             continue  # a held VPN main never comes back on its old plain network
+        if name == container_name(app_id, "main"):
+            try:
+                _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy", keeps_containers=True)
+            except LifecycleError as exc:
+                ctx.log(f"{name} stays stopped: {exc}")
+                continue
         rt.docker.start_container(name)
         started.append(name)
         ctx.log(f"released the mount hold on {name}")
@@ -332,6 +340,20 @@ def _hold_containers(
     return stopped
 
 
+def bound_options(rt: Any, m: AppManifest, options: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """Return ``options`` as the main container still binds: an option turned off keeps its mount until a redeploy.
+
+    The gate and the startup sweep must see that bind: a start of the old container would create a missing source.
+    """
+    targets = {mo.target for mo in m.containers.main.mounts if mo.kind == "data" and mo.optional}
+    if not targets or (options or {}).get("data_access") is True:
+        return options
+    info = rt.docker.inspect_container(container_name(m.id, "main")) or {}
+    if any(mo.get("Destination") in targets for mo in info.get("Mounts") or []):
+        return {**(options or {}), "data_access": True}
+    return options
+
+
 def require_app_mounts(
     ctx: JobContext,
     app_id: str,
@@ -351,7 +373,7 @@ def require_app_mounts(
     rt = ctx.runtime
     m = m if m is not None else manifest_for(rt, app_id)
     app = app if app is not None else records.get_app(rt.db, app_id)
-    options = app.options if app is not None else None
+    options = bound_options(rt, m, app.options if app is not None else None)
     extra = app_declared_mounts(m, options, rt.settings.paths)
     consumers = mount_consumers(m, options, [d.key for d in extra])
     states = app_mount_states(rt, consumers, table=table, extra=extra)
@@ -386,6 +408,8 @@ def reconcile_mounts(ctx: JobContext, *, table: MountTable | None = None) -> lis
             require_app_mounts(ctx, app_id, table=table)
         except LifecycleError as exc:
             refusals.append(str(exc))
+        except DockerError as exc:  # one app's failure, not the sweep's
+            refusals.append(f"{app_id}: {exc}")
         except RegistryError:  # a removed custom app has nothing running to hold
             continue
     held = load_holds(rt)
@@ -610,7 +634,10 @@ def restart_app(ctx: JobContext, app_id: str, *, timeout: float | None = None
         return stamps
     refuse_vpn_held(ctx.runtime, app_id)
     refuse_cut_restore(ctx.runtime, app_id)
-    require_app_mounts(ctx, app_id, m=m)  # immediately before `compose restart`, and before any step
+    require_app_mounts(ctx, app_id, m=m)  # before the hook: it may edit files in the app's folders
+    keeps = not (namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False)
+    _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy", keeps_containers=keeps)  # a restart starts too
+    require_app_mounts(ctx, app_id, m=m)  # immediately before `compose restart`
     ctx.step("restart")
     recreate_if_gone(ctx, app_id)  # a stopped member on a replaced tunnel cannot be restarted
     stamps = _restart_containers(ctx, app_id)
@@ -633,7 +660,8 @@ def start_app(ctx: JobContext, app_id: str, *, timeout: float | None = None) -> 
         refuse_interrupted(ctx.runtime, app_id)  # it would make containers, not only start them
     require_app_mounts(ctx, app_id, m=m)  # before the hook too: it may edit files in the app's folders
     # a restored config dir can be older than the exposure; a pack whose hooks do not load still starts, as ever
-    _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy")
+    keeps = not (missing or namespace_gone(ctx.runtime, app_id) or tunnel_ok(ctx.runtime, app_id) is False)
+    _hook(ctx, app_id, "before_start", unloadable_ok=True, mode="redeploy", keeps_containers=keeps)
     require_app_mounts(ctx, app_id, m=m)  # immediately before `compose start` / `compose up`
     ctx.step("start")
     if missing:  # `compose start` has no container to start: create it from the active render
@@ -720,6 +748,7 @@ def stop_app(ctx: JobContext, app_id: str, *, keep_intent: bool = False) -> None
     _need_installed(ctx.runtime, app_id)
     if not keep_intent:
         records.set_desired_state(ctx.runtime.db, app_id, "stopped")  # intent first: a crash stays stopped
+        network_share.release(ctx, app_id)  # while its server still answers; a stop that is undone keeps the mount
     ctx.step("stop")
     _compose(ctx, "stop", ctx.runtime.docker.compose_stop, app_id)
     # an old own tunnel is not in the render, so compose stop never sees it: stopped too, never removed
@@ -985,13 +1014,13 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
         )  # fmt: skip
         if m.private_config:
             close_app_config(s.paths.config_root, m.name)  # the folder has the app's name
-        if s.paths.virtual_root and any(mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts):
-            provider = any(mo.role == "provider" for c in m.all_containers.values() for mo in c.mounts
-                           if mo.kind == "virtual")  # fmt: skip
+        if s.paths.virtual_root and (m.streams or any(
+                mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts)):
             try:
                 ensure_virtual_root(s.paths.virtual_root)  # never gated on the mount below it
                 # a provider gets the folder read-write and shared: nothing of anybody else's may be in there
-                if provider and (why := virtual_root_path_problem(s.paths.virtual_root, owned={m.id, VIEW_FOLDER})):
+                if m.streams and (why := virtual_root_path_problem(
+                        s.paths.virtual_root, owned={m.id, *virtual_names()})):
                     raise PathEscapeError(why)
             except PathEscapeError as exc:
                 raise LifecycleError(f"{m.id}: the virtual media folder: {exc}") from None
@@ -1138,6 +1167,9 @@ def redeploy_app(
     plan = alloc.Plan()
     listening = vpn_listeners.snapshot(rt, app_id)  # the shared namespace's live listeners, before it moves
     checked = False
+    # an optional data mount the next render may drop: a failure before `up` puts this file back
+    view = (stack / "compose.yml").read_bytes() if (stack / "compose.yml").is_file() and any(
+        mo.kind == "data" and mo.optional for mo in m.containers.main.mounts) else None
     try:
         ctx.step("assign ports and IPs")  # install step 3; the caller holds the network lock
         try:  # the render declares hull-observe external, so it must exist before the up
@@ -1263,6 +1295,11 @@ def redeploy_app(
             with contextlib.suppress(Exception):
                 if found := vpn_listeners.verify(rt, app_id, listening):
                     ctx.log(vpn_listeners.message(app_id, found))
+        if view is not None and not upped:  # a later `compose up` (a rotation, a network change) must not drop the mount
+            try:
+                atomic_write(stack / "compose.yml", view)
+            except OSError as e:  # a full disk: keep the first error and finish the rollback
+                ctx.log(f"{app_id}: the previous compose.yml could not be put back ({e}); redeploy before the next start")
         if installing:  # a one-shot value is spent on a failed install too: retry asks for a fresh one
             with contextlib.suppress(Exception):
                 _spend_one_shots(ctx, m, sw, up=False)

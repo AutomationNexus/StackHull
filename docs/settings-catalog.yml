@@ -148,6 +148,25 @@ apps:
   maintainerr:
     fixed: {}
     reviewed_image: 3.33.0
+  mycelium:
+    fixed:
+      AUDIO_LANGUAGE_PREFERENCE: follows the setting Audio language
+      AUTH_ENABLED: Mycelium does not start without its login
+      AUTO_UPGRADE_ENABLED: off, so nothing fills the TorBox account by itself
+      CATBOX_IDLE_MINUTES: the tested value; its own settings page can change it
+      CATBOX_LAZY_ADD: a title goes into TorBox only when it is opened
+      CATBOX_MODE: titles are small entries until they are opened
+      CATBOX_PRELOAD: off, so nothing fills the TorBox account by itself
+      EXCLUDE_LANGUAGES: follows the setting Audio language
+      PROWLARR_ENABLED: off, so no private tracker account is used
+      SEASON_PACK_CONSOLIDATION_ENABLED: off, so nothing fills the TorBox account by itself
+      SPORE_ENABLED: the share StackHull mounts needs it
+      SPORE_NFS_ENABLED: off, its NFS server crashes under parallel reads
+      SPORE_SMB_ENABLED: the share StackHull mounts
+      STRICT_NO_CAM: the tested value; its own settings page can change it
+      TRENDING_PRECACHE_COUNT: off, so nothing fills the TorBox account by itself
+      TRENDING_TV_COUNT: off, so nothing fills the TorBox account by itself
+    reviewed_image: 0.6.3
   ntfy:
     fixed:
       NTFY_BASE_URL: the internal base URL the metrics store links with

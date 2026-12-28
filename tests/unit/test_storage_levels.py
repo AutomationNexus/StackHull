@@ -153,10 +153,11 @@ def test_a_child_that_survives_the_kill_does_not_hold_the_check(monkeypatch, tmp
 
 
 @pytest.mark.parametrize(("code", "text"), [(errno.ENOTCONN, "ENOTCONN"), (errno.EACCES, "EACCES"), (200, "earlier check"),
-                                            (201, "could not be checked"), (-9, "could not be checked")])  # fmt: skip
+                                            (201, "could not be checked"), (-9, "could not be checked"), (1, "could not be checked")])  # fmt: skip
 def test_the_answer_says_why(monkeypatch, tmp_path, code, text):
     monkeypatch.setattr(virtual_probe.subprocess, "Popen", lambda *_a, **_k: SimpleNamespace(wait=lambda _t: code))
     assert text in virtual_probe.problem(str(tmp_path), str(tmp_path / "lock"))
+    assert virtual_probe.look(str(tmp_path), str(tmp_path / "lock")).dead is text.startswith("E")  # only the folder's own error
 
 
 @linux

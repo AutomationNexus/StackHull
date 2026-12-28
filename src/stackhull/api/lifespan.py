@@ -26,7 +26,7 @@ from stackhull.core.scheduler import Daily, Scheduler
 from stackhull.dns import reconcile as dns_reconcile
 from stackhull.lifecycle import (
     alloc, credentials_verify, docker_watch, drift, edge, helper_sweep, login_guard, login_policy,
-    net_grants, observe_sync, pcd_check, route_takeover, segment, setup_install, shared_vpn, stack_net, switch,
+    net_grants, network_share, observe_sync, pcd_check, route_takeover, segment, setup_install, shared_vpn, stack_net, switch,
     switch_state, virtual_library,
 )
 from stackhull.lifecycle import startup as startup_reconcile
@@ -85,6 +85,7 @@ STARTUP_HOOKS: list[Callable[[Runtime], None]] = [
     net_grants.start_triggers,  # a timed grant that expired while the daemon was down loses its join
     prometheus_login.ensure_on_upgrade,  # an upgraded Prometheus without its login gets one queued redeploy
     loki_login.ensure_on_upgrade,  # an upgraded Loki without its login gateway gets one queued redeploy
+    network_share.start_triggers,  # a share StackHull mounts for an app: now, and after each job of that app
     startup_reconcile.start_reconcile,  # last: the update journal is settled before any app starts
 ]
 SCHEDULES: list[Callable[[Scheduler], None]] = [
@@ -105,6 +106,7 @@ SCHEDULES: list[Callable[[Scheduler], None]] = [
     shared_vpn.register_schedule,  # vpn.self_heal: inline namespace watch, submits vpn.boot_check only when stuck
     links_restart_watch.register_schedule,  # links.restart_watch: inline crash-restart watch, queues links.sync
     virtual_library.register_schedule,  # storage.virtual_library: off by default; the links Plex sees, every 10 minutes
+    network_share.register_schedule,  # storage.network_share: the 60 s look at each mounted share
     docker_watch.register_schedule,  # docker.watch: the 60 s daemon check behind the docker_unreachable notification
     observe_sync.register_schedule,  # observe.sync_retry: inline, queues a links sync a skipped observe section asked for
     observe_ingest.register_schedule,  # observe.receipts_flush: inline, a silent agent's last receipt reaches the table

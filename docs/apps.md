@@ -5,7 +5,7 @@
 | App stack | Apps |
 |---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr |
-| Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr |
+| Media servers | audiobookshelf, clyde, jellyfin, mycelium, plex, stash, tautulli, threadfin, wizarr |
 | Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, qui, sabnzbd, trawl |
 | Mail | snappymail, stalwart |
 | Files and documents | immich, paperless, sftpgo |
@@ -350,6 +350,53 @@ may use, and within TorBox's terms.
   build and offers no updates for it.
 - TorBox removes files that nobody opens for about 30 days. An entry can then be unavailable until Clyde fetches it again.
 
+## Virtual media: Mycelium
+
+[Mycelium](https://github.com/corveck79/mycelium) (MIT) is an alternative to Clyde: you look a title up, or request it, in
+its own web page, and Plex can play it from a TorBox account. Use it only for media you may use, and within TorBox's terms.
+Install one of the two; both together work, but [Local files first](storage.md#local-files-first) follows only one.
+
+- **Before the install,** set the **Virtual media folder** ([storage.md](storage.md#virtual-media)). Mycelium is refused
+  without it. It offers its titles as a network share on the Docker network of the media apps, and StackHull mounts that share, read-only, in
+  `<virtual_root>/mycelium`, with the folders `movies` and `series`. [storage.md](storage.md#the-share-of-mycelium) says how.
+- **At the install** StackHull asks for two keys: the TorBox API key, and a TMDB API key, without which Mycelium finds no
+  title. It makes the account (`admin`, generated password), so nobody else can open the setup page, stores both keys
+  in Mycelium and ends its setup wizard. A key you change in Mycelium later is kept.
+- **Plex:** add `/mnt/virtual/mycelium/movies` to a film library and `/mnt/virtual/mycelium/series` to a show library. With
+  Local files first on, use the folders below `/mnt/virtual/library` instead. Plex itself has to be redeployed once after the virtual
+  media folder was set.
+- **Grow in small batches.** When Plex scans a new title it opens the file, and that adds the title to your TorBox account, once.
+  Mycelium allows itself at most 9 of those a minute and 58 an hour. So a long list added at once takes hours, and until
+  then Plex cannot read the rest. Add some tens of titles, let Plex finish its scan, then add more. Turn off what reads whole
+  files in Plex for these libraries: video preview thumbnails, intro and credits detection, and loudness analysis.
+- **Nothing fills your TorBox account by itself:** trending lists, automatic upgrades, preloading, season packs and
+  Prowlarr are off. Mycelium's own settings page can turn them on.
+- **Audio language** is a setting of the app in StackHull: English (the default), Dutch, "Dutch, then English", Russian, or no
+  preference. Mycelium reads the language from the release name, and knows only these for now. The preference decides between
+  releases of the same quality. A release with several languages is always allowed. The languages of the list that you did not
+  choose are avoided (with "Dutch, then English" that is Russian), and such a release is used only when Mycelium found no other
+  one at all; that other one need not be ready in TorBox, so a title can then stay unavailable. Choose "No preference" for it. A change
+  counts for titles added after it. A language set inside Mycelium itself is taken out at the next redeploy; its other settings stay.
+- **On a domain** the StackHull sign-in always comes first, and Mycelium's own login after it. Its list of titles and its
+  stream addresses answer without its own login, so this can't be switched off. It is `internal` by default and never on a LAN port.
+- **Seerr:** with both installed, Seerr's webhook sends every approved request to Mycelium, next to the request it makes in
+  Sonarr or Radarr; a request that still waits for approval is not sent. Mycelium gets the title's ids and the seasons,
+  not who asked. **For a title that is new to Seerr this is not enough:** Mycelium 0.6.3 goes by the IMDb id, Seerr
+  knows that id only for titles its library scan has already seen, and Mycelium refuses a request without one (error 400 in
+  Seerr's log). It does look the id up when you enter Seerr's address (`http://seerr:5055`) and API key in Mycelium's
+  settings under Connections. StackHull does not do that for you: the key gives full access to Seerr, and with it
+  Mycelium also goes through the last 20 approved requests at each start and adds what it misses. Without the key, look new titles up in
+  Mycelium itself.
+- **One webhook:** Seerr has a single one. If yours already sends elsewhere, the link is a conflict and nothing changes until you
+  choose **Take over**, which replaces it for good. With Clyde installed as well, the one that was linked first keeps it, and
+  Clyde comes first when both are new; choose the other one under Links on the Connections page.
+- **Updates** are off by default and stay within 0.6. A redeploy gives the container a new address; the mount follows
+  within about a minute, and a film that plays at that moment stops.
+- Mycelium takes a title out of TorBox when nobody opened it for 7 days, and adds it again when it is opened. Its
+  `CATBOX_IDLE_MINUTES` setting changes that. A short time is a poor choice: a player checks a file before it plays, and when
+  many titles have to be added again at once, some of those checks fail and Plex shows the title as unavailable for a while.
+- TorBox itself also removes files that nobody opens for some time. Mycelium adds such a title again in the same way.
+
 ## Music, Usenet and download cleanup: Lidarr, SABnzbd and Cleanuparr
 
 Three apps complete the Arr automation and Downloads stacks. Each is an ordinary bundled app: StackHull installs it, creates
@@ -426,13 +473,50 @@ in the Downloads stack. It shows and manages the torrents of qBittorrent, which 
 - **Automations, orphan scan and cross-seed are off**, and StackHull never turns one on. Before you do:
   - **Run now** runs an automation even while it is disabled, and a rule can delete torrents with their files.
   - An **orphan scan** deletes files that no torrent uses. A hardlink in your library is such a file for qui, so a scan
-    over the media folders can delete the library. qui gets **no data mount** from StackHull, so it cannot reach
-    those files; the hardlink and path features of its rules do not work for the same reason.
+    over the media folders can delete the library. By default qui cannot see those files at all, and with
+    [the read-only view](#qui-and-the-media-folder) it cannot delete them.
   - **Cross-seeding** stays the job of the CrossSeed app. Do not run both.
 - **Updates are off by default** (`auto_update: false`), and qui's own self-update is switched off: StackHull updates
   the image.
 - **Backups** keep `config.toml` next to the database. It holds the secret that decrypts the stored qBittorrent
   password, so restore both together.
+
+### qui and the media folder
+
+qui talks to qBittorrent over its API, so by default it gets no data folder. Its automations have one condition that
+needs the files themselves: **hardlink scope**, which tells whether a torrent's data also has links outside
+qBittorrent, in your library for example. For that, turn on the option `data_access` (default `false`): send
+`PUT /api/apps/qui/options` with `{"data_access": true}`, then redeploy qui.
+
+- qui then sees `data_root` at `/homeserver/data`, the path qBittorrent uses, always **read-only**: there is no setting
+  that makes it writable. qBittorrent does the deleting, as before. qui reads the files as the media user
+  (`puid:pgid`), so a file that user cannot reach stays unknown to it.
+- StackHull turns **Local filesystem access** on for the instance it manages, and only while qui and qBittorrent use
+  the same host folder for the data. Otherwise it stays off and the link's log says why. On an instance with SSH set up
+  qui would prefer local access, so StackHull leaves the access as it is while the view is there, and says so.
+- Turning the option off switches the access off **before** the container without the view replaces the old one. Hardlink
+  or reflink mode that you turned on for that instance goes off with it (hardlink mode over SSH stays). StackHull changes
+  nothing on your own instances.
+- StackHull turns on no automation and no orphan scan, and the access starts neither. **A rule or a scheduled orphan
+  scan that you had turned on before starts to see the files**: check your rules first. A rule that deletes a torrent
+  has qBittorrent delete its data.
+- **The "missing files" condition is a danger.** To qui, a file it cannot find is missing. With local access on and the
+  files not there (another folder, an absent drive), a rule on that condition matches every torrent, and rules run
+  seconds after a start. Do not combine it with a delete action unless you are sure qui sees the files.
+- Whoever can sign in to qui can then also read and download files of your torrents through qui.
+
+StackHull does not let qui run with local access on and no view. A redeploy or update that removes the view fails, and
+leaves the old container, when qui cannot confirm that the access is off:
+
+- **qui is stopped:** start it, then redeploy.
+- **The container has no view but the database may have access on** (a restored backup, a reinstall that kept the
+  config): turn `data_access` on and redeploy, then turn it off and redeploy again.
+- **One of your own instances has local access on:** switch it off in qui, then redeploy.
+
+**Another data source.** If you gave qBittorrent its own data source (`paths.mounts`,
+`app:qbittorrent:main:/homeserver/data`), give qui the same one as `app:qui:main:/homeserver/data`. That declaration
+cannot be added or changed while qui is installed: remove qui (keep its config), declare it, then install qui again. If
+the old qui had the view, install it with `data_access` on.
 
 ## Media servers and the start page: Jellyfin, Audiobookshelf, Immich and Homepage
 

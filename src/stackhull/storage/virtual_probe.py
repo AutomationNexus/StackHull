@@ -7,9 +7,9 @@ child keeps it until the kernel lets go of it, so a later look, from the service
 lock taken and ends: there is never more than one child per question on a mount.
 
 The child lists the folder up to its first entry. It opens no file: that would count as streaming. The virtual library
-asks two longer questions the same way: what is in the release folders of the mount (``listing``), and which local files
-can be read (``existing``; a network share can hang just as well). Only that last one opens files, and never one in the
-virtual folder.
+asks longer questions the same way: what is in the release folders of the mount (``listing``), which folders a share has
+(``folders``), and which local files can be read (``existing``; a network share can hang just as well). Only that last one
+opens files, and never one in the virtual folder.
 """
 
 from __future__ import annotations
@@ -20,13 +20,14 @@ import os
 import subprocess  # nosec B404
 import sys
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, NamedTuple
 
 LIMIT_S = 5.0
 LONG_LIMIT_S = 90.0  # a listing of every release folder
 _LOCK_WAIT_S = 2.0  # an ordinary look by someone else is done by then
 _KILL_WAIT_S = 1.0
 _BUSY, _NO_LOCK = 200, 201  # exit codes above every errno
+_CRASH = 1  # Python's own for an error nobody caught; as an errno (EPERM) no folder answers with it
 _LOCKED = f"""\
 import fcntl, os, sys, time
 try:
@@ -74,6 +75,36 @@ except OSError as exc:
     sys.exit(exc.errno or 5)
 json.dump([len(names), out], sys.stdout)
 """
+# It lists only folders that hold folders: Mycelium asks TorBox for the size of every file that is listed.
+_FOLDERS = f"""\
+{_LOCKED}
+import json
+tops, want = json.load(sys.stdin)
+out, count = [], 0
+def names(path):
+    try:
+        with os.scandir(os.path.join(sys.argv[2], path)) as entries:
+            return {{e.name for e in entries}}
+    except (FileNotFoundError, NotADirectoryError):
+        return set()
+try:
+    with os.scandir(sys.argv[2]) as entries:
+        next(entries, None)
+    have = {{top: names(top) for top in tops}}
+    count = sum(map(len, have.values()))
+    for folder in want:
+        parent, _, name = folder.rpartition("/")
+        top, _, inner = parent.partition("/")
+        if inner and inner not in have.get(top, ()):
+            continue
+        if parent not in have:
+            have[parent] = names(parent)
+        if name in have[parent]:
+            out.append(folder)
+except OSError as exc:
+    sys.exit(exc.errno or 5)
+json.dump([count, out], sys.stdout)
+"""
 # "yes": the file is there and its first bytes can be read. "no": its name is gone, or it is empty. Anything else is
 # "unknown": a file that can't be read, a link whose target is away, a link into the virtual folder. A folder that is
 # missing, unreadable or empty may be a disk that is not mounted, so it is reported as away; not so an empty one on the disk
@@ -118,16 +149,30 @@ class ProbeError(OSError):
     """The question got no complete answer; the text says why."""
 
 
-def problem(path: str, lock: str) -> str | None:
-    """Say why the folder ``path`` cannot be read, or ``None`` when it can; back after ``LIMIT_S`` (plus the kill).
+class Look(NamedTuple):
+    """What one look at a folder found.
 
-    ``lock`` is the lock file of this mount.
+    ``why`` is ``None`` when the folder can be read. ``dead`` is true only when the folder itself gave an error or no
+    answer. A reason without it means that nothing was learned: the look could not start, was ended by somebody else, or
+    an earlier one still waits, perhaps on a mount that is long gone from the folder.
     """
+
+    why: str | None = None
+    dead: bool = False
+
+
+def problem(path: str, lock: str) -> str | None:
+    """Say why the folder ``path`` cannot be read or checked, or ``None`` when it can be read (see ``look``)."""
+    return look(path, lock).why
+
+
+def look(path: str, lock: str) -> Look:
+    """Look at the folder ``path`` once; back after ``LIMIT_S`` (plus the kill). ``lock`` is this mount's lock file."""
     try:
         child = subprocess.Popen([sys.executable, "-I", "-S", "-c", _SCRIPT, lock, path], cwd=os.path.abspath(os.sep),  # noqa: S603 # nosec B603
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
     except OSError as exc:
-        return f"it could not be checked ({_name(exc.errno)})"
+        return Look(f"it could not be checked ({_name(exc.errno)})")
     try:
         code = child.wait(LIMIT_S)
     except subprocess.TimeoutExpired:
@@ -136,8 +181,8 @@ def problem(path: str, lock: str) -> str | None:
             child.wait(_KILL_WAIT_S)
         except subprocess.TimeoutExpired:  # stuck in the kernel: it ends with the mount; Popen reaps it later
             pass
-        return f"it did not answer within {LIMIT_S:.0f} seconds"
-    return _why(code)
+        return Look(f"it did not answer within {LIMIT_S:.0f} seconds", dead=True)
+    return Look(_why(code), dead=code > 0 and code not in (_CRASH, _BUSY, _NO_LOCK))
 
 
 def listing(path: str, names: Iterable[str], lock: str) -> tuple[int, dict[str, dict[str, int]]]:
@@ -150,6 +195,20 @@ def listing(path: str, names: Iterable[str], lock: str) -> tuple[int, dict[str, 
     """
     count, folders = _ask(_LISTING, [lock, path], sorted(names))
     return count, folders
+
+
+def folders(path: str, tops: Iterable[str], names: Iterable[str], lock: str) -> tuple[int, set[str]]:
+    """Return how many entries the folders ``tops`` have, and which of ``names`` (``top/.../name``) are there.
+
+    No folder in ``names`` is opened, so no file is listed.
+
+    Raises
+    ------
+    ProbeError
+        It could not be listed completely within ``LONG_LIMIT_S``.
+    """
+    count, found = _ask(_FOLDERS, [lock, path], [sorted(tops), sorted(names)])
+    return count, set(found)
 
 
 def existing(files: Iterable[str], folders: Iterable[str], root: str, virtual_root: str, lock: str) -> (
@@ -201,7 +260,7 @@ def _why(code: int) -> str | None:
         return None
     if code == _BUSY:
         return "an earlier check still waits for its answer"
-    if code == _NO_LOCK or code < 0:
+    if code in (_NO_LOCK, _CRASH) or code < 0:
         return "it could not be checked"
     if code == errno.ENOTCONN:
         return "the process that streams into it is gone (ENOTCONN)"

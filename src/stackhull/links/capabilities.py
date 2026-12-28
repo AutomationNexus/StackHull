@@ -29,7 +29,7 @@ class Capability(StrEnum):
     CF_SOLVER = "cf-solver"
     MEDIA_STATS = "media-stats"  # a Plex watch-statistics API (Tautulli): its key is the ``apikey`` query parameter
     WEBHOOK_SINK = "webhook-sink"
-    REQUEST_SINK = "request-sink"  # takes Seerr's "request approved" webhook (Clyde), its key in ``X-Api-Key``
+    REQUEST_SINK = "request-sink"  # takes Seerr's "request approved" webhook (Clyde, Mycelium), its key in a header
     MAIL_SERVER = "mail-server"
     METRICS = "metrics"  # a Prometheus text exposition endpoint (port, path, optional auth)
     METRICS_STORE = "metrics-store"  # a Prometheus-compatible query API

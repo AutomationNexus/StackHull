@@ -40,7 +40,7 @@ export function toBody(d: Draft, acknowledge: string[]): In {
       : { name: e.name, secret: false, value: e.value })),
     mounts: d.mounts.map((m) => {
       if (m.kind === 'host') return { kind: 'host' as const, source: m.source, target: m.target, read_only: m.read_only }
-      if (m.kind === 'data') return { kind: 'data' as const, target: m.target, read_only: m.read_only, read_only_option: false }
+      if (m.kind === 'data') return { kind: 'data' as const, target: m.target, read_only: m.read_only, read_only_option: false, optional: false }
       return { kind: 'config' as const, target: m.target, subpath: m.subpath.trim() || null, read_only: m.read_only }
     }),
     ports: d.ports.map((p) => ({ container: Number(p.container), host: num(p.host), proto: p.proto })),

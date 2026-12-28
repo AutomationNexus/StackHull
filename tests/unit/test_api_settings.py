@@ -11,6 +11,7 @@ from _api_helpers import make_api
 from _auth_helpers import PASSWORD, Browser, freeze, setup_admin
 
 from stackhull.api.routers import settings as settings_router
+from stackhull.apps import registry
 from stackhull.core import activity
 from stackhull.core.settings import GROUPS
 from stackhull.docker.controller import DockerUnavailable
@@ -591,10 +592,12 @@ def test_the_virtual_folder_can_be_set_beside_installed_apps_after_a_reauth(api,
     assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200
     r = b.request("PUT", "/api/settings/paths", json={"virtual_root": "/mnt/virtual"})
     assert r.status_code == 200, r.text
-    # the app that mounts into it keeps it in place
-    monkeypatch.setattr(settings_router, "VIRTUAL_PROVIDER_ALLOWED", frozenset({("base", "main")}))
-    r = b.request("PUT", "/api/settings/paths", json={"virtual_root": None})
-    assert (r.status_code, r.json()["code"], r.json()["detail"]) == (409, "read_only", {"fields": ["virtual_root"]})
+    # the app that streams into it, over its own mount or a share, keeps it in place
+    for allowlist in ("VIRTUAL_PROVIDER_ALLOWED", "NETWORK_SHARE_ALLOWED"):
+        with monkeypatch.context() as m:
+            m.setattr(registry, allowlist, frozenset({("base", "main")}))
+            r = b.request("PUT", "/api/settings/paths", json={"virtual_root": None})
+        assert (r.status_code, r.json()["code"], r.json()["detail"]) == (409, "read_only", {"fields": ["virtual_root"]})
     assert api.rt.store.get("paths").virtual_root == "/mnt/virtual"
 
 

@@ -6354,6 +6354,9 @@ export interface components {
          *
          *     ``read_only_option``: the app also works without write access, so the operator may turn it off with the app option
          *     ``data_read_only`` (off by default).
+         *
+         *     ``optional``: the app works without the folder, so it is mounted only with the app option ``data_access`` (off by
+         *     default). Such a mount is a view: it must say ``read_only``, and nothing makes it writable.
          */
         DataMount: {
             /**
@@ -6361,6 +6364,11 @@ export interface components {
              * @enum {string}
              */
             kind: "data";
+            /**
+             * Optional
+             * @default false
+             */
+            optional: boolean;
             /**
              * Read Only
              * @default false

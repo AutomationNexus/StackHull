@@ -47,7 +47,7 @@ A step that fails fails the job with a reason, and the app does not become healt
 
 ## 2. The apps
 
-Fifty-two app manifests ship inside the package — fifty-one installable apps plus Traefik,
+Fifty-three app manifests ship inside the package — fifty-two installable apps plus Traefik,
 which is the built-in edge and is never installed or removed by hand. A new app or a changed
 manifest arrives with a StackHull release; an operator-defined app is added through the
 `custom` overlay (`hull custom`).
@@ -59,7 +59,7 @@ is the built-in edge and sits outside every stack.
 | App stack | Apps |
 |---|---|
 | Arr automation | bazarr, jackett, lidarr, maintainerr, profilarr, prowlarr, radarr, seerr, sonarr, whisparr |
-| Media servers | audiobookshelf, clyde, jellyfin, plex, stash, tautulli, threadfin, wizarr |
+| Media servers | audiobookshelf, clyde, jellyfin, mycelium, plex, stash, tautulli, threadfin, wizarr |
 | Downloads | autobrr, byparr, cleanuparr, crossseed, flaresolverr, qbittorrent, qui, sabnzbd, trawl |
 | Mail | snappymail, stalwart |
 | Files and documents | immich, paperless, sftpgo |
@@ -100,7 +100,7 @@ the real app.
 | `request-manager` | A Seerr-compatible request API: URL and API key, sent as `X-Api-Key` | seerr → maintainerr |
 | `cf-solver` | A FlareSolverr-compatible endpoint URL | flaresolverr, byparr → jackett, prowlarr |
 | `webhook-sink` | A URL and path for "torrent finished" events, with its key | crossseed → qbittorrent |
-| `request-sink` | A URL that takes Seerr's "request approved" webhook, with its key, sent as `X-Api-Key` | clyde → seerr |
+| `request-sink` | A URL that takes Seerr's "request approved" webhook, with its key, sent in the header the provider names (`X-Api-Key` for Clyde, `X-Webhook-Secret` for Mycelium) | clyde, mycelium → seerr |
 | `mail-server` | Stalwart IMAP/SMTP on the bridge | stalwart → snappymail |
 | `metrics` | A Prometheus metrics endpoint: URL and path, with a credential (a basic login, a bearer token or a header of its own) only if the provider has one | alloy, lidarr, loki, ntfy, prowlarr, qbittorrent, radarr, sabnzbd, sonarr, traefik, uptime-kuma → prometheus |
 | `metrics-store` | A Prometheus-compatible query API URL | prometheus → grafana, homepage |
@@ -157,6 +157,7 @@ graph LR
   SEE -.->|arr settings: quality profile, root folder| RAD
   SEE -.->|checklist: first sign-in, choose the server| PLEX
   SEE -->|webhook: approved requests| CLY[clyde]
+  SEE -->|or: approved requests| MYC[mycelium]
   WIZ[wizarr] -.->|checklist: Plex setup| PLEX
   TAU[tautulli] -->|PMS block in config.ini| PLEX
   MAI[maintainerr] -->|settings API| PLEX
@@ -200,11 +201,11 @@ What each link actually creates:
 | qBittorrent ← Crossseed | Webhook script and environment file, and AutoRun enabled |
 | Bazarr ← Sonarr / Radarr | `config.yaml` blocks, then a restart |
 | Seerr ← Sonarr / Radarr | Settings entry with the arr's first quality profile and root folder |
-| Seerr ← Clyde | Its webhook, for approved and auto-approved requests only (a single slot; another address you entered is a conflict, not overwritten) |
+| Seerr ← Clyde / Mycelium | Its webhook, for approved and auto-approved requests only (a single slot, so one of the two; another address you entered is a conflict, not overwritten) |
 | Profilarr ← Sonarr / Radarr | An Arr instance created as `admin` |
 | Autobrr ← qBittorrent / arrs | Download clients and connections |
 | Cleanuparr ← qBittorrent / SABnzbd / arrs | The qBittorrent and SABnzbd download clients and the Arr instances, with every cleaning rule off and dry run on |
-| qui ← qBittorrent | One qBittorrent instance with the WebUI login. No automation, orphan scan or cross-seed setting is written; **Take over** does not apply here, an instance you made yourself, or renamed so that it no longer ends in `(StackHull)`, is never changed or deleted |
+| qui ← qBittorrent | One qBittorrent instance with the WebUI login; its Local filesystem access follows qui's option `data_access` ([docs/apps.md](apps.md#qui-and-the-media-folder)). No automation, orphan scan or cross-seed setting is written; **Take over** does not apply here, an instance you made yourself, or renamed so that it no longer ends in `(StackHull)`, is never changed or deleted |
 | Clyde ← Plex | `Plex.url` and `Plex.token` in `config.json`, written while Clyde is stopped, and the program's start with the container |
 | Tautulli ← Plex | `config.ini` server block |
 | Maintainerr ← Plex / Sonarr / Radarr | Its settings API |
