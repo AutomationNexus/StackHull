@@ -9588,6 +9588,8 @@ export interface components {
          *     It is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links
          *     in it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).
          *     ``virtual_ready_tag`` tags the films and series whose local files all have a good streamed copy (``lifecycle.copy_tag``).
+         *     ``virtual_ready_collection`` names a Maintainerr collection; its titles get such a copy, at most ``virtual_ready_daily`` a
+         *     day (``lifecycle.copy_prepare``). Empty is off.
          */
         PathsSettings: {
             /** Backup Target */
@@ -9615,6 +9617,16 @@ export interface components {
              */
             virtual_library: boolean;
             /**
+             * Virtual Ready Collection
+             * @default
+             */
+            virtual_ready_collection: string;
+            /**
+             * Virtual Ready Daily
+             * @default 5
+             */
+            virtual_ready_daily: number;
+            /**
              * Virtual Ready Tag
              * @default false
              */
@@ -9636,6 +9648,10 @@ export interface components {
             } | null;
             /** Virtual Library */
             virtual_library?: boolean | null;
+            /** Virtual Ready Collection */
+            virtual_ready_collection?: string | null;
+            /** Virtual Ready Daily */
+            virtual_ready_daily?: number | null;
             /** Virtual Ready Tag */
             virtual_ready_tag?: boolean | null;
             /** Virtual Root */

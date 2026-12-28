@@ -7,6 +7,8 @@ export default [
   { label: 'Virtual media folder', to: '/settings/storage#virtual-root', words: 'streaming mount fuse clyde mycelium share plex path' },
   { label: 'Local files first', to: '/settings/storage#virtual-library', words: 'virtual library streaming clyde mycelium plex duplicates hide' },
   { label: 'Tag titles that can be streamed', to: '/settings/storage#virtual-ready-tag', words: 'virtual ready tag maintainerr mycelium delete' },
+  { label: 'Prepare titles from a collection', to: '/settings/storage#virtual-ready-collection', words: 'virtual ready maintainerr mycelium torbox copy open' },
+  { label: 'Titles to prepare a day', to: '/settings/storage#virtual-ready-daily', words: 'virtual ready limit torbox mycelium' },
   { label: 'PUID', to: '/settings/storage#puid', words: 'owner user id uid' },
   { label: 'PGID', to: '/settings/storage#pgid', words: 'owner group id gid' },
   { label: 'Umask', to: '/settings/storage#umask', words: 'permissions mode' },
