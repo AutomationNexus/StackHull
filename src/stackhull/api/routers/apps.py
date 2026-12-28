@@ -224,7 +224,8 @@ class InstallPreview(BaseModel):
     capabilities: list[str] = []  # as on AppDetail
     vpn_unsupported: str | None = None  # as on AppDetail
     conflict: GroupConflictOut | None = None  # an exclusive switch group already holds a member
-    one_shot: list[str] = []  # secrets the install needs as input
+    one_shot: list[str] = []  # secrets the install asks for
+    one_shot_optional: list[str] = []  # those of ``one_shot`` it goes on without
     one_shot_labels: dict[str, str] = {}  # their human names, keyed like ``one_shot``
     requires: list[dict[str, Any]] = []  # the five sections of the panel's install dialog
     will_connect_to: list[dict[str, str]] = []
@@ -374,7 +375,8 @@ def install_preview(app_id: str, rt: Runtime,
     return {"app": app_id, "installed": app_id in records.installed_apps(rt.db),
             "missing_requires": missing, "order": plan, "capabilities": list(m.capabilities),
             "vpn_unsupported": vpn.unsupported(m),
-            "one_shot": [x.name for x in inputs], "one_shot_labels": {x.name: secret_label(x.name, x.label) for x in inputs},
+            "one_shot": [x.name for x in inputs], "one_shot_optional": [x.name for x in inputs if x.optional],
+            "one_shot_labels": {x.name: secret_label(x.name, x.label) + (" (optional)" if x.optional else "") for x in inputs},
             "route_takeovers": [h for h in external_routes.manifest_hosts(m)
                                 if external_routes.get_route(rt.db, h) is not None],
             **preview.install_sections(rt, m, edge_exposure=exposure)}  # fmt: skip

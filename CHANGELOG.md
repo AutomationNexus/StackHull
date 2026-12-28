@@ -6,6 +6,20 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-28
+
+### Added
+
+- Storage: StackHull can prepare titles for the tag `virtual-ready`, off by default. Name one Maintainerr collection in **Prepare titles from a collection** (`paths.virtual_ready_collection`), and StackHull lets Mycelium add a streamed copy of its largest titles and opens each copy once, so that the tag can be decided. It prepares 5 titles a day (`paths.virtual_ready_daily`), starts nothing while 30 titles went into TorBox in the last hour, and stops for a day after a rate limit. Your own Maintainerr rule chooses the titles, and StackHull deletes nothing. The new doctor check `storage.copy_prepare` shows what was prepared and why others were left out. Read [docs/storage.md](docs/storage.md#prepare-titles-for-the-tag) first.
+
+### Changed
+
+- The tag `virtual-ready` also accepts a streamed copy in the title's original language when every soundtrack of the local file is in that language, for example for a film without an English release. A copy in the language of Mycelium's setting **Audio language** is still enough.
+
+### Fixed
+
+- Clyde accepted requests but added nothing, because it had no source for title data. The install now also asks for a TVDB API key and a TMDB API key. Both can be left empty: leave TVDB empty when you use Trakt, and sign in to Trakt in Clyde. A key you empty in Clyde later stays empty at redeploys and updates; a reinstall or a restore writes StackHull's copy again, the TVDB key only while Clyde has no Trakt client ID. For a Clyde that is already installed, add the TVDB key in Clyde under Settings, Required Settings; until then a step on its page says so.
+
 ## [2.10.0] - 2026-12-28
 
 ### Added

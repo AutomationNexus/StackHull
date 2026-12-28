@@ -212,7 +212,7 @@ def _install_refusals(rt: Any, to_id: str, acknowledged: Iterable[str] = ()) -> 
         raise LifecycleError(exposure_default.needs_domain_message(m))
     install.require_risk_acknowledged(rt, [(to_id, None)], acknowledged)
     for spec in install.one_shot_inputs(rt, m):
-        if not rt.secrets.exists(f"{to_id}.{spec.name}"):
+        if not spec.optional and not rt.secrets.exists(f"{to_id}.{spec.name}"):
             raise LifecycleError(f"{to_id} needs a {spec.name} token; get a fresh one and retry the switch")
     rec = records.get_app(rt.db, to_id)  # an earlier, removed install keeps its options
     if why := gpu.refusal(rt, gpu.mode_of(rec.options if rec else {})):

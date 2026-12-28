@@ -9,18 +9,22 @@ import pytest
 from _links_helpers import LinkCtx, rows
 from fakes.clyde import FakeClyde
 
+from stackhull.apps import checklist
 from stackhull.apps.registry import Registry
 from stackhull.core import naming
 from stackhull.lifecycle import hookctx
 from stackhull.links.reconcile import sync, unlink
 
 TORBOX = "fake-torbox-key-1"
+TVDB, TMDB = "fake-tvdb-key-1", "fake-tmdb-key-1"
 
 
 @pytest.fixture
 def clyde_env(pilot, monkeypatch):
     def build(*apps, key=TORBOX):
         env = pilot("clyde", *apps)
+        for name in ("tvdb_input", "tvdb_key", "tmdb_input", "tmdb_key"):  # the pilot fills in every secret
+            env.rt.secrets.delete(f"clyde.{name}")
         env.clyde = FakeClyde(env.dir("clyde"))
         others = hookctx._transport
 
@@ -67,6 +71,93 @@ def test_configure_writes_the_key_and_closes_the_webhook_with_clyde_stopped(clyd
     assert env.calls == ["stop", "start"]
     configure(env)
     assert env.calls == ["stop", "start"]  # nothing differs: no second stop
+
+
+def enter(env, **keys):
+    """Run the install's readback with these inputs, then drop them as the install does."""
+    for name, value in keys.items():
+        env.rt.secrets.set(f"clyde.{name}_input", value, kind="api_key", owner_app="clyde")
+    res = phase(env, "harvest", stage="readback", mode="install")
+    for name in keys:
+        env.rt.secrets.delete(f"clyde.{name}_input")
+    assert res.ok, res.message
+
+
+def metadata(env):
+    return env.clyde.conf["TVDB"]["api_key"], env.clyde.conf["TMDB"]["api_key"]
+
+
+def open_steps(env):
+    return [i["id"] for i in checklist.items(env.rt, Registry.load().get("clyde"))]
+
+
+def test_the_metadata_keys_entered_at_an_install_are_written_in_one_restart(clyde_env):
+    env = clyde_env(key=None)
+    assert "metadata" in open_steps(env)
+    enter(env, torbox=TORBOX, tvdb=f" {TVDB} ", tmdb=TMDB)
+    assert metadata(env) == (TVDB, TMDB) and env.clyde.conf["Debrid Provider"]["api_key"] == TORBOX
+    assert (env.key("clyde", "tvdb_key"), env.key("clyde", "tmdb_key")) == (TVDB, TMDB)
+    assert env.calls == ["stop", "start"] and "metadata" not in open_steps(env)
+    configure(env)
+    env.calls.clear()
+    configure(env)
+    assert metadata(env) == (TVDB, TMDB) and env.calls == []  # nothing differs: no restart
+
+
+@pytest.mark.parametrize("mode", ["install", "redeploy", "update", "restore", "reconcile"])
+def test_without_metadata_keys_every_run_passes_and_the_step_stays_open(clyde_env, mode):
+    env = clyde_env()
+    conf = env.clyde.conf
+    for section in ("TVDB", "TMDB", "Trakt"):
+        del conf[section]
+    env.clyde.path.write_text(json.dumps(conf), encoding="utf-8")
+    assert phase(env, "harvest", stage="readback", mode=mode).ok and phase(env, "configure", mode=mode).ok
+    assert not {"TVDB", "TMDB"} & set(env.clyde.conf) and "metadata" in open_steps(env)
+
+
+@pytest.mark.parametrize("mode", ["install", "redeploy", "restore"])
+def test_metadata_keys_set_in_clyde_are_kept_and_close_the_step(clyde_env, mode):
+    env = clyde_env()
+    enter(env, tvdb=TVDB, tmdb=TMDB)
+    env.clyde.set("TVDB", api_key="fake-tvdb-key-2")
+    env.clyde.set("TMDB", api_key="fake-tmdb-key-2")
+    assert phase(env, "configure", mode=mode).ok
+    assert metadata(env) == ("fake-tvdb-key-2", "fake-tmdb-key-2")
+    assert (env.key("clyde", "tvdb_key"), env.key("clyde", "tmdb_key")) == metadata(env)
+    assert "metadata" not in open_steps(env)
+
+
+@pytest.mark.parametrize(("mode", "trakt"), [("redeploy", ""), ("update", ""), ("restore", "fake-trakt-id")])
+def test_a_tvdb_key_emptied_in_clyde_to_use_trakt_stays_empty(clyde_env, mode, trakt):
+    env = clyde_env()
+    enter(env, tvdb=TVDB)
+    env.clyde.set("TVDB", api_key="")
+    env.clyde.set("Trakt", client_id=trakt)
+    assert phase(env, "configure", mode=mode).ok
+    assert metadata(env) == ("", "")
+
+
+@pytest.mark.parametrize(("trakt", "tvdb"), [("", TVDB), ("fake-trakt-id", "")])
+def test_a_reinstall_gives_a_new_clyde_the_kept_keys_unless_it_uses_trakt(clyde_env, trakt, tvdb):
+    env = clyde_env()
+    enter(env, tvdb=TVDB, tmdb=TMDB)
+    env.clyde.set("TVDB", api_key="")
+    env.clyde.set("TMDB", api_key="")
+    env.clyde.set("Trakt", client_id=trakt)
+    configure(env)
+    assert metadata(env) == (tvdb, TMDB)
+
+
+def test_a_restored_backup_without_keys_gets_the_stored_ones_back(clyde_env):
+    env = clyde_env()
+    configure(env)
+    keyless = env.clyde.path.read_text(encoding="utf-8")
+    enter(env, tvdb=TVDB, tmdb=TMDB)
+    env.clyde.path.write_text(keyless, encoding="utf-8")
+    assert "metadata" not in open_steps(env)  # nothing would tell the operator that the key is missing
+    env.calls.clear()
+    assert phase(env, "configure", mode="restore").ok
+    assert metadata(env) == (TVDB, TMDB) and env.calls == ["stop", "start"]
 
 
 def test_health_and_both_waits_ask_for_the_login_page_that_exists(clyde_env):
@@ -189,10 +280,11 @@ def test_unlink_takes_only_the_linked_server_out(clyde_env):
 
 def test_no_secret_reaches_the_activity_log(clyde_env):
     env = clyde_env("plex")
+    enter(env, tvdb=TVDB, tmdb=TMDB)
     configure(env)
     assert link(env).status == "ok"
     log = json.dumps([tuple(r) for r in env.rt.db.connection().execute("SELECT * FROM activity")], default=str)
-    for secret in (TORBOX, env.key("clyde", "webhook_token"), env.key("plex", "token")):
+    for secret in (TORBOX, TVDB, TMDB, env.key("clyde", "webhook_token"), env.key("plex", "token")):
         assert secret not in log
 
 

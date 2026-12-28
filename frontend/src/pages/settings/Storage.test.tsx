@@ -16,7 +16,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const paths = (read_only: string[] = [], reasons: Record<string, string> = {}) => res({
-  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_root: null, virtual_library: false, virtual_ready_tag: false }, read_only, read_only_reasons: reasons, own_route: {},
+  values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_root: null, virtual_library: false, virtual_ready_tag: false, virtual_ready_collection: '', virtual_ready_daily: 5 }, read_only, read_only_reasons: reasons, own_route: {},
 })
 const media = (over = {}) => res({
   values: { puid: 911, pgid: 911, umask: '002', categories: ['tv-sonarr', 'radarr'], libraries: ['movies'], ...over },
@@ -61,7 +61,7 @@ test('Save sends only the changed fields to their own group', async () => {
 test('the virtual media folder can be set, and an emptied one is saved as unset', async () => {
   const f = stubFetch(routes({
     'GET /api/settings/paths': res({
-      values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_root: '/mnt/virtual', virtual_library: false, virtual_ready_tag: false },
+      values: { config_root: '/srv/hull/config', data_root: '/srv/hull/data', backup_target: null, virtual_root: '/mnt/virtual', virtual_library: false, virtual_ready_tag: false, virtual_ready_collection: '', virtual_ready_daily: 5 },
       read_only: [], read_only_reasons: {}, own_route: {},
     }),
     'PUT /api/settings/paths': res({}),
@@ -103,6 +103,26 @@ test('the tag for streamed titles is off, needs the virtual media folder, and is
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Saved.')).toBeInTheDocument()
   expect(JSON.parse(sent(f, 'PUT /api/settings/paths')?.body as string)).toEqual({ virtual_root: '/mnt/virtual', virtual_ready_tag: true })
+})
+
+test('the collection to prepare is empty, and it is saved with a whole number of titles a day', async () => {
+  const f = stubFetch(routes({ 'PUT /api/settings/paths': res({}) }))
+  open()
+  const name = await screen.findByLabelText('Prepare titles from a collection')
+  const daily = screen.getByLabelText('Titles to prepare a day')
+  expect(name).toHaveValue('')
+  expect(daily).toHaveValue('5')
+  await userEvent.type(name, ' Old films ')
+  await userEvent.clear(daily)
+  await userEvent.type(daily, '21')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect((await screen.findAllByText('Enter a number from 1 to 20.')).length).toBeGreaterThan(0)
+  expect(sentCount(f, 'PUT /api/settings/paths')).toBe(0)
+  await userEvent.clear(daily)
+  await userEvent.type(daily, '3')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'PUT /api/settings/paths')?.body as string)).toEqual({ virtual_ready_collection: 'Old films', virtual_ready_daily: 3 })
 })
 
 test('the hardlink badge is OK when both checks pass and shows the remedy when one fails', async () => {

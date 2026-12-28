@@ -10,6 +10,8 @@
 | `paths.virtual_root` | not set | The parent folder of streaming mounts. See [Virtual media](#virtual-media) |
 | `paths.virtual_library` | `false` | Plex sees a streamed title only while there is no local file of it. See [Local files first](#local-files-first) |
 | `paths.virtual_ready_tag` | `false` | A tag in Radarr and Sonarr on titles that Mycelium has a good copy of. See [A tag for titles that can be streamed](#a-tag-for-titles-that-can-be-streamed) |
+| `paths.virtual_ready_collection` | empty | The name of one Maintainerr collection whose titles StackHull prepares for that tag. See [Prepare titles for the tag](#prepare-titles-for-the-tag) |
+| `paths.virtual_ready_daily` | `5` | How many titles it prepares a day, 1 to 20 |
 
 Choose them in the setup wizard (or `hull setup --config-root DIR --data-root DIR`), and see them in
 Settings, Storage. StackHull's own state is separate, in `/var/lib/stackhull`.
@@ -27,6 +29,7 @@ them before you install it.
 | One app's config folder | No. It is always under `<config_root>/<Name>`; only a v1 migration can keep an older path |
 | `virtual_root` | At any time (with a recent login once an app is installed), unless the app that mounts into it is installed. An installed app follows with its next redeploy |
 | `virtual_library` and `virtual_ready_tag` | At any time (with a recent login), while `virtual_root` is set |
+| `virtual_ready_collection` and `virtual_ready_daily` | At any time (with a recent login) |
 | A custom app's mounts | Yes, in the app's own definition ([apps.md](apps.md#custom-apps)) |
 
 ## The data layout and hardlinks
@@ -252,8 +255,14 @@ in a row, at least half an hour apart, and loses it in the first run in which so
   is no tag. StackHull does not compare it with your local file, so a 4K file can get the tag for a 1080p copy.
   The name can mislead: `4K.Remastered.720p` counts as 2160p for Mycelium.
 - **The right language.** One soundtrack must be marked with the language of Mycelium's setting **Audio language**; with `Dutch, then
-  English` either will do, and with `No preference` any soundtrack. One without a mark does not count, nor does one marked or named as a commentary. The mark comes from whoever made
-  the release, so it can be wrong.
+  English` either will do, and with `No preference` any soundtrack. The title's original language will do as well, but only when
+  every soundtrack of your local file is in the original language. So with `English`, a Bengali film that you have in Bengali only can
+  get the tag for a Bengali copy, while a Japanese film that you have with an English or a French dub needs a copy with English. For a series that is
+  decided for each episode by its own file. Radarr and Sonarr tell the original language and the soundtracks of the local file; when
+  one of these is missing, or one local soundtrack has no language, only the chosen language will do. In the copy, a soundtrack without a
+  mark does not count, nor does one marked or named as a commentary. The mark comes from whoever made the release, so it can be wrong.
+  A copy in the chosen language is enough, so a dub or the original soundtrack in another language that only your local file has can be
+  lost when that file is cleaned up.
 - **Mycelium noted that it found a stream.** When somebody opens a title, Mycelium looks for a stream and notes `playable` or that it
   found none. StackHull asks for the note `playable`, for this release and not older than 45 days; with any other the title has no
   tag. After a failure only a later success counts. Mycelium deletes a note 14 days after its last change, so StackHull remembers
@@ -276,11 +285,12 @@ or the time for a run is over before its turn, only that series loses the tag, a
   longer, or uninstall it, stop those rules in Maintainerr and then turn this setting off. The same goes before you return to a version of
   StackHull without this setting: that version never takes the tags off. First stop the rules, then turn the setting off and run
   `hull schedule run storage.copy_tag`. The rollback warns while tags may be left.
-- **A title must have been opened once in Mycelium,** by playing it or by Plex's scan. Before that its length is not known, and it
+- **A title must have been opened once in Mycelium,** by playing it, by Plex's scan or by StackHull when you let it
+  [prepare titles](#prepare-titles-for-the-tag). Before that its length is not known, and it
   gets no tag. Mycelium sometimes prepares a title by itself. An opening within 23 hours after that leaves no note, and the tag
   comes only after a later one.
 - **A copy that has gone can go unnoticed.** Mycelium can find out only when somebody opens the title, and StackHull never opens
-  one. Even then it does not always write it down: it uses a link it already has for up to 23 hours without checking it, and when
+  one again to check it. Even then it does not always write it down: it uses a link it already has for up to 23 hours without checking it, and when
   TorBox still has the title but gives no link, Mycelium notes nothing and the old `playable` stays. So the tag can be up to 45 days behind. Look at an important title yourself before you let its local file go.
 - **A title that nobody opens loses the tag after 45 days,** until somebody opens it in Mycelium again. So a rule for titles that nobody
   watched for 30 days works, but one for 60 days finds a tag only on titles that were opened there in the meantime. It goes sooner
@@ -316,6 +326,55 @@ setting off; the panel asks for your password again when your login is not recen
 If Radarr or Sonarr does not answer, it is tried every hour until it worked, and the doctor (`storage.copy_tag`) says so.
 After that it is silent. The empty label stays in the list of tags. Turn it off before you uninstall Radarr or Sonarr too, if you
 want to install it again later with its old config.
+
+### Prepare titles for the tag
+
+With [Local files first](#local-files-first) Plex plays your local file, so nobody opens the streamed copy, and an old title may have no
+copy at all. Such a title never gets the tag by itself. StackHull can prepare a few titles a day: it lets Mycelium add a streamed copy
+and opens that copy once, so that Mycelium measures it. The tag job then judges the copy by the rules above, and by nothing else.
+**It deletes nothing** and changes nothing in Radarr, Sonarr or Maintainerr.
+
+It is off by default. To use it:
+
+1. Turn on **Tag titles that can be streamed** and **Local files first**. Without the second one Plex would open every new copy itself.
+   For the same reason it waits while a Plex library still has a folder of the streaming mount itself.
+2. Make a rule in Maintainerr that collects the titles you would like to clean up, for example films added more than 30 days ago that
+   nobody watched for 30 days. Leave out what you want to keep for ever. Let the collection hold films or whole series, not seasons or
+   episodes, and choose the action **Do nothing**: this collection only chooses. Do not ask for the tag `virtual-ready` in this rule.
+3. Enter the name of that collection in **Prepare titles from a collection** (`paths.virtual_ready_collection`). It is one collection, so
+   films or series. Change the name when you want to do the other kind.
+4. Your deleting rule stays a separate one, and asks for the tag.
+
+It is a part of the hourly job `storage.copy_tag`, and slow on purpose, because TorBox can block an account that adds many titles or keeps
+them ready without a viewer:
+
+- **The largest titles first, 5 a day** (`paths.virtual_ready_daily`). It starts nothing while 30 titles went into TorBox in the last hour.
+  That counts all that Mycelium added and what StackHull started. A long series takes many hours, as every episode is opened.
+- **Each copy is opened once** and never again to keep it alive. A title that did not work out waits 90 days. One that did not qualify
+  is looked at again after a week.
+- **It stops for a day** after a rate limit, a refused sign-in or an answer it does not know, or longer when Mycelium asks for more. When
+  Mycelium, Maintainerr, Radarr or Sonarr does not answer, nothing is started, and it tries again an hour later.
+- **Opening reads nothing of the film.** StackHull asks Mycelium for the headers of that one stream and looks at no file on the share.
+
+A title is left out when it already has the tag, has no IMDb id, the length of a local file is not known, or Mycelium knows it but has no
+copy of all of it. A series is also left out when an episode that was broadcast has no local file, or when it has a local special or a file
+with several episodes. `hull doctor` (`storage.copy_prepare`) shows how many are ready and why others were left out, and the activity
+page has a row when something changed.
+
+**Know this before you turn it on**
+
+- **"Only cached" has a small gap.** Mycelium adds only releases that TorBox has ready. When a copy is opened later, it does not check that
+  again, so TorBox could then download a release that has gone from its cache. StackHull asks for the size right before it opens a copy,
+  and leaves it when TorBox does not have it. What goes in the moment between the two is not noticed.
+- **Mycelium watches a series it gets this way** and adds new episodes of it. Remove the series there if you do not want that.
+- **The tag lasts 45 days after that one opening.** The deleting rule and its delay have to fit in that time. StackHull does not
+  prepare the title again after that.
+- **Three of Mycelium's settings must stay as StackHull set them:** those that decide whether Mycelium adds titles to TorBox before
+  somebody opens them. When one was changed inside Mycelium, nothing is prepared.
+- **A title whose original language is one Mycelium avoids** may get a copy in another language, and then no tag.
+- The record is `copy-prepare.json` in StackHull's own state directory. When it is deleted, titles can be opened a second time.
+
+**Turn it off** by emptying the name of the collection. The copies stay in Mycelium.
 
 ### Library report
 

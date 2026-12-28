@@ -273,7 +273,7 @@ def test_a_rate_limit_noted_during_a_run_stops_it_before_the_next_title(box, mon
     assert add_budget.paused(box.rt.paths) == ""
 
 
-@pytest.mark.parametrize("error", [(500, b"boom"), (400, b"{}"), TimeoutError("timed out")])
+@pytest.mark.parametrize("error", [(500, b"boom"), (400, b"{}"), TimeoutError("timed out"), ConnectionRefusedError("refused")])
 def test_an_error_with_one_title_does_not_end_the_day(box, error):
     two_more(box)
     box.app.add_answers = [error, None, error]  # the film and the second series
@@ -306,7 +306,7 @@ def test_a_title_with_another_id_at_tmdb_is_left_out_every_day(box, kind):
     box.lists["11"] = {kind: box.lists["11"][kind]}
     for box.day in ("2027-01-01", "2027-01-02", "2027-01-03"):
         assert daily(box) is None
-    assert box.app.added == [] and "do not mean the same title" in doctor(box).summary
+    assert box.app.added == [] and "TMDB has another title under its number" in doctor(box).summary
 
 
 def test_two_runs_never_add_at_once(box, monkeypatch):

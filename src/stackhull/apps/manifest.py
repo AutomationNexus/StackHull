@@ -1025,6 +1025,7 @@ class SecretSpec(_Model):
     rotatable: bool | None = None
     one_shot: bool = False  # an install input, rendered ${HULL_SECRET__<NAME>:-} and deleted after readback
     unless_secret: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = None  # one_shot: not asked once it exists
+    optional: bool = False  # one_shot: asked for, but an install goes on without it
     from_: Annotated[str, Field(pattern=_SECRET_RE.pattern)] | None = Field(default=None, alias="from")
     algo: Literal["bcrypt", "argon2id"] | None = None  # derived only: the hash of ``from``
     label: Annotated[str, Field(min_length=1, max_length=60)] | None = None  # the panel's name for it
@@ -1768,6 +1769,8 @@ class AppManifest(_Model):
         for s in self.secrets:
             if s.one_shot and not (s.harvest == "none" and s.env):
                 yield f"secrets.{s.name}: one_shot needs harvest: none and an env"
+            if s.optional and not s.one_shot:
+                yield f"secrets.{s.name}.optional: needs one_shot"
             if s.unless_secret and not (s.one_shot and s.unless_secret in names and s.unless_secret != s.name):
                 yield f"secrets.{s.name}.unless_secret: needs one_shot and another secret of this app"
         ids = [i.id for i in self.checklist]

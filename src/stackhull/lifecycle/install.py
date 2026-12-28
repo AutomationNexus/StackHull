@@ -240,7 +240,7 @@ def _install_one(ctx: JobContext, app_id: str, choices: dict[str, Any] | None,
         ctx.log(f"released the alias {label}")
     if not (existing and existing.installed):
         for spec in one_shot_inputs(rt, m):  # a one-shot input must be there before anything is written or pulled
-            if not rt.secrets.exists(f"{app_id}.{spec.name}"):
+            if not spec.optional and not rt.secrets.exists(f"{app_id}.{spec.name}"):
                 raise LifecycleError(f"{app_id} needs a {spec.name} token; get a fresh one and retry")
     _media_names(ctx, m)
     if existing is None or choices:

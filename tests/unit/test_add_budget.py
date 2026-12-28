@@ -102,3 +102,20 @@ def test_a_run_that_is_over_starts_nothing_more(host):
     with add_budget.turn(host.paths, "test") as budget:
         pass
     assert budget.ask(1, lambda: {"count": 0}) == "this run is over"
+
+
+def test_a_pause_without_the_gate_stops_the_run_that_holds_it(host):
+    with add_budget.turn(host.paths, "first") as budget:
+        assert budget.ask(1, lambda: {"count": 0}) == ""
+        add_budget.pause(host.paths, "a 429")
+        assert "a 429" in budget.ask(1, lambda: {"count": 0}) and add_budget.paused(host.paths) == "a 429"
+    assert "a 429" in ask(host, 1, {"count": 0})  # and the next one
+    host.now += 3601
+    assert ask(host, 1, {"count": 0}) == "" and add_budget.paused(host.paths) == ""
+
+
+def test_a_damaged_note_of_a_pause_closes_the_gate_for_an_hour(host):
+    (host.paths.root / add_budget.NOTE).write_bytes(b"{}")
+    assert "damaged" in ask(host, 1, {"count": 0})
+    host.now += 3601
+    assert ask(host, 1, {"count": 0}) == ""

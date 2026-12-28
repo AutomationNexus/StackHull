@@ -43,6 +43,13 @@ def test_install_without_the_input_stops_before_anything_is_written(life, server
     assert not [c for c in rt.docker.calls if c.method in ("compose_pull", "compose_up")]
 
 
+def test_an_optional_input_can_be_left_out(life, server):
+    rt = life.build(web={"port": server.port, "secrets": [{**SPEC[0], "optional": True}]})
+    install_app(StubCtx(rt), "web")
+    assert records.get_app(rt.db, "web").installed and "HULL_SECRET__CLAIM=''" in env_text(rt)
+    assert len(ups(rt)) == 1  # nothing to clear: no second up
+
+
 def test_the_value_is_used_for_the_first_up_then_cleared_and_up_again(life, server, monkeypatch):
     rt = life.build(web={"port": server.port, "secrets": SPEC})
     put(rt)
