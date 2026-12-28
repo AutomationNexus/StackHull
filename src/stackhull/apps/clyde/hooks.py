@@ -2,7 +2,11 @@
 
 Notes
 -----
-Read in the source of build dev-1.0.13; not yet proven against a running container:
+Tested on a running dev-1.0.13 without keys: ``/auth/login`` answers 200 and ``/login`` 404;
+``/program_operation/api/program_status`` answers 401 without a session; ``/webhook`` answers 401 without the right
+``X-Api-Key`` and 200 with it; the first start with StackHull 2.9.1's values leaves ``Scraping.versions`` empty.
+
+Only read in the source of that build, not tested, like the version `Default` now in ``app.yml``:
 
 * ``config/config.json`` holds every setting. Clyde writes it whole from memory, so an edit beside a running Clyde can be
   lost: the hook stops it, reads the file again, writes and starts it. It does that only when a value differs.
@@ -30,6 +34,7 @@ from stackhull.lifecycle.hooks import ChecklistPending, LinkFailed
 
 CONTAINER = naming.container("clyde")
 CONFIG = "config.json"
+LOGIN_PAGE = "/auth/login"  # also the health path in app.yml; `/login` is a 404
 DEBRID, WEBHOOKS, PLEX, DEBUG = "Debrid Provider", "Webhooks", "Plex", "Debug"
 NO_CHECKS, CHECKS_SAVED = "disable_plex_library_checks", naming.CLYDE_CHECKS_SAVED
 PLACEHOLDERS = ("", "demo_key")
@@ -121,7 +126,7 @@ def harvest(ctx):
         ctx.remember(key)
         ctx.secrets.put("torbox_key", key)
         if _apply(ctx, lambda conf: _section(conf, DEBRID).update(api_key=key)):
-            ctx.http.wait_ready("/login")
+            ctx.http.wait_ready(LOGIN_PAGE)
 
 
 def configure(ctx):
@@ -146,7 +151,7 @@ def configure(ctx):
     restarted = _apply(ctx, change)
     done()
     if restarted:
-        ctx.http.wait_ready("/login")
+        ctx.http.wait_ready(LOGIN_PAGE)
 
 
 def link_media_server(ctx, provider):

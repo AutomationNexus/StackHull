@@ -1,4 +1,4 @@
-"""A Clyde that keeps its settings in ``config/config.json`` and answers its login page (build dev-1.0.13)."""
+"""A Clyde that keeps its settings in ``config/config.json`` and answers as build dev-1.0.13 did in a live test."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ class FakeClyde:
         self.path = folder / "config.json"  # the source of ``/user/config``
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(DEFAULTS), encoding="utf-8")
+        self.asked = []
 
     @property
     def conf(self):
@@ -31,6 +32,9 @@ class FakeClyde:
         self.path.write_text(json.dumps(conf), encoding="utf-8")
 
     def handle(self, method, path, headers, body):
-        if (method, path) == ("GET", "/login"):
+        self.asked.append((method, path))
+        if (method, path) == ("GET", "/auth/login"):
             return 200, {}, b"<form>login</form>"
-        return 401, {}, b'{"error": "Authentication required"}'
+        if (method, path) == ("GET", "/program_operation/api/program_status"):
+            return 401, {}, b'{"error": "Authentication required"}'
+        return 404, {}, b"Not Found"  # also `/login` and `/api/health`

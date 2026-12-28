@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 import yaml
@@ -65,6 +66,62 @@ def test_the_start_values_are_torbox_only_cached_only_and_hold_no_secret(manifes
     # Clyde drops webhook requests without an enabled Overseerr source; no address and no key, so it cannot delete requests
     (source,) = conf["Content Sources"].items()
     assert source[0].startswith("Overseerr") and source[1]["enabled"] and "url" not in source[1]
+
+
+# the keys of a version in dev-1.0.13 (utilities/settings_schema/queue_scraping.py); compare them again with a new build
+VERSION_KEYS = set("""
+    max_resolution resolution_wanted resolution_weight enable_hdr hdr_weight min_size_gb max_size_gb size_weight
+    min_bitrate_mbps max_bitrate_mbps bitrate_weight similarity_weight similarity_threshold similarity_threshold_anime
+    year_match_weight language_code foreign_language_penalty audio_description_penalty wake_count fallback_version
+    fallback_at_scrape_time fallback_after_attempts anime_filter_mode filter_in filter_out preferred_filter_in
+    preferred_filter_out require_physical_release enable_scraper_priorities scraper_priorities
+    enable_spanish_episode_parsing use_alternative_titles
+""".split())
+
+
+@pytest.fixture(scope="module")
+def scraping(manifest):
+    return json.loads(manifest.containers.main.env["CLI_DEBRID_CONFIG_JSON"])["Scraping"]
+
+
+def test_the_version_its_source_asks_for_exists_and_is_complete(manifest, scraping):
+    conf = json.loads(manifest.containers.main.env["CLI_DEBRID_CONFIG_JSON"])
+    wanted = {name for source in conf["Content Sources"].values() for name in source["versions"]}
+    assert wanted == set(scraping["versions"]) == {"Default"}
+    assert set(scraping["versions"]["Default"]) == VERSION_KEYS
+
+
+def test_the_version_takes_at_most_1080p_and_prefers_the_higher_resolution(scraping):
+    version = scraping["versions"]["Default"]
+    assert (version["max_resolution"], version["resolution_wanted"]) == ("1080p", "<=")
+    # Clyde gives 50 points for a step in resolution and at most 20 each for size and bitrate
+    assert 50 * version["resolution_weight"] > 20 * (version["size_weight"] + version["bitrate_weight"])
+    assert version["max_size_gb"] is None and version["max_bitrate_mbps"] is None  # JSON has no infinity
+    assert "enable_upgrading" not in scraping  # Clyde's default is off
+
+
+def refused(scraping, name):
+    # as Clyde's smart_search does it
+    return any(re.search(p, name, re.IGNORECASE) for p in scraping["versions"]["Default"]["filter_out"])
+
+
+@pytest.mark.parametrize("name", [
+    "Some.Film.2026.CAM.x264-GRP", "Some Film (2026) [TS] [1080p]", "Some.Film.2026.1080p.TS.x264-GRP",
+    "Some Film 2026 1080p TS", "Some.Film.2026.HDCAM.x264", "Some.Film.2026.HD-TS.x264", "Some.Film.2026.HQ.CAM.mkv",
+    "Some.Film.2026.CAMRip.x264", "Some.Film.2026.TELESYNC.x264", "Some.Film.2026.HDTC.x264", "Some.Film.2026.TC.mkv",
+    "some.film.2026.telecine.x264", "Some.Film.2026.PreDVDRip.x264",
+])  # fmt: skip
+def test_cinema_recordings_are_refused(scraping, name):
+    assert scraping["filter_trash_releases"] is True and refused(scraping, name)
+
+
+@pytest.mark.parametrize("name", [
+    "Cam.2018.1080p.WEB-DL.x264-GRP.mkv", "Cam.2018.1080p.WEB.mkv Cam WEB-DL GRP", "Some.Film.2020.1080p.ts",
+    "Some.Film.2020.1080p.ts Some Film BluRay GRP", "Some.Film.2020.HD.ts", "Some.Show.S01E03.Helmet.Cam.1080p.WEB.x264",
+    "Some.Film.2026.1080p.BluRay.DTS.x264-GRP", "Camp.Film.2024.720p.WEB.x264", "Some.Film.2026.1080p.WEB.x264-TSG",
+])  # fmt: skip
+def test_ordinary_releases_pass_the_filter(scraping, name):
+    assert not refused(scraping, name)
 
 
 def test_it_offers_no_webhook_sink_so_no_download_client_calls_it(manifest):

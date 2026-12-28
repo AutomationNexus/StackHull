@@ -325,8 +325,13 @@ may use, and within TorBox's terms.
   without it, and while the folder holds anything that is not its own. The mount appears in `<virtual_root>/clyde`, with
   the folders `Movies` and `TV Shows`.
 - **At the install** StackHull asks for the TorBox API key. It makes the account (`admin`, generated password), closes the
-  public default login, and sets TorBox as the only provider, cached releases only and a 30 GB cache. These are start
+  public default login, and sets TorBox as the only provider, cached releases only and a 30 GB cache. Its version
+  `Default` takes at most 1080p, prefers the higher resolution, and refuses HDR and cinema recordings. These are start
   values: Clyde's own settings page owns them afterwards. A key you change in Clyde later is kept.
+- **Installed before this version existed?** Your settings stay as they are. Without any version Clyde takes releases up
+  to 2160p; check its versions in Clyde's settings and add one if there is none.
+- **Upgrades are off.** If you turn them on, Clyde only looks for a better copy of titles released in the last 7 days.
+  Raise `Scraping.upgrade_max_release_age_days` for older ones.
 - **Plex:** the link writes Plex's address and token into Clyde and lets its program start with the container. Clyde
   needs both to work.
 - **Seerr:** with both installed, Seerr's webhook sends every approved request to Clyde, next to the request it makes in
@@ -344,6 +349,10 @@ may use, and within TorBox's terms.
   `Plex.disable_plex_library_checks` on, so that Clyde takes a file on its own mount as proof and does not fetch a hidden title again.
 - **Clyde can delete Plex library entries** through its Plex token, in every library. Turn off "Allow media deletion" in
   Plex, and do not give Clyde a Seerr API key: with one it also deletes requests.
+- **Clyde works in your Plex by itself.** It reads all libraries at a start while it has collected nothing, and every 30
+  minutes. After it removes a title it also empties the trash of the whole Plex library that held it, also of
+  entries that are only there because their disk is away. Give Clyde libraries of its own. You can turn single tasks off
+  in Clyde's task manager.
 - **It has more rights than other apps:** `SYS_ADMIN`, `/dev/fuse` and no AppArmor profile, because it mounts a filesystem
   ([security.md](security.md)). It is `internal` by default, `domain` at your choice, never on a LAN port.
 - **Development builds only.** The project publishes no stable release and no licence file. StackHull pins one exact
