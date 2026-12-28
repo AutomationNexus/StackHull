@@ -16,7 +16,7 @@ from stackhull.updates.release_notes import NotesError
 
 SYNC, ADD = "/ui/api/mdblist/sync", "/ui/api/discover/add"
 MDB_KEY = "fake-mdblist-key-1"
-SHOW, FILM, OTHER = "tt0000101", "tt0000201", "tt0000102"
+SHOW, FILM, OTHER, THIRD = "tt0000101", "tt0000201", "tt0000102", "tt0000103"
 LONG = [(0, "2019-01-01", 3), (1, "2020-01-01", 8), (2, "2023-01-01", 8), (3, "2026-10-01", 10)]
 
 
@@ -94,6 +94,20 @@ def doctor(env, check=list_sync.check_list_watch):
 def sent(env, tmdb=101):
     """What discover/add got for one title: ``(mode, seasons)``."""
     return [(b.get("monitor_mode"), b.get("seasons")) for b in env.app.added if b["tmdb_id"] == tmdb]
+
+
+def found(env):
+    """The run of the day, and a search that succeeds soon after it: Mycelium now wants every season."""
+    daily(env)
+    env.app.search(SHOW)
+    assert env.app.series(SHOW) == ("3", "all")
+
+
+def two_more(env):
+    """Two more series in the list, after the first one."""
+    for tmdb, imdb, title in ((102, OTHER, "Second Show"), (103, THIRD, "Third Show")):
+        env.app.add_title(tmdb, imdb, title, LONG)
+        env.lists["11"]["shows"].append(item(tmdb, imdb, title))
 
 
 def ours(env):
@@ -239,8 +253,60 @@ def test_an_old_rate_limit_does_not_pause(box):
 
 def test_a_429_ends_the_run_and_pauses(box):
     box.app.add_answers = [(429, b"")]
-    assert "answered 429" in daily(box)
-    assert len(box.app.added) == 1 and add_budget.paused(box.rt.paths)
+    assert daily(box) is None
+    assert len(box.app.added) == 1 and "adds nothing for an hour" in doctor(box).summary
+
+
+@pytest.mark.parametrize("sign", [
+    "INSERT OR REPLACE INTO requests (imdb_id, title, status) VALUES ('tt0000999', 'x', 'rate_limited')",
+    "INSERT OR REPLACE INTO playability_state (content_key, last_fail_reason) VALUES ('x', 'TB_429')",
+])  # fmt: skip
+def test_a_rate_limit_noted_during_a_run_stops_it_before_the_next_title(box, monkeypatch, sign):
+    real = box.app.discover_add
+    monkeypatch.setattr(box.app, "discover_add", lambda body: (real(body), box.app.execute(sign))[0])
+    assert daily(box) is None
+    assert len(box.app.added) == 1 and "adds nothing for an hour" in doctor(box).summary
+    box.now += 1800
+    watch(box)  # the sign is still in the database, but it is not a new one
+    assert "adds nothing for an hour" in doctor(box).summary
+    box.now += 1801
+    assert add_budget.paused(box.rt.paths) == ""
+
+
+@pytest.mark.parametrize("error", [(500, b"boom"), (400, b"{}"), TimeoutError("timed out")])
+def test_an_error_with_one_title_does_not_end_the_day(box, error):
+    two_more(box)
+    box.app.add_answers = [error, None, error]  # the film and the second series
+    assert daily(box) is None
+    assert [b["tmdb_id"] for b in box.app.added] == [201, 101, 102, 103]
+    assert "Some Film: " in doctor(box).summary and "Second Show: " in doctor(box).summary
+
+
+def test_a_run_that_failed_as_a_whole_goes_on_in_an_hour(box):
+    lists, box.lists["11"] = box.lists["11"], OSError("no route")
+    assert "did not answer" in daily(box) and "in about an hour" in daily(box)
+    assert not list_newest.due(box.rt, box.day)
+    box.lists["11"], box.now = lists, box.now + 3601
+    assert list_newest.due(box.rt, box.day) and watch(box) is None and len(box.app.added) == 2
+    assert "added 2 new titles" in doctor(box, list_sync.check_list_sync).summary
+
+
+def test_a_wrong_password_is_told_and_tried_once_a_run(box):
+    two_more(box)
+    box.app.set_user("admin", "another password")
+    box.app.set_lists(MDB_KEY, "11")
+    assert "refuses the password" in daily(box)
+    assert box.app.posts() == ["/login"] and box.app.added == []
+
+
+@pytest.mark.parametrize("kind", ["movies", "shows"])
+def test_a_title_with_another_id_at_tmdb_is_left_out_every_day(box, kind):
+    box.app.add_title(201, "tt0000999", "Other Film")
+    box.app.add_title(101, "tt0000998", "Other Show", LONG)
+    box.lists["11"] = {kind: box.lists["11"][kind]}
+    for box.day in ("2027-01-01", "2027-01-02", "2027-01-03"):
+        assert daily(box) is None
+    assert box.app.added == [] and "do not mean the same title" in doctor(box).summary
 
 
 def test_two_runs_never_add_at_once(box, monkeypatch):
@@ -257,27 +323,50 @@ def test_two_runs_never_add_at_once(box, monkeypatch):
 
 @pytest.mark.parametrize("quick", [True, False])
 def test_mode_all_becomes_future_also_after_a_late_success(box, quick):
-    box.app.quick = quick
+    box.app.quick = quick  # found before the run ends, which then sees to it
     daily(box)
     if not quick:
         watch(box)
         assert sent(box) == [("selected", [3])]  # still being looked for
         box.app.search(SHOW)
-    assert box.app.series(SHOW) == ("3", "all") and list_newest.due(box.rt, box.day)
-    assert watch(box) is None
+        assert box.app.series(SHOW) == ("3", "all") and list_newest.due(box.rt, box.day)
+        assert watch(box) is None
     assert sent(box) == [("selected", [3]), ("future", None)] and box.app.series(SHOW)[1] == "future"
     watch(box)
     assert len(sent(box)) == 2 and ours(box)[SHOW]["settled"]
     box.app.search(SHOW)  # the retry queue, or the sync of the library at a start
     assert not list_newest.due(box.rt, box.day)
-    box.now += 1801
+    box.now += 540  # the second look after it, at the shortest distance
     assert list_newest.due(box.rt, box.day) and watch(box) is None
     assert box.app.series(SHOW)[1] == "future"
 
 
-def test_the_series_are_looked_after_while_the_daily_sync_is_off(box):
+def test_a_long_run_looks_after_its_own_series_between_the_titles(box):
+    two_more(box)
+    seen, real = [], box.app.discover_add
+
+    def add(body):
+        if body["tmdb_id"] == 102:  # the first one was found meanwhile
+            box.app.search(SHOW)
+        if body["tmdb_id"] == 103:
+            seen.append(box.app.series(SHOW)[1])
+        return real(body)
+
+    box.app.discover_add = add
+    daily(box)
+    assert seen == ["future"]
+
+
+def test_a_look_without_a_change_only_reads_the_database(box):
     box.app.quick = True
     daily(box)
+    watch(box)
+    box.app.calls.clear()
+    assert watch(box) is None and box.app.calls == [("GET", "/health")]
+
+
+def test_the_series_are_looked_after_while_the_daily_sync_is_off(box):
+    found(box)
     switch(box, list_sync=False, list_newest_season=True)
     assert list_newest.due(box.rt, box.day) and watch(box) is None
     assert box.app.series(SHOW)[1] == "future"
@@ -305,9 +394,7 @@ def test_a_choice_somebody_made_later_is_left_alone(box, body):
 
 
 def test_a_request_mycelium_has_put_off_is_a_choice_too(box):
-    box.app.quick = True
-    daily(box)
-    box.app.quick = False
+    found(box)
     box.app.discover_add({"tmdb_id": 101, "media_type": "tv", "title": "Long Show"})
     box.app.execute("UPDATE requests SET seasons='3'")  # a search of the title still runs, so only the request shows it
     assert watch(box) is None
@@ -316,32 +403,97 @@ def test_a_request_mycelium_has_put_off_is_a_choice_too(box):
 
 def test_an_add_without_an_answer_is_still_ours(box):
     box.app.add_answers = [None, TimeoutError("timed out")]
-    assert "gave no answer" in daily(box)
+    assert daily(box) is None and "gave no answer" in doctor(box).summary
     box.app.search(SHOW)
-    box.now += 3601
-    assert watch(box) is None and box.app.series(SHOW)[1] == "future"
+    assert list_newest.due(box.rt, box.day) and watch(box) is None and box.app.series(SHOW)[1] == "future"
+
+
+def test_a_database_that_cannot_be_read_after_an_add_does_not_hold_anything(box, monkeypatch):
+    two_more(box)
+    real, reads = hookctx.Files.sqlite_query, []
+
+    def query(self, root, rel, sql, params=()):
+        reads.append(len(box.app.added))
+        if len(box.app.added) == 2 and reads.count(2) == 1:  # the check right after the first series
+            raise hookctx.SqliteQueryError("disk I/O error")
+        return real(self, root, rel, sql, params)
+
+    monkeypatch.setattr(hookctx.Files, "sqlite_query", query)
+    assert daily(box) is None and len(box.app.added) == 4
+    assert "added 4 new titles" in doctor(box, list_sync.check_list_sync).summary
+    box.app.search(SHOW)
+    assert list_newest.due(box.rt, box.day) and watch(box) is None and box.app.series(SHOW)[1] == "future"
 
 
 def test_older_seasons_that_got_in_are_reported(box):
-    box.app.quick = True
-    daily(box)
+    found(box)
     box.app.want(SHOW, 1, 2)
     watch(box)
     assert "already looks for older seasons (1, 2)" in doctor(box).summary
 
 
-def test_one_series_mycelium_refuses_does_not_stop_the_others(box):
-    box.app.quick = True
-    box.app.add_title(102, OTHER, "Second Show", LONG)
-    box.lists["11"]["shows"].append(item(102, OTHER, "Second Show"))
-    daily(box)
-    box.app.add_answers = [(400, b"{}")]
-    assert watch(box) is None
-    assert sorted(box.app.series(s)[1] for s in (SHOW, OTHER)) == ["all", "future"]
-    assert not list_newest.due(box.rt, box.day)  # the sign-in allows few tries
+@pytest.mark.parametrize("error", [(400, b"{}"), (500, b"boom"), ConnectionResetError("reset")])
+def test_one_series_mycelium_refuses_stops_neither_the_others_nor_the_day(box, monkeypatch, error):
+    two_more(box)
+    found(box)
+    for one in (OTHER, THIRD):
+        box.app.search(one)
+    real, refuse = box.app.handle, True
+
+    def handle(method, path, headers, body):
+        if refuse and path.startswith(ADD) and json.loads(body)["tmdb_id"] == 101:
+            if isinstance(error, Exception):
+                raise error
+            return error[0], [], error[1]
+        return real(method, path, headers, body)
+
+    monkeypatch.setattr(box.app, "handle", handle)
+    box.day = "2027-01-02"
+    box.app.add_title(202, "tt0000202", "New Film")
+    box.lists["11"]["movies"].append(item(202, "tt0000202", "New Film"))
+    assert daily(box) is None and len(sent(box, 202)) == 1
+    assert [box.app.series(s)[1] for s in (SHOW, OTHER, THIRD)] == ["all", "future", "future"]
+    assert "Long Show: Mycelium refused" in doctor(box).summary
+    box.app.search(OTHER)  # the others are still looked at while the first one waits
+    box.now += 540
+    assert list_newest.due(box.rt, box.day) and watch(box) is None and box.app.series(OTHER)[1] == "future"
+    watch(box)
+    assert not list_newest.due(box.rt, box.day)
+    refuse, box.now = False, box.now + 3601
+    assert list_newest.due(box.rt, box.day) and watch(box) is None and box.app.series(SHOW)[1] == "future"
+    watch(box)
+    assert "refused" not in doctor(box).summary
+
+
+def test_an_own_error_of_mycelium_after_it_took_the_change_is_not_a_choice_of_the_user(box, monkeypatch):
+    found(box)
+    real = box.app.discover_add
+    monkeypatch.setattr(box.app, "discover_add", lambda body: (real(body), (500, [], b"boom"))[1])
+    watch(box)
+    monkeypatch.setattr(box.app, "discover_add", real)
+    box.app.search(SHOW)
     box.now += 3601
-    assert list_newest.due(box.rt, box.day) and watch(box) is None
-    assert {box.app.series(s)[1] for s in (SHOW, OTHER)} == {"future"}
+    assert watch(box) is None and box.app.series(SHOW)[1] == "future" and SHOW in ours(box)
+
+
+def test_after_a_reset_of_mycelium_its_series_are_left_alone(box):
+    box.app.execute("INSERT INTO user_requests (id, imdb_id, title) VALUES (40, 'tt0000999', 'x')")
+    daily(box)
+    assert ours(box)[SHOW]["request"] > 40
+    for table in ("user_requests", "sqlite_sequence", "requests", "monitored_series", "wanted_episodes"):
+        box.app.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed names
+    box.app.discover_add({"tmdb_id": 101, "media_type": "tv", "title": "Long Show"})
+    box.app.execute("UPDATE requests SET seasons='3'")
+    box.app.execute("UPDATE monitored_series SET seasons='3'")
+    assert watch(box) is None
+    assert box.app.series(SHOW) == ("3", "all") and ours(box) == {} and "a new or an older database" in doctor(box).summary
+
+
+def test_a_record_that_is_gone_is_told(box):
+    daily(box)
+    assert "is gone" not in doctor(box).summary
+    (box.rt.paths.root / list_newest.STATE).unlink()
+    assert doctor(box).status == "warn" and "is gone" in doctor(box).summary
 
 
 @pytest.mark.parametrize("damaged", [b"", b"[]", b'{"series": []}', b'{"series": {"tt0000101": {}}}'])

@@ -74,7 +74,8 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
         raise RuntimeError(f"the daily list sync did not run: {why}") from None
     if last.get("day") == today:
         if last.get("problem"):  # a job that succeeds would take the failure out of "Needs attention"
-            raise RuntimeError(f"today's list sync had a problem, and the next try is tomorrow: {last['problem']}")
+            when = "in about an hour" if list_newest.on(rt.db) and list_newest.goes_on(rt.paths, today) else "tomorrow"
+            raise RuntimeError(f"today's list sync had a problem, and the next try is {when}: {last['problem']}")
         ctx.log("the list sync was already started today; the next one is tomorrow")
         return
     if not records.wants_running(rt.db, APP):
@@ -87,13 +88,16 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     if res.ok and "added" not in value:
         _skipped(ctx, last, value.get("skipped") or res.message or f"{NAME} was not asked")
         return
+    if newest:
+        last = {**last, "newest": True}  # so the doctor can tell a record that is gone from one that never was
     if not res.ok:
         why = res.message.removeprefix("LinkFailed: ")
         _save(rt, {**last, "day": today, "tried": now_iso(), "problem": why})
         _record(rt, {"ok": False, "error": why})
         raise RuntimeError(f"the daily list sync failed: {why}")
     now = now_iso()
-    _save(rt, {"day": today, "tried": now, "at": now, "added": value["added"], "problem": None})
+    _save(rt, {"day": today, "tried": now, "at": now, "added": value["added"], "problem": None,
+              **({"newest": True} if last.get("newest") else {})})  # fmt: skip
     _record(rt, {"ok": True, "added": value["added"]})
     ctx.log(f"{NAME} added {value['added']} new title(s) from its lists")
 
@@ -123,15 +127,18 @@ def _watch(ctx: JobContext, params: dict[str, Any]) -> None:
         ctx.mark_acted()
     if value.get("skipped"):
         ctx.log(f"nothing was added: {value['skipped']}")
-    if added := value.get("added"):
+    if "added" not in value:  # it only looked after the series
+        return
+    if added := value["added"]:
         ctx.mark_acted()
         _record(rt, {"ok": True, "added": added})
         ctx.log(f"{NAME} added {added} more title(s) from its lists")
-        try:
-            state = _load(rt.paths)
-        except ValueError:  # the run of the day reports a damaged record
-            return
-        _save(rt, {**state, "added": (state.get("added") or 0) + added})
+    try:
+        state = _load(rt.paths)
+    except ValueError:  # the run of the day reports a damaged record
+        return
+    now, before = now_iso(), 0 if state.get("problem") else state.get("added") or 0  # a failed run left an older number
+    _save(rt, {**state, "tried": now, "at": now, "added": before + added, "problem": None})
 
 
 def _watch_tick(rt: Any) -> int | None:
@@ -190,6 +197,14 @@ def check_list_sync(ctx: CheckContext) -> CheckResult | None:
                        "a key that MDBList refuses also gives 0: look in Mycelium when you expected new titles", facts)  # fmt: skip
 
 
+def _gone(paths: Any) -> bool:
+    """Return whether the record of the series is missing although a run wrote one before."""
+    try:
+        return not (paths.root / list_newest.STATE).exists() and bool(_load(paths).get("newest"))
+    except (OSError, ValueError):  # ``check_list_sync`` tells that
+        return False
+
+
 def check_list_watch(ctx: CheckContext) -> CheckResult | None:
     """Say how it goes with the newest season; silent while that setting is off."""
     if ctx.paths is None or ctx.db is None or not list_newest.on(ctx.db):
@@ -199,13 +214,19 @@ def check_list_watch(ctx: CheckContext) -> CheckResult | None:
     except (OSError, ValueError):
         return CheckResult(WATCH, "warn", f"the newest season of {NAME}: {list_newest.STATE} cannot be read, so StackHull does "
                            "not know which series it added; it adds and changes nothing",
-                           "put the file back from a backup, or remove it: the series added before are then no longer "
-                           "looked after, so check their seasons in Mycelium")  # fmt: skip
+                           "remove the file: StackHull starts a new one, but no longer looks after the series it added before, "
+                           "so check their seasons in Mycelium. A backup does not hold it")  # fmt: skip
+    if _gone(ctx.paths):
+        return CheckResult(WATCH, "warn", f"the newest season of {NAME}: {list_newest.STATE} is gone, so StackHull no longer "
+                           "looks after the series it added before", "check the seasons of those series in Mycelium; the next "
+                           "run of the day starts a new record")  # fmt: skip
     kept, notes = state["series"], [str(n) for n in state.get("notes") or []]
+    notes += [f"{s.get('title')}: Mycelium refused to leave its older seasons out; StackHull tries again after an hour"
+              for s in kept.values() if s.get("hold")]  # fmt: skip
     facts = {"series": len(kept), "waiting": sum(not s.get("settled") for s in kept.values()), "notes": notes}
     if state.get("problem"):
         return CheckResult(WATCH, "warn", f"the newest season of {NAME}: the last look had a problem: {state['problem']}",
-                           "StackHull tries again about every hour while there is a series to look after", facts)  # fmt: skip
+                           "StackHull tries again by itself, every few minutes while a series needs it", facts)  # fmt: skip
     if closed := add_budget.paused(ctx.paths):
         return CheckResult(WATCH, "warn", f"the newest season of {NAME}: StackHull adds nothing for an hour ({closed})",
                            "it goes on by itself; open few new titles until then", facts)  # fmt: skip

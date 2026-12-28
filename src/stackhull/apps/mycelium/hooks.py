@@ -260,7 +260,7 @@ class _Web:
             if self.token is None:
                 self.token = self._open()
             resp = self.ctx.http.request(method, path, json=json, headers={"X-CSRFToken": self.token})
-        except OSError as exc:
+        except (OSError, LookupError) as exc:
             raise LinkFailed(f"Mycelium gave no answer on {path.partition('?')[0]}") from exc
         except LinkFailed as exc:
             self._limited(exc.http_status)
@@ -298,6 +298,7 @@ class _Have:
     done: dict = field(default_factory=dict)  # IMDb id -> the seasons it last looked for
     episodes: dict = field(default_factory=dict)  # IMDb id -> the seasons it keeps looking for
     cap: int = CAP[1]
+    top: int = 0  # the highest number a request ever got; only a new database starts low again
     limited: bool = False
 
 
@@ -309,6 +310,7 @@ def _have(ctx):
             UNION ALL SELECT 'asked', imdb_id, MAX(id), NULL, NULL, NULL FROM user_requests GROUP BY imdb_id
             UNION ALL SELECT 'done', imdb_id, NULL, NULL, seasons, NULL FROM requests
             UNION ALL SELECT 'episodes', imdb_id, season, NULL, NULL, NULL FROM wanted_episodes GROUP BY imdb_id, season
+            UNION ALL SELECT 'top', NULL, seq, NULL, NULL, NULL FROM sqlite_sequence WHERE name = 'user_requests'
             UNION ALL SELECT 'cap', value, NULL, NULL, NULL, NULL FROM settings WHERE key = ?
             UNION ALL SELECT 'limited', NULL, NULL, NULL, NULL, NULL FROM requests
               WHERE status = 'rate_limited' AND updated_at >= strftime('%Y-%m-%d %H:%M:%S', 'now', '-1 hour')
@@ -327,6 +329,8 @@ def _have(ctx):
             have.done[imdb] = seasons or ""
         elif what == "episodes":
             have.episodes.setdefault(imdb, set()).add(number)
+        elif what == "top":
+            have.top = number or 0
         elif what == "cap" and re.fullmatch(r"\s*[0-9]{1,6}\s*", str(imdb)):
             have.cap = int(imdb)
         elif what == "limited":
@@ -350,15 +354,13 @@ def _ask(web, desk, imdb, title, mode, seasons=()):
         if type(number) is int:
             desk.keep(imdb, open=False, request=max(number, ours["request"]))
         return
-    desk.keep(imdb, open=False)
+    if resp.status < 500:  # after an error of its own Mycelium may have taken it, so its row still counts as ours
+        desk.keep(imdb, open=False)
     raise LinkFailed(f"Mycelium answered {resp.status} on {ADD}", http_status=resp.status)
 
 
 def _look_after(web, desk, have, imdb, notes):
-    """Keep one series of ours at its newest season and later ones; leave it alone once somebody else decided about it.
-
-    Returns False when Mycelium did not take the change: the next look then waits an hour.
-    """
+    """Keep one series of ours at its newest season and later ones; leave it alone once somebody else decided about it."""
     ctx, ours = web.ctx, desk.series[imdb]
     season, newest = ours["season"], have.asked.get(imdb, 0)
     if ours.get("open"):  # the last call got no answer; a newer row is that call
@@ -366,36 +368,84 @@ def _look_after(web, desk, have, imdb, notes):
     elif newest > ours["request"]:
         ctx.progress(f"{ours['title']}: asked for in Mycelium since, so StackHull leaves its seasons alone")
         desk.forget(imdb)
-        return True
+        return
     if imdb not in have.rows:  # taken out in Mycelium, or never arrived; a first try can still be busy
         if not 0 <= desk.now - ours["at"] < DAY_S:
             desk.forget(imdb)
-        return True
+        return
     _, title, seasons, mode = have.rows[imdb]
     if have.done.get(imdb, "") not in ("", str(season)) or mode not in ("all", "future", "selected") or (
             mode == "selected" and seasons not in ("", str(season))):  # fmt: skip
         ctx.progress(f"{title}: other seasons were chosen in Mycelium, so StackHull leaves it alone")
         desk.forget(imdb)
-        return True
+        return
     if mode == "future":
         if not ours.get("settled"):
-            desk.keep(imdb, settled=True)
-        return True
+            desk.keep(imdb, settled=True, hold=None)
+        return
     if mode == "selected" and seasons and season not in have.episodes.get(imdb, ()):
-        return True  # still being looked for: Mycelium only keeps looking for the episodes it has written down
+        return  # still being looked for: Mycelium only keeps looking for the episodes it has written down
     if mode == "selected" and not seasons:
         notes.append(f"{title}: Mycelium did not take season {season}; choose it there by hand")
     if mode == "all" and (old := sorted(n for n in have.episodes.get(imdb, ()) if 0 < n < season)):
         notes.append(f"{title}: Mycelium already looks for older seasons ({', '.join(map(str, old))}) and goes on with them")
-    try:
-        _ask(web, desk, imdb, title, "future")  # with the title it has now: a sync of its library cleans titles up
-    except LinkFailed as exc:
-        if exc.http_status != 400:
-            raise
-        notes.append(f"{title}: Mycelium could not set it to season {season} and later ones; StackHull tries again")
-        return False
+    _ask(web, desk, imdb, title, "future")  # with the title it has now: a sync of its library cleans titles up
     ctx.progress(f"{title}: set to season {season} and later ones")
-    return True
+
+
+def _look(web, desk, have, notes):
+    """Look after every series of ours. One that Mycelium refuses to change waits an hour, the others go on."""
+    for imdb in list(desk.series):
+        if desk.held(imdb):
+            continue
+        if web.ctx.remaining() < SPARE_S / 2:
+            return
+        try:
+            _look_after(web, desk, have, imdb, notes)
+        except LinkFailed as exc:
+            if web.token is None:  # no session: that is not about this series
+                raise
+            desk.refused(imdb)
+            web.ctx.progress(f"{desk.series[imdb]['title']}: not set to its later seasons: {exc}")
+            if exc.http_status == 429:  # the others would get the same answer; they are looked at again in some minutes
+                return
+
+
+def _check_reset(ctx, desk, have, notes):
+    """Give up the series when Mycelium has a new or older database: its requests cannot be told from ours then."""
+    noted = max((s["request"] for s in desk.series.values()), default=0)
+    if have.top >= noted or (have := _have(ctx)).top >= noted:  # twice: a copy made during a write can be behind
+        return have
+    notes.append(f"Mycelium has a new or an older database, so StackHull no longer looks after the {len(desk.series)} series it added "
+                 "before")  # fmt: skip
+    for imdb in list(desk.series):
+        desk.forget(imdb)
+    return have
+
+
+def _limited(desk, have):
+    """Pause the gate for a rate limit that Mycelium noted; one that is known already does not make the pause longer."""
+    if have.limited and not desk.budget.paused():
+        desk.budget.pause("Mycelium noted a rate limit of TorBox in the last hour")
+
+
+def _details(web, item):
+    """Return ``(what TMDB says about a title, why it cannot be used)``."""
+    kind, imdb, tmdb, _ = item
+    resp = web.call("GET", f"{DETAILS}?type={kind}&id={tmdb}")
+    if resp.status == 404:
+        return None, "Mycelium found nothing about it"
+    if resp.status != 200:
+        raise LinkFailed(f"Mycelium answered {resp.status} on {DETAILS}", http_status=resp.status)
+    try:
+        detail = resp.json()
+    except ValueError:
+        detail = None
+    if not isinstance(detail, dict):
+        return None, "Mycelium's answer about it is not the expected one"
+    if detail.get("imdb_id") != imdb:  # Mycelium would keep it under the other id, maybe that of a title that is there
+        return None, "MDBList and TMDB do not mean the same title"
+    return detail, ""
 
 
 def _newest(detail, today):
@@ -422,15 +472,13 @@ def _newest(detail, today):
 def _add_series(web, desk, have, item, notes):
     """Add one series with its newest season. Returns ``(added, why the gate is closed)``."""
     _, imdb, tmdb, title = item
-    resp = web.call("GET", f"{DETAILS}?type=tv&id={tmdb}")
-    try:
-        detail = resp.json() if resp.status == 200 else {}
-        found, why = _newest(detail, desk.today) if detail else (None, "Mycelium found nothing about it")
+    (detail, why), found = _details(web, item), None
+    if detail:
         title = str(detail.get("title") or title)[:200]
-    except (ValueError, AttributeError, TypeError):
-        detail, found, why = {}, None, "Mycelium's answer about it is not the expected one"
-    if found and detail.get("imdb_id") != imdb:  # the row would get the other id, maybe one of a series that is there
-        found, why = None, "MDBList and TMDB do not mean the same title"
+        try:
+            found, why = _newest(detail, desk.today)
+        except (AttributeError, TypeError):
+            why = "Mycelium's answer about it is not the expected one"
     if found and found[1] > desk.budget.limit:
         found, why = None, f"season {found[0]} has {found[1]} episodes, more than StackHull starts in an hour"
     if not found:
@@ -450,7 +498,10 @@ def _add_series(web, desk, have, item, notes):
             desk.forget(imdb)
             notes.append(f"{title}: Mycelium could not add it")
             return False, ""
-        row = _have(web.ctx).rows.get(imdb)
+        try:
+            row = _have(web.ctx).rows.get(imdb)
+        except LinkFailed:  # it was added; the next look, some minutes from now, sees to it
+            row = None
         if row is None or row[2]:
             web.ctx.progress(f"{title}: added with season {season}")
             return True, ""
@@ -462,6 +513,10 @@ def _add_series(web, desk, have, item, notes):
 def _add_film(web, desk, item, notes):
     """Add one film. Returns ``(added, why the gate is closed)``."""
     _, _, tmdb, title = item
+    detail, why = _details(web, item)
+    if not detail:
+        notes.append(f"{title}: left out, {why}")
+        return False, ""
     if closed := desk.budget.ask(1, lambda: web.json(QUOTA)):
         return False, closed
     desk.start()
@@ -506,8 +561,9 @@ def list_newest(ctx, desk):
     """Look after the series StackHull added, and add new titles of the MDBList lists when ``desk.adding``.
 
     A series gets its newest season that has started, never season 1 of a longer one. Returns ``added``, ``notes`` (what a
-    person should know), ``again`` (the gate closed before the lists were done) and ``hold`` (wait before the next look), or
-    ``skipped`` as ``list_sync`` does.
+    person should know) and ``again`` (the gate closed before the lists were done), or ``skipped`` as ``list_sync`` does;
+    a run that only looks after the series returns no ``added``. An error with one title or series is a note, and the next one
+    follows; only without a session or without Mycelium's database the run fails.
     """
     try:
         have = _have(ctx)
@@ -520,14 +576,14 @@ def list_newest(ctx, desk):
         ctx.http.wait_ready("/health", wait=30)
     except (OSError, LookupError):
         return {"skipped": "Mycelium does not answer"}
-    if have.limited:
-        desk.budget.pause("Mycelium noted a rate limit of TorBox in the last hour")
-    hold = not all([_look_after(web, desk, have, imdb, notes) for imdb in list(desk.series)])
+    have = _check_reset(ctx, desk, have, notes)
+    _limited(desk, have)
+    _look(web, desk, have, notes)
     if not desk.adding:
-        return {"added": 0, "notes": notes, "hold": hold, "changed": web.changed}
+        return {"notes": notes, "changed": web.changed}
     items, unset = _wanted(ctx, desk, have, notes)
     if unset:
-        return {"skipped": unset, "notes": notes, "hold": hold}
+        return {"skipped": unset, "notes": notes}
     added, closed, again = 0, "", False
     for item in items:
         if desk.started >= have.cap:
@@ -535,12 +591,27 @@ def list_newest(ctx, desk):
         if ctx.remaining() < SPARE_S:
             again = True
             break
-        if item[0] == "movie":
-            done, why = _add_film(web, desk, item, notes)
-        elif closed:  # a film may still fit where a season did not
+        if closed and item[0] != "movie":  # a film may still fit where a season did not
             continue
-        else:
-            done, why = _add_series(web, desk, have, item, notes)
+        try:  # what happened during the last title: a rate limit, a series that was found, a title somebody added
+            have = _have(ctx)
+        except LinkFailed as exc:
+            closed, again = str(exc), True
+            break
+        _limited(desk, have)
+        _look(web, desk, have, notes)
+        if why := desk.budget.paused():
+            closed, again = why, True
+            break
+        if item[1] in {*have.rows, *have.asked, *have.done}:
+            continue
+        try:
+            done, why = _add_film(web, desk, item, notes) if item[0] == "movie" else _add_series(web, desk, have, item, notes)
+        except LinkFailed as exc:
+            if web.token is None:
+                raise
+            notes.append(f"{item[3]}: {exc}")
+            continue
         added += done
         if why:
             closed, again = why, True
@@ -548,7 +619,11 @@ def list_newest(ctx, desk):
                 break
     if closed:
         ctx.progress(f"no more titles for now: {closed}")
-    return {"added": added, "notes": notes, "again": again, "hold": hold, "changed": web.changed}
+    try:  # a search that is done by now; the others are looked at again in some minutes
+        _look(web, desk, _have(ctx), notes)
+    except LinkFailed as exc:
+        ctx.progress(f"the last look at the series failed: {exc}")
+    return {"added": added, "notes": notes, "again": again, "changed": web.changed}
 
 
 def login_check(ctx):

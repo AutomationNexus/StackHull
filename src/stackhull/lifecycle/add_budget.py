@@ -73,7 +73,8 @@ class Budget:
     def _save(self) -> None:
         atomic_write(self._path, json.dumps(self._state, sort_keys=True).encode(), 0o600)
 
-    def _paused(self) -> str:
+    def paused(self) -> str:
+        """Return why nothing starts now, or ""."""
         left = self._state["until"] - _now()
         return f"paused for {math.ceil(left / 60)} more minutes: {self._state['why']}" if left > 0 else ""
 
@@ -91,13 +92,13 @@ class Budget:
             return "this run is over"
         if type(adds) is not int or adds < 1:
             return "it is not known how much the title can add"
-        if why := self._paused():
+        if why := self.paused():
             return why
         try:
             count = _count(read())
         except Exception:  # whatever went wrong, the count is not known
             count = None
-        if why := self._paused():
+        if why := self.paused():
             return why
         if count is None:
             return "Mycelium did not say how many titles went into TorBox in the last hour"

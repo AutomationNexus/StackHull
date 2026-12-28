@@ -8,7 +8,9 @@ season that has started. The hook ``list_newest`` does the talking with Mycelium
 After a success Mycelium sets a series to "all seasons" and then fetches the old ones at its next check, some hours later.
 The hook sets it to "future" instead, which keeps the season and only adds new ones. A late success or a restart of
 Mycelium can set "all" again, so ``app.list_watch`` looks every few minutes. ``list-newest.json`` holds the series that this
-feature added, and only those are looked at.
+feature added, and only those are looked at. A series Mycelium refuses to change waits an hour; the others go on.
+
+The record is not in a backup of StackHull: an older release refuses a set with a file it does not know.
 """
 
 from __future__ import annotations
@@ -32,9 +34,9 @@ STATE = "list-newest.json"
 MDBLIST = "https://api.mdblist.com/lists/{list_id}/items?apikey={key}"  # the only address this module reads
 LIST_S, LIST_CAP = 30.0, 16 * 1024 * 1024
 KEY = re.compile(r"[A-Za-z0-9_-]{6,128}")
-AGAIN_S = 3600  # after the gate closed: the adds of the last hour have to pass first
-HOLD_S = 3600  # after a failed look: the sign-in allows 30 tries an hour
-CALM_S = 1800  # how often a series that is as it should be is looked at
+AGAIN_S = 3600  # after the gate closed or the run failed: the adds of the last hour have to pass first
+HOLD_S = 3600  # for one series that Mycelium refused to change
+CALM_S = 500  # when every series is as it should be: every second look, which then only reads Mycelium's database
 NOTES = 20
 _now = time.time
 _read = read_url
@@ -135,9 +137,31 @@ class Desk:
         if self.series.pop(imdb, None) is not None:
             self.save()
 
+    def held(self, imdb: str) -> bool:
+        """Return whether a series waits after Mycelium refused to change it."""
+        return _held(self.series[imdb], _now())
+
+    def refused(self, imdb: str) -> None:
+        """Let one series wait an hour."""
+        self.keep(imdb, hold=_now() + HOLD_S)
+
     def close(self) -> None:
         """End the run."""
         self._open = False
+
+
+def _held(series: dict[str, Any], now: float) -> bool:
+    hold = series.get("hold")
+    return isinstance(hold, (int, float)) and hold - HOLD_S <= now < hold
+
+
+def goes_on(paths: Any, today: str) -> bool:
+    """Return whether ``app.list_watch`` still goes on with the titles of today."""
+    try:
+        state = load(paths)
+    except (OSError, ValueError):
+        return False
+    return state.get("day") == today and state.get("again") is not None
 
 
 def _more_today(state: dict[str, Any], today: str, now: float) -> bool:
@@ -161,13 +185,12 @@ def _run(ctx: Any, today: str, *, first: bool, wait: float) -> HookResult:
             res = run_phase(ctx, APP, PHASE, desk, mode="redeploy")
             value = res.value if isinstance(res.value, dict) else {}
             now = _now()
-            state.update(watched=now, hold=None if res.ok and not value.get("hold") else now + HOLD_S,
-                         problem=None if res.ok else res.message.removeprefix("LinkFailed: "))  # fmt: skip
-            if adding:
-                later = value.get("again") or (not first and value.get("skipped"))  # the job keeps the day of a first run free
+            state.update(watched=now, problem=None if res.ok else res.message.removeprefix("LinkFailed: "))
+            if adding:  # the job keeps the day of a first run that was skipped free
+                later = not res.ok or value.get("again") or (not first and value.get("skipped"))
                 state.update(again=now + AGAIN_S if later else None)
-            if adding or value.get("notes"):
-                state["notes"] = list(value.get("notes") or [])[:NOTES]
+            before = [] if first else state.get("notes") or []  # those of today stay
+            state["notes"] = list(dict.fromkeys([*before, *(value.get("notes") or [])]))[:NOTES]
             desk.save()
         finally:
             desk.close()
@@ -201,12 +224,10 @@ def due(rt: Any, today: str) -> bool:
         state = load(rt.paths)
     except (OSError, ValueError):
         return False
-    now, hold = _now(), state.get("hold")
-    if isinstance(hold, (int, float)) and hold - HOLD_S <= now < hold:
-        return False
+    now = _now()
     if _adds(rt.db) and _more_today(state, today, now):
         return True
-    if any(not s.get("settled") for s in state["series"].values()):
+    if any(not s.get("settled") and not _held(s, now) for s in state["series"].values()):
         return True
     watched = state.get("watched")
     return bool(state["series"]) and not (isinstance(watched, (int, float)) and 0 <= now - watched < CALM_S)
