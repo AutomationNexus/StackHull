@@ -261,6 +261,8 @@ in a row, at least half an hour apart, and loses it in the first run in which so
   decided for each episode by its own file. Radarr and Sonarr tell the original language and the soundtracks of the local file; when
   one of these is missing, or one local soundtrack has no language, only the chosen language will do. In the copy, a soundtrack without a
   mark does not count, nor does one marked or named as a commentary. The mark comes from whoever made the release, so it can be wrong.
+  A copy in the chosen language is enough, so a dub or the original soundtrack in another language that only your local file has can be
+  lost when that file is cleaned up.
 - **Mycelium noted that it found a stream.** When somebody opens a title, Mycelium looks for a stream and notes `playable` or that it
   found none. StackHull asks for the note `playable`, for this release and not older than 45 days; with any other the title has no
   tag. After a failure only a later success counts. Mycelium deletes a note 14 days after its last change, so StackHull remembers

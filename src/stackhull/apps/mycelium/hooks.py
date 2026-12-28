@@ -262,8 +262,9 @@ def list_sync(ctx):
 class _Web:
     """One session for the whole run, signed in at the first call: the sign-in allows few tries."""
 
-    def __init__(self, ctx, budget):
-        self.ctx, self.budget, self.token, self.changed = ctx, budget, None, False
+    def __init__(self, ctx, budget, *, refused=False):
+        """``refused``: let a refused connection through as it is, for a caller that has to know that nothing was sent."""
+        self.ctx, self.budget, self.refused, self.token, self.changed = ctx, budget, refused, None, False
 
     def call(self, method, path, json=None):
         try:
@@ -271,6 +272,8 @@ class _Web:
                 self.token = self._open()
             resp = self.ctx.http.request(method, path, json=json, headers={"X-CSRFToken": self.token})
         except (OSError, LookupError) as exc:
+            if self.refused and isinstance(exc, ConnectionRefusedError):
+                raise
             raise LinkFailed(f"Mycelium gave no answer on {path.partition('?')[0]}") from exc
         except LinkFailed as exc:
             self._limited(exc.http_status)
@@ -677,7 +680,11 @@ def _add_copy(web, desk, have, title):
         return closed
     desk.begin(title)
     body = {"tmdb_id": title.tmdb, "media_type": title.kind, "title": str(detail.get("title") or title.name)[:200]}
-    resp = web.call("POST", ADD, body if title.kind == "movie" else {**body, "monitor_mode": "all"})
+    try:
+        resp = web.call("POST", ADD, body if title.kind == "movie" else {**body, "monitor_mode": "all"})
+    except ConnectionRefusedError:
+        desk.unbegun(title)
+        raise
     if resp.status == 400:
         desk.leave(title.id, title.name, "Mycelium could not add it")
     elif resp.status != 200:
@@ -771,7 +778,7 @@ def prepare_copies(ctx, desk):
 
 
 def _prepare(ctx, desk):
-    web, left = _Web(ctx, desk), OPENS
+    web, left = _Web(ctx, desk, refused=True), OPENS
     for title in desk.titles:
         if ctx.remaining() < SPARE_S:
             return {"closed": "this run has no time left"}

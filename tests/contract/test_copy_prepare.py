@@ -618,6 +618,45 @@ def test_a_refused_connection_opened_nothing_so_the_title_goes_on_an_hour_later(
     assert desk.opened == [TOKENS[5]] and 12 in desk.radarr.tagged()
 
 
+def test_an_add_that_was_refused_costs_no_place_of_the_day(desk, monkeypatch):
+    desk.setting(virtual_ready_daily=1)
+
+    def restarting(method, url, *rest, **kw):
+        if method == "POST" and urlsplit(url).path == "/ui/api/discover/add":
+            raise ConnectionRefusedError("connection refused")
+        return desk.transport(method, url, *rest, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(hookctx, "_transport", restarting)
+        desk.run()
+    assert (desk.record["titles"], desk.record["until"], desk.added) == ({}, 0, [])
+    assert "Mycelium does not answer" in desk.advice.summary
+    desk.run()
+    assert desk.added == [120]
+
+
+def test_an_add_that_timed_out_may_have_arrived_so_it_counts(desk):
+    desk.setting(virtual_ready_daily=1)
+    desk.app.add_answers.append(TimeoutError("timed out"))
+    desk.run(later=0)
+    assert desk.record["titles"][f"radarr:{OLD}"]["step"] == "busy" and desk.record["until"] == desk.now + DAY
+
+
+def test_a_refused_count_between_two_openings_is_tried_again_an_hour_later(two, monkeypatch):
+    def restarting(method, url, *rest, **kw):
+        if two.opened and urlsplit(url).path == "/ui/api/torbox-quota":
+            raise ConnectionRefusedError("connection refused")
+        return two.transport(method, url, *rest, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(hookctx, "_transport", restarting)
+        two.run()
+    assert two.opened == [TOKENS[5]] and two.record["until"] == 0
+    assert "Mycelium does not answer" in two.advice.summary
+    two.run()
+    assert two.opened == [TOKENS[5], TOKENS[6]]
+
+
 @pytest.fixture
 def shows(show):
     """A second, smaller series in the collection."""

@@ -168,6 +168,11 @@ class Desk:
         self.save()
         return self.entries[title.id]
 
+    def unbegun(self, title: Title) -> None:
+        """Forget a title whose add was refused at the connection: Mycelium got nothing, so it costs no place of the day."""
+        del self.entries[title.id]
+        self.save()
+
     def opening(self, title: Title, key: str) -> None:
         """Note that a copy is opened now, so that it never happens twice."""
         self.begin(title)["opened"].append(key)
