@@ -252,8 +252,12 @@ in a row, at least half an hour apart, and loses it in the first run in which so
   is no tag. StackHull does not compare it with your local file, so a 4K file can get the tag for a 1080p copy.
   The name can mislead: `4K.Remastered.720p` counts as 2160p for Mycelium.
 - **The right language.** One soundtrack must be marked with the language of Mycelium's setting **Audio language**; with `Dutch, then
-  English` either will do, and with `No preference` any soundtrack. One without a mark does not count, nor does one marked or named as a commentary. The mark comes from whoever made
-  the release, so it can be wrong.
+  English` either will do, and with `No preference` any soundtrack. The title's original language will do as well, but only when your
+  local file has no soundtrack in the chosen language. So with `English`, a Bengali film that you have in Bengali only can get the tag
+  for a Bengali copy, while a Japanese film that you have with an English dub needs a copy with English. For a series that is
+  decided for each episode by its own file. Radarr and Sonarr tell the original language and the soundtracks of the local file; when
+  one of these is missing, or one local soundtrack has no language, only the chosen language will do. In the copy, a soundtrack without a
+  mark does not count, nor does one marked or named as a commentary. The mark comes from whoever made the release, so it can be wrong.
 - **Mycelium noted that it found a stream.** When somebody opens a title, Mycelium looks for a stream and notes `playable` or that it
   found none. StackHull asks for the note `playable`, for this release and not older than 45 days; with any other the title has no
   tag. After a failure only a later success counts. Mycelium deletes a note 14 days after its last change, so StackHull remembers

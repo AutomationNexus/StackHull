@@ -13,6 +13,8 @@ release that is gone changes none of these; Mycelium then only notes in ``playab
 
 The copy must also be good enough to replace the file: at least 1080p by the name of its release, which is all that Mycelium
 notes, and with a soundtrack that is marked with the language chosen for Mycelium. A track without a language is not known.
+The title's original language will do too, but only for a local file that surely has no soundtrack in the chosen one
+(``original_codes``); else a copy without the English dub of a file would replace it.
 
 Mycelium deletes each of these notes 14 days after its last change, so StackHull remembers what it read (``_proof``). A bad
 note always wins; a good one counts for the release it was first seen with, and for a limited time. Without a note the memory
@@ -23,6 +25,9 @@ while a title is away from the list or in it twice; it has no tag then, and a su
 Radarr or Sonarr without a complete list of titles is left as it is until the next run, and the doctor says so. A single
 series that Sonarr says nothing about has no known copy, so it loses the tag and holds up nothing else. After the setting
 is switched off the job takes its tag away everywhere, and tries that again until it worked.
+
+This part opens no title. ``copy_prepare`` can do that, for the titles of one Maintainerr collection; it runs at the end of
+this job, with the ``Copies`` that were read here.
 """
 
 from __future__ import annotations
@@ -36,7 +41,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
@@ -64,7 +69,25 @@ ARRS = {"radarr": ("movie", "movieIds"), "sonarr": ("series", "seriesIds")}  # a
 SHARP = frozenset({"1080p", "2160p", "4k"})  # Mycelium's words for a picture that may replace a local file
 SPOKEN = {"English": {"en", "eng"}, "Dutch": {"nl", "nld", "dut"}, "Dutch, then English": {"nl", "nld", "dut", "en", "eng"},
           "Russian": {"ru", "rus"}, "No preference": None}  # Mycelium's "Audio language" -> its codes  # fmt: skip
+# the names Radarr and Sonarr have for an original language, with its codes; one that is not here is not known
+ORIGINAL = {name: frozenset(codes.split()) for name, _, codes in (part.strip().partition(": ") for part in """
+Afrikaans: af afr; Albanian: sq sqi alb; Arabic: ar ara; Azerbaijani: az aze; Bengali: bn ben; Bosnian: bs bos; Bulgarian: bg bul;
+Catalan: ca cat; Chinese: zh zho chi; Croatian: hr hrv; Czech: cs ces cze; Danish: da dan; Dutch: nl nld dut; English: en eng;
+Estonian: et est; Finnish: fi fin; Flemish: nl nld dut; French: fr fra fre; Georgian: ka kat geo; German: de deu ger;
+Greek: el ell gre; Hebrew: he heb; Hindi: hi hin; Hungarian: hu hun; Icelandic: is isl ice; Indonesian: id ind; Irish: ga gle;
+Italian: it ita; Japanese: ja jpn; Kannada: kn kan; Korean: ko kor; Latvian: lv lav; Lithuanian: lt lit; Macedonian: mk mkd mac;
+Malay: ms msa may; Malayalam: ml mal; Marathi: mr mar; Mongolian: mn mon; Norwegian: no nor nb nob nn nno; Persian: fa fas per;
+Polish: pl pol; Portuguese: pt por; Portuguese (Brazil): pt por; Romanian: ro ron rum; Romansh: rm roh; Russian: ru rus;
+Serbian: sr srp; Slovak: sk slk slo; Slovenian: sl slv; Spanish: es spa; Spanish (Latino): es spa; Swedish: sv swe;
+Tagalog: tl tgl; Tamil: ta tam; Telugu: te tel; Thai: th tha; Turkish: tr tur; Ukrainian: uk ukr; Urdu: ur urd; Uzbek: uz uzb;
+Vietnamese: vi vie""".split(";"))}
+CODES = frozenset().union(*ORIGINAL.values())
 ASIDE = ("comment", "visual_impaired", "descriptions")  # ffprobe's marks of a soundtrack that is not the main one
+# why a copy does not count yet, when opening it once can change that
+UNOPENED, SILENT = "never opened, so its length is not known", "nothing recent says that it plays"
+ABSENT = "it is not on the mount"
+FOREIGN = "no soundtrack is marked with a language that will do"
+BLURRED = "its picture is below 1080p, or its quality is not known"
 UNFINISHED = "the last run did not finish, or it is still going, so the tags may be out of date"
 _clock = time.time
 _LENGTH = re.compile(r"(?:([0-9]+):)?([0-9]{1,2}):([0-9]{2})(?:\.[0-9]+)?")
@@ -81,15 +104,28 @@ def _why(exc: Exception) -> str:
     return "it took too long" if isinstance(exc, HookRevoked) else f"no complete answer ({type(exc).__name__})"
 
 
+class Copy(NamedTuple):
+    """One streamed copy that can count: its length in seconds and the languages of its soundtracks."""
+
+    length: float | None  # ``None``: not measured, and then it never counts
+    marks: frozenset[str]
+
+
 @dataclass
 class Copies:
-    """The good streamed copies: IMDb id -> its length in seconds; none at all while anything about them is unknown."""
+    """The good streamed copies by IMDb id; none at all while anything about them is unknown.
 
-    films: dict[str, float] = field(default_factory=dict)
-    shows: dict[str, dict[tuple[int, int], float]] = field(default_factory=dict)
+    Whether the length and the language of one will do depends on the local file: ``_unlike``.
+    """
+
+    films: dict[str, Copy] = field(default_factory=dict)
+    shows: dict[str, dict[tuple[int, int], Copy]] = field(default_factory=dict)
+    wanted: set[str] | None = field(default_factory=set)  # the codes of the chosen language; ``None``: any will do
     seen: dict[str, Any] = field(default_factory=dict)  # row -> [length, the release it was first seen with, last listed at]
     proofs: dict[str, Any] = field(default_factory=dict)  # title -> its ``_proof``
     refused: Counter[str] = field(default_factory=Counter)  # why a title of the list does not count -> how many
+    # title (``_key``) -> why it does not count or "", its row, the languages of its soundtracks
+    rows: dict[str, tuple[str, str, frozenset[str]]] = field(default_factory=dict)
 
     def of(self, app: str) -> Mapping[str, Any]:
         """Return the copies that count for Radarr (films) or for Sonarr (series)."""
@@ -106,6 +142,7 @@ class Result:
     removed: int = 0
     refused: list[str] = field(default_factory=list)  # why a change did not work
     missed: list[str] = field(default_factory=list)  # why a series could not be checked
+    unlike: Counter[str] = field(default_factory=Counter)  # why a copy cannot stand in for its local file -> how many titles
 
 
 # ---------------------------------------------------------------- state
@@ -163,19 +200,45 @@ def _wanted(rt: Any) -> set[str] | None:
     return SPOKEN.get(chosen if isinstance(chosen, str) else "English", SPOKEN["English"])
 
 
-def _spoken(tracks: Any, wanted: set[str] | None) -> bool:
-    """Say whether a soundtrack is marked with a wanted language; one without a mark does not count, nor does a commentary."""
+def _marks(tracks: Any) -> frozenset[str]:
+    """Return the languages of the soundtracks, "" for one without a mark; a commentary or a description is left out."""
+    marks = set()
     try:
         for track in json.loads(tracks)["audio"]:
             tags, use = track.get("tags") or {}, track.get("disposition") or {}
             if any(use.get(k) for k in ASIDE) or "comment" in str(tags.get("title")).lower():
                 continue
-            mark = tags.get("language") or track.get("language")
-            if wanted is None or isinstance(mark, str) and re.split("[-_]", mark.strip().lower())[0] in wanted:
-                return True
+            marks.add(_code(tags.get("language") or track.get("language")))
     except (AttributeError, LookupError, TypeError, ValueError, RecursionError):
         pass
-    return False
+    return frozenset(marks)
+
+
+def _code(mark: Any) -> str:
+    """Return the language in a mark such as ``en-US``; "" for none and for "undetermined"."""
+    code = re.split("[-_]", mark.strip().lower())[0] if isinstance(mark, str) else ""
+    return "" if code == "und" else code
+
+
+def original_codes(item: Mapping[str, Any], file: Any, wanted: set[str] | None) -> frozenset[str]:
+    """Return the codes of the title's original language when they will do for a copy of this local file, else none.
+
+    That takes a file that surely has no soundtrack in the chosen language. Radarr and Sonarr write the languages as
+    ``eng/ben`` and count the soundtracks, so one without a mark shows as a part that is missing or empty.
+    """
+    info = file.get("mediaInfo") if isinstance(file, dict) else None
+    named, tongue = (info.get("audioLanguages") if isinstance(info, dict) else None), item.get("originalLanguage")
+    if wanted is None or not isinstance(named, str) or not isinstance(tongue, dict):
+        return frozenset()
+    local = [_code(part) for part in named.split("/")]
+    if not CODES.issuperset(local) or info.get("audioStreamCount") != len(local) or wanted.intersection(local):
+        return frozenset()
+    return ORIGINAL.get(str(tongue.get("name")), frozenset())
+
+
+def speaks(marks: frozenset[str], wanted: set[str] | None, more: Iterable[str]) -> bool:
+    """Say whether a copy has a soundtrack in the chosen language, or in one of the codes of ``original_codes``."""
+    return bool(marks if wanted is None else marks & {*wanted, *more})
 
 
 def _recent(at: Any, most: float, now: float) -> bool:
@@ -225,12 +288,11 @@ def _copies(rt: Any, last: Mapping[str, Any], now: float) -> Copies:
     """Return the copies that can stand in for a local file; ``Hold``: that is not known now."""
     before, proofs = _lengths(last.get("seen", {}), now), last.get("proofs", {})
     listed, there, notes = library.mycelium_list(rt, ("id", "spore_tracks", "quality", "info_hash"), LOCK)
-    wanted = _wanted(rt)
     read = _clock()  # a title can be opened while this runs; measured from ``now`` that success would be in the future
     rows = [(row, raw) for row, raw in listed if row]
     ids = {str(raw["id"]) for _, raw in listed}  # also the rows without a path: they keep their old length too
     out = Copies(seen={key: [*old[:2], now if key in ids else old[2]]
-                       for key, old in before.items() if key in ids or now - old[2] <= SEEN_S})  # fmt: skip
+                       for key, old in before.items() if key in ids or now - old[2] <= SEEN_S}, wanted=_wanted(rt))  # fmt: skip
     paths, owners = Counter((row.exact, row.file) for row, _ in rows), {}
     titles = Counter(key for row, raw in listed for key in {_noted(raw), _key(row) if row else None})
     named = {_key(row): str(raw["info_hash"] or "").lower() for row, raw in rows if "imdb" in row.ids}
@@ -247,27 +309,37 @@ def _copies(rt: Any, last: Mapping[str, Any], now: float) -> Copies:
         if length is not None and (key not in out.seen or out.seen[key][0] != length):
             out.seen[key] = [length, release if raw["quality"] is not None else None, now]
         proof = out.proofs.get(_key(row))
-        if why := _refusal(row, there, twice=paths[row.exact, row.file] > 1 or len(owners[_home(row)]) > 1):
+        marks, title = _marks(raw["spore_tracks"]), _key(row)
+        why = _refusal(row, there, twice=paths[row.exact, row.file] > 1 or len(owners[_home(row)]) > 1)
+        if not why and titles[title] > 1:
+            why = "Mycelium lists it more than once and does not say which one plays"
+        if not why:
+            why = _flaw(raw, Copy(length, marks), out.seen.get(key), out.proofs.get(title), out.wanted, read)
+        if not why and row.kind == "episode" and row.ids["imdb"] in doubtful:
+            why = "several episodes of the series seem to play the same file"
+        out.rows[title] = why or "", key, marks
+        if why:
             out.refused[why] += 1
-        elif titles[_key(row)] > 1:
-            out.refused["Mycelium lists it more than once and does not say which one plays"] += 1
-        elif length is None:
-            out.refused["never opened, so its length is not known"] += 1
-        elif raw["quality"] is None or not release or out.seen[key][1] != release:
-            out.refused["its release was swapped after its length was measured"] += 1
-        elif not proof or proof[:2] != [release, "playable"] or not _recent(proof[2], PROOF_S, read):
-            out.refused["nothing recent says that it plays"] += 1
-        elif str(raw["quality"]).strip().lower() not in SHARP:
-            out.refused["its picture is below 1080p, or its quality is not known"] += 1
-        elif not _spoken(raw["spore_tracks"], wanted):
-            out.refused["no soundtrack is marked with the language chosen for Mycelium"] += 1
         elif row.kind == "movie":
-            out.films[row.ids["imdb"]] = length
-        elif row.ids["imdb"] in doubtful:
-            out.refused["several episodes of the series seem to play the same file"] += 1
+            out.films[row.ids["imdb"]] = Copy(length, marks)
         else:
-            out.shows.setdefault(row.ids["imdb"], {})[row.season or 0, row.episode or 0] = length
+            out.shows.setdefault(row.ids["imdb"], {})[row.season or 0, row.episode or 0] = Copy(length, marks)
     return out
+
+
+def _flaw(raw: Mapping[str, Any], copy: Copy, seen: Any, proof: Any, wanted: set[str] | None, now: float) -> str:
+    """Return why a copy is not good enough by itself, or ""; ``_unlike`` then compares it with the local file."""
+    release, sharp = str(raw["info_hash"] or "").lower(), str(raw["quality"]).strip().lower() in SHARP
+    if copy.length is None:  # the picture first: opening a title does not make it better
+        return UNOPENED if sharp else BLURRED
+    if raw["quality"] is None or not release or seen[1] != release:
+        return "its release was swapped after its length was measured"
+    if not sharp:
+        return BLURRED
+    if not proof or proof[:2] != [release, "playable"] or not _recent(proof[2], PROOF_S, now):
+        return SILENT
+    # whether a mark is the right one depends on the local file too
+    return "" if (copy.marks if wanted is None else copy.marks - {""}) else FOREIGN
 
 
 def _key(row: view.Row) -> str:
@@ -302,7 +374,7 @@ def _refusal(row: view.Row, there: set[str], *, twice: bool) -> str | None:
     if row.kind == "episode" and (row.season is None or row.episode is None
                                   or view.episodes(row.file)[0] - {(row.season, row.episode)}):  # fmt: skip
         return "its season and episode are not clear"
-    return None if row.exact in there else "it is not on the mount"
+    return None if row.exact in there else ABSENT
 
 
 # ---------------------------------------------------------------- the local side
@@ -330,24 +402,47 @@ def _seconds(file: Any) -> int | None:
     return (int(hit[1] or 0) * 3600 + int(hit[2]) * 60 + int(hit[3]) or None) if hit else None
 
 
-def _same_length(file: Any, copy: float | None, *, film: bool) -> bool:
+def _unlike(item: Mapping[str, Any], file: Any, copy: Copy | None, wanted: set[str] | None, *, film: bool) -> str:
+    """Return why a copy cannot stand in for a local file, or ""."""
     local = _seconds(file)
-    if local is None or copy is None:
-        return False
-    room = min(local * 0.02, 180) if film else max(local * 0.03, 60)
-    return abs(local - copy) <= room
+    if copy is None or copy.length is None:
+        return "not every local file has a good copy"
+    if local is None or abs(local - copy.length) > (min(local * 0.02, 180) if film else max(local * 0.03, 60)):
+        return "the lengths differ, or that of the local file is not known"
+    return "" if speaks(copy.marks, wanted, original_codes(item, file, wanted)) else FOREIGN
 
 
-def _whole_series(http: Any, show: int, copies: Mapping[tuple[int, int], float]) -> bool:
-    """Say whether every local file of the series is one ordinary episode with a good copy."""
+def series_files(http: Any, show: int) -> tuple[dict[tuple[Any, Any], Any], list[dict[str, Any]]]:
+    """Return ``(season and number -> local file, all episodes)``; no files unless each one is one ordinary episode."""
     files = {f["id"]: f for f in _list(http, f"episodefile?seriesId={show}")}
-    holds: dict[int, list[tuple[Any, Any]]] = {}
-    for e in _list(http, f"episode?seriesId={show}"):
+    episodes, holds = _list(http, f"episode?seriesId={show}"), {}
+    for e in episodes:
         if e.get("episodeFileId"):
             holds.setdefault(e["episodeFileId"], []).append((e.get("seasonNumber"), e.get("episodeNumber")))
-    return bool(files) and holds.keys() == files.keys() and all(
-        len(numbers) == 1 and numbers[0][0] != 0 and _same_length(files[f], copies.get(numbers[0]), film=False)
-        for f, numbers in holds.items())  # fmt: skip
+    plain = holds.keys() == files.keys() and all(len(numbers) == 1 and numbers[0][0] != 0 for numbers in holds.values())
+    return ({numbers[0]: files[f] for f, numbers in holds.items()} if plain else {}), episodes
+
+
+def _whole_series(http: Any, item: Mapping[str, Any], copies: Mapping[tuple[int, int], Copy], wanted: set[str] | None) -> str:
+    """Return "" when every local file of the series is one ordinary episode with a good copy, else why not."""
+    files, _ = series_files(http, item["id"])
+    if not files:
+        return "it has no local file, a special, or a file with more than one episode"
+    return next((why for number, file in files.items() if (why := _unlike(item, file, copies.get(number), wanted, film=False))), "")
+
+
+def app_hook(ctx: JobContext, app: str, mode: str) -> Any:
+    """Return the armed context of an app; for Radarr and Sonarr with the key."""
+    hook = hookctx.build_context(ctx, app, mode=mode, transport=partial(hookctx._transport, limit=ANSWER_MAX))
+    hook.arm(BUDGET_S)
+    if app in ARRS:
+        hook.http.headers["X-Api-Key"] = hook.secrets.get("api_key").reveal()
+    return hook
+
+
+def label_id(http: Any) -> int | None:
+    """Return the id of the tag in an app; ``None``: there is no such label."""
+    return next((t["id"] for t in _list(http, "tag") if str(t.get("label")).lower() == LABEL), None)
 
 
 def _mark(ctx: JobContext, http: Any, app: str, tag: int, word: str, some: Iterable[int], names: Mapping[int, str],
@@ -375,11 +470,9 @@ def _mark(ctx: JobContext, http: Any, app: str, tag: int, word: str, some: Itera
 def _sync(ctx: JobContext, app: str, copies: Copies, before: Mapping[str, float], now: float) -> Result:
     """Bring the tag in one app in line; without its complete list of titles an error, and nothing is written."""
     path, out = ARRS[app][0], Result()
-    hook = hookctx.build_context(ctx, app, mode="reconcile", transport=partial(hookctx._transport, limit=ANSWER_MAX))
-    hook.arm(BUDGET_S)
+    hook = app_hook(ctx, app, "reconcile")
     http = hook.http
-    http.headers["X-Api-Key"] = hook.secrets.get("api_key").reveal()
-    tag = next((t["id"] for t in _list(http, "tag") if str(t.get("label")).lower() == LABEL), None)
+    tag = label_id(http)
     if tag is None and not copies.of(app):
         return out
     items = _list(http, path)
@@ -398,14 +491,19 @@ def _sync(ctx: JobContext, app: str, copies: Copies, before: Mapping[str, float]
     for imdb, item in streamed.items():
         ctx.check_cancel()
         try:
-            good = (item.get("hasFile") is True and _same_length(item.get("movieFile"), copies.films[imdb], film=True)
-                    if app == "radarr" else _whole_series(http, item["id"], copies.shows[imdb]))  # fmt: skip
+            if app == "sonarr":
+                why = _whole_series(http, item, copies.shows[imdb], copies.wanted)
+            elif item.get("hasFile") is True:
+                why = _unlike(item, item.get("movieFile"), copies.films[imdb], copies.wanted, film=True)
+            else:
+                why = "there is no local file"
         except JobCancelled:
             raise
         except Exception as exc:  # nothing is known about this series, so it counts as one without a copy
             out.missed.append(_why(exc))
             continue
-        if not good:
+        if why:
+            out.unlike[why] += 1
             continue
         first = before.get(imdb)
         if first is None or first > now or (first == 0 and item["id"] not in have):  # new, a clock set back, or it lost the tag
@@ -446,12 +544,12 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
         ctx.log(f"the tag {LABEL} is off; nothing to do")
         return
     now = _clock()
-    copies, why, hint = Copies(), broken, ""
+    copies, why, hint, known = Copies(), broken, "", False
     memory = {k: last.get(k, {}) for k in ("seen", "proofs")}  # a look that fails renews nothing
     if on and not unreadable:
         try:
             copies = _copies(rt, last, now)
-            memory = {"seen": copies.seen, "proofs": copies.proofs}
+            memory, known = {"seen": copies.seen, "proofs": copies.proofs}, True
         except library.Hold as exc:
             why, hint = "; ".join(filter(None, (broken, f"{exc}, so no title keeps the tag"))), exc.hint
         except Exception as exc:  # whatever it was: it is not known what can be streamed. Only the type, never a value
@@ -463,6 +561,7 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
         try:  # before a tag is set: a run that is cut off keeps the duty to remove it, and the doctor says so
             _save(rt, {**last, **memory, "clean": False, "runs": runs, "problem": UNFINISHED, "hint": ""})  # fmt: skip
         except OSError as exc:
+            known = False
             copies, why = Copies(), f"{STATE} cannot be written ({exc.strerror or type(exc).__name__}), so no title keeps the tag"
         for reason, n in copies.refused.most_common():
             ctx.log(f"{n} in Mycelium do not count: {reason}")
@@ -481,6 +580,8 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
             continue
         runs[app], counts[app] = got.runs, len(got.tagged)
         added, removed = added + got.added, removed + got.removed
+        for reason, n in got.unlike.most_common():
+            ctx.log(f"{n} in {name} have a streamed copy that does not count: {reason}")
         if got.refused:
             failed.append(f"the tags in {name} may be out of date: {'; '.join(dict.fromkeys(got.refused))}")
         if got.missed:
