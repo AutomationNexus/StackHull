@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Library report** under Health, also as `hull storage report`: where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ, for films and for each season of a series. It lists local files without a streamed copy, streamed copies that Radarr and Sonarr do not have, titles with neither, and streamed copies that did not play the last time or were never opened. It runs only when you start it and changes nothing. When an app is away, its counts read "Not known". [docs/storage.md](docs/storage.md#library-report) explains it.
+
 ### Changed
 
 - The tag `virtual-ready` now asks for more: the copy in Mycelium must be at least 1080p and have a soundtrack marked with the language of Mycelium's setting **Audio language** (`No preference` accepts any). Titles that do not meet this lose the tag at the first run after the update.

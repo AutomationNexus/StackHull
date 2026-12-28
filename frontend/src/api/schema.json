@@ -9418,6 +9418,61 @@
         "title": "LegacyPurged",
         "type": "object"
       },
+      "LibraryReport": {
+        "description": "The last report; ``at`` is null when there is none.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "groups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ReportGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "not_on_share": {
+            "default": 0,
+            "title": "Not On Share",
+            "type": "integer"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "sides": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ReportSide"
+            },
+            "title": "Sides",
+            "type": "array"
+          },
+          "upcoming": {
+            "default": 0,
+            "title": "Upcoming",
+            "type": "integer"
+          }
+        },
+        "title": "LibraryReport",
+        "type": "object"
+      },
       "LinkJob": {
         "description": "The queued job; ``job_id`` is null when nothing needed doing (mode or provider unchanged).",
         "properties": {
@@ -13221,6 +13276,232 @@
           "message"
         ],
         "title": "RenewOut",
+        "type": "object"
+      },
+      "ReportGroup": {
+        "description": "The size of one group; every number is null when a side it needs is not known.",
+        "properties": {
+          "episodes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episodes"
+          },
+          "group": {
+            "enum": [
+              "local_only",
+              "stream_only",
+              "neither",
+              "failed",
+              "unopened"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "films",
+              "series"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "titles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titles"
+          }
+        },
+        "required": [
+          "kind",
+          "group",
+          "titles",
+          "rows",
+          "episodes"
+        ],
+        "title": "ReportGroup",
+        "type": "object"
+      },
+      "ReportItem": {
+        "description": "A film, or one season of a series: ``episodes`` of its ``of`` are in the group.",
+        "properties": {
+          "episodes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episodes"
+          },
+          "of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Of"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title",
+          "year",
+          "season",
+          "episodes",
+          "of"
+        ],
+        "title": "ReportItem",
+        "type": "object"
+      },
+      "ReportPage": {
+        "description": "One page of a group, by title; ``total`` is the length of the whole list.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "total",
+          "items"
+        ],
+        "title": "ReportPage",
+        "type": "object"
+      },
+      "ReportSide": {
+        "description": "How well one app's side is known. ``why`` says what is missing.",
+        "properties": {
+          "app": {
+            "enum": [
+              "mycelium",
+              "radarr",
+              "sonarr"
+            ],
+            "title": "App",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "partial",
+              "stopped",
+              "missing",
+              "unknown",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "titles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titles"
+          },
+          "unchecked": {
+            "title": "Unchecked",
+            "type": "integer"
+          },
+          "unmatched": {
+            "title": "Unmatched",
+            "type": "integer"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "app",
+          "name",
+          "state",
+          "why",
+          "titles",
+          "unmatched",
+          "unchecked"
+        ],
+        "title": "ReportSide",
         "type": "object"
       },
       "RestoreBody": {
@@ -26328,6 +26609,126 @@
           }
         },
         "summary": "Info"
+      }
+    },
+    "/api/system/library-report": {
+      "get": {
+        "description": "Return the counts of the last report and how well each side was known.",
+        "operationId": "library_report_summary_api_system_library_report_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Library Report Summary"
+      },
+      "post": {
+        "description": "Start ``storage.library_report``; a second one while it runs is a 409 ``job_conflict``.",
+        "operationId": "library_report_start_api_system_library_report_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Library Report Start"
+      }
+    },
+    "/api/system/library-report/items": {
+      "get": {
+        "description": "Return one page of a group; 404 without a report, 409 for a group that could not be compared.",
+        "operationId": "library_report_items_api_system_library_report_items_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "films",
+                "series"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group",
+            "required": true,
+            "schema": {
+              "enum": [
+                "local_only",
+                "stream_only",
+                "neither",
+                "failed",
+                "unopened"
+              ],
+              "title": "Group",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Library Report Items"
       }
     },
     "/api/system/logs": {

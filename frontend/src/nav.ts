@@ -5,7 +5,7 @@
 import type { ComponentType, SVGProps } from 'react'
 import {
   Activity, Bell, BellRing, Blocks, Box, CircleCheck, ClipboardList, Database, Download, Eye, FileText, Globe, HardDrive, HeartPulse, History,
-  Import, Info, Key, LayoutDashboard, LayoutGrid, Link, Lock, Monitor, Network, Package, RefreshCw, Route, ScrollText, Server, Settings, ShieldCheck,
+  Import, Info, Key, LayoutDashboard, LayoutGrid, Link, List, Lock, Monitor, Network, Package, RefreshCw, Route, ScrollText, Server, Settings, ShieldCheck,
   Signpost, SlidersHorizontal, Trash2, Waypoints,
 } from './components/ui/icons'
 
@@ -75,6 +75,7 @@ export const MAIN_NAV: readonly NavArea[] = [
       { path: '/system/doctor', label: 'Doctor', icon: CircleCheck },
       { path: '/system/stats', label: 'Stats', icon: Activity },
       { path: '/system/cleanup', label: 'Cleanup', icon: Trash2 },
+      { path: '/system/library-report', label: 'Library report', icon: List },
     ],
   },
   { label: 'Network', path: '/network/map', icon: Waypoints, pages: [{ path: '/network/map', label: 'Network map', icon: Waypoints }] },

@@ -110,6 +110,7 @@ const JOBS: ReadonlyMap<string, JobWords> = new Map([
   ['secret.rotate', job('Credential of {s} changed', 'Changing a credential of {s}', 'secret.rotate')],
   ['storage.copy_tag', job('Tag for streamed titles checked', 'Checking the tag for streamed titles')],
   ['storage.layout', job('Folders set up', 'Setting up the folders')],
+  ['storage.library_report', job('Library report made', 'Comparing local files and streamed copies')],
   ['storage.ownership', job('Folder owners corrected', 'Correcting the folder owners')],
   ['storage.virtual_library', job('Virtual library updated', 'Updating the virtual library')],
   ['system.cleanup', job('Clean-up completed', 'Cleaning up')],

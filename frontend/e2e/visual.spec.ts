@@ -35,6 +35,7 @@ const ROUTES: [string, string][] = [
   ['app-links', '/links'],
   ['system-stats', '/system/stats'],
   ['system-cleanup', '/system/cleanup'],
+  ['system-library-report', '/system/library-report'],
   ['system-doctor', '/system/doctor'],
   ['system-self-update', '/system/self-update'],
   ['system-v1-import', '/system/v1-import'],

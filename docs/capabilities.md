@@ -343,6 +343,8 @@ hardlink import into a full copy.
   `hull doctor`.
 - **Local files first** — with a streaming app, an optional job shows Plex a streamed title only while there is no
   local file of it ([storage.md](storage.md#local-files-first)). Off by default.
+- **Library report** — on request, a list of where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ.
+  It changes nothing ([storage.md](storage.md#library-report)).
 
 ## 6. Network, certificates and exposure
 
