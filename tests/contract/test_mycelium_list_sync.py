@@ -150,7 +150,7 @@ def test_a_run_cut_off_halfway_is_not_repeated_that_day(box, monkeypatch):
         with pytest.raises(KeyboardInterrupt):
             run(box)
     assert "did not finish" in doctor(box).summary
-    assert run(box) is None and syncs(box) == 0
+    assert "did not finish" in run(box) and syncs(box) == 0
 
 
 def test_no_request_is_sent_when_the_day_cannot_be_written_down(box, monkeypatch):
@@ -163,6 +163,32 @@ def test_no_request_is_sent_when_the_day_cannot_be_written_down(box, monkeypatch
     assert box.app.calls == []
 
 
+@pytest.mark.parametrize("damaged", [b"", b'{"day": "2027-', b"[]", b"\xff\xfe"])
+def test_a_damaged_record_never_allows_a_second_request_that_day(box, damaged):
+    run(box)
+    (box.rt.paths.root / list_sync.STATE).write_bytes(damaged)
+    assert doctor(box).status == "warn" and "damaged" in doctor(box).summary
+    assert "damaged" in run(box) and "damaged" in run(box) and syncs(box) == 1
+    box.day = "2027-01-02"
+    assert run(box) is None and syncs(box) == 2 and doctor(box).status == "ok"
+
+
+def test_an_unreadable_record_stops_the_run_and_doctor_names_the_file(box, monkeypatch):
+    def denied(*_a):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(list_sync, "_load", denied)
+    with pytest.raises(PermissionError):
+        run(box)
+    assert box.app.calls == [] and list_sync.STATE in doctor(box).summary
+
+
+@pytest.mark.parametrize("record", [{}, {"problem": "x"}, {"at": "2027-01-01"}])
+def test_doctor_reads_a_record_with_missing_fields(box, record):
+    (box.rt.paths.root / list_sync.STATE).write_text(json.dumps(record), "utf-8")
+    assert doctor(box).status in ("ok", "warn")
+
+
 @pytest.mark.parametrize(("answer", "why"), [
     ((500, b"boom"), f"Mycelium answered 500 on {SYNC}"),
     ((200, b"<h1>hello</h1>"), "is not the expected one"),
@@ -172,7 +198,7 @@ def test_no_request_is_sent_when_the_day_cannot_be_written_down(box, monkeypatch
 def test_a_failed_request_is_said_and_waits_for_the_next_day(box, answer, why):
     box.app.sync_answer = answer
     assert why in run(box)
-    assert run(box) is None and syncs(box) == 1
+    assert why in run(box) and syncs(box) == 1  # a run that succeeds would hide the failure
     ((detail),) = rows(box)
     assert detail["ok"] is False and why in detail["error"]
     assert doctor(box).status == "warn" and why in doctor(box).summary

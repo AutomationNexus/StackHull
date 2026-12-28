@@ -32,12 +32,14 @@ def _today() -> str:
 
 
 def _load(paths: Any) -> dict[str, Any]:
-    """Return the record of the last runs. An unreadable file raises: without it nobody knows whether today is done."""
+    """Return the record of the last runs; a damaged or unreadable one raises, as nobody knows then whether today is done."""
     try:
         state = json.loads((paths.root / STATE).read_bytes())
-    except (FileNotFoundError, ValueError):
+    except FileNotFoundError:
         return {}
-    return state if isinstance(state, dict) else {}
+    if not isinstance(state, dict):
+        raise ValueError("not a record")
+    return state
 
 
 def _save(rt: Any, state: dict[str, Any]) -> None:
@@ -58,8 +60,17 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
     if not _on(rt.db):
         ctx.log("the daily list sync is off; nothing to do")
         return
-    last, today = _load(rt.paths), _today()
+    today = _today()
+    try:
+        last = _load(rt.paths)
+    except ValueError:  # today may be done already: start a new record and wait for tomorrow
+        why = f"{STATE} was damaged and was started again; the next try is tomorrow"
+        _save(rt, {"day": today, "tried": now_iso(), "problem": why})
+        _record(rt, {"ok": False, "error": why})
+        raise RuntimeError(f"the daily list sync did not run: {why}") from None
     if last.get("day") == today:
+        if last.get("problem"):  # a job that succeeds would take the failure out of "Needs attention"
+            raise RuntimeError(f"today's list sync had a problem, and the next try is tomorrow: {last['problem']}")
         ctx.log("the list sync was already started today; the next one is tomorrow")
         return
     if not records.wants_running(rt.db, APP):
@@ -115,14 +126,18 @@ def check_list_sync(ctx: CheckContext) -> CheckResult | None:
     except OSError as exc:
         return CheckResult(KIND, "warn", f"the daily list sync of {NAME} does not run: {STATE} cannot be read "
                            f"({exc.strerror or exc})", "look at the owner and the rights of that file")  # fmt: skip
+    except ValueError:
+        return CheckResult(KIND, "warn", f"the daily list sync of {NAME}: {STATE} is damaged",
+                           "the next run starts a new record, and the sync goes on the day after")  # fmt: skip
     facts = {"tried": state.get("tried"), "last_run": state.get("at"), "added": state.get("added")}
     if state.get("problem"):
-        return CheckResult(KIND, "warn", f"the daily list sync of {NAME} had a problem at the last try ({state['tried']}): "
-                           f"{state['problem']}", f"it tries once a day, at about {DAILY_AT}", facts)  # fmt: skip
+        return CheckResult(KIND, "warn", f"the daily list sync of {NAME} had a problem at the last try ({state.get('tried')}): "
+                           f"{state['problem']}", f"it tries once a day, at about {DAILY_AT}; when it could not ask at all, "
+                           f"'hull schedule run {KIND}' tries again at once", facts)  # fmt: skip
     if not state.get("at"):
         return CheckResult(KIND, "ok", f"the daily list sync of {NAME} is on; it runs at about {DAILY_AT}", data=facts)
-    return CheckResult(KIND, "ok", f"the daily list sync of {NAME} added {state['added']} new titles at the last run "
-                       f"({state['at']})", "" if state["added"] else
+    return CheckResult(KIND, "ok", f"the daily list sync of {NAME} added {state.get('added')} new titles at the last run "
+                       f"({state['at']})", "" if state.get("added") else
                        "a key that MDBList refuses also gives 0: look in Mycelium when you expected new titles", facts)  # fmt: skip
 
 
