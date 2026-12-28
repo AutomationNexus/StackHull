@@ -242,7 +242,8 @@ in a row, at least half an hour apart, and loses it in the first run in which so
 - **The same length.** Radarr or Sonarr knows the length of the local file, and Mycelium has measured that of the stream. A film may
   differ by 2 %, at most 3 minutes; an episode by 3 % or 60 seconds, whichever is more.
 - **The same release.** Mycelium measures a title once and keeps that length when it swaps the release later. After a swap the length
-  proves nothing, so the title has no tag until Mycelium measures it again.
+  proves nothing, so the title has no tag until Mycelium measures it again. Mycelium normally does not do that for a title that
+  already has a length, so a film it upgraded usually stays without the tag, and its local file stays.
 - **Mycelium noted that it found a stream.** When somebody opens a title, Mycelium looks for a stream and notes `playable` or that it
   found none. StackHull asks for the note `playable`, for this release and not older than 45 days; with any other the title has no
   tag. After a failure only a later success counts. Mycelium deletes a note 14 days after its last change, so StackHull remembers
@@ -265,7 +266,8 @@ or the time for a run is over before its turn, only that series loses the tag, a
   StackHull without this setting: that version never takes the tags off. First stop the rules, then turn the setting off and run
   `hull schedule run storage.copy_tag`. The rollback warns while tags may be left.
 - **A title must have been opened once in Mycelium,** by playing it or by Plex's scan. Before that its length is not known, and it
-  gets no tag.
+  gets no tag. Mycelium sometimes prepares a title by itself. An opening within 23 hours after that leaves no note, and the tag
+  comes only after a later one.
 - **A copy that has gone can go unnoticed.** Mycelium can find out only when somebody opens the title, and StackHull never opens
   one. Even then it does not always write it down: it uses a link it already has for up to 23 hours without checking it, and when
   TorBox still has the title but gives no link, Mycelium notes nothing and the old `playable` stays. So the tag can be up to 45 days behind. Look at an important title yourself before you let its local file go.
@@ -277,7 +279,7 @@ or the time for a run is over before its turn, only that series loses the tag, a
 - **The same length proves neither the language nor the quality.** The streamed copy can have another audio language, no subtitles
   or a lower resolution. Look at a title yourself when that matters.
 - **A swap from before StackHull first saw the length of a title can't be noticed,** when Mycelium had filled in the new release
-  completely, as its automatic upgrade does. The length is then that of the old release. This also holds after the record of
+  completely, as its automatic upgrade does. The length is then that of the old release, and the note `playable` can be from it too. This also holds after the record of
   StackHull (`copy-tag.json`) was damaged or deleted, because every title is then seen for the first time again, and
   for a title that was missing from Mycelium's list for more than 60 days.
 - **An episode can still play the wrong file** when Mycelium did not find it in a pack and has not measured the episode whose file it
