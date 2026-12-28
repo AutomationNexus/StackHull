@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-28
+
 ### Fixed
 
 - Mycelium: when its network share reached its memory limit, it left a crash file of about 1.5 GB in the container each time. It no longer writes one. Redeploy Mycelium to apply this; that also removes the files already there.
