@@ -371,6 +371,14 @@ Install one of the two; both together work, but [Local files first](storage.md#l
   files in Plex for these libraries: video preview thumbnails, intro and credits detection, and loudness analysis.
 - **Nothing fills your TorBox account by itself:** trending lists, automatic upgrades, preloading, season packs and
   Prowlarr are off. Mycelium's own settings page can turn them on.
+- **Add titles from MDBList every day** is a setting of the app in StackHull, off by default. Mycelium can add new titles from
+  your MDBList lists, but only when somebody presses "Sync now". Sign in to Mycelium as `admin` (the lists of another
+  user are not read), enter your MDBList key and choose the lists, then turn the setting on. StackHull presses that button once a
+  day, at about 06:10. Each time adds up to 10 new titles (Mycelium's `MDBLIST_AUTO_REQUEST_CAP`), and a new series
+  starts with season 1. It asks once a day at most: a request that failed waits for the next day, and a day on which
+  the host was off at that time is left out. When Mycelium was stopped or not set up, nothing was asked, and
+  `hull schedule run app.list_sync` tries again at once. `hull doctor` shows the last run. Mycelium does not say when MDBList refuses the
+  key: that also looks like 0 new titles.
 - **Audio language** is a setting of the app in StackHull: English (the default), Dutch, "Dutch, then English", Russian, or no
   preference. Mycelium reads the language from the release name, and knows only these for now. The preference decides between
   releases of the same quality. A release with several languages is always allowed. The languages of the list that you did not

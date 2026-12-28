@@ -455,6 +455,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `vpn.ipv6_watch` | every 6 h | Tunnel IPv6 loss |
 | `links.restart_watch` | every 5 min | Apps with `auto` links that Docker restarted after a crash: queues one links sync once healthy |
 | `storage.virtual_library` | every 10 min | Links that show Plex a streamed title only while there is no local file; off by default (see [storage.md](storage.md#local-files-first)) |
+| `app.list_sync` | 06:10 daily | Starts the "Sync now" of Mycelium's MDBList lists; off by default (see [apps.md](apps.md#virtual-media-mycelium)) |
 | `observe.sync_retry` | every 30 s | Queues one links sync about a minute after an observe section was skipped (lock busy) or a Prometheus restart was deferred; does nothing otherwise |
 | `vpn.self_heal` | every 2 min | Shared-VPN members on a dead namespace: submits the boot check |
 | `health.sweep` | hourly | Failure sweep into notifications |

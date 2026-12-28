@@ -75,6 +75,14 @@ settings:
     help: >-
       For newly added titles. Mycelium knows only these languages, from the release name. A release with several
       languages is always allowed. A language it avoids is used only when no other release was found.
+  # no default, so nothing is rendered until it is set. Mycelium does not know the variable: lifecycle/list_sync.py reads it
+  - key: list_sync
+    env: HULL_LIST_SYNC
+    type: bool
+    label: Add titles from MDBList every day
+    help: >-
+      Off by default. First sign in to Mycelium as admin, enter your MDBList key and choose your lists there. Once a day
+      StackHull then starts its "Sync now", which adds up to 10 new titles. A new series starts with season 1.
 secrets:
   # the hook makes the account once; a later change belongs in Mycelium
   - { name: admin_password, kind: password, harvest: preseed, rotatable: false }

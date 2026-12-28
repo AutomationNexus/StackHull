@@ -45,6 +45,7 @@ DRIVEN = {
     "app.close_ports",
     "app.generation_upgrade",
     "app.install",
+    "app.list_sync",
     "app.redeploy",
     "app.remove",
     "app.restart",

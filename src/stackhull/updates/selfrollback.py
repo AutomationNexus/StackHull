@@ -93,6 +93,7 @@ SAFE_JOBS = frozenset({
     "jobs.prune",  # trims finished jobs
     "edge.reconcile",  # re-renders derived edge files from the database
     "app.pcd_check",  # judges profilarr's mirror by outcome; records the verdict the next run redoes
+    "app.list_sync",  # starts an app's own list sync; its record is a file, so a restore does not start a second one
     "storage.virtual_library",  # derives a folder of links from the apps and the disk; its record is a file
     "storage.network_share",  # mounts and unmounts the share of an app from live facts; its record is a file
     # the net-grant expiry drafts no Docker layout of its own. A restored 1.6.x database has no
