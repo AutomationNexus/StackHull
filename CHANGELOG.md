@@ -6,17 +6,24 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Storage: StackHull can prepare titles for the tag `virtual-ready`, off by default. Name one Maintainerr collection in **Prepare titles from a collection** (`paths.virtual_ready_collection`), and StackHull lets Mycelium add a streamed copy of its largest titles and opens each copy once, so that the tag can be decided. It prepares 5 titles a day (`paths.virtual_ready_daily`), starts nothing while 30 titles went into TorBox in the last hour, and stops for a day after a rate limit. Your own Maintainerr rule chooses the titles, and StackHull deletes nothing. The new doctor check `storage.copy_prepare` shows what was prepared and why others were left out. Read [docs/storage.md](docs/storage.md#prepare-titles-for-the-tag) first.
+
+### Changed
+
+- The tag `virtual-ready` also accepts a streamed copy in the title's original language when every soundtrack of the local file is in that language, for example for a film without an English release. A copy in the language of Mycelium's setting **Audio language** is still enough.
+
 ## [2.10.0] - 2026-12-28
 
 ### Added
 
 - Mycelium has a new setting, **Start new series with the newest season**, off by default. With it and **Add titles from MDBList every day** on, StackHull reads your MDBList lists itself (at `api.mdblist.com`) and adds a new series with the newest season that has started, and later seasons as they come, instead of season 1. It starts at most 40 titles or episodes an hour, below TorBox's limit of 60, and nothing for an hour after a sign of a rate limit. Series you added yourself are left alone. The new doctor check `app.list_watch` names what was left out. [docs/apps.md](docs/apps.md#virtual-media-mycelium) explains it.
 - **Library report** under Health, also as `hull storage report`: where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ, for films and for each season of a series. It lists local files without a streamed copy, streamed copies that were not found in Radarr and Sonarr, titles with neither, and streamed copies that did not play the last time or were never opened. It runs only when you start it and changes nothing. When Radarr or Sonarr is away, the counts that need it read "Not known"; when Mycelium is, no report is made and the last one stays. [docs/storage.md](docs/storage.md#library-report) explains it.
-- Storage: StackHull can prepare titles for the tag `virtual-ready`, off by default. Name one Maintainerr collection in **Prepare titles from a collection** (`paths.virtual_ready_collection`), and StackHull lets Mycelium add a streamed copy of its largest titles and opens each copy once, so that the tag can be decided. It prepares 5 titles a day (`paths.virtual_ready_daily`), starts nothing while 30 titles went into TorBox in the last hour, and stops for a day after a rate limit. Your own Maintainerr rule chooses the titles, and StackHull deletes nothing. The new doctor check `storage.copy_prepare` shows what was prepared and why others were left out. Read [docs/storage.md](docs/storage.md#prepare-titles-for-the-tag) first.
 
 ### Changed
 
-- The tag `virtual-ready` now asks for more: the copy in Mycelium must be at least 1080p and have a soundtrack marked with the language of Mycelium's setting **Audio language** (`No preference` accepts any). The title's original language will do when every soundtrack of the local file is in that language, for example for a film without an English release. Titles that do not meet this lose the tag at the first run after the update.
+- The tag `virtual-ready` now asks for more: the copy in Mycelium must be at least 1080p and have a soundtrack marked with the language of Mycelium's setting **Audio language** (`No preference` accepts any). Titles that do not meet this lose the tag at the first run after the update.
 
 ### Fixed
 
