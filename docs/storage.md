@@ -377,7 +377,6 @@ page has a row when something changed.
   somebody opens them. When one was changed inside Mycelium, nothing is prepared.
 - **A title whose original language is one Mycelium avoids** may get a copy in another language, and then no tag.
 - The record is `copy-prepare.json` in StackHull's own state directory. When it is deleted, titles can be opened a second time.
-
 - **StackHull 2.11.0 and older know one name only.** Before you go back to such a version, take one of two names out, or it cannot read
   its settings and does not start.
 
