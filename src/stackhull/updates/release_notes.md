@@ -8,6 +8,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 
 - New: Mycelium has the setting "Add titles from MDBList every day", off by default. StackHull then starts Mycelium's list sync once a day, which adds up to 10 new titles. Enter your MDBList key and choose your lists in Mycelium first.
 - New: the storage setting "Tag titles that can be streamed", off by default. It puts the tag `virtual-ready` on films in Radarr and series in Sonarr while Mycelium has a good copy of all their local files. StackHull deletes nothing itself. Read docs/storage.md before you let a Maintainerr rule delete by the tag.
+- Fixed: titles from Mycelium could become unavailable in Plex after many had been opened, until Mycelium was restarted. Redeploy Mycelium once after this update (`hull redeploy mycelium`); it shows as pending until then.
 
 ## 2.8.0
 
