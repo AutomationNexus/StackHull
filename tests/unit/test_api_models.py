@@ -48,6 +48,10 @@ NEEDS_SESSION = {"/api/auth/session", "/api/auth/verify"}
 NEEDS_SCHEDULER = {"/api/system/schedules", "/api/health/ready"}  # readiness reads the runtime
 # routes that answer 409 until a mode is on: DNS reads while dns.mode is off, the fleet off a hub.
 EXPECTED_CONFLICT = {"/api/dns/token/verify"}
+# routes with a required query: called with a valid one, so the sweep reaches the handler and not only the 422.
+QUERY = {"/api/system/library-report/items": {"kind": "films", "group": "local_only"}}
+# routes that answer 404 until their report has been stored.
+NEEDS_REPORT = ("/dry-run/latest", "/library-report/items")
 FLAGS = {"password_set", "token_present"}  # a bool that says a value exists, never the value
 SECRET = "S3cr3t-Value-That-Must-Never-Leak-9f2c"
 
@@ -129,10 +133,10 @@ def test_the_secret_value_never_appears_in_any_get_route(leaky):
     for route in routes(leaky.app):
         if "GET" not in route.methods or "{" in route.path or route.path in NEEDS_SESSION:
             continue
-        r = client.get(route.path)
-        # "latest" is a 404 until a dry-run report has been stored; a scheduler route is a 503
+        r = client.get(route.path, params=QUERY.get(route.path))
+        # a report route is a 404 until its report has been stored; a scheduler route is a 503
         # on an app built without its lifespan.
-        assert r.status_code == (404 if route.path.endswith("/dry-run/latest")
+        assert r.status_code == (404 if route.path.endswith(NEEDS_REPORT)
                                  else 503 if route.path in NEEDS_SCHEDULER
                                  else 409 if route.path in EXPECTED_CONFLICT else 200), route.path  # fmt: skip
         assert SECRET not in r.text, route.path

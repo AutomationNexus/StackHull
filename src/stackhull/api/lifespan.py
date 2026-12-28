@@ -108,6 +108,7 @@ SCHEDULES: list[Callable[[Scheduler], None]] = [
     virtual_library.register_schedule,  # storage.virtual_library: off by default; the links Plex sees, every 10 minutes
     copy_tag.register_schedule,  # storage.copy_tag: off by default; the tag of films and series that can be streamed, hourly
     list_sync.register_schedule,  # app.list_sync: off by default; Mycelium's own list sync, once a day
+    list_sync.register_watch,  # app.list_watch: off by default; the series added with their newest season, every 5 minutes
     network_share.register_schedule,  # storage.network_share: the 60 s look at each mounted share
     docker_watch.register_schedule,  # docker.watch: the 60 s daemon check behind the docker_unreachable notification
     observe_sync.register_schedule,  # observe.sync_retry: inline, queues a links sync a skipped observe section asked for

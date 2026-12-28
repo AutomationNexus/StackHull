@@ -46,6 +46,7 @@ from stackhull.api.routers import (
     forwards,
     generation_upgrade,
     jobs,
+    library_report,
     links,
     metrics,
     migrate,
@@ -175,7 +176,7 @@ class BodyLimit:
 ROUTERS: tuple[APIRouter, ...] = (
     system.router, activity.router, apps.router, jobs.router, settings.router, auth.router,
     setup.router, acme.router, certs.router, migrate.router, network.router, updates.router,
-    backups.router, registries.router, packs.router, links.router, cleanup.router,
+    backups.router, registries.router, packs.router, links.router, cleanup.router, library_report.router,
     notifications.router, credentials.router, app_settings.router,
     custom_apps.router, exec_routes.router, self_update.router, vpn.router, forwards.router,
     external_routes.router, dns.router, switches.router, stalwart.router, generation_upgrade.router,

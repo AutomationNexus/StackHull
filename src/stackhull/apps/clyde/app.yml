@@ -18,14 +18,30 @@ containers:
       DISABLE_ONBOARDING: "true"
       # merged over Clyde's own defaults while it has no config.json, and never read again: TorBox only, cached
       # releases only, no scripts, a cache with a limit, and the mount one folder below the shared one. Clyde drops
-      # every webhook request while it has no enabled source of the type Overseerr, so there is one, without an address
+      # every webhook request while it has no enabled source of the type Overseerr, so there is one, without an address.
+      # Clyde makes the version `Default` in its onboarding only, which is off here, and without one it takes up to 2160p.
+      # The version has every key of Clyde's schema; `null` is no limit. The second pattern leaves files that end in .ts
+      # and the film "Cam" alone
       CLI_DEBRID_CONFIG_JSON: >-
         {"Debrid Provider": {"provider": "Torbox"},
         "Plex": {"mounted_file_location": "/mnt/virtual/clyde/__all__", "update_plex_on_file_discovery": true},
         "File Management": {"file_collection_management": "Plex", "original_files_path": "/mnt/virtual/clyde/__all__"},
         "Built-in Mount": {"enabled": true, "mount_path": "/mnt/virtual/clyde", "cache_dir": "/user/cache/engine",
         "cache_size_gb": 30, "webdav_enabled": false},
-        "Scraping": {"uncached_content_handling": "None", "hybrid_mode": false, "accept_uncached_within_hours": 0},
+        "Scraping": {"uncached_content_handling": "None", "hybrid_mode": false, "accept_uncached_within_hours": 0,
+        "filter_trash_releases": true,
+        "versions": {"Default": {"max_resolution": "1080p", "resolution_wanted": "<=", "resolution_weight": 3.0,
+        "enable_hdr": false, "hdr_weight": 1.0, "min_size_gb": 0.0, "max_size_gb": null, "size_weight": 1.0,
+        "min_bitrate_mbps": 0.01, "max_bitrate_mbps": null, "bitrate_weight": 1.0,
+        "similarity_weight": 1.0, "similarity_threshold": 0.85, "similarity_threshold_anime": 0.8, "year_match_weight": 3,
+        "language_code": "en", "foreign_language_penalty": 30, "audio_description_penalty": 10000,
+        "wake_count": null, "fallback_version": "None", "fallback_at_scrape_time": false, "fallback_after_attempts": 0,
+        "anime_filter_mode": "None", "filter_in": [], "filter_out": [
+        "(?<![A-Za-z0-9])(?:H[DQ][ _-]?TS|H[DQ][ ._-]?(?:CAM|TC)|CAM[ ._-]?RIP|TELE[ ._-]?(?:SYNC|CINE)|PRE[ ._-]?DVD(?:RIP)?)(?![A-Za-z0-9])",
+        "(?:19|20)[0-9]{2}[^A-Za-z0-9]+(?:[0-9]{3,4}p[^A-Za-z0-9]+)?(?:CAM|TC|(?<![.])TS|TS(?=[^A-Za-z0-9 ]))(?![A-Za-z0-9])"],
+        "preferred_filter_in": [], "preferred_filter_out": [], "require_physical_release": false,
+        "enable_scraper_priorities": false, "scraper_priorities": {}, "enable_spanish_episode_parsing": false,
+        "use_alternative_titles": false}}},
         "Custom Post-Processing": {"enable_custom_script": false},
         "Plex Reported Issues": {"enabled": false},
         "Content Sources": {"Overseerr_1": {"enabled": true, "display_name": "Seerr", "versions": {"Default": true},
@@ -54,9 +70,10 @@ auth: { default: app }
 own_login: true
 # config.json holds the TorBox key and the Plex token, and the image makes it readable for everybody at each start
 private_config: true
-# without a session, a program gets 401 from every route that is not public (a browser gets the login page)
-login_check: { path: /api/health, expect: [401] }
-health: { http: { container: main, port: 5000, path: /login, expect: [200] }, timeout: 300 }
+# without a session, a program gets 401 from an existing route that is not public (a browser is sent to the login page);
+# an address that does not exist is a 404, with or without a login
+login_check: { path: /program_operation/api/program_status, expect: [401] }
+health: { http: { container: main, port: 5000, path: /auth/login, expect: [200] }, timeout: 300 }
 provides:
   # no path: /webhook takes POSTs only, so a link test does not call it. Never a webhook-sink: that is for torrents
   - { capability: request-sink, port: 5000, auth: { header: X-Api-Key, secret: webhook_token } }

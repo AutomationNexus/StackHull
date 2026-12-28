@@ -93,6 +93,7 @@ Custom apps never get hooks.
 | `on_cert_renew(ctx, cert)`, `adopt(ctx, v1)`, `login_check(ctx)` | cert fan-out, migration, auth checks | 300 / 300 / 30 s |
 | `verify_credentials(ctx)` (check mode, returns `{name: Verdict}`) | credentials check: after deploys and rotations, daily, on demand | 45 s |
 | `list_sync(ctx)` (returns `{"added": n}` or `{"skipped": why}`) | the daily `app.list_sync` job; Mycelium only | 300 s |
+| `list_newest(ctx, desk)` (returns `added`, `notes`, `again`, or `{"skipped": why}`) | `app.list_sync` in place of `list_sync`, and `app.list_watch`, when `list_newest_season` is on; Mycelium only. `desk` (`lifecycle/list_newest.py`) has the lists, the record and the gate | 900 s |
 | `rotate(ctx, name)` (`ctx.secrets.get(name)` is the new value) | a rotation of `name`, after the health gate and before the store | 120 s |
 
 A module constant `TIMEOUTS = {"configure": 600}` overrides a default (capped at 900 s). A failed
