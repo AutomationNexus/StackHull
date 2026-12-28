@@ -298,6 +298,7 @@ QUIET = [
     ("vpn.verify", "no VPN app is installed and wanted running"),
     ("jobs.prune", "wal checkpointed and truncated"),
     ("net.grant_expire", "expired grants: none"),
+    ("app.list_sync", "the daily list sync is off; nothing to do"),
     ("storage.network_share", "no installed app has a share"),
 ]
 

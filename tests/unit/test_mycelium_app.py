@@ -86,9 +86,16 @@ def test_nothing_fills_the_torbox_account_by_itself(manifest):
 
 
 def test_the_setting_offers_exactly_these_languages(manifest):
-    (spec,) = manifest.settings
+    spec = next(s for s in manifest.settings if s.key == "audio_language")
     assert (spec.label, spec.type, spec.default) == ("Audio language", "enum", "English")
     assert spec.choices == tuple(LANGUAGES)
+
+
+def test_the_daily_list_sync_is_off_and_renders_nothing_until_it_is_set(manifest):
+    spec = next(s for s in manifest.settings if s.key == "list_sync")
+    assert (spec.type, spec.default, spec.env) == ("bool", None, "HULL_LIST_SYNC")
+    assert all(text in spec.help for text in ("Off by default", "MDBList key", "up to 10 new titles", "season 1"))
+    assert spec.env not in service(manifest)["environment"]
 
 
 @pytest.mark.parametrize("choice", list(LANGUAGES))

@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Mycelium has a new setting, **Add titles from MDBList every day**, off by default. With it on, StackHull starts Mycelium's own list sync once a day, which adds up to 10 new titles; a new series starts with season 1. Enter your MDBList key and choose your lists in Mycelium first. `hull doctor` shows the last run. [docs/apps.md](docs/apps.md#virtual-media-mycelium) explains it.
+
 ## [2.8.0] - 2026-12-28
 
 ### Added
