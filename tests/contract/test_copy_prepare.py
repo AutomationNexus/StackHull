@@ -233,9 +233,9 @@ def test_a_title_with_the_tag_or_without_a_place_in_the_collection_is_left_alone
     desk.radarr.items[12]["tags"] = [OTHER, OURS]
     desk.collect(120)
     ctx, new = LinkCtx(desk.rt), copy_prepare.Desk(desk.rt.paths, copy_prepare._load(desk.rt.paths, desk.now))
-    assert copy_prepare._titles(ctx, new, copy_tag.Copies()) == []
+    assert copy_prepare._titles(ctx, [NAME], new, copy_tag.Copies()) == []
     desk.collect(130)
-    assert [t.name for t in copy_prepare._titles(ctx, new, copy_tag.Copies())] == ["Older One"]
+    assert [t.name for t in copy_prepare._titles(ctx, [NAME], new, copy_tag.Copies())] == ["Older One"]
 
 
 FAULTY = {
@@ -268,6 +268,33 @@ def test_a_member_whose_rules_failed_is_left_out_unless_a_person_put_it_there(de
     desk.chooser.members[1]["isManual"] = True
     desk.run()
     assert desk.added == [130]
+
+
+def test_a_started_title_goes_on_when_its_rules_failed_later(desk):
+    desk.collect(120)
+    desk.run()
+    assert desk.added == [120]
+    desk.chooser.members[0]["ruleEvaluationFailed"] = True
+    desk.run()
+    assert desk.record["titles"][f"radarr:{OLD}"]["step"] == "busy"
+    desk.found(5, OLD)
+    desk.run()
+    assert desk.opened == [TOKENS[5]]
+
+
+@pytest.mark.parametrize("left", ["", NAME])
+def test_names_taken_out_while_a_run_begins_drop_no_started_title(both, monkeypatch, left):
+    both.run()
+    assert both.added == [120, 220, 130]
+    load = copy_prepare._load
+
+    def meanwhile(*args):
+        both.setting(virtual_ready_collection=left)
+        return load(*args)
+
+    monkeypatch.setattr(copy_prepare, "_load", meanwhile)
+    both.run()
+    assert [e["step"] for e in both.record["titles"].values()] == ["busy"] * 3
 
 
 @pytest.mark.parametrize("app", ["mycelium", "maintainerr", "radarr"])

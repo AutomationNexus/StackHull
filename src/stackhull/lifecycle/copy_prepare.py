@@ -296,8 +296,16 @@ def _members(http: Any, listed: list[dict[str, Any]], name: str) -> tuple[str, l
     rows = _ask(http, f"/api/collections/media?collectionId={one['id']}")
     if len(rows) != one.get("mediaCount"):
         raise copy_tag.Incomplete(f"Maintainerr is changing the collection {name}, or did not give all of it")
-    # Maintainerr does not act on a title its rules could not judge in the last run, unless a person put it there
-    return one["type"], [r for r in rows if r.get("ruleEvaluationFailed") is not True or r.get("isManual") is True]
+    return one["type"], rows
+
+
+def _judged(row: Mapping[str, Any]) -> bool:
+    """Tell whether a member may be chosen as a new title.
+
+    Maintainerr does not act on one its rules could not judge in the last run, unless a person put it there. It is still in the
+    collection, so a title that was started goes on.
+    """
+    return row.get("ruleEvaluationFailed") is not True or row.get("isManual") is True
 
 
 def _running(ctx: JobContext, app: str) -> None:
@@ -331,14 +339,16 @@ def _local(http: Any, app: str, item: dict[str, Any], wanted: set[str] | None, n
     return {f"{imdb}:S{number[0]:02d}E{number[1]:02d}" if number else imdb: codes for number, codes in more.items()}, ""
 
 
-def _titles(ctx: JobContext, desk: Desk, copies: copy_tag.Copies) -> list[Title]:
+def _titles(ctx: JobContext, names: list[str], desk: Desk, copies: copy_tag.Copies) -> list[Title]:
     """Return the titles for this run: those that were started, then new ones, the largest first.
+
+    ``names`` are those the run began with: read again here, a field emptied in the meantime would make every title look gone.
 
     Started films go before started series, as a film needs one opening and a series can use up many runs. New films and series
     take turns, and the kind that was not the last one to start goes first: series are larger and would take every place.
     """
     paths, now = ctx.runtime.settings.paths, copy_tag._clock()
-    chosen = _chosen(ctx, _names(ctx.runtime.settings))
+    chosen = _chosen(ctx, names)
     started, queues, seen = [], [], set()
     for kind, (app, shared) in KINDS.items():
         if kind not in chosen:
@@ -358,7 +368,7 @@ def _titles(ctx: JobContext, desk: Desk, copies: copy_tag.Copies) -> list[Title]
             seen.add(title_id)
             if entry.get("step") == "busy":
                 started.append((app, http, title_id, item, row, entry))
-            elif not entry and tag not in (item.get("tags") or ()):
+            elif not entry and _judged(row) and tag not in (item.get("tags") or ()):
                 new.append((app, http, title_id, item, row, {}))
         queues.append((max((e["begun"] for i, e in desk.entries.items() if i.startswith(f"{app}:")), default=0.0), new))
     # from here on both collections and both lists are known, so a title that is not in them is really gone
@@ -431,26 +441,26 @@ def _off(rt: Any) -> str:
 def run(ctx: JobContext, copies: copy_tag.Copies) -> None:
     """Prepare some titles; whatever goes wrong here is written down, and the tag job ends well."""
     rt = ctx.runtime
-    if not _names(rt.settings):
+    if not (names := _names(rt.settings)):
         return
     if why := _waits(rt.settings, rt.paths):
         ctx.log(f"no titles are prepared: {why}")
         return
     try:
-        _run(ctx, _load(rt.paths, copy_tag._clock()), copies)
+        _run(ctx, names, _load(rt.paths, copy_tag._clock()), copies)
     except JobCancelled:
         raise
     except Exception as exc:  # most likely the record: without a good one a copy could be opened twice. The doctor tells
         ctx.log(f"no titles are prepared: {STATE} cannot be used ({type(exc).__name__})")
 
 
-def _run(ctx: JobContext, state: dict[str, Any], copies: copy_tag.Copies) -> None:
+def _run(ctx: JobContext, names: list[str], state: dict[str, Any], copies: copy_tag.Copies) -> None:
     desk, before, problem = Desk(ctx.runtime.paths, state, partial(_off, ctx.runtime)), state.get("problem"), None
     try:
         _judge(desk, copies)
         if not desk.stopped:
             try:
-                desk.titles = _titles(ctx, desk, copies)
+                desk.titles = _titles(ctx, names, desk, copies)
             except JobCancelled:
                 raise
             except Exception as exc:  # whatever it was: it is not known which titles are wanted
