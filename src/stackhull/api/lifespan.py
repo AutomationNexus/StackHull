@@ -25,7 +25,7 @@ from stackhull.core.runtime import Runtime, open_runtime
 from stackhull.core.scheduler import Daily, Scheduler
 from stackhull.dns import reconcile as dns_reconcile
 from stackhull.lifecycle import (
-    alloc, credentials_verify, docker_watch, drift, edge, helper_sweep, login_guard, login_policy,
+    alloc, copy_tag, credentials_verify, docker_watch, drift, edge, helper_sweep, list_sync, login_guard, login_policy,
     net_grants, network_share, observe_sync, pcd_check, route_takeover, segment, setup_install, shared_vpn, stack_net, switch,
     switch_state, virtual_library,
 )
@@ -106,6 +106,8 @@ SCHEDULES: list[Callable[[Scheduler], None]] = [
     shared_vpn.register_schedule,  # vpn.self_heal: inline namespace watch, submits vpn.boot_check only when stuck
     links_restart_watch.register_schedule,  # links.restart_watch: inline crash-restart watch, queues links.sync
     virtual_library.register_schedule,  # storage.virtual_library: off by default; the links Plex sees, every 10 minutes
+    copy_tag.register_schedule,  # storage.copy_tag: off by default; the tag of films and series that can be streamed, hourly
+    list_sync.register_schedule,  # app.list_sync: off by default; Mycelium's own list sync, once a day
     network_share.register_schedule,  # storage.network_share: the 60 s look at each mounted share
     docker_watch.register_schedule,  # docker.watch: the 60 s daemon check behind the docker_unreachable notification
     observe_sync.register_schedule,  # observe.sync_retry: inline, queues a links sync a skipped observe section asked for

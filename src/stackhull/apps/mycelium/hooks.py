@@ -1,4 +1,4 @@
-"""Mycelium hooks: the first account, the TorBox and TMDB keys, the language choice, and the secret of its webhook.
+"""Mycelium hooks: the first account, its keys, the language choice, the secret of its webhook, and the list sync.
 
 Notes
 -----
@@ -16,6 +16,9 @@ Read in the source of 0.6.3; the calls below are not yet proven against a runnin
   ``POST /setup/skip``, which changes nothing else.
 * ``/webhook`` takes Seerr's requests with the secret in ``X-Webhook-Secret``. Mycelium makes that secret at its first
   start and keeps it as ``WEBHOOK_SECRET_AUTO``; its page ``/ui/api/webhook-secret`` shows the same value to an admin.
+* ``POST /ui/api/mdblist/sync`` is the "Sync now" of its MDBList page: it adds new titles of the lists the signed-in user
+  chose, at most 10 (``MDBLIST_AUTO_REQUEST_CAP``), and answers ``{"ok": true, "added": n}``. It reads up to 15 s for each
+  list. MDBList's own errors never reach the answer: a refused key looks like 0 new titles.
 * The sign-in allows 5 tries a minute and 30 an hour, so a run with nothing to write does not sign in.
 
 The language is a setting of StackHull (``app.yml``). A language stored inside Mycelium would win over it, so those two
@@ -39,6 +42,8 @@ _TAG = re.compile(r"<(?:meta|input)\b[^>]*>", re.I)
 _NAME = re.compile(r"\bname=[\"']csrf[-_]token[\"']", re.I)
 _VALUE = re.compile(r"\b(?:content|value)=[\"']([^\"']+)[\"']", re.I)
 REDIRECTS = (301, 302, 303)
+SYNC = "/ui/api/mdblist/sync"
+SYNC_S = 200.0  # its answer comes after the last list was read
 
 
 def _secret(ctx, name):
@@ -183,6 +188,41 @@ def configure(ctx):
         _skip_wizard(ctx)
     except LinkFailed as exc:  # only a welcome page: the next run tries again
         ctx.progress(f"The setup page of Mycelium stays open for now: {exc}")
+
+
+def list_sync(ctx):
+    """Ask Mycelium once to add new titles from the MDBList lists of StackHull's admin.
+
+    Returns ``{"added": n}``, or ``{"skipped": why}`` when nothing was asked: not even a sign-in was tried then. The request
+    is never repeated here, whatever the answer.
+    """
+    try:  # only whether they are set: the key itself is not read
+        rows = ctx.files.sqlite_query("config", DB, "SELECT mdblist_api_key != '', mdblist_list_ids != '' FROM users "
+                                      "WHERE username = ?", (USER,))  # fmt: skip
+    except (FileNotFoundError, SqliteQueryError):
+        return {"skipped": f"Mycelium's {DB} is missing or unreadable"}
+    key, lists = rows[0] if rows else (False, False)
+    if not (key and lists):
+        what = "no list is chosen" if key else "no MDBList key is set"
+        return {"skipped": f"{what} in Mycelium for its user {USER}; sign in there as {USER} and set it"}
+    try:
+        ctx.http.wait_ready("/health", wait=30)
+    except (OSError, LookupError):
+        return {"skipped": "Mycelium does not answer"}
+    password = _secret(ctx, "admin_password")
+    if not (password and _signin(ctx, password)):
+        raise LinkFailed(f"Mycelium refuses the password under Credentials; set the password of its user {USER} back to it")
+    token, ctx.http.cap = _token(ctx, "/app"), SYNC_S
+    try:
+        resp = ctx.http.post(SYNC, headers={"X-CSRFToken": token})
+    except OSError as exc:
+        raise LinkFailed("Mycelium gave no answer to the list sync; it may have added titles all the same") from exc
+    if resp.status != 200:
+        raise LinkFailed(f"Mycelium answered {resp.status} on {SYNC}", http_status=resp.status)
+    try:
+        return {"added": int(resp.json()["added"])}
+    except (ValueError, KeyError, TypeError):
+        raise LinkFailed(f"Mycelium's answer on {SYNC} is not the expected one") from None
 
 
 def login_check(ctx):

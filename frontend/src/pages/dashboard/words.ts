@@ -11,6 +11,7 @@ export const plainName = (name: string): string => sentence(name.replace(/[._:]+
 
 const TASKS: ReadonlyMap<string, string> = new Map([
   ['adguard.dot_reconcile', 'Check the encrypted DNS setup'],
+  ['app.list_sync', 'Add new titles from your lists'],
   ['app.pcd_check', 'Check the database profiles of apps'],
   ['auth.login_guard', 'Check the sign-in guard'],
   ['auth.login_policy', 'Check the sign-in rules'],
@@ -34,6 +35,7 @@ const TASKS: ReadonlyMap<string, string> = new Map([
   ['observe.loki_netns', 'Check the log collector'],
   ['observe.receipts_flush', 'Send waiting monitoring reports'],
   ['observe.sync_retry', 'Retry the monitoring setup'],
+  ['storage.copy_tag', 'Tag titles that can be streamed'],
   ['storage.virtual_library', 'Keep local files before streamed titles in Plex'],
   ['switch.expiry', 'Check for rollback windows that have ended'],
   ['system.drift_check', 'Look for changes made by hand'],
@@ -74,6 +76,7 @@ const JOBS: ReadonlyMap<string, JobWords> = new Map([
   ['app.close_ports', job('Ports of {s} closed', 'Closing the ports of {s}')],
   ['app.generation_upgrade', job('Setup of {s} brought up to date', 'Bringing the setup of {s} up to date')],
   ['app.install', job('{s} installed', 'Installing {s}')],
+  ['app.list_sync', job('Lists checked for new titles', 'Checking the lists for new titles')],
   ['app.pcd_check', job('Database profiles checked', 'Checking the database profiles')],
   ['app.redeploy', job('{s} set up again', 'Setting up {s} again')],
   ['app.remove', job('{s} removed', 'Removing {s}', 'app.removed', 'info')],
@@ -105,6 +108,7 @@ const JOBS: ReadonlyMap<string, JobWords> = new Map([
   ['network.extra_update', job('Network changed', 'Changing a network')],
   ['secret.reharvest', job('Credentials of {s} read again', 'Reading the credentials of {s} again')],
   ['secret.rotate', job('Credential of {s} changed', 'Changing a credential of {s}', 'secret.rotate')],
+  ['storage.copy_tag', job('Tag for streamed titles checked', 'Checking the tag for streamed titles')],
   ['storage.layout', job('Folders set up', 'Setting up the folders')],
   ['storage.ownership', job('Folder owners corrected', 'Correcting the folder owners')],
   ['storage.virtual_library', job('Virtual library updated', 'Updating the virtual library')],
