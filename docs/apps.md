@@ -333,8 +333,10 @@ may use, and within TorBox's terms.
   It makes the account (`admin`, generated password), closes the
   public default login, and sets TorBox as the only provider, cached releases only and a 30 GB cache. Its version
   `Default` takes at most 1080p, prefers the higher resolution, and refuses HDR and cinema recordings. These are start
-  values: Clyde's own settings page owns them afterwards. A key you change in Clyde later is kept, and a TVDB or TMDB key
-  you empty there stays empty.
+  values: Clyde's own settings page owns them afterwards. StackHull does not check the TVDB and TMDB keys, so a wrong one
+  shows up only in Clyde. A key you change in Clyde later is kept. A TVDB or TMDB key you empty there stays empty at
+  redeploys and updates, but a reinstall or a restore puts StackHull's copy back; the TVDB key only while Clyde has no
+  Trakt client ID.
 - **Installed before this version existed?** Your settings stay as they are. Without any version Clyde takes releases up
   to 2160p; check its versions in Clyde's settings and add one if there is none.
 - **Installed without a TVDB key?** Clyde keeps working and updating as before. Add the key in Clyde: Settings, Required

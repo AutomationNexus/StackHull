@@ -16,7 +16,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
-- Clyde accepted requests but added nothing, because it had no source for title data. The install now also asks for a TVDB API key and a TMDB API key. Both can be left empty: leave TVDB empty when you use Trakt, and sign in to Trakt in Clyde. For a Clyde that is already installed, add the TVDB key in Clyde under Settings, Required Settings; until then a step on its page says so.
+- Clyde accepted requests but added nothing, because it had no source for title data. The install now also asks for a TVDB API key and a TMDB API key. Both can be left empty: leave TVDB empty when you use Trakt, and sign in to Trakt in Clyde. A key you empty in Clyde later stays empty at redeploys and updates; a reinstall or a restore writes StackHull's copy again, the TVDB key only while Clyde has no Trakt client ID. For a Clyde that is already installed, add the TVDB key in Clyde under Settings, Required Settings; until then a step on its page says so.
 
 ## [2.10.0] - 2026-12-28
 

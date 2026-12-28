@@ -599,6 +599,18 @@ def test_phase_0_refuses_a_missing_one_shot_input(env, monkeypatch):
     assert row(env.rt) is None and installed(env.rt, "olddesk") and switch._running(env.rt, "olddesk")
 
 
+def test_a_switch_goes_on_without_an_optional_input(env, tmp_path):
+    path = tmp_path / "apps" / "newdesk" / "app.yml"
+    text = path.read_text(encoding="utf-8")
+    assert text.count("secrets: []") == 1
+    path.write_text(text.replace("secrets: []", "secrets: [{ name: claim, kind: token, harvest: none, env: CLAIM_TOKEN, "
+                                 "one_shot: true, optional: true }]"), encoding="utf-8")  # fmt: skip
+    env.rt.registry = Registry.load(tmp_path / "apps")
+    rec = go(env)
+    assert rec.status == "succeeded", rec.error
+    assert installed(env.rt, "newdesk") and not installed(env.rt, "olddesk")
+
+
 def risky_target(env, tmp_path):
     """Take ``newdesk``'s login away: its LAN port is now a ``no_login`` risk the switch must acknowledge."""
     path = tmp_path / "apps" / "newdesk" / "app.yml"

@@ -127,11 +127,12 @@ def test_metadata_keys_set_in_clyde_are_kept_and_close_the_step(clyde_env, mode)
     assert "metadata" not in open_steps(env)
 
 
-@pytest.mark.parametrize("mode", ["redeploy", "restore"])
-def test_a_tvdb_key_emptied_in_clyde_to_use_trakt_stays_empty(clyde_env, mode):
+@pytest.mark.parametrize(("mode", "trakt"), [("redeploy", ""), ("update", ""), ("restore", "fake-trakt-id")])
+def test_a_tvdb_key_emptied_in_clyde_to_use_trakt_stays_empty(clyde_env, mode, trakt):
     env = clyde_env()
     enter(env, tvdb=TVDB)
     env.clyde.set("TVDB", api_key="")
+    env.clyde.set("Trakt", client_id=trakt)
     assert phase(env, "configure", mode=mode).ok
     assert metadata(env) == ("", "")
 
@@ -145,6 +146,18 @@ def test_a_reinstall_gives_a_new_clyde_the_kept_keys_unless_it_uses_trakt(clyde_
     env.clyde.set("Trakt", client_id=trakt)
     configure(env)
     assert metadata(env) == (tvdb, TMDB)
+
+
+def test_a_restored_backup_without_keys_gets_the_stored_ones_back(clyde_env):
+    env = clyde_env()
+    configure(env)
+    keyless = env.clyde.path.read_text(encoding="utf-8")
+    enter(env, tvdb=TVDB, tmdb=TMDB)
+    env.clyde.path.write_text(keyless, encoding="utf-8")
+    assert "metadata" not in open_steps(env)  # nothing would tell the operator that the key is missing
+    env.calls.clear()
+    assert phase(env, "configure", mode="restore").ok
+    assert metadata(env) == (TVDB, TMDB) and env.calls == ["stop", "start"]
 
 
 def test_health_and_both_waits_ask_for_the_login_page_that_exists(clyde_env):

@@ -17,8 +17,9 @@ Only read in the source of that build, not tested, like the version `Default` no
   operator may have to replace the key in Clyde (TorBox changes it after a warning), so a real key found in the file wins
   over the stored one, except after a restore: the file is then the older of the two.
 * Titles come from TVDB when ``TVDB.api_key`` is set, else from Trakt; TMDB alone is not enough. Clyde's settings own both
-  keys: one entered at an install is written, a later value is only copied to the store, and a key that was emptied
-  (to use Trakt) stays empty.
+  keys: one entered at an install is written, and a later value is only copied to the store. A key that was emptied stays
+  empty at a redeploy or an update. An install or a restore writes the stored one when Clyde has none, TVDB's only
+  without a Trakt client id: the checklist step is hidden then, so nobody would be told that the key is missing.
 * An empty ``Webhooks.token`` accepts every call to ``/webhook``.
 * ``Plex.disable_plex_library_checks``: Clyde normally counts a title as collected once Plex shows the file, and fetches it
   again when it never does. With the virtual library on, Plex does not see a title that has a local file. With this
@@ -148,7 +149,7 @@ def _key_in(conf, section, field="api_key"):
 
 
 def _metadata_keys(ctx, conf):
-    """Copy the TVDB and TMDB keys Clyde has to the store; return the stored ones a new install still has to write."""
+    """Copy the TVDB and TMDB keys Clyde has to the store; return the stored ones an install or a restore has to write."""
     missing = {}
     for _, name, section in KEYS[1:]:
         current, stored = _key_in(conf, section), _secret(ctx, name)
@@ -156,13 +157,13 @@ def _metadata_keys(ctx, conf):
             ctx.remember(current)
             if current != stored:
                 ctx.secrets.put(name, current)
-        elif stored and ctx.mode == "install" and not (section == "TVDB" and _key_in(conf, "Trakt", "client_id")):
-            missing[section] = stored  # a reinstall with a kept key, which is not asked for again
+        elif stored and ctx.mode in ("install", "restore") and not (section == "TVDB" and _key_in(conf, "Trakt", "client_id")):
+            missing[section] = stored  # a kept key is not asked for again, and a backup may be older than it
     return missing
 
 
 def configure(ctx):
-    """Write the keys a new Clyde has not got yet, and always the webhook token."""
+    """Write the keys Clyde lacks (TVDB and TMDB only at an install or a restore), and always the webhook token."""
     key, token = _secret(ctx, "torbox_key"), ctx.secrets.get("webhook_token").reveal()
     ctx.remember(token)
     conf = _load(ctx)
