@@ -161,7 +161,7 @@ published while its app is on the shared VPN.
 Every installable app is one of four login classes. The class comes from the app's own definition, not from you:
 
 - **Own login** — the app has its own login and the StackHull sign-in is off from its first start.
-- **StackHull sign-in, then own login** — a new install starts behind the StackHull sign-in while StackHull sets the app's login up, then moves to the app's own login once StackHull has verified it works. AdGuard also starts there but stays there (see [AdGuard signs in twice](#adguard-signs-in-twice)).
+- **StackHull sign-in, then own login** — a new install starts behind the StackHull sign-in while StackHull sets the app's login up, then moves to the app's own login once StackHull has verified it works. AdGuard also starts there but stays there (see [AdGuard signs in twice](#adguard-signs-in-twice)). So does Mycelium, whose stream addresses ask for no login of its own.
 - **StackHull sign-in only** — the app has no login of its own; the panel login protects it.
 - **No web login** — the app has no login of its own and stays on an internal network.
 
@@ -180,6 +180,7 @@ Every installable app is one of four login classes. The class comes from the app
 | Audiobookshelf | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /api, /login, /logout, /auth/refresh, /status, /ping, /socket.io, /hls, /public/session | Login switch |
 | Clyde | Media servers | Yes | Own login | Own login | — | Login switch |
 | Jellyfin | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /System/Info/Public, /Users | Login switch |
+| Mycelium | Media servers | Yes | StackHull sign-in, then own login | StackHull sign-in, then own login | — | Locked to StackHull sign-in |
 | Plex | Media servers | Yes | Own login | Own login | — | Locked to its own login |
 | Stash | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | — | Login switch |
 | Tautulli | Media servers | Yes | StackHull sign-in, then own login | Own login, once verified | /api | Login switch |
@@ -389,6 +390,17 @@ than its general rules, because the feature needs it.
   every deploy to host users outside the media group; members of that group can still read the file. The key you enter at the install is an environment variable of the container until
   the install succeeds; after a failed one, `docker inspect` shows it until the container is recreated or removed. No
   other bundled app may ask for these rights.
+- **Mycelium** has a network share that asks for no password, and StackHull mounts it on the host. The share is never published on a
+  port, but every app on the `hull-media` network can read it, and with it the list of its titles: the Media servers apps,
+  every app linked to one of them, and an app with a temporary grant for that network. Without separate stack networks it
+  is wider: on an install whose apps are still on the one shared network (`hull doctor` warns about it, `hull net segment`
+  ends it), **every app there can read the share**. The mount is made by
+  systemd outside StackHull's own sandbox, because a mount made inside it would be seen by nobody else. Only this
+  one built-in app may ask for it: a pack or a custom app is refused, and the app chooses neither the place nor the options.
+  It is read-only, and without devices, programs or setuid. The `cifs` kernel module is loaded for it. The TorBox and
+  TMDB keys are in Mycelium's database, in a config folder closed to other host users. The keys you enter at the install
+  are environment variables of the container until the install succeeds; after a failed one, `docker inspect` shows them
+  until the container is recreated or removed.
 - **Portainer** gets the Docker socket. Installing it is the same as giving it root on the host.
 - **Alloy** (the Observe app stack's log shipper) reads the Docker API: it lists the StackHull containers and follows their
   logs. It never holds the socket: a sibling `hull-alloy-dockerapi` container holds it read-only, sits on no network,

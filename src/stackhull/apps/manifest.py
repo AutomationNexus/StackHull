@@ -283,6 +283,20 @@ class VirtualMount(_Model):
     target: Target
 
 
+class NetworkShare(_Model):
+    """A read-only SMB share that the container serves and StackHull mounts at ``<paths.virtual_root>/<app id>``.
+
+    The app only names its share. The address is that of its running container, and the port (445), the folder and every
+    mount option are fixed in ``lifecycle.network_share``: no value of an app or its container gets into them. Registry
+    allowlist, main only. The port is reached over the container's bridge and never published.
+    """
+
+    kind: Literal["smb"]
+    share: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
+
+
+FILE_SHARE_PORTS = frozenset({139, 445, 2049})  # SMB and NFS: never published by a container with a ``network_share``
+
 Mount = Annotated[
     ConfigMount | DataMount | FilesMount | CertsMount | StateMount | HostMount | ConfigRootMount | VirtualMount,
     Field(discriminator="kind"),
@@ -571,6 +585,8 @@ class ContainerSpec(_Model):
     # (app, sidecar) pair only; registry allowlist
     link_networks: tuple[str, ...] = ()
     on_default_network: bool = True  # false: off the StackHull network while the exposure is internal
+    # a share of this container that StackHull mounts on the host; main only, registry allowlist
+    network_share: NetworkShare | None = None
 
     @field_validator("link_networks")
     @classmethod
@@ -650,6 +666,9 @@ class ContainerSpec(_Model):
         keys = [(p.container if p.container is not None else p.setting, p.proto) for p in self.ports]
         if len(set(keys)) != len(keys):
             raise ValueError("duplicate (container or setting, proto) in ports")
+        published = {self.web_port, *(n for p in self.ports for n in (p.container, p.default_host))}
+        if self.network_share is not None and published & FILE_SHARE_PORTS:
+            raise ValueError("a container with a network_share must not publish a file sharing port")
         if self.docker_api is not None and self.docker_socket:
             raise ValueError("docker_api and docker_socket are mutually exclusive")
         if self.update is not None and re.fullmatch(self.update.series, self.tag) is None:
@@ -1560,12 +1579,20 @@ class AppManifest(_Model):
                 raise ValueError(f"sidecar {key!r} must not set web_port")
             if spec.docker_api is not None:
                 raise ValueError(f"sidecar {key!r} must not set docker_api (main only)")
+            if spec.network_share is not None:
+                raise ValueError(f"sidecar {key!r} must not set network_share (main only)")
         return v
 
     @property
     def all_containers(self) -> dict[str, ContainerSpec]:
         """``main`` plus every sidecar, keyed by container key."""
         return {"main": self.containers.main, **self.sidecars}
+
+    @property
+    def streams(self) -> bool:
+        """Whether the app fills ``<paths.virtual_root>/<app id>``: by a mount of its own, or by a share StackHull mounts."""
+        return self.containers.main.network_share is not None or any(
+            mo.kind == "virtual" and mo.role == "provider" for c in self.all_containers.values() for mo in c.mounts)
 
     @property
     def vpn_sidecars(self) -> dict[str, SidecarSpec]:

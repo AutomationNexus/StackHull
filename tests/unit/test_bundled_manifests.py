@@ -55,7 +55,7 @@ def test_prefer_entries_provide_the_capability():
 def test_the_media_stack_is_complete():
     reg = Registry.load()
     media = {m.id for m in reg.all() if m.group == "media"}
-    assert media == {"audiobookshelf", "clyde", "jellyfin", "plex", "stash", "tautulli", "threadfin", "wizarr"}
+    assert media == {"audiobookshelf", "clyde", "jellyfin", "mycelium", "plex", "stash", "tautulli", "threadfin", "wizarr"}
 
 
 def test_the_own_login_pack_declares_logins():

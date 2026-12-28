@@ -72,6 +72,7 @@ DRIVEN = {
     "secret.reharvest",
     "secret.rotate",
     "stalwart.exchange",
+    "storage.network_share",
     "storage.virtual_library",
     "system.cleanup",
     "system.drift_check",

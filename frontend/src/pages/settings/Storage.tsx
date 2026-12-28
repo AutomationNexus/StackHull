@@ -144,7 +144,7 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
         {text('backup_target', 'backup-target', 'Backup target', 'Where backup sets are stored. Empty is unset.')}
         {text('virtual_root', 'virtual-root', 'Virtual media folder', 'The parent folder of streaming mounts, for example /mnt/virtual. An installed app follows a change with its next redeploy. Empty is unset.')}
         <SettingRow id="virtual-library" label="Local files first" {...form.row('virtual_library')}
-          help="Plex sees a streamed title only while there is no local file of it. Clyde restarts once when you change this.">
+          help="Plex sees a streamed title only while there is no local file of it. Clyde, when installed, restarts once when you change this.">
           <Toggle checked={form.values.virtual_library} onChange={(e) => form.set('virtual_library', e.target.checked)} />
         </SettingRow>
       </Panel>

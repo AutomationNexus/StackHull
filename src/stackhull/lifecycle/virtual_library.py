@@ -1,16 +1,19 @@
 """The ``storage.virtual_library`` job: Plex sees a streamed title only while there is no local file of it.
 
 Plex has no "local first" rule. So Plex gets a folder of links to the streaming mount (``storage.virtual_view``), and
-this job keeps a link there for each title Clyde has collected and Plex has no local file of. A local file that arrives
+this job keeps a link there for each title the streaming app has and Plex has no local file of. A local file that arrives
 takes the link away; the link comes back when the local file is gone. It is the same Plex library, so Plex joins both
 by their id and keeps the watch history.
+
+The streaming app is Clyde or Mycelium. With both installed the view follows one of them (``_source``): two lists of one
+title would fight for the same link.
 
 Everything is read first and nothing is changed on a guess: ``Hold`` ends a run without a change and says why. A refusal
 or an unknown may stop a new link, but never takes one away whose file is still on the mount. When too many links would
 go at once, only those stay and the rest of the run goes on. Reads of the streaming mount and of the media folder run in
 a child process with a time limit (``storage.virtual_probe``).
 
-There is no limit on how many links may be added: a first fill, or a long list given to Clyde, looks just like that. Each
+There is no limit on how many links may be added: a first fill, or a long list given to the app, looks just like that. Each
 one needs an id, a file on the mount and no local file, and the next run takes a wrong one away.
 """
 
@@ -21,6 +24,7 @@ import json
 import logging
 import os
 import posixpath
+import re
 import sqlite3
 import time
 from collections.abc import Iterable, Mapping
@@ -29,6 +33,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from stackhull.apps.registry import virtual_names
 from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
 from stackhull.core.checks import CheckContext, CheckResult, register_check
@@ -43,7 +48,8 @@ from stackhull.storage import layout, virtual_probe, virtual_view as view
 
 log = logging.getLogger(__name__)
 KIND = "storage.virtual_library"  # the job, its schedule, its activity row and its doctor check
-SOURCE, SERVER = "clyde", "plex"
+SOURCES, SERVER = view.SOURCES, "plex"
+CLYDE, MYCELIUM = SOURCES
 EVERY_S, JITTER_S = 600, 60
 STATE = "virtual-library.json"
 VIRTUAL, DATA = "/mnt/virtual", "/homeserver/data"  # where Plex has the virtual folder and the media folder
@@ -57,7 +63,9 @@ _clock = time.time
 SAMPLES = 20
 _COLLECTED, _FETCHING = ("Collected", "Upgrading"), ("Checking",)
 _NEEDED = ("type", "state", "title", "imdb_id", "tmdb_id", "season_number", "episode_number", "filled_by_file")
+_DATED = re.compile(r"(.+) \(([0-9]{4})\)", re.DOTALL)  # a film folder of Mycelium
 _WANTED = ("year", "debrid_folder_name", "original_scraped_torrent_title", "real_debrid_original_title", "filled_by_title")
+_LISTED = ("title", "strm_path", "imdb_id", "season", "episode", "year")  # the columns of Mycelium's list
 _UNREADABLE = (OSError, LookupError, ValueError, TypeError, AttributeError, http.client.HTTPException, HookRevoked,
                ScopeError)  # fmt: skip
 
@@ -74,6 +82,7 @@ class Hold(Exception):
 class Library:
     """What Plex lists."""
 
+    source: str = CLYDE  # the streaming app, whose ids the local titles are compared with
     local: list[view.Local] = field(default_factory=list)
     review: dict[str, str] = field(default_factory=dict)  # local titles that can't be compared -> why
     folders: list[str] = field(default_factory=list)  # the local folders of its libraries
@@ -98,16 +107,36 @@ def _save(rt: Any, state: Mapping[str, Any]) -> None:
     atomic_write(rt.paths.root / STATE, json.dumps(state, sort_keys=True).encode(), 0o600)
 
 
-# ---------------------------------------------------------------- Clyde
+# ---------------------------------------------------------------- the streaming app
 
 
-def _check_hosts(rt: Any) -> str:
+def _installed(rt: Any) -> list[str]:
+    have = records.installed_apps(rt.db)  # a removed app can keep its row
+    return [a for a in SOURCES if a in have]
+
+
+def _source(rt: Any, last: Mapping[str, Any]) -> str:
+    """Return the app the view follows: the one it followed before, while that is installed, else the first that runs.
+
+    It never changes by itself between two installed apps, so stopping one of them does not turn the whole view over.
+    """
+    installed = _installed(rt)
+    before = last.get("source") or (CLYDE if last.get("at") else None)  # a record without a name is from before Mycelium
+    if before in installed:
+        return str(before)
+    return next((a for a in installed if records.wants_running(rt.db, a)), (*installed, CLYDE)[0])
+
+
+def _check_hosts(rt: Any, source: str) -> str:
     """Return the virtual folder once everything a run stands on is in place."""
     settings, root = rt.settings, rt.settings.paths.virtual_root
-    for app in (SOURCE, SERVER):
+    for app in (source, SERVER):
         if not records.wants_running(rt.db, app):
-            raise Hold(f"{rt.registry.get(app).name} is not installed or is stopped")
-    if why := layout.virtual_root_path_problem(root, owned={SOURCE, view.LIBRARY}):
+            name = rt.registry.get(app).name
+            other = next((rt.registry.get(a).name for a in SOURCES if a != source and records.wants_running(rt.db, a)), "")
+            raise Hold(f"{name} is not installed or is stopped", f"the virtual library follows {name}; it follows {other} "
+                       f"once {name} is removed" if other and app == source else "")  # fmt: skip
+    if why := layout.virtual_root_path_problem(root, owned=virtual_names()):
         raise Hold(f"the virtual media folder: {why}")
     table = layout.read_host_mount_table()
     if not table.available:
@@ -115,8 +144,8 @@ def _check_hosts(rt: Any) -> str:
     mounted, inside = {r.mount_point for r in table.records}, posixpath.join(root, view.LIBRARY)
     if any(p == inside or p.startswith(inside + "/") for p in mounted):
         raise Hold(f"something is mounted at or below {inside}")
-    if posixpath.join(root, SOURCE) not in mounted:
-        raise Hold("the streaming mount is away", f"read `{naming.cmd('logs', SOURCE)}`")
+    if posixpath.join(root, source) not in mounted:
+        raise Hold("the streaming mount is away", f"read `{naming.cmd('logs', source)}`")
     try:
         layout.require_mounts(settings, ["data_root"], table=table)
         from stackhull.lifecycle.redeploy import app_declared_mounts  # lazy: redeploy imports most of the lifecycle
@@ -126,8 +155,8 @@ def _check_hosts(rt: Any) -> str:
                                table=table)  # fmt: skip
     except layout.MountUnavailableError as exc:
         raise Hold(f"the media folder is away: {exc}") from None
-    if why := virtual_probe.problem(posixpath.join(root, SOURCE), str(rt.paths.locks / f"virtual-mount-{SOURCE}.lock")):
-        raise Hold(f"the streaming mount: {why}", f"read `{naming.cmd('logs', SOURCE)}`")
+    if why := virtual_probe.problem(posixpath.join(root, source), str(rt.paths.locks / f"virtual-mount-{source}.lock")):
+        raise Hold(f"the streaming mount: {why}", f"read `{naming.cmd('logs', source)}`")
     return root
 
 
@@ -137,7 +166,7 @@ def _keeps_hidden(ctx: JobContext) -> bool:
     Otherwise it would fetch each title again that this job hides.
     """
     try:
-        hook = build_context(ctx, SOURCE, mode="check")
+        hook = build_context(ctx, CLYDE, mode="check")
         hook.arm(60)
         conf = json.loads(hook.files.read("config", "config.json") or b"null")
         return conf["Plex"]["disable_plex_library_checks"] is True
@@ -145,22 +174,29 @@ def _keeps_hidden(ctx: JobContext) -> bool:
         raise Hold(f"Clyde's settings can't be read ({type(exc).__name__})") from None
 
 
-def _db_folder(rt: Any) -> str:
+def _db_folder(rt: Any, source: str = CLYDE) -> str:
     from stackhull.render.compose import config_mount_source  # lazy, as every render import here
 
-    m, rec = rt.registry.get(SOURCE), records.get_app(rt.db, SOURCE)
-    mount = next(mo for mo in m.all_containers["main"].mounts if mo.kind == "config" and mo.subpath == "db_content")
+    m, rec = rt.registry.get(source), records.get_app(rt.db, source)
+    subpath = {CLYDE: "db_content", MYCELIUM: "data"}[source]
+    mount = next(mo for mo in m.all_containers["main"].mounts if mo.kind == "config" and mo.subpath == subpath)
     return config_mount_source(m, "main", mount, rt.settings.paths.config_root,
                                (rec.options if rec else {}).get("mount_sources") or {})  # fmt: skip
 
 
-def _read_rows(con: sqlite3.Connection) -> list[dict[str, Any]]:
-    made = con.execute("SELECT type, sql FROM sqlite_master WHERE name = 'media_items'").fetchall()
+def _columns(con: sqlite3.Connection, table: str, needed: Iterable[str], name: str) -> set[str]:
+    """Return the columns of the app's list; a list StackHull does not know is a ``Hold``."""
+    made = con.execute("SELECT type, sql FROM sqlite_master WHERE name = ?", (table,)).fetchall()
     if len(made) != 1 or made[0][0] != "table" or not str(made[0][1]).upper().startswith("CREATE TABLE"):
-        raise Hold("Clyde's list is no plain table: this build of Clyde is not known to StackHull")
-    have = {r[1] for r in con.execute("PRAGMA table_info(media_items)")}
-    if missing := [c for c in _NEEDED if c not in have]:
-        raise Hold(f"Clyde's list has no column {missing[0]}: this build of Clyde is not known to StackHull")
+        raise Hold(f"{name}'s list is no plain table: this build of {name} is not known to StackHull")
+    have = {r[1] for r in con.execute("SELECT * FROM pragma_table_info(?)", (table,))}
+    if missing := [c for c in needed if c not in have]:
+        raise Hold(f"{name}'s list has no column {missing[0]}: this build of {name} is not known to StackHull")
+    return have
+
+
+def _read_rows(con: sqlite3.Connection) -> list[dict[str, Any]]:
+    have = _columns(con, "media_items", _NEEDED, "Clyde")
     columns = [*_NEEDED, *(c for c in _WANTED if c in have)]
     states = (*_COLLECTED, *_FETCHING)
     rows = con.execute(f"SELECT {', '.join(columns)} FROM media_items WHERE type IN ('movie', 'episode') "  # noqa: S608 # nosec B608 - fixed names
@@ -192,11 +228,43 @@ def _row(raw: Mapping[str, Any]) -> view.Row:
                     ready=raw["state"] in _COLLECTED)  # fmt: skip
 
 
-def _rows(rt: Any) -> list[view.Row]:
+def _read_items(con: sqlite3.Connection) -> list[dict[str, Any]]:
+    _columns(con, "virtual_items", _LISTED, "Mycelium")
+    rows = con.execute(f"SELECT {', '.join(_LISTED)} FROM virtual_items WHERE strm_path IS NOT NULL")  # noqa: S608 # nosec B608 - fixed names
+    return [dict(zip(_LISTED, r, strict=True)) for r in rows]
+
+
+def _item(raw: Mapping[str, Any]) -> view.Row | None:
+    """Turn one of Mycelium's rows into a ``Row``; ``None``: it is not on the share.
+
+    The share has the path of the row from ``movies`` or ``series`` on, always with the ending ``.mkv``. A title may have
+    one of these names as well, so the start is the one from which the whole path has the shape of a film or an episode. The
+    names in it are the title too: the row itself has the episode in its title.
+    """
+    parts = [p for p in str(raw["strm_path"]).split("/") if p not in ("", ".")]
+    at = next((i for i in range(len(parts)) if view.share_folder("/".join(parts[i:-1]))), len(parts))
+    folder, file = "/".join(parts[at:-1]), posixpath.splitext(parts[-1])[0] + ".mkv" if parts else ""
+    if not view.share_folder(folder) or "\0" in file:
+        return None
+    ids, name = view.ids_of(imdb=raw["imdb_id"]), parts[at + 1]
+    if parts[at] == "movies":
+        dated = _DATED.fullmatch(name)
+        return view.Row("movie", dated[1] if dated else name, int(dated[2]) if dated else _number(raw["year"]), ids,
+                        None, None, file, (), folder)  # fmt: skip
+    season, episode = _number(raw["season"]), _number(raw["episode"])
+    if season is None or episode is None:
+        named, _ = view.episodes(file)
+        season, episode = min(named, default=(None, None))
+    return view.Row("episode", name, _number(raw["year"]), ids, season, episode, file, (), folder)
+
+
+def _rows(rt: Any, source: str) -> list[view.Row]:
     try:
+        if source == MYCELIUM:
+            return [r for raw in read_copy(_db_folder(rt, source), "requests.db", _read_items) if (r := _item(raw))]
         return [_row(r) for r in read_copy(_db_folder(rt), "media_items.db", _read_rows)]
     except OSError as exc:
-        raise Hold(f"Clyde's list can't be read ({exc.strerror or exc})") from None
+        raise Hold(f"{rt.registry.get(source).name}'s list can't be read ({exc.strerror or exc})") from None
 
 
 # ---------------------------------------------------------------- Plex
@@ -267,8 +335,9 @@ def _guids(item: Mapping[str, Any]) -> dict[str, frozenset[str]]:
     return view.guid_ids([g.get("id", "") for g in item.get("Guid") or []] or [item.get("guid") or ""])
 
 
-def _library(plex: _Plex) -> Library:
-    out = Library()
+def _library(plex: _Plex, source: str = CLYDE, others: Iterable[str] = ()) -> Library:
+    """Read Plex's libraries; ``others``: streaming apps the view does not follow, so Plex may read their folders itself."""
+    out = Library(source=source)
     try:
         for section in plex.get("/library/sections").get("Directory") or []:
             if section.get("type") not in ("movie", "show"):
@@ -281,7 +350,7 @@ def _library(plex: _Plex) -> Library:
                     out.views.append((key, VIEW))
                     out.direct = True
                 elif _below(folder, VIRTUAL):
-                    out.direct = True
+                    out.direct |= not any(_below(folder, f"{VIRTUAL}/{app}") for app in others)
                 else:
                     out.folders.append(folder)
             if section["type"] == "movie":
@@ -308,7 +377,9 @@ def _sort(out: Library, item: Mapping[str, Any], kind: str, ids: view.Ids, title
     if not ids or (kind == "episode" and (not isinstance(season, int) or not isinstance(episode, int))):
         out.review[f"{view.clean(title)} (local)"] = "Plex has no id for it" if not ids else "Plex has no episode number for it"
         return
-    if ids.keys() == {"tvdb"}:
+    if out.source == MYCELIUM and "imdb" not in ids:
+        out.review[f"{view.clean(title)} (local)"] = "Plex has no IMDb id for it, and Mycelium has no other"
+    elif out.source == CLYDE and ids.keys() == {"tvdb"}:
         out.review[f"{view.clean(title)} (local)"] = "Plex has only a TVDB id for it, and Clyde has none of those"
     out.local.append(view.Local(kind, title, ids, season, episode, local, frozenset(_files(item, trashed=True))))
 
@@ -373,11 +444,20 @@ def _answer(path: str | None, state: Mapping[str, str], away: Iterable[str]) -> 
     return "unknown" if got == "no" and any(_below(path, folder) for folder in away) else got
 
 
-def _mount(rt: Any, root: str, rows: list[view.Row], current: Mapping[str, str]) -> dict[str, dict[str, int]]:
-    names = view.wanted_folders(rows) | {t[0] for p, x in current.items() if (t := view.target_of(p, x, SOURCE))}
+def _mount(rt: Any, root: str, rows: list[view.Row], current: Mapping[str, str], source: str) -> dict[str, dict[str, int]]:
+    names = view.wanted_folders(rows) | {t[0] for p, x in current.items() if (t := view.target_of(p, x, source))}
+    lock = str(rt.paths.locks / "virtual-library-mount.lock")
     try:
-        count, folders = virtual_probe.listing(posixpath.join(root, SOURCE, view.ALL), names,
-                                               str(rt.paths.locks / "virtual-library-mount.lock"))  # fmt: skip
+        if source == MYCELIUM:
+            # the share is made from the rows, so a row whose folder is there has its file; to list the files themselves
+            # would ask TorBox for the size of each one, at every run
+            count, there = virtual_probe.folders(posixpath.join(root, source), view.SHARE_TOPS, names, lock)
+            folders: dict[str, dict[str, int]] = {f: {} for f in there}
+            for row in rows:
+                if row.exact in folders:
+                    folders[row.exact][row.file] = 0
+        else:
+            count, folders = virtual_probe.listing(posixpath.join(root, source, view.ALL), names, lock)
     except OSError as exc:
         raise Hold(f"the streaming mount: {exc}") from None
     if not count and (current or any(r.ready for r in rows)):
@@ -398,12 +478,12 @@ def _missing(last: Mapping[str, Any], now: float) -> dict[str, tuple[str, float]
 _WORD = f"when that is right, accept it once: `{naming.cmd('storage', 'library', '--accept')}`"
 
 
-def _doubt(last: Mapping[str, Any], *, rows: int, links: int, local: int) -> Hold | None:
+def _doubt(last: Mapping[str, Any], *, rows: int, links: int, local: int, name: str = "Clyde") -> Hold | None:
     """Return why a complete answer is too odd to act on without somebody's word."""
     seen = int(last.get("local") or 0)
     if not rows and links:
-        return Hold(f"Clyde's list is empty, but the view has {links} titles",
-                    "look in Clyde whether its collection is still there; the runs go on by themselves once its list is "
+        return Hold(f"{name}'s list is empty, but the view has {links} titles",
+                    f"look in {name} whether its collection is still there; the runs go on by themselves once its list is "
                     "back. If you emptied it on purpose, take the view out of your Plex libraries and switch the virtual "
                     "library off")  # fmt: skip
     if seen > MANY and (not local or view.is_mass(seen - local, seen)):
@@ -430,29 +510,34 @@ def _hold_back(plan: view.Plan, last: Mapping[str, Any], hidden: set[str]) -> tu
 def _run(ctx: JobContext, *, preview: bool, accept: bool) -> None:
     rt, last = ctx.runtime, load_state(ctx.runtime.paths)
     ctx.step("read")
-    root = _check_hosts(rt)
-    if not _keeps_hidden(ctx):
+    source = _source(rt, last)
+    name, others = rt.registry.get(source).name, [a for a in _installed(rt) if a != source]
+    root = _check_hosts(rt, source)
+    for app in others:
+        ctx.log(f"note: the view follows {name}; the titles of {rt.registry.get(app).name} are not in it")
+    if source == CLYDE and not _keeps_hidden(ctx):  # Mycelium never looks in Plex
         if not preview:
             raise Hold("Clyde still looks for each title in Plex, and would fetch hidden titles again",
-                       f"run `{naming.cmd('links', 'sync', SOURCE)}`; Clyde restarts once")  # fmt: skip
+                       f"run `{naming.cmd('links', 'sync', CLYDE)}`; Clyde restarts once")  # fmt: skip
         ctx.log("note: a real run waits until Clyde stops looking for its titles in Plex")
-    rows = _rows(rt)
+    rows = _rows(rt, source)
     plex = _Plex(ctx)
-    library = _library(plex)
+    library = _library(plex, source, others)
     ctx.check_cancel()
-    with view.Tree(root, SOURCE) as tree:
+    with view.Tree(root, source) as tree:
         current = tree.read()
-        mount = _mount(rt, root, rows, current)
+        mount = _mount(rt, root, rows, current, source)
         offer = view.streams(rows, mount)
         found = view.match(view.tracked(offer, current), library.local)
         hidden, frozen, outside = _on_disk(rt, root, found, library, plex.data)
         playing = _playing(plex, library)  # last: somebody may have started a title meanwhile
         now = _clock()
         missed = _missing(last, now)
-        plan = view.plan(offer, current, app=SOURCE, foreign=tree.foreign, hidden=hidden,
+        plan = view.plan(offer, current, app=source, foreign=tree.foreign, hidden=hidden,
                          refused=found.conflict, frozen=frozen, playing=playing, accept=accept, on_mount=mount,
                          away={p: text for p, (text, since) in missed.items() if now - since >= AWAY_S})  # fmt: skip
-        odd = None if accept else _doubt(last, rows=len(rows), links=len(current), local=len(library.local))
+        odd = None if accept else _doubt(last, rows=len(rows), links=len(current), local=len(library.local),
+                                        name=name)  # fmt: skip
         held, back = ([], set()) if accept or odd else _hold_back(plan, last, hidden)
         review = {**offer.review, **{k: "its ids contradict those of a local title" for k in found.conflict},
                   **library.review}  # fmt: skip
@@ -473,7 +558,7 @@ def _run(ctx: JobContext, *, preview: bool, accept: bool) -> None:
             done, pruned = _apply(tree, plan)
             pending |= {parent for p in pruned if (parent := p.rpartition("/")[0]) not in pruned}
         finally:  # what was changed is recorded even when a step failed
-            _save(rt, {**last, "scan": sorted(pending)[:SCANS + 1]})
+            _save(rt, {**last, "source": source, "scan": sorted(pending)[:SCANS + 1]})
         counts |= {"added": done[0], "removed": done[1]}
         counts["blocked"] += len(plan.add) - done[0]
         links = tree.read()
@@ -485,7 +570,7 @@ def _run(ctx: JobContext, *, preview: bool, accept: bool) -> None:
     away = {p: [text, missed[p][1] if missed.get(p, ("",))[0] == text else now] for p, text in plan.away.items()
             if p not in plan.remove}  # fmt: skip
     hidden |= back | (frozen & set(last.get("hidden") or []))  # hidden until the opposite is certain
-    _save(rt, {"at": now_iso(), "tried": now_iso(), "held": why, "hint": _WORD if held else "",
+    _save(rt, {"source": source, "at": now_iso(), "tried": now_iso(), "held": why, "hint": _WORD if held else "",
                "partly": bool(held), "counts": counts, "hidden": sorted(hidden), "away": away,
                "local": len(library.local), "review": dict(sorted(review.items())[:SAMPLES]), "scan": left,
                "in_plex": bool(library.views), "direct": library.direct})  # fmt: skip
@@ -610,14 +695,14 @@ def _switched_off(ctx: CheckContext, root: str) -> CheckResult | None:
     folder = f"{root}/{view.LIBRARY}"
     left = others = 0
     try:
-        with view.Tree(root, SOURCE) as tree:
+        with view.Tree(root, CLYDE) as tree:  # it reads the links to every app
             left, others = len(tree.read()), len(tree.foreign)
     except OSError as exc:
         if not isinstance(exc, FileNotFoundError) or os.path.lexists(root):
             return CheckResult(KIND, "warn", f"{folder} cannot be read ({exc.strerror or exc}), so it is not known what the "
                                "virtual library left there", "look at the owner and the rights of the folder, and delete "
                                "nothing in it before it can be read", {"on": False, "linked": None, "foreign": None})  # fmt: skip
-    if not (left or others or records.get_app(ctx.db, SOURCE)):
+    if not (left or others or any(records.get_app(ctx.db, app) for app in SOURCES)):
         return None
     facts = {"on": False, "linked": left, "foreign": others}
     if others:
@@ -660,8 +745,9 @@ def check_virtual_library(ctx: CheckContext) -> CheckResult | None:
                            f"add {VIEW}/{view.MOVIES} to your film library in Plex and {VIEW}/{view.SHOWS} to your "
                            "show library", facts)  # fmt: skip
     if state.get("direct"):
-        return CheckResult(KIND, "warn", f"a Plex library still reads {VIRTUAL}/{SOURCE} itself, so it shows titles twice",
-                           f"take the folders below {VIRTUAL}/{SOURCE} out of your Plex libraries; the ones below {VIEW} "
+        mount = f"{VIRTUAL}/{state.get('source') or CLYDE}"
+        return CheckResult(KIND, "warn", f"a Plex library still reads {mount} itself, so it shows titles twice",
+                           f"take the folders below {mount} out of your Plex libraries; the ones below {VIEW} "
                            "replace them", facts)  # fmt: skip
     if counts.get("unknown"):
         return CheckResult(KIND, "warn", f"the virtual library can't tell for {counts['unknown']} titles whether their local "

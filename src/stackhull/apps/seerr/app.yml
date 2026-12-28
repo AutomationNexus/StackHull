@@ -40,7 +40,7 @@ consumes:
   - { capability: media-server, need: optional, cardinality: one, prefer: [plex] }  # Plex only
   - { capability: arr:tv, need: optional, cardinality: one }
   - { capability: arr:movies, need: optional, cardinality: one }
-  - { capability: request-sink, need: optional, cardinality: one }  # approved requests go to Clyde as well as the arrs
+  - { capability: request-sink, need: optional, cardinality: one }  # approved requests go to Clyde or Mycelium as well as the arrs
 secrets:
   - { name: api_key, kind: api_key, harvest: readback }
 checklist:

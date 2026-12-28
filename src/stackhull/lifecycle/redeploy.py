@@ -18,7 +18,7 @@ from typing import Any
 from stackhull.apps import custom, vpn
 from stackhull.apps.generations import clear_generation, manifest_for, pin_fresh_generation
 from stackhull.apps.manifest import AppManifest
-from stackhull.apps.registry import VIEW_FOLDER, RegistryError
+from stackhull.apps.registry import RegistryError, virtual_names
 from stackhull.backups import cut_off
 from stackhull.core import activity, naming
 from stackhull.core.atomic import atomic_write
@@ -33,6 +33,7 @@ from stackhull.lifecycle import (
     alloc,
     gpu,
     link_net,
+    network_share,
     records,
     reinstall,
     sidecar_net,
@@ -747,6 +748,7 @@ def stop_app(ctx: JobContext, app_id: str, *, keep_intent: bool = False) -> None
     _need_installed(ctx.runtime, app_id)
     if not keep_intent:
         records.set_desired_state(ctx.runtime.db, app_id, "stopped")  # intent first: a crash stays stopped
+        network_share.release(ctx, app_id)  # while its server still answers; a stop that is undone keeps the mount
     ctx.step("stop")
     _compose(ctx, "stop", ctx.runtime.docker.compose_stop, app_id)
     # an old own tunnel is not in the render, so compose stop never sees it: stopped too, never removed
@@ -1012,13 +1014,13 @@ def _prepare(ctx: JobContext, m: AppManifest, app: records.AppRecord,
         )  # fmt: skip
         if m.private_config:
             close_app_config(s.paths.config_root, m.name)  # the folder has the app's name
-        if s.paths.virtual_root and any(mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts):
-            provider = any(mo.role == "provider" for c in m.all_containers.values() for mo in c.mounts
-                           if mo.kind == "virtual")  # fmt: skip
+        if s.paths.virtual_root and (m.streams or any(
+                mo.kind == "virtual" for c in m.all_containers.values() for mo in c.mounts)):
             try:
                 ensure_virtual_root(s.paths.virtual_root)  # never gated on the mount below it
                 # a provider gets the folder read-write and shared: nothing of anybody else's may be in there
-                if provider and (why := virtual_root_path_problem(s.paths.virtual_root, owned={m.id, VIEW_FOLDER})):
+                if m.streams and (why := virtual_root_path_problem(
+                        s.paths.virtual_root, owned={m.id, *virtual_names()})):
                     raise PathEscapeError(why)
             except PathEscapeError as exc:
                 raise LifecycleError(f"{m.id}: the virtual media folder: {exc}") from None

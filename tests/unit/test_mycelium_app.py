@@ -1,0 +1,108 @@
+"""The Mycelium bundled app: closed to the network, no key in the render, and the language choice as Mycelium reads it."""
+
+from __future__ import annotations
+
+import pytest
+import yaml
+from _render_helpers import ctx, settings
+
+from stackhull.apps.registry import Registry
+from stackhull.apps.stacks import STACKS
+from stackhull.render.compose import RenderError, render_app
+from stackhull.render.files import load_templates
+
+LANGUAGES = {  # the choice in StackHull -> what Mycelium prefers, what it avoids
+    "English": ("en", "ru,nl"),
+    "Dutch": ("nl", "ru"),
+    "Dutch, then English": ("nl,en", "ru"),
+    "Russian": ("ru", "nl"),
+    "No preference": ("", ""),
+}
+
+
+@pytest.fixture(scope="module")
+def manifest():
+    return Registry.load().get("mycelium")
+
+
+def rendered(manifest, virtual_root="/mnt/virtual", **options):
+    s = settings()
+    s = s.model_copy(update={"paths": s.paths.model_copy(update={"virtual_root": virtual_root})})
+    made = render_app(manifest, ctx(settings=s, digests={"main": "sha256:" + "c" * 64}, options=options), load_templates("mycelium"))
+    return made.compose_yaml.decode("utf-8")
+
+
+def service(manifest, *args, **options):
+    return yaml.safe_load(rendered(manifest, *args, **options))["services"]["mycelium"]
+
+
+def test_it_is_pinned_never_updates_by_itself_and_is_no_part_of_a_one_click_stack(manifest):
+    main = manifest.containers.main
+    assert (main.image, main.tag) == ("ghcr.io/corveck79/mycelium", "0.6.3")
+    assert manifest.auto_update.default is False and "mycelium" not in STACKS["media"].core
+
+
+def test_it_is_never_on_a_lan_port_and_always_behind_the_stackhull_sign_in_on_a_domain(manifest):
+    assert (manifest.exposure.default, manifest.exposure.allowed) == ("internal", ("internal", "domain"))
+    # its stream list answers without its own login, so its own login alone is not enough
+    assert manifest.auth_allowed == ("sso",) and manifest.own_login and manifest.login_check == "hook"
+    assert manifest.private_config  # its database holds the keys
+
+
+def test_the_container_publishes_nothing_and_has_no_extra_right(manifest):
+    svc = service(manifest)
+    assert not {"ports", "cap_add", "devices", "privileged", "network_mode"} & set(svc)
+    assert {v["target"] for v in svc["volumes"]} == {"/data", "/etc/localtime"}  # the host mounts the share, not the container
+
+
+def test_it_is_refused_without_the_virtual_media_folder(manifest):
+    with pytest.raises(RenderError, match=r"paths\.virtual_root"):
+        rendered(manifest, None)
+
+
+def test_no_key_is_left_in_the_environment(manifest):
+    env = service(manifest)["environment"]
+    # the two inputs are empty again once the install is done; Mycelium's own names for the keys are never set
+    assert env["HULL_TORBOX_INPUT"] == "${HULL_SECRET__TORBOX_INPUT:-}" and env["HULL_TMDB_INPUT"] == "${HULL_SECRET__TMDB_INPUT:-}"
+    assert not {"TORBOX_API_KEY", "TMDB_API_KEY", "AUTH_PASSWORD", "AUTH_SESSION_SECRET"} & set(env)
+    specs = {s.name: s for s in manifest.secrets}
+    assert all(specs[n].one_shot for n in ("torbox_input", "tmdb_input"))
+    assert not any(specs[n].env or specs[n].one_shot for n in ("torbox_key", "tmdb_key", "admin_password"))
+    assert specs["tmdb_input"].label == "TMDB API key"
+
+
+def test_it_takes_seerrs_requests_and_no_download_client_calls_it(manifest):
+    (sink,) = manifest.provides
+    assert (str(sink.capability), sink.port, sink.path) == ("request-sink", 8088, None)
+    assert (sink.auth.header, sink.auth.secret) == ("X-Webhook-Secret", "webhook_secret")
+    assert "WEBHOOK_SECRET" not in service(manifest)["environment"]
+
+
+def test_nothing_fills_the_torbox_account_by_itself(manifest):
+    env = service(manifest)["environment"]
+    off = ("CATBOX_PRELOAD", "AUTO_UPGRADE_ENABLED", "SEASON_PACK_CONSOLIDATION_ENABLED", "PROWLARR_ENABLED", "SPORE_NFS_ENABLED")
+    assert {env[k] for k in off} == {"false"} and {env[k] for k in ("TRENDING_PRECACHE_COUNT", "TRENDING_TV_COUNT")} == {"0"}
+    assert env["CATBOX_MODE"] == env["CATBOX_LAZY_ADD"] == env["SPORE_SMB_ENABLED"] == env["AUTH_ENABLED"] == "true"
+
+
+def test_the_setting_offers_exactly_these_languages(manifest):
+    (spec,) = manifest.settings
+    assert (spec.label, spec.type, spec.default) == ("Audio language", "enum", "English")
+    assert spec.choices == tuple(LANGUAGES)
+
+
+@pytest.mark.parametrize("choice", list(LANGUAGES))
+def test_each_language_choice_reaches_mycelium(manifest, choice):
+    env = service(manifest, settings={"audio_language": choice})["environment"]
+    assert (env["AUDIO_LANGUAGE_PREFERENCE"], env["EXCLUDE_LANGUAGES"]) == LANGUAGES[choice]
+
+
+@pytest.mark.parametrize("options", [{}, {"settings": {}}, {"settings": {"audio_language": "Klingon"}}])
+def test_no_or_an_unknown_choice_is_english(manifest, options):
+    env = service(manifest, **options)["environment"]
+    assert (env["AUDIO_LANGUAGE_PREFERENCE"], env["EXCLUDE_LANGUAGES"]) == LANGUAGES["English"]
+
+
+def test_an_automatic_update_is_off_and_the_database_is_saved_as_one(manifest):
+    assert manifest.snapshot.sqlite == ("data/requests.db",) or list(manifest.snapshot.sqlite) == ["data/requests.db"]
+    assert "data/backups/**" in manifest.snapshot.exclude  # copies of the database, keys included

@@ -514,8 +514,7 @@ def _virtual_providers(ctx: CheckContext) -> list[Any]:
     from stackhull.lifecycle import records  # lazy: lifecycle imports storage
 
     installed = set(records.installed_apps(ctx.db))
-    return [m for m in ctx.registry.all() if m.id in installed
-            and any(mo.kind == "virtual" and mo.role == "provider" for c in m.all_containers.values() for mo in c.mounts)]  # fmt: skip
+    return [m for m in ctx.registry.all() if m.id in installed and m.streams]
 
 
 def check_virtual_mount(ctx: CheckContext) -> CheckResult | None:
@@ -523,8 +522,11 @@ def check_virtual_mount(ctx: CheckContext) -> CheckResult | None:
 
     The mount is ``<virtual_root>/<app id>``. The mount table comes first: without a mount there the folder is an
     ordinary empty one, which would read fine. The look itself is bounded and opens no file (``virtual_probe``).
+    A share StackHull mounts itself (``lifecycle.network_share``) also has a recorded reason, which is clearer.
     Never a ``fail``, and in the doctor only: a dead mount concerns the app that streams, and holds no other app.
     """
+    from stackhull.lifecycle import network_share  # lazy: lifecycle imports storage
+
     cid, root = "storage.virtual_mount", getattr(ctx.settings.paths, "virtual_root", None)
     if not root or ctx.db is None or ctx.registry is None or ctx.paths is None:
         return None
@@ -535,19 +537,24 @@ def check_virtual_mount(ctx: CheckContext) -> CheckResult | None:
     if not table.available:
         return CheckResult(cid, "warn", "the mount table is unavailable; the streaming mounts are unverified",
                            data={"skipped": True})  # fmt: skip
-    mounted, dead = {r.mount_point for r in table.records}, {}
+    mounted, dead, hints = {r.mount_point for r in table.records}, {}, []
     for m in providers:
         folder = posixpath.join(str(root), m.id)
-        why = (virtual_probe.problem(folder, str(ctx.paths.locks / f"virtual-mount-{m.id}.lock")) if folder in mounted
-               else "nothing is mounted there")  # fmt: skip
+        shared = m.containers.main.network_share is not None
+        why = network_share.trouble(ctx.db, ctx.paths, m.id) if shared else None
+        if folder not in mounted:
+            why = why or "nothing is mounted there"
+        elif not why:
+            why = virtual_probe.problem(folder, str(ctx.paths.locks / f"virtual-mount-{m.id}.lock"))
         if why:
             dead[m.id] = f"{m.name} ({folder}): {why}"
+            hints.append(f"StackHull tries to mount the share of {m.name} again every minute while the app runs" if shared
+                         else f"read `{naming.cmd('logs', m.id)}`, then `{naming.cmd('restart', m.id)}`")  # fmt: skip
     if not dead:
         return CheckResult(cid, "ok", f"the streaming mount of {', '.join(m.name for m in providers)} can be read")
     return CheckResult(
         cid, "warn", "a streaming mount is away: " + "; ".join(dead.values()),
-        "; ".join(f"read `{naming.cmd('logs', i)}`, then `{naming.cmd('restart', i)}`" for i in dead) +
-        ". Its files cannot be played until then; other apps and your own media are not affected",
+        "; ".join(hints) + ". Its files cannot be played until then; other apps and your own media are not affected",
         {"apps": sorted(dead)},
     )  # fmt: skip
 
