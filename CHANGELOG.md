@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Storage: **Prepare titles from a collection** (`paths.virtual_ready_collection`) now takes two Maintainerr collections, one with films and one with series, each name on its own line. Films and series take turns, and the titles a day, the limit of 30 an hour and the pause of a day count for both together. When one of the two can't be read, nothing is started from the other one. One name works as before. Before you go back to 2.11.0 or older, take one of the two names out. [docs/storage.md](docs/storage.md#prepare-titles-for-the-tag) explains it.
+
 ## [2.11.0] - 2026-12-28
 
 ### Added

@@ -11934,7 +11934,7 @@
       },
       "PathsSettings": {
         "additionalProperties": false,
-        "description": "Where config and data live, and what kind of mount each declared path needs.\n\n``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the\nproduct creates it and owns it, exactly as before. Declaring an identity never changes how the\npath itself is stored; it only states what the mount table must show for it.\n\n``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.\nIt is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links\nin it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).\n``virtual_ready_tag`` tags the films and series whose local files all have a good streamed copy (``lifecycle.copy_tag``).\n``virtual_ready_collection`` names a Maintainerr collection; its titles get such a copy, at most ``virtual_ready_daily`` a\nday (``lifecycle.copy_prepare``). Empty is off.",
+        "description": "Where config and data live, and what kind of mount each declared path needs.\n\n``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the\nproduct creates it and owns it, exactly as before. Declaring an identity never changes how the\npath itself is stored; it only states what the mount table must show for it.\n\n``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.\nIt is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links\nin it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).\n``virtual_ready_tag`` tags the films and series whose local files all have a good streamed copy (``lifecycle.copy_tag``).\n``virtual_ready_collection`` names a Maintainerr collection, or one of films and one of series on two lines; their titles\nget such a copy, at most ``virtual_ready_daily`` a day together (``lifecycle.copy_prepare``). Empty is off.",
         "properties": {
           "backup_target": {
             "anyOf": [
@@ -11972,8 +11972,8 @@
           },
           "virtual_ready_collection": {
             "default": "",
-            "maxLength": 200,
-            "pattern": "^(\\S([^\\x00-\\x1f\\x7f]*\\S)?)?$",
+            "maxLength": 401,
+            "pattern": "^(\\S([^\\x00-\\x1f\\x7f]{0,198}\\S)?(\\n\\S([^\\x00-\\x1f\\x7f]{0,198}\\S)?)?)?$",
             "title": "Virtual Ready Collection",
             "type": "string"
           },
@@ -12068,8 +12068,8 @@
           "virtual_ready_collection": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "pattern": "^(\\S([^\\x00-\\x1f\\x7f]*\\S)?)?$",
+                "maxLength": 401,
+                "pattern": "^(\\S([^\\x00-\\x1f\\x7f]{0,198}\\S)?(\\n\\S([^\\x00-\\x1f\\x7f]{0,198}\\S)?)?)?$",
                 "type": "string"
               },
               {

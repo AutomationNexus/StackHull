@@ -116,6 +116,11 @@ def _overlap(a: str, b: str) -> bool:
     return pa.is_relative_to(pb) or pb.is_relative_to(pa)
 
 
+# one Maintainerr collection. A second one follows on a line of its own: its titles are typed in a field of one line, so a
+# line break is the one character that is in no name, and the older rule for one name never let it in
+_COLLECTION = r"\S([^\x00-\x1f\x7f]{0,198}\S)?"
+
+
 class PathsSettings(_Group):
     """Where config and data live, and what kind of mount each declared path needs.
 
@@ -127,8 +132,8 @@ class PathsSettings(_Group):
     It is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links
     in it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).
     ``virtual_ready_tag`` tags the films and series whose local files all have a good streamed copy (``lifecycle.copy_tag``).
-    ``virtual_ready_collection`` names a Maintainerr collection; its titles get such a copy, at most ``virtual_ready_daily`` a
-    day (``lifecycle.copy_prepare``). Empty is off.
+    ``virtual_ready_collection`` names a Maintainerr collection, or one of films and one of series on two lines; their titles
+    get such a copy, at most ``virtual_ready_daily`` a day together (``lifecycle.copy_prepare``). Empty is off.
     """
 
     config_root: AbsPath = "/srv/stackhull/config"
@@ -137,7 +142,7 @@ class PathsSettings(_Group):
     virtual_root: AbsPath | None = None
     virtual_library: bool = False
     virtual_ready_tag: bool = False
-    virtual_ready_collection: str = Field("", max_length=200, pattern=r"^(\S([^\x00-\x1f\x7f]*\S)?)?$")
+    virtual_ready_collection: str = Field("", max_length=401, pattern=rf"^({_COLLECTION}(\n{_COLLECTION})?)?$")
     virtual_ready_daily: int = Field(5, ge=1, le=20)
     mounts: dict[str, MountRequirement] = {}
 
