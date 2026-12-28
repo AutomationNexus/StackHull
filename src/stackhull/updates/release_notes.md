@@ -4,6 +4,10 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.9.1
+
+- Fixed: Mycelium could leave a crash file of about 1.5 GB in its container when its network share reached its memory limit. Redeploy Mycelium once after this update (`hull redeploy mycelium`); that also removes the files already there.
+
 ## 2.9.0
 
 - New: Mycelium has the setting "Add titles from MDBList every day", off by default. StackHull then starts Mycelium's list sync once a day, which adds up to 10 new titles. Enter your MDBList key and choose your lists in Mycelium first.

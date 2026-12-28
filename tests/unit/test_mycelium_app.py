@@ -126,6 +126,7 @@ def test_the_share_server_is_started_again_and_stays_below_the_memory_limit(mani
     cap = int(re.search(r"ulimit -v (\d+)", script)[1])  # KB
     fresh = int(re.search(r'"\$\{held:-0\}" -gt (\d+)', script)[1])  # MB
     assert fresh * 1024 < cap < 2 * 1024 * 1024
+    assert script.index("ulimit -c 0") < script.index("spore-smb &")  # no crash file as large as the memory
     lines = [line.strip() for line in script.splitlines()]
     # the loop runs beside the web app, and each server it starts gets its own watcher
     assert "share &" in lines and "while :; do" in lines and "wait $pid" in lines
