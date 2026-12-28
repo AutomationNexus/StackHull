@@ -53,12 +53,13 @@ export function Storage() {
 }
 
 type Values = Record<'config_root' | 'data_root' | 'backup_target' | 'virtual_root' | 'puid' | 'pgid' | 'umask', string>
-  & Record<'categories' | 'libraries', string[]> & Record<'virtual_library', boolean>
+  & Record<'categories' | 'libraries', string[]> & Record<'virtual_library' | 'virtual_ready_tag', boolean>
 
 // core/settings.py: PathsSettings and MediaSettings
 const DEFAULTS: Partial<Values> = {
   config_root: '/srv/stackhull/config', data_root: '/srv/stackhull/data', puid: '911', pgid: '911', umask: '002',
   categories: ['tv-sonarr', 'radarr', 'whisparr', 'lidarr'], libraries: ['tvshows', 'movies', 'music'], virtual_library: false,
+  virtual_ready_tag: false,
 }
 
 const LISTS = [
@@ -70,6 +71,7 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
   const saved = useMemo<Values>(() => ({
     config_root: paths.values.config_root, data_root: paths.values.data_root, backup_target: paths.values.backup_target ?? '',
     virtual_root: paths.values.virtual_root ?? '', virtual_library: paths.values.virtual_library,
+    virtual_ready_tag: paths.values.virtual_ready_tag,
     puid: String(media.values.puid), pgid: String(media.values.pgid), umask: media.values.umask,
     categories: media.values.categories, libraries: media.values.libraries,
   }), [paths, media])
@@ -86,15 +88,16 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
       ...(!v.config_root.trim() && { config_root: 'Enter a folder.' }),
       ...(!v.data_root.trim() && { data_root: 'Enter a folder.' }),
       ...(v.virtual_library && !v.virtual_root.trim() && { virtual_library: 'Set the virtual media folder first, or turn this off.' }),
+      ...(v.virtual_ready_tag && !v.virtual_root.trim() && { virtual_ready_tag: 'Set the virtual media folder first, or turn this off.' }),
       ...(!/^\d+$/.test(v.puid.trim()) && { puid: 'Enter a number, 0 or higher.' }),
       ...(!/^\d+$/.test(v.pgid.trim()) && { pgid: 'Enter a number, 0 or higher.' }),
       ...(!/^0?[0-7]{3}$/.test(v.umask.trim()) && { umask: 'Enter three digits from 0 to 7, for example 002.' }),
     }),
     sections: [
       {
-        id: 'folders', label: 'Folders', keys: ['config_root', 'data_root', 'backup_target', 'virtual_root', 'virtual_library'],
+        id: 'folders', label: 'Folders', keys: ['config_root', 'data_root', 'backup_target', 'virtual_root', 'virtual_library', 'virtual_ready_tag'],
         save: async (v, changed) => {
-          const now = Object.fromEntries(changed.map((k) => [k, k === 'virtual_library' ? v[k] : (v[k] as string).trim()])) as Partial<Values>
+          const now = Object.fromEntries(changed.map((k) => [k, k === 'virtual_library' || k === 'virtual_ready_tag' ? v[k] : (v[k] as string).trim()])) as Partial<Values>
           await api('/api/settings/paths', {
             method: 'PUT', body: Object.fromEntries(Object.entries(now).map(([k, x]) => [k, k === 'backup_target' || k === 'virtual_root' ? x || null : x])),
           })
@@ -146,6 +149,10 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
         <SettingRow id="virtual-library" label="Local files first" {...form.row('virtual_library')}
           help="Plex sees a streamed title only while there is no local file of it. Clyde, when installed, restarts once when you change this.">
           <Toggle checked={form.values.virtual_library} onChange={(e) => form.set('virtual_library', e.target.checked)} />
+        </SettingRow>
+        <SettingRow id="virtual-ready-tag" label="Tag titles that can be streamed" {...form.row('virtual_ready_tag')}
+          help="Radarr and Sonarr get the tag virtual-ready on a film or series while Mycelium has a good copy of every local file of it. Your own Maintainerr rules can ask for that tag before they delete. StackHull deletes nothing.">
+          <Toggle checked={form.values.virtual_ready_tag} onChange={(e) => form.set('virtual_ready_tag', e.target.checked)} />
         </SettingRow>
       </Panel>
       <Panel title="Owner and permissions" {...form.section('owner')}>

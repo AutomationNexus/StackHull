@@ -11866,7 +11866,7 @@
       },
       "PathsSettings": {
         "additionalProperties": false,
-        "description": "Where config and data live, and what kind of mount each declared path needs.\n\n``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the\nproduct creates it and owns it, exactly as before. Declaring an identity never changes how the\npath itself is stored; it only states what the mount table must show for it.\n\n``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.\nIt is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links\nin it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).",
+        "description": "Where config and data live, and what kind of mount each declared path needs.\n\n``mounts`` is keyed by the path field it describes. A path with no entry is ``managed``: the\nproduct creates it and owns it, exactly as before. Declaring an identity never changes how the\npath itself is stored; it only states what the mount table must show for it.\n\n``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.\nIt is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links\nin it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).\n``virtual_ready_tag`` tags the films and series whose local files all have a good streamed copy (``lifecycle.copy_tag``).",
         "properties": {
           "backup_target": {
             "anyOf": [
@@ -11900,6 +11900,11 @@
           "virtual_library": {
             "default": false,
             "title": "Virtual Library",
+            "type": "boolean"
+          },
+          "virtual_ready_tag": {
+            "default": false,
+            "title": "Virtual Ready Tag",
             "type": "boolean"
           },
           "virtual_root": {
@@ -11977,6 +11982,17 @@
               }
             ],
             "title": "Virtual Library"
+          },
+          "virtual_ready_tag": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Virtual Ready Tag"
           },
           "virtual_root": {
             "anyOf": [

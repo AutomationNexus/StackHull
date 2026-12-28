@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +12,7 @@ from stackhull.apps.manifest import SecretSpec
 from stackhull.core.secrets import SecretNotFound
 from stackhull.docker.controller import MANAGED_LABEL, RestartNotObserved
 from stackhull.docker.fake import FakeDocker
-from stackhull.lifecycle.hookctx import DryRunResponse, Docker, Files, Http, Secrets, _bridge
+from stackhull.lifecycle.hookctx import DryRunResponse, Docker, Files, Http, Secrets, _bridge, _transport
 from stackhull.lifecycle.hooks import HookRevoked, ScopeError
 
 SPECS = {"api_key": SecretSpec(name="api_key", kind="api_key", harvest="preseed")}
@@ -298,6 +299,8 @@ def test_the_real_transport_talks_to_a_local_stub_and_never_follows_redirects():
         ctx.arm(30)
         h = Http(ctx, lambda: f"http://127.0.0.1:{srv.server_address[1]}")
         assert h.get("/ok").text == "hi"
+        short = Http(ctx, lambda: f"http://127.0.0.1:{srv.server_address[1]}", transport=partial(_transport, limit=1))
+        assert short.get("/ok").text == "h"  # a caller can set how much of an answer is read
         r = h.get("/redir")
         assert r.status == 302 and r.headers["location"].endswith("/never")
     finally:

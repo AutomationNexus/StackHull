@@ -9,6 +9,7 @@
 | `paths.backup_target` | `backups/` in the state directory | Backup sets ([updates-and-backups.md](updates-and-backups.md)) |
 | `paths.virtual_root` | not set | The parent folder of streaming mounts. See [Virtual media](#virtual-media) |
 | `paths.virtual_library` | `false` | Plex sees a streamed title only while there is no local file of it. See [Local files first](#local-files-first) |
+| `paths.virtual_ready_tag` | `false` | A tag in Radarr and Sonarr on titles that Mycelium has a good copy of. See [A tag for titles that can be streamed](#a-tag-for-titles-that-can-be-streamed) |
 
 Choose them in the setup wizard (or `hull setup --config-root DIR --data-root DIR`), and see them in
 Settings, Storage. StackHull's own state is separate, in `/var/lib/stackhull`.
@@ -25,7 +26,7 @@ them before you install it.
 | One app's data folder | Only while that app is not installed. See [An app's own data source](#an-apps-own-data-source) and [Move one app's data](#move-one-apps-data) |
 | One app's config folder | No. It is always under `<config_root>/<Name>`; only a v1 migration can keep an older path |
 | `virtual_root` | At any time (with a recent login once an app is installed), unless the app that mounts into it is installed. An installed app follows with its next redeploy |
-| `virtual_library` | At any time, while `virtual_root` is set |
+| `virtual_library` and `virtual_ready_tag` | At any time (with a recent login), while `virtual_root` is set |
 | A custom app's mounts | Yes, in the app's own definition ([apps.md](apps.md#custom-apps)) |
 
 ## The data layout and hardlinks
@@ -225,6 +226,59 @@ it: `hull doctor` counts the links that are left, and the entries StackHull did 
 - TMDB and TVDB sometimes number the episodes of a show differently. If your show library uses another order than TMDB's, the
   wrong episode can be hidden. Keep the order "TMDB" for shows you stream.
 - Clyde still needs Plex to answer. If Plex is away for the whole time Clyde checks a new title, Clyde may give that title up.
+
+### A tag for titles that can be streamed
+
+Maintainerr can delete local files by rules you write. The setting **Tag titles that can be streamed** (Settings, Storage;
+`paths.virtual_ready_tag`) gives those rules something to ask for: the tag `virtual-ready`, on a film in Radarr and on a series in
+Sonarr, while Mycelium has a good copy of it. It is off by default, needs `virtual_root` and works with Mycelium only, not with
+Clyde. **StackHull deletes nothing.** What is deleted, and when, is up to your own rules.
+
+It runs every hour, or at once with `hull schedule run storage.copy_tag`. A title gets the tag when all of this was true in two runs
+in a row, and loses it in the first run in which something is not true or not known:
+
+- **The same title.** Mycelium lists it with the same IMDb id, for an episode with the same season and number too, and its folder
+  is on the share. StackHull reads only names of folders there, so a run adds nothing to TorBox.
+- **The same length.** Radarr or Sonarr knows the length of the local file, and Mycelium has measured that of the stream. A film may
+  differ by 2 %, at most 3 minutes; an episode by 3 % or 60 seconds, whichever is more.
+- **The same release.** Mycelium measures a title once and keeps that length when it swaps the release later. After a swap the length
+  proves nothing, so the title has no tag until Mycelium measures it again.
+- **For a series, every local episode file in every season.** One episode without a good copy, a local special (season 0) or
+  a file with several episodes, and the series has no tag.
+
+So all tags go when Mycelium is stopped, its share is away or its list can't be read. They come back after two good runs. When
+Radarr or Sonarr is stopped or gives no complete answer, StackHull changes nothing there, tries again an hour later, and
+`hull doctor` warns: until then the tags in that app may be wrong.
+
+**Know this before you let a rule delete by it**
+
+- **The tag is only as fresh as the last run.** While StackHull is stopped, nobody takes a tag away. Before you stop StackHull for
+  longer, or uninstall it, turn this setting off or stop those rules in Maintainerr.
+- **A title must have been opened once in Mycelium,** by playing it or by Plex's scan. Before that its length is not known, and it
+  gets no tag.
+- **The same length proves neither the language nor the quality.** The streamed copy can have another audio language, no subtitles
+  or a lower resolution. Look at a title yourself when that matters.
+- **A swap from before StackHull first saw the title can't be noticed,** when Mycelium had filled in the new release completely.
+- **A streamed copy is not a backup.** It can go at the provider at any time, also right after the local file was deleted.
+- **The label belongs to StackHull.** It also takes `virtual-ready` off a title on which you set it by hand. Your other tags are not
+  touched. Use a label of your own for your own purposes.
+
+**In Maintainerr**
+
+1. Make the tag `virtual-ready` a condition that every deleting rule must meet, for films with Radarr's tags and for shows with
+   Sonarr's.
+2. Let a title wait **several days** in the collection before it is deleted, so that a tag that goes in the meantime still saves it.
+3. Let the rules run **more often than the deletions**. Maintainerr takes a title out of a collection only when it runs the rules
+   again.
+4. **A second Radarr or Sonarr** that you entered in Maintainerr yourself is not covered: StackHull sets the tag only in the
+   ones it installed, and Maintainerr deletes from the other one without this check. Leave it out of these rules.
+5. Look at the collection yourself for the first weeks before you turn deleting on.
+
+**Turn it off.** First stop the Maintainerr rules that use the tag, above all a rule that deletes titles *without* it. Then turn the
+setting off; the panel asks for your password again when your login is not recent. The next run, within the hour, takes the tag off every title.
+If Radarr or Sonarr does not answer, it is tried every hour until it worked, and the doctor (`storage.copy_tag`) says so.
+After that it is silent. The empty label stays in the list of tags. Turn it off before you uninstall Radarr or Sonarr too, if you
+want to install it again later with its old config.
 
 ## An app's own data source
 

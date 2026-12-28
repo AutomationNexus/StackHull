@@ -73,6 +73,7 @@ DRIVEN = {
     "secret.reharvest",
     "secret.rotate",
     "stalwart.exchange",
+    "storage.copy_tag",
     "storage.network_share",
     "storage.virtual_library",
     "system.cleanup",

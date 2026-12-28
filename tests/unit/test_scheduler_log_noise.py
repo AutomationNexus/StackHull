@@ -161,7 +161,8 @@ def test_the_expected_kinds_are_registered():
 def test_every_quiet_kind_is_in_safe_jobs():
     reg = real_kinds()
     quiet = {k for k, q in reg.items() if q}
-    assert quiet == {"mounts.reconcile", "net.grant_expire", "jobs.prune", "storage.network_share", "storage.virtual_library"}
+    assert quiet == {"mounts.reconcile", "net.grant_expire", "jobs.prune", "storage.copy_tag", "storage.network_share",
+                     "storage.virtual_library"}
     assert quiet <= selfrollback.SAFE_JOBS
     assert startup.KIND == "mounts.reconcile"
 

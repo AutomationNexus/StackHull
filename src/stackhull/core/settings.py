@@ -126,6 +126,7 @@ class PathsSettings(_Group):
     ``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.
     It is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links
     in it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).
+    ``virtual_ready_tag`` tags the films and series whose local files all have a good streamed copy (``lifecycle.copy_tag``).
     """
 
     config_root: AbsPath = "/srv/stackhull/config"
@@ -133,6 +134,7 @@ class PathsSettings(_Group):
     backup_target: AbsPath | None = None
     virtual_root: AbsPath | None = None
     virtual_library: bool = False
+    virtual_ready_tag: bool = False
     mounts: dict[str, MountRequirement] = {}
 
     @field_validator("virtual_root")
@@ -151,6 +153,8 @@ class PathsSettings(_Group):
         if self.virtual_root is None:
             if self.virtual_library:
                 raise ValueError("virtual_library needs a virtual_root")
+            if self.virtual_ready_tag:
+                raise ValueError("virtual_ready_tag needs a virtual_root")
             return self
         others = {"config_root": self.config_root, "data_root": self.data_root, "backup_target": self.backup_target}
         others |= {f"the source of {k}": r.path for k, r in self.mounts.items()}
