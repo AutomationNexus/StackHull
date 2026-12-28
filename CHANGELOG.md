@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-28
+
 ### Added
 
 - New app **Mycelium**, an alternative to Clyde: films and series from a TorBox account for Plex, with its own web page to look titles up. It needs the virtual media folder, a TorBox key and a TMDB key. It is `internal` by default, a domain is allowed behind the StackHull sign-in, a LAN port is not. Its setting **Audio language** chooses the language of new titles. Add titles in small batches: each new one goes into TorBox once when Plex scans it, at most 9 a minute. Read [docs/apps.md](docs/apps.md#virtual-media-mycelium) before you install it.
