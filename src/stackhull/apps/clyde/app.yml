@@ -84,10 +84,16 @@ secrets:
   - { name: admin_password, kind: password, harvest: preseed, env: DEFAULT_ADMIN_PASSWORD, rotatable: false }
   # an empty token would leave /webhook open to the whole network
   - { name: webhook_token, kind: token, harvest: preseed, rotatable: false }
-  # asked for at install. The variable means nothing to Clyde: the hook puts the key into config.json
+  # asked for at install. The variables mean nothing to Clyde: the hook puts the keys into config.json
   - { name: torbox_input, kind: api_key, harvest: none, env: HULL_TORBOX_INPUT, one_shot: true, unless_secret: torbox_key, label: TorBox API key }
   - { name: torbox_key, kind: api_key, harvest: none }
+  # Clyde finds no title without TVDB or a Trakt sign-in, which only its own pages can do: so TVDB is optional here
+  - { name: tvdb_input, kind: api_key, harvest: none, env: HULL_TVDB_INPUT, one_shot: true, optional: true, unless_secret: tvdb_key, label: "TVDB API key, needed unless you use Trakt" }
+  - { name: tvdb_key, kind: api_key, harvest: none }
+  - { name: tmdb_input, kind: api_key, harvest: none, env: HULL_TMDB_INPUT, one_shot: true, optional: true, unless_secret: tmdb_key, label: "TMDB API key, the short v3 one" }
+  - { name: tmdb_key, kind: api_key, harvest: none }
 checklist:
+  - { id: metadata, title: "Clyde: add a TVDB API key (Settings, Required Settings) or sign in to Trakt. Without one of them Clyde finds no title and adds nothing", url: "https://thetvdb.com/api-information", unless_secret: tvdb_key }
   - { id: sources, title: "Clyde: choose where it looks for releases (Settings, Scrapers). Never add an indexer that uses a private tracker account" }
   - { id: lists, title: "Clyde: add content sources, small lists first, and check TorBox's fair-use limits before you grow them" }
   - { id: libraries, title: "Clyde: give it test libraries in Plex first (folders /mnt/virtual/clyde/Movies and /mnt/virtual/clyde/TV Shows; with Local files first on, the same two below /mnt/virtual/library)" }

@@ -8742,6 +8742,14 @@
             "title": "One Shot Labels",
             "type": "object"
           },
+          "one_shot_optional": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "One Shot Optional",
+            "type": "array"
+          },
           "order": {
             "items": {
               "type": "string"

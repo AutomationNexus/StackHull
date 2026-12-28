@@ -593,7 +593,7 @@ def test_a_failed_restore_holds_the_group(env, monkeypatch):
 def test_phase_0_refuses_a_missing_one_shot_input(env, monkeypatch):
     from stackhull.lifecycle import install
 
-    monkeypatch.setattr(install, "one_shot_inputs", lambda rt, m: [SimpleNamespace(name="claim")] if m.id == "newdesk" else [])
+    monkeypatch.setattr(install, "one_shot_inputs", lambda rt, m: [SimpleNamespace(name="claim", optional=False)] if m.id == "newdesk" else [])
     rec = go(env)
     assert rec.status == "failed" and "needs a claim token" in rec.error
     assert row(env.rt) is None and installed(env.rt, "olddesk") and switch._running(env.rt, "olddesk")

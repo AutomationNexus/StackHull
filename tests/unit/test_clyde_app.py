@@ -68,6 +68,19 @@ def test_the_start_values_are_torbox_only_cached_only_and_hold_no_secret(manifes
     assert source[0].startswith("Overseerr") and source[1]["enabled"] and "url" not in source[1]
 
 
+def test_the_metadata_keys_are_optional_and_never_left_in_the_environment(manifest):
+    env = service(manifest)["environment"]
+    specs = {s.name: s for s in manifest.secrets}
+    for name in ("tvdb", "tmdb"):
+        asked = specs[f"{name}_input"]
+        assert asked.one_shot and asked.optional and asked.unless_secret == f"{name}_key"
+        assert env[f"HULL_{name.upper()}_INPUT"] == f"${{HULL_SECRET__{name.upper()}_INPUT:-}}"
+        assert specs[f"{name}_key"].env is None
+    assert not specs["torbox_input"].optional
+    (step,) = [c for c in manifest.checklist if c.id == "metadata"]
+    assert step.unless_secret == "tvdb_key" and "Trakt" in step.title  # TMDB alone is not enough
+
+
 # the keys of a version in dev-1.0.13 (utilities/settings_schema/queue_scraping.py); compare them again with a new build
 VERSION_KEYS = set("""
     max_resolution resolution_wanted resolution_weight enable_hdr hdr_weight min_size_gb max_size_gb size_weight

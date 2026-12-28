@@ -14,6 +14,10 @@ All notable changes to StackHull are documented here. The format follows
 
 - The tag `virtual-ready` also accepts a streamed copy in the title's original language when every soundtrack of the local file is in that language, for example for a film without an English release. A copy in the language of Mycelium's setting **Audio language** is still enough.
 
+### Fixed
+
+- Clyde accepted requests but added nothing, because it had no source for title data. The install now also asks for a TVDB API key and a TMDB API key. Both can be left empty: leave TVDB empty when you use Trakt, and sign in to Trakt in Clyde. For a Clyde that is already installed, add the TVDB key in Clyde under Settings, Required Settings; until then a step on its page says so.
+
 ## [2.10.0] - 2026-12-28
 
 ### Added

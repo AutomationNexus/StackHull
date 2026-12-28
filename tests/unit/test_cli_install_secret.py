@@ -102,3 +102,13 @@ def test_an_input_whose_purpose_is_met_reads_nothing(cli, monkeypatch):
     monkeypatch.setattr("sys.stdin", io.StringIO(f"{CLAIM}\n"))
     assert run_with(cli, f, "install", "plex", "--no-wait", "--secret", "claim=-") == 0
     assert sent(f) == [{}]
+
+
+def test_an_optional_input_can_be_skipped_on_a_terminal(cli, monkeypatch):
+    cli.build()
+    f = Fake({PREVIEW: [jdoc({"missing_requires": [], "one_shot": ["claim", "extra"], "one_shot_optional": ["extra"]})],
+              INSTALL: [jdoc({"job_id": 7}, 202)]})  # fmt: skip
+    monkeypatch.setattr(commands._common, "interactive", lambda: True)
+    monkeypatch.setattr(getpass, "getpass", lambda prompt: "" if "Enter to skip" in prompt else CLAIM)
+    assert run_with(cli, f, "install", "plex", "--no-wait") == 0
+    assert sent(f) == [{"claim": CLAIM}]

@@ -58,6 +58,13 @@ def test_one_shot_inputs_are_named_never_valued(bundled):
     assert "claim" in " ".join(body["one_shot"])
 
 
+def test_an_optional_input_is_named_as_one(bundled):
+    body = preview(bundled, "clyde")
+    assert body["one_shot"] == ["torbox_input", "tvdb_input", "tmdb_input"]
+    assert body["one_shot_optional"] == ["tvdb_input", "tmdb_input"]
+    assert [n for n, label in body["one_shot_labels"].items() if label.endswith(" (optional)")] == body["one_shot_optional"]
+
+
 def test_plex_preview_drops_the_claim_once_the_token_exists(bundled):
     assert preview(bundled, "plex")["one_shot"] == ["claim"]
     bundled.secrets.set("plex.token", "token-synthetic-placeholder", kind="token", owner_app="plex")
