@@ -42,6 +42,7 @@ const SharedVpn = lazyPage(() => import('./pages/settings/SharedVpn'), 'SharedVp
 const Connections = lazyPage(() => import('./pages/system/Connections'), 'Connections')
 const Stats = lazyPage(() => import('./pages/system/Stats'), 'Stats')
 const Cleanup = lazyPage(() => import('./pages/system/Cleanup'), 'Cleanup')
+const LibraryReport = lazyPage(() => import('./pages/system/LibraryReport'), 'LibraryReport')
 const Doctor = lazyPage(() => import('./pages/system/Doctor'), 'Doctor')
 const SelfUpdate = lazyPage(() => import('./pages/system/SelfUpdate'), 'SelfUpdate')
 const Migration = lazyPage(() => import('./pages/system/Migration'), 'Migration')
@@ -111,6 +112,7 @@ export function App() {
           <Route path="links" element={<Connections />} />
           <Route path="system/stats" element={<Stats />} />
           <Route path="system/cleanup" element={<Cleanup />} />
+          <Route path="system/library-report" element={<LibraryReport />} />
           <Route path="system/doctor" element={<Doctor />} />
           <Route path="system/self-update" element={<SelfUpdate />} />
           <Route path="system/v1-import" element={<Migration />} />

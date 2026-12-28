@@ -231,6 +231,7 @@ See [updates-and-backups.md](updates-and-backups.md).
 | `hull schedule run <name> [--wait]` | Run a schedule's action now (for example `links.sync`, `certs.check`, `system.drift_check`); the next natural run stays |
 | `hull settings show [group] [--json]` | Show the settings, or one group (`edge`, `certs`, `updates`, `backups`, ...) |
 | `hull storage library [--preview\|--accept]` | Update the virtual library now (see [Local files first](storage.md#local-files-first)); `--preview` changes nothing, `--accept` lets one unusually large change pass, and removes links whose file is away at once |
+| `hull storage report` | Make a new [library report](storage.md#library-report): where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ. It changes nothing; the lists are in the panel |
 
 Settings are changed in the panel (Settings).
 

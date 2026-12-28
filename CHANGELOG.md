@@ -6,6 +6,22 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-28
+
+### Added
+
+- Mycelium has a new setting, **Start new series with the newest season**, off by default. With it and **Add titles from MDBList every day** on, StackHull reads your MDBList lists itself (at `api.mdblist.com`) and adds a new series with the newest season that has started, and later seasons as they come, instead of season 1. It starts at most 40 titles or episodes an hour, below TorBox's limit of 60, and nothing for an hour after a sign of a rate limit. Series you added yourself are left alone. The new doctor check `app.list_watch` names what was left out. [docs/apps.md](docs/apps.md#virtual-media-mycelium) explains it.
+- **Library report** under Health, also as `hull storage report`: where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ, for films and for each season of a series. It lists local files without a streamed copy, streamed copies that were not found in Radarr and Sonarr, titles with neither, and streamed copies that did not play the last time or were never opened. It runs only when you start it and changes nothing. When Radarr or Sonarr is away, the counts that need it read "Not known"; when Mycelium is, no report is made and the last one stays. [docs/storage.md](docs/storage.md#library-report) explains it.
+
+### Changed
+
+- The tag `virtual-ready` now asks for more: the copy in Mycelium must be at least 1080p and have a soundtrack marked with the language of Mycelium's setting **Audio language** (`No preference` accepts any). Titles that do not meet this lose the tag at the first run after the update.
+
+### Fixed
+
+- Clyde could not be installed: StackHull waited for its login page at an address that does not exist, and rolled the install back after five minutes. The check that Clyde's own login is on used a wrong address too.
+- Clyde: a new install had no version, although its Seerr source asks for `Default`, so it took releases up to 2160p. It now starts with a version `Default`: at most 1080p, the higher resolution first, no HDR and no cinema recordings. An installed Clyde keeps its settings and shows as pending until you redeploy it. [docs/apps.md](docs/apps.md#virtual-media-clyde) says what to check, how old a title may be for an upgrade, and what Clyde does in your Plex.
+
 ## [2.9.1] - 2026-12-28
 
 ### Fixed

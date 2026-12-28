@@ -12,6 +12,7 @@ export const plainName = (name: string): string => sentence(name.replace(/[._:]+
 const TASKS: ReadonlyMap<string, string> = new Map([
   ['adguard.dot_reconcile', 'Check the encrypted DNS setup'],
   ['app.list_sync', 'Add new titles from your lists'],
+  ['app.list_watch', 'Look after the series from your lists'],
   ['app.pcd_check', 'Check the database profiles of apps'],
   ['auth.login_guard', 'Check the sign-in guard'],
   ['auth.login_policy', 'Check the sign-in rules'],
@@ -77,6 +78,7 @@ const JOBS: ReadonlyMap<string, JobWords> = new Map([
   ['app.generation_upgrade', job('Setup of {s} brought up to date', 'Bringing the setup of {s} up to date')],
   ['app.install', job('{s} installed', 'Installing {s}')],
   ['app.list_sync', job('Lists checked for new titles', 'Checking the lists for new titles')],
+  ['app.list_watch', job('Series from the lists checked', 'Checking the series from the lists')],
   ['app.pcd_check', job('Database profiles checked', 'Checking the database profiles')],
   ['app.redeploy', job('{s} set up again', 'Setting up {s} again')],
   ['app.remove', job('{s} removed', 'Removing {s}', 'app.removed', 'info')],
@@ -110,6 +112,7 @@ const JOBS: ReadonlyMap<string, JobWords> = new Map([
   ['secret.rotate', job('Credential of {s} changed', 'Changing a credential of {s}', 'secret.rotate')],
   ['storage.copy_tag', job('Tag for streamed titles checked', 'Checking the tag for streamed titles')],
   ['storage.layout', job('Folders set up', 'Setting up the folders')],
+  ['storage.library_report', job('Library report made', 'Comparing local files and streamed copies')],
   ['storage.ownership', job('Folder owners corrected', 'Correcting the folder owners')],
   ['storage.virtual_library', job('Virtual library updated', 'Updating the virtual library')],
   ['system.cleanup', job('Clean-up completed', 'Cleaning up')],

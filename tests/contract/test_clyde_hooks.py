@@ -9,6 +9,7 @@ import pytest
 from _links_helpers import LinkCtx, rows
 from fakes.clyde import FakeClyde
 
+from stackhull.apps.registry import Registry
 from stackhull.core import naming
 from stackhull.lifecycle import hookctx
 from stackhull.links.reconcile import sync, unlink
@@ -66,6 +67,19 @@ def test_configure_writes_the_key_and_closes_the_webhook_with_clyde_stopped(clyd
     assert env.calls == ["stop", "start"]
     configure(env)
     assert env.calls == ["stop", "start"]  # nothing differs: no second stop
+
+
+def test_health_and_both_waits_ask_for_the_login_page_that_exists(clyde_env):
+    env = clyde_env()  # runs harvest, which restarts Clyde and waits
+    configure(env)
+    health = Registry.load().get("clyde").health.http
+    assert env.clyde.asked == [("GET", health.path)] * 2
+    assert env.clyde.handle("GET", health.path, {}, None)[0] in health.expect
+
+
+def test_the_login_check_asks_a_page_that_exists_and_needs_a_session(clyde_env):
+    check = Registry.load().get("clyde").login_check
+    assert clyde_env().clyde.handle("GET", check.path, {}, None)[0] == 401 and list(check.expect) == [401]
 
 
 def test_a_key_changed_in_clyde_is_kept(clyde_env):

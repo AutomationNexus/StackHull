@@ -343,6 +343,8 @@ hardlink import into a full copy.
   `hull doctor`.
 - **Local files first** — with a streaming app, an optional job shows Plex a streamed title only while there is no
   local file of it ([storage.md](storage.md#local-files-first)). Off by default.
+- **Library report** — on request, a list of where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ.
+  It changes nothing ([storage.md](storage.md#library-report)).
 
 ## 6. Network, certificates and exposure
 
@@ -457,6 +459,7 @@ Built-in schedules (the update-check interval and the backup time are editable i
 | `storage.virtual_library` | every 10 min | Links that show Plex a streamed title only while there is no local file; off by default (see [storage.md](storage.md#local-files-first)) |
 | `storage.copy_tag` | hourly | The tag `virtual-ready` in Radarr and Sonarr, only on titles with a good copy in Mycelium; off by default (see [storage.md](storage.md#a-tag-for-titles-that-can-be-streamed)) |
 | `app.list_sync` | 06:10 daily | Starts the "Sync now" of Mycelium's MDBList lists; off by default (see [apps.md](apps.md#virtual-media-mycelium)) |
+| `app.list_watch` | every 5 minutes | Looks after the series that StackHull added with their newest season, and goes on with the titles of the day; off by default, and a job runs only when there is something to do (see [apps.md](apps.md#virtual-media-mycelium)) |
 | `observe.sync_retry` | every 30 s | Queues one links sync about a minute after an observe section was skipped (lock busy) or a Prometheus restart was deferred; does nothing otherwise |
 | `vpn.self_heal` | every 2 min | Shared-VPN members on a dead namespace: submits the boot check |
 | `health.sweep` | hourly | Failure sweep into notifications |

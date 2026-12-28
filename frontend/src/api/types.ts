@@ -4221,6 +4221,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/library-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library Report Summary
+         * @description Return the counts of the last report and how well each side was known.
+         */
+        get: operations["library_report_summary_api_system_library_report_get"];
+        put?: never;
+        /**
+         * Library Report Start
+         * @description Start ``storage.library_report``; a second one while it runs is a 409 ``job_conflict``.
+         */
+        post: operations["library_report_start_api_system_library_report_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/library-report/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library Report Items
+         * @description Return one page of a group; 404 without a report, 409 for a group that could not be compared.
+         */
+        get: operations["library_report_items_api_system_library_report_items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/logs": {
         parameters: {
             query?: never;
@@ -8578,6 +8622,32 @@ export interface components {
             skipped: number;
         };
         /**
+         * LibraryReport
+         * @description The last report; ``at`` is null when there is none.
+         */
+        LibraryReport: {
+            /** At */
+            at?: string | null;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["ReportGroup"][];
+            /**
+             * Not On Share
+             * @default 0
+             */
+            not_on_share: number;
+            /** Problem */
+            problem?: string | null;
+            /**
+             * Sides
+             * @default []
+             */
+            sides: components["schemas"]["ReportSide"][];
+            upcoming?: components["schemas"]["ReportUpcoming"] | null;
+        };
+        /**
          * LinkJob
          * @description The queued job; ``job_id`` is null when nothing needed doing (mode or provider unchanged).
          */
@@ -10120,6 +10190,92 @@ export interface components {
             job_id: number | null;
             /** Message */
             message: string;
+        };
+        /**
+         * ReportGroup
+         * @description The size of one group; every number is null when a side it needs is not known.
+         */
+        ReportGroup: {
+            /** Episodes */
+            episodes: number | null;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "local_only" | "stream_only" | "neither" | "failed" | "unopened";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "films" | "series";
+            /** Rows */
+            rows: number | null;
+            /** Titles */
+            titles: number | null;
+        };
+        /**
+         * ReportItem
+         * @description A film, or one season of a series: ``episodes`` of its ``of`` are in the group.
+         */
+        ReportItem: {
+            /** Episodes */
+            episodes: number | null;
+            /** Of */
+            of: number | null;
+            /** Season */
+            season: number | null;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+        };
+        /**
+         * ReportPage
+         * @description One page of a group, by title; ``total`` is the length of the whole list.
+         */
+        ReportPage: {
+            /** At */
+            at: string;
+            /** Items */
+            items: components["schemas"]["ReportItem"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * ReportSide
+         * @description How well one app's side is known. ``why`` says what is missing.
+         */
+        ReportSide: {
+            /**
+             * App
+             * @enum {string}
+             */
+            app: "mycelium" | "radarr" | "sonarr";
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "partial" | "stopped" | "missing" | "unknown";
+            /** Titles */
+            titles: number | null;
+            /** Unchecked */
+            unchecked: number;
+            /** Unmatched */
+            unmatched: number;
+            /** Why */
+            why: string | null;
+        };
+        /**
+         * ReportUpcoming
+         * @description Films and episodes that are not out yet, without a file or a copy: in no group. Null: that side is not known.
+         */
+        ReportUpcoming: {
+            /** Films */
+            films: number | null;
+            /** Series */
+            series: number | null;
         };
         /**
          * RestoreBody
@@ -18721,6 +18877,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+        };
+    };
+    library_report_summary_api_system_library_report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryReport"];
+                };
+            };
+        };
+    };
+    library_report_start_api_system_library_report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+        };
+    };
+    library_report_items_api_system_library_report_items_get: {
+        parameters: {
+            query: {
+                kind: "films" | "series";
+                group: "local_only" | "stream_only" | "neither" | "failed" | "unopened";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

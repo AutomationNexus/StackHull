@@ -100,6 +100,13 @@ def test_the_daily_list_sync_is_off_and_renders_nothing_until_it_is_set(manifest
     assert spec.env not in service(manifest)["environment"]
 
 
+def test_the_newest_season_is_off_and_renders_nothing_until_it_is_set(manifest):
+    spec = next(s for s in manifest.settings if s.key == "list_newest_season")
+    assert (spec.type, spec.default, spec.env) == ("bool", None, "HULL_LIST_NEWEST_SEASON")
+    assert all(text in spec.help for text in ("Off by default", "newest season that has started", "at most 40 titles or episodes an hour", "Keep it on"))
+    assert spec.env not in service(manifest)["environment"]
+
+
 @pytest.mark.parametrize("choice", list(LANGUAGES))
 def test_each_language_choice_reaches_mycelium(manifest, choice):
     env = service(manifest, settings={"audio_language": choice})["environment"]
