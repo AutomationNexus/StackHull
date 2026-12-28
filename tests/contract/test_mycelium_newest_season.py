@@ -273,7 +273,7 @@ def test_a_rate_limit_noted_during_a_run_stops_it_before_the_next_title(box, mon
     assert add_budget.paused(box.rt.paths) == ""
 
 
-@pytest.mark.parametrize("error", [(500, b"boom"), (400, b"{}"), TimeoutError("timed out")])
+@pytest.mark.parametrize("error", [(500, b"boom"), (400, b"{}"), TimeoutError("timed out"), ConnectionRefusedError("refused")])
 def test_an_error_with_one_title_does_not_end_the_day(box, error):
     two_more(box)
     box.app.add_answers = [error, None, error]  # the film and the second series
