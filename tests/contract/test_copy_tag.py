@@ -148,6 +148,11 @@ class Box:
         for key in keys:
             self.sql("DELETE FROM playability_state WHERE content_key = ?", key)
 
+    def no_path(self, n, imdb, season=None, episode=None):
+        """Add a title that is not on the share; Mycelium notes how it played under the same name as one that is."""
+        self.sql("INSERT INTO virtual_items (id, imdb_id, season, episode, quality, info_hash) VALUES (?, ?, ?, ?, '720p', ?)",
+                 n, imdb, season, episode, f"{n:040x}")  # fmt: skip
+
     def change(self, n, **values):
         for column, value in values.items():
             self.sql(f"UPDATE virtual_items SET {column} = ? WHERE id = ?", value, n)  # noqa: S608
@@ -261,6 +266,8 @@ def test_the_two_runs_must_follow_each_other(box):
 
 @pytest.mark.parametrize(("later", "tagged"), [(1799, False), (1800, True), (-60, False)])
 def test_two_good_runs_need_half_an_hour_between_them(box, later, tagged):
+    for key in (FILM, *EPISODES):
+        box.plays(key, ok=-3600.0)
     box.run(later)
     box.run(0)
     assert box.tagged == (({11}, {21}) if tagged else (set(), set()))
@@ -274,6 +281,8 @@ def test_runs_in_quick_succession_keep_the_time_of_the_first_good_one(box):
 
 def test_after_a_clock_was_set_back_the_count_starts_again(box):
     box.run(-30 * 86400)
+    for key in (FILM, *EPISODES):  # until it is opened again, its last success is in the future
+        box.plays(key)
     box.run()
     assert box.tagged == (set(), set())
     box.run()
@@ -344,6 +353,7 @@ FILM_FAULTS = {
     "id-twice-in-radarr": lambda b: b.film(13, FILM, "1:40:00", "The Matrix again"),
     "dropped-by-mycelium": lambda b: b.sql("DELETE FROM virtual_items WHERE id = 1"),
     "listed-twice-in-mycelium": lambda b: b.stream(9, "movies/The Matrix/The Matrix", FILM, 6000.4),
+    "listed-again-without-a-path": lambda b: b.no_path(9, FILM),
     "did-not-play": lambda b: b.plays(FILM, "degraded"),
     "not-known-to-play": lambda b: b.plays(FILM, "unknown"),
     "played-at-no-known-time": lambda b: b.plays(FILM, ok=None),
@@ -371,13 +381,17 @@ def test_a_film_loses_the_tag_in_the_first_run_in_which_something_is_wrong(box, 
     assert "- The Matrix" in box.logs and box.rows[0]["removed"] == 1
 
 
-def test_a_replaced_release_counts_again_only_with_a_new_length(box):
-    """Mycelium keeps the length of the release it replaced, so that length proves nothing for the new one."""
+@pytest.mark.parametrize("first", ["length", "success"])
+def test_a_replaced_release_counts_again_only_with_a_new_length_and_a_new_success(box, first):
+    """Mycelium keeps the length and the note of the release it replaced, so both prove nothing for the new one."""
     box.ready().change(1, info_hash="f" * 40)
-    for _ in range(3):
-        box.run()
-    assert box.radarr.tagged() == set()
-    box.change(1, spore_tracks='{"duration_s": 6010}')
+    news = {"length": lambda: box.change(1, spore_tracks='{"duration_s": 6010}'), "success": lambda: box.plays(FILM)}
+    for new in (lambda: None, news.pop(first)):
+        new()
+        for _ in range(3):
+            box.run()
+            assert box.radarr.tagged() == set()
+    news.popitem()[1]()
     box.run()
     box.run()
     assert box.radarr.tagged() == {11}
@@ -417,6 +431,7 @@ SHOW_FAULTS = {
     "two-numbers-in-mycelium": lambda b: b.change(3, strm_path=f"/data/media/{SHOW_DIR}/Season 02/Lost S02E05.strm"),
     "episode-did-not-play": lambda b: b.plays(f"{SHOW}:S02E01", "degraded"),
     "two-episodes-play-one-file": lambda b: b.change(3, info_hash=f"{2:040x}", spore_tracks='{"duration_s": 2400}'),
+    "episode-listed-again-without-a-path": lambda b: b.no_path(9, SHOW, 2, 1),
     "episode-with-another-id": lambda b: b.change(3, imdb_id="tt7654321"),
     "a-local-special": lambda b: (b.sonarr.files[21].append({"id": 103, "mediaInfo": {"runTime": "40:00"}}),
                                   b.sonarr.episodes[21].append(b.episode(0, 1, 103)),
@@ -533,7 +548,7 @@ def test_a_note_that_is_there_replaces_the_memory(box, status):
     box.forget(FILM)
     for _ in range(3):
         box.run()
-    assert box.tagged == (set(), {21}) and FILM not in box.state["proofs"]
+    assert box.tagged == (set(), {21}) and box.state["proofs"][FILM][1] == status
 
 
 @pytest.mark.parametrize("note", [True, False])
@@ -543,18 +558,147 @@ def test_the_memory_is_about_one_release_only(box, note):
     if not note:
         box.forget(FILM)
     box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
-    box.run()
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
     box.forget(FILM)  # with the note still there it was the one of the old release
     for _ in range(3):
         box.run()
         assert box.tagged == (set(), {21})
 
 
-def test_a_success_in_the_future_proves_nothing_without_its_note(box):
-    box.plays(FILM, ok=2.0 * DAY)
-    box.ready().forget(FILM)
+@pytest.mark.parametrize("note", [True, False])
+def test_a_success_in_the_future_proves_nothing(box, note):
+    box.ready().plays(FILM, ok=2.0 * DAY)
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
+        if not note:
+            box.forget(FILM)
+
+
+@pytest.mark.parametrize(("since", "kept"), [(45 * DAY, True), (45 * DAY + 1, False)])
+def test_a_success_of_more_than_45_days_ago_proves_nothing_even_while_its_note_is_there(box, since, kept):
+    """Mycelium deletes notes long before that, but its database can come from a backup."""
+    box.ready().plays(FILM, ok=float(-since))
     box.run()
-    assert box.tagged == (set(), {21})
+    assert box.tagged == ({11} if kept else set(), {21})
+
+
+def test_a_title_that_is_opened_while_the_job_runs_keeps_the_tag(box, monkeypatch):
+    box.ready()
+    real = vl.mycelium_list
+
+    def slow(*a):
+        box.now += 20
+        box.plays(FILM)
+        box.now += 1
+        return real(*a)
+
+    monkeypatch.setattr(vl, "mycelium_list", slow)
+    box.run()
+    assert box.tagged == ({11}, {21})
+
+
+@pytest.mark.parametrize("between", ["nothing", "note-deleted", "note-deleted-for-weeks", "title-away"])
+@pytest.mark.parametrize("status", ["degraded", "unknown"])
+def test_after_a_failure_a_success_from_a_restored_database_does_not_count(box, status, between):
+    """The failure has no time of a success when its note was made anew, so the time of the look is what counts."""
+    success = datetime.fromtimestamp(box.now, UTC).strftime("%Y-%m-%d %H:%M:%S")
+    box.ready().plays(FILM, status, ok=None)
+    box.run()
+    if between != "nothing":
+        box.forget(FILM)
+        box.run(20 * DAY if between == "note-deleted-for-weeks" else 3600)
+    if between == "title-away":
+        box.change(1, strm_path=None)
+        box.run()
+        box.change(1, strm_path=f"/data/media/{FILM_DIR}/The Matrix (1999).strm")
+    box.plays(FILM, ok=success)
+    for _ in range(3):
+        box.run()
+        assert box.radarr.tagged() == set()
+    box.plays(FILM)
+    box.run()
+    box.run()
+    assert box.radarr.tagged() == {11}
+
+
+def test_a_failure_seen_while_the_clock_was_ahead_does_not_hold_a_title_back_for_ever(box):
+    box.ready().plays(FILM, "degraded")
+    box.now += 400 * DAY
+    box.run(-400 * DAY)
+    for tagged in (set(), {11}):  # when the failure was is known only from the first look after that
+        box.plays(FILM)
+        box.run()
+        box.run()
+        assert box.radarr.tagged() == tagged
+
+
+def test_a_failure_is_forgotten_when_every_older_success_is_too_old(box):
+    box.ready().plays(FILM, "degraded")
+    box.run(45 * DAY)
+    box.forget(FILM)
+    box.run(1)
+    assert box.state["proofs"][FILM][1] == "degraded"
+    box.run()
+    assert FILM not in box.state["proofs"]
+
+
+# ---------------------------------------------------------------- a list that is empty or shorter for a while
+
+
+@pytest.mark.parametrize("gone", [(1,), (1, 2, 3)])
+@pytest.mark.parametrize(("days", "remembered"), [(0, True), (59, True), (61, False)])
+def test_the_length_of_a_title_that_left_the_list_is_remembered_for_60_days(box, gone, days, remembered):
+    """It comes back with another release and the old length, which must not pass for the length of that release."""
+    box.ready()
+    with closing(sqlite3.connect(box.db / "requests.db")) as con:
+        paths = dict(con.execute("SELECT id, strm_path FROM virtual_items"))
+    for n in gone:
+        box.change(n, strm_path=None)
+    box.run()
+    box.now += days * DAY
+    box.run()
+    assert ("1" in box.state["seen"]) is remembered
+    for n in gone:
+        box.change(n, strm_path=paths[n])
+    box.change(1, info_hash="f" * 40)
+    box.plays(FILM)
+    for _ in range(3):
+        box.run()
+    assert box.radarr.tagged() == (set() if remembered else {11})
+
+
+def test_a_long_break_does_not_forget_the_length_of_a_title_that_is_still_listed(box):
+    box.ready().change(1, info_hash="f" * 40)
+    box.now += 100 * DAY
+    box.plays(FILM)
+    for _ in range(3):
+        box.run()
+    assert box.radarr.tagged() == set()
+
+
+def test_a_length_that_is_missing_for_a_while_is_remembered(box):
+    box.ready().change(1, spore_tracks=None)
+    box.run()
+    box.change(1, spore_tracks='{"duration_s": 6000.4}', info_hash="f" * 40)
+    box.plays(FILM)
+    for _ in range(3):
+        box.run()
+    assert box.radarr.tagged() == set()
+
+
+def test_a_record_whose_lengths_have_no_time_still_counts(box):
+    state = box.ready().state
+    state["seen"] = {key: old[:2] for key, old in state["seen"].items()}
+    copy_tag._save(box.rt, state)
+    box.change(1, info_hash="f" * 40)
+    box.plays(FILM)
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
+    assert all(len(old) == 3 for old in box.state["seen"].values())
 
 
 def test_a_clock_that_was_set_back_ends_the_memory(box):
@@ -839,6 +983,25 @@ def test_a_record_that_cannot_be_read_costs_every_tag_and_is_not_overwritten(box
         assert "cannot be read" in box.run()
         assert box.tagged == (set(), set()) and box.doctor.status == "warn"
     assert box.state == before
+
+
+def test_switched_off_a_record_that_cannot_be_read_keeps_the_duty_to_remove_the_tags(box, monkeypatch):
+    box.ready().setting(virtual_ready_tag=False)
+    box.rt.runner = Runner()
+    before = box.state
+
+    def refuse(paths):
+        raise PermissionError(13, "Permission denied")
+
+    box.radarr.answers = {("PUT", "movie/editor"): (500, {})}
+    with monkeypatch.context() as m:
+        m.setattr(copy_tag, "_load", refuse)
+        assert "cannot be read" in box.run()
+        assert copy_tag._tick(box.rt) == 7
+    assert box.state == before and box.tagged == ({11}, set())
+    box.radarr.answers = {}
+    assert copy_tag._tick(box.rt) == 7 and box.run() is None
+    assert box.tagged == (set(), set()) and box.state["clean"] is True
 
 
 def test_no_tag_is_set_when_the_record_cannot_be_written(box, monkeypatch):

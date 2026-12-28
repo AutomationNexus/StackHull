@@ -497,6 +497,8 @@ def test_a_rollback_that_leaves_the_streaming_tag_behind_says_so(host, record, k
         code.write_text("")
     p = preview(host)
     assert p.available and "kept" in p.warning and ("virtual-ready" in p.warning) is warned
+    if warned:  # a rule may delete titles without the tag, so the rules stop before the tags go
+        assert p.warning.index("stop the Maintainerr rules") < p.warning.index("switch off") < p.warning.index("storage.copy_tag")
 
 
 def test_a_migrated_database_is_restored_and_the_loss_is_counted(host):

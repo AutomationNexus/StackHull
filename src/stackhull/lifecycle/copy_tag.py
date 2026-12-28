@@ -9,11 +9,12 @@ The streamed side is Mycelium's own list and the folder names of its share. No f
 at, because the first look at a title adds it at the provider again. ``duration_s`` is the length Mycelium measured when a
 title was played for the first time. It never measures again, also not after it swapped the release, so the length counts
 only with the release (``info_hash``) that StackHull first saw it with. A swap during playback also empties ``quality``. A
-release that is gone changes none of these; Mycelium then only notes in ``playability_state`` that the title did not play.
+release that is gone changes none of these; Mycelium then only notes in ``playability_state`` that it found no stream.
 
-Mycelium deletes each of these notes 14 days after its last change, so StackHull remembers what it read (``_proof``). A note
-that is there always wins. Without one the memory counts, for a limited time, and only while StackHull looked often enough
-that no other note can have come and gone unseen.
+Mycelium deletes each of these notes 14 days after its last change, so StackHull remembers what it read (``_proof``). A bad
+note always wins; a good one counts for the release it was first seen with, and for a limited time. Without a note the memory
+counts in the same way, but only while StackHull looked often enough that no other note can have come and gone unseen. After a
+bad note only a later success counts, as an older one can come back with a backup of Mycelium's database.
 
 Radarr or Sonarr without a complete list of titles is left as it is until the next run, and the doctor says so. A single
 series that Sonarr says nothing about has no known copy, so it loses the tag and holds up nothing else. After the setting
@@ -51,6 +52,7 @@ ANSWER_MAX = 64 * 1024 * 1024  # Radarr sends every film in one answer, several 
 BUDGET_S, WRITE_S = 900.0, 300.0  # Sonarr needs two requests for each series; the changes after that have their own time
 PROOF_S = 45 * 86400  # how long a success that Mycelium noted counts
 LOOK_S = 7 * 86400  # the longest time between two looks; well under the 14 days after which Mycelium deletes a note
+SEEN_S = 60 * 86400  # how long the length of a title that left the list is remembered
 APART_S = 30 * 60  # two good runs right after each other would prove no more than one
 CHUNK = 100  # titles in one change
 SAMPLES = 20
@@ -77,7 +79,7 @@ class Copies:
 
     films: dict[str, float] = field(default_factory=dict)
     shows: dict[str, dict[tuple[int, int], float]] = field(default_factory=dict)
-    seen: dict[str, Any] = field(default_factory=dict)  # row of the list -> [length, the release it was first seen with]
+    seen: dict[str, Any] = field(default_factory=dict)  # row -> [length, the release it was first seen with, last listed at]
     proofs: dict[str, Any] = field(default_factory=dict)  # title -> its ``_proof``
     refused: Counter[str] = field(default_factory=Counter)  # why a title of the list does not count -> how many
 
@@ -154,35 +156,54 @@ def _recent(at: Any, most: float, now: float) -> bool:
 def _proof(note: tuple[Any, Any] | None, old: Any, release: str, now: float) -> list[Any] | None:
     """Return what is known about whether a title plays: its release, status, last success and StackHull's last look."""
     known = isinstance(old, list) and len(old) == 4
+    failed = known and old[1] != "playable"
+    if failed:  # a look in the future: a clock was set back, and no real success could be later than that
+        old = [*old[:3], min(old[3], now) if type(old[3]) in (int, float) else now]
     if note is not None:
         try:
             ok = datetime.strptime(note[1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp()
         except (TypeError, ValueError):
             ok = None
+        if failed and note[0] == "playable" and (ok is None or ok <= old[3]):
+            return old  # from before the failure: Mycelium's database was restored
         # a swap leaves the note as it is, so the same success still belongs to the release it was first seen with
         return [old[0] if known and ok is not None and old[2] == ok else release, str(note[0]), ok, now]
-    if (known and old[:2] == [release, "playable"] and _recent(old[2], PROOF_S, now) and _recent(old[3], LOOK_S, now)):
+    if failed:  # after that time an older success is too old anyway
+        return old if _recent(old[3], PROOF_S, now) else None
+    if known and old[:2] == [release, "playable"] and _recent(old[2], PROOF_S, now) and _recent(old[3], LOOK_S, now):
         return [*old[:3], now]
     return None
 
 
+def _lengths(before: Mapping[str, Any], now: float) -> dict[str, list[Any]]:
+    """Return the lengths seen before that are not damaged; one without a time is from an older version."""
+    good = {key: old for key, old in before.items() if isinstance(old, list) and len(old) in (2, 3)}
+    return {key: [*old[:2], min(old[2], now) if len(old) == 3 and type(old[2]) in (int, float) else now]
+            for key, old in good.items()}  # fmt: skip
+
+
 def _copies(rt: Any, last: Mapping[str, Any], now: float) -> Copies:
     """Return the copies that can stand in for a local file; ``Hold``: that is not known now."""
-    before, proofs = last.get("seen", {}), last.get("proofs", {})
-    rows, there, notes = library.mycelium_list(rt, ("id", "spore_tracks", "quality", "info_hash"), LOCK)
-    out = Copies()
+    before, proofs = _lengths(last.get("seen", {}), now), last.get("proofs", {})
+    listed, there, notes = library.mycelium_list(rt, ("id", "spore_tracks", "quality", "info_hash"), LOCK)
+    read = _clock()  # a title can be opened while this runs; measured from ``now`` that success would be in the future
+    rows = [(row, raw) for row, raw in listed if row]
+    out = Copies(seen={key: old for key, old in before.items() if now - old[2] <= SEEN_S},
+                 proofs={key: bad for key, old in proofs.items() if (bad := _proof(None, old, "", now)) and bad[1] != "playable"})
     paths, owners = Counter((row.exact, row.file) for row, _ in rows), {}
-    titles, played = Counter(_key(row) for row, _ in rows), Counter(_played(row, raw) for row, raw in rows)
+    titles = Counter(key for row, raw in listed for key in {_noted(raw), _key(row) if row else None})
+    played = Counter(_played(row, raw) for row, raw in rows)
     # when no file of a pack has the number of an episode, Mycelium plays the largest one for it
     doubtful = {row.ids.get("imdb") for row, raw in rows if (file := _played(row, raw)) and played[file] > 1}
     for row, _ in rows:  # a film or show folder belongs to one title
         owners.setdefault(_home(row), set()).update(row.ids.values())
     for row, raw in rows:
         key, length, release = str(raw["id"]), _measured(raw["spore_tracks"]), str(raw["info_hash"] or "").lower()
-        if length is not None:
-            old = before.get(key)
-            known = isinstance(old, list) and len(old) == 2 and old[0] == length
-            out.seen[key] = old if known else [length, release if raw["quality"] is not None else None]
+        old = before.get(key)
+        if old and old[0] == length:
+            out.seen[key] = [*old[:2], now]
+        elif length is not None:
+            out.seen[key] = [length, release if raw["quality"] is not None else None, now]
         proof = None
         if "imdb" in row.ids and titles[_key(row)] == 1:
             proof = _proof(notes.get(_key(row)), proofs.get(_key(row)), release, now)
@@ -196,7 +217,7 @@ def _copies(rt: Any, last: Mapping[str, Any], now: float) -> Copies:
             out.refused["never opened, so its length is not known"] += 1
         elif raw["quality"] is None or not release or out.seen[key][1] != release:
             out.refused["its release was swapped after its length was measured"] += 1
-        elif not proof or proof[1] != "playable" or proof[2] is None:
+        elif not proof or proof[:2] != [release, "playable"] or not _recent(proof[2], PROOF_S, read):
             out.refused["nothing recent says that it plays"] += 1
         elif row.kind == "movie":
             out.films[row.ids["imdb"]] = length
@@ -211,6 +232,12 @@ def _key(row: view.Row) -> str:
     """Return the name of a title in Mycelium's ``playability_state``."""
     number = f":S{row.season or 0:02d}E{row.episode or 0:02d}" if row.kind == "episode" else ""
     return f"{row.ids.get('imdb')}{number}"
+
+
+def _noted(raw: Mapping[str, Any]) -> str | None:
+    """Return the name under which Mycelium notes how a row of its list played; one without a path has a name too."""
+    imdb, season, episode = view.ids_of(imdb=raw["imdb_id"]).get("imdb"), raw["season"], raw["episode"]
+    return f"{imdb}:S{season:0>2}E{episode:0>2}" if imdb and season and episode else imdb
 
 
 def _played(row: view.Row, raw: Mapping[str, Any]) -> tuple[Any, ...] | None:
@@ -425,7 +452,7 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
             "ok": not why, "added": added, "removed": removed, **({"error": why} if why else {})})  # fmt: skip
     if on and not unreadable:
         _save(rt, {**memory, "clean": False, "runs": runs, "counts": counts, "at": now_iso(), "problem": why, "hint": hint})  # fmt: skip
-    elif not on:
+    elif not unreadable:  # what could not be read may still hold the duty to take the tags away
         _save(rt, {**memory, "clean": not failed, "problem": "; ".join(failed) or None})
     if broken:  # a job that succeeds would not show that something was wrong
         raise RuntimeError(broken)

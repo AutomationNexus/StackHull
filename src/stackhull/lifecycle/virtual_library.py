@@ -243,7 +243,7 @@ def _read_items(con: sqlite3.Connection, more: tuple[str, ...] = ()) -> list[dic
     """Read Mycelium's list, with the columns ``more`` as well. Never its ``token``: that gives access without a login."""
     columns = (*_LISTED, *more)
     _columns(con, "virtual_items", columns, "Mycelium")
-    rows = con.execute(f"SELECT {', '.join(columns)} FROM virtual_items WHERE strm_path IS NOT NULL")  # noqa: S608 # nosec B608 - fixed names
+    rows = con.execute(f"SELECT {', '.join(columns)} FROM virtual_items")  # noqa: S608 # nosec B608 - fixed names
     return [dict(zip(columns, r, strict=True)) for r in rows]
 
 
@@ -261,7 +261,7 @@ def _item(raw: Mapping[str, Any]) -> view.Row | None:
     one of these names as well, so the start is the one from which the whole path has the shape of a film or an episode. The
     names in it are the title too: the row itself has the episode in its title.
     """
-    parts = [p for p in str(raw["strm_path"]).split("/") if p not in ("", ".")]
+    parts = [p for p in str(raw["strm_path"] or "").split("/") if p not in ("", ".")]
     at = next((i for i in range(len(parts)) if view.share_folder("/".join(parts[i:-1]))), len(parts))
     folder, file = "/".join(parts[at:-1]), posixpath.splitext(parts[-1])[0] + ".mkv" if parts else ""
     if not view.share_folder(folder) or "\0" in file:
@@ -288,9 +288,10 @@ def _rows(rt: Any, source: str) -> list[view.Row]:
 
 
 def mycelium_list(rt: Any, more: tuple[str, ...], lock: str) -> (
-        tuple[list[tuple[view.Row, dict[str, Any]]], set[str], dict[str, tuple[Any, Any]]]):  # fmt: skip
+        tuple[list[tuple[view.Row | None, dict[str, Any]]], set[str], dict[str, tuple[Any, Any]]]):  # fmt: skip
     """Return Mycelium's titles with the columns ``more``, which of their folders are on the mount, and its ``_playability``.
 
+    A title without a path on the share is there too, with ``None`` as its row.
     ``lock`` is the name of the caller's own lock file for the look at the mount. Only folder names are read there.
 
     Raises
@@ -306,8 +307,8 @@ def mycelium_list(rt: Any, more: tuple[str, ...], lock: str) -> (
         listed, plays = read_copy(_db_folder(rt, MYCELIUM), "requests.db", lambda con: (_read_items(con, more), _playability(con)))
     except OSError as exc:
         raise Hold(f"Mycelium's list can't be read ({exc.strerror or exc})") from None
-    rows = [(row, raw) for raw in listed if (row := _item(raw))]
-    return rows, set(_mount(rt, rt.settings.paths.virtual_root, [row for row, _ in rows], {}, MYCELIUM, lock)), plays
+    rows = [(_item(raw), raw) for raw in listed]
+    return rows, set(_mount(rt, rt.settings.paths.virtual_root, [row for row, _ in rows if row], {}, MYCELIUM, lock)), plays
 
 
 # ---------------------------------------------------------------- Plex

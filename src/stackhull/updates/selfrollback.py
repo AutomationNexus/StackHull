@@ -114,8 +114,9 @@ SEGMENT_MIGRATION = 2110  # 2110_stack_networks.sql: a backup without it is a pr
 SEGMENT_NOT_REVERTED = "the stack-network migration has not been reverted"
 SEGMENT_REVERT_WARNING = ("the stack-network migration is reverted first: every app is recreated on the shared "
                           "network (short downtime per app)")
-TAGS_LEFT = ("the older version does not know the tag virtual-ready and never takes it off again: first switch off \"Tag titles "
-             f"that can be streamed\", run `{naming.cmd('schedule', 'run', 'storage.copy_tag')}` and stop the Maintainerr rules that use the tag")
+TAGS_LEFT = ("the older version does not know the tag virtual-ready and never takes it off again: first stop the Maintainerr "
+             "rules that use the tag, then switch off \"Tag titles that can be streamed\" and run "
+             f"`{naming.cmd('schedule', 'run', 'storage.copy_tag')}`")
 # A rollback may not cross the release that renamed the stored files: the target would open the old
 # database name and come up empty. It is refused by name, never renamed back (the owner's decision).
 BOUNDARY = "storage_migration_boundary"
