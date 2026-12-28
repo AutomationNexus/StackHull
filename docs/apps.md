@@ -371,6 +371,14 @@ Install one of the two; both together work, but [Local files first](storage.md#l
   files in Plex for these libraries: video preview thumbnails, intro and credits detection, and loudness analysis.
 - **Nothing fills your TorBox account by itself:** trending lists, automatic upgrades, preloading, season packs and
   Prowlarr are off. Mycelium's own settings page can turn them on.
+- **Add titles from MDBList every day** is a setting of the app in StackHull, off by default. Mycelium can add new titles from
+  your MDBList lists, but only when somebody presses "Sync now". Sign in to Mycelium as `admin` (the lists of another
+  user are not read), enter your MDBList key and choose the lists, then turn the setting on. StackHull presses that button once a
+  day, at about 06:10. Each time adds up to 10 new titles (Mycelium's `MDBLIST_AUTO_REQUEST_CAP`), and a new series
+  starts with season 1. It asks once a day at most: a request that failed waits for the next day, and a day on which
+  the host was off at that time is left out. When Mycelium was stopped or not set up, nothing was asked, and
+  `hull schedule run app.list_sync` tries again at once. `hull doctor` shows the last run. Mycelium does not say when MDBList refuses the
+  key: that also looks like 0 new titles.
 - **Audio language** is a setting of the app in StackHull: English (the default), Dutch, "Dutch, then English", Russian, or no
   preference. Mycelium reads the language from the release name, and knows only these for now. The preference decides between
   releases of the same quality. A release with several languages is always allowed. The languages of the list that you did not
@@ -390,6 +398,8 @@ Install one of the two; both together work, but [Local files first](storage.md#l
 - **One webhook:** Seerr has a single one. If yours already sends elsewhere, the link is a conflict and nothing changes until you
   choose **Take over**, which replaces it for good. With Clyde installed as well, the one that was linked first keeps it, and
   Clyde comes first when both are new; choose the other one under Links on the Connections page.
+- **To delete local files that can be streamed too,** StackHull can tag them for your own Maintainerr rules; it is off by default. Read
+  [A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed) first.
 - **Updates** are off by default and stay within 0.6. A redeploy gives the container a new address; the mount follows
   within about a minute, and a film that plays at that moment stops.
 - Mycelium takes a title out of TorBox when nobody opened it for 7 days, and adds it again when it is opened. Its
@@ -578,6 +588,11 @@ With both installed, StackHull enters Seerr's address and API key in Maintainerr
 link). A different Seerr you entered there yourself is shown as a conflict and left alone until you choose **Take over**.
 The same Seerr entered under another address, such as its LAN address or domain, shows as a conflict too. **Take over**
 is safe there: it only switches to the internal address.
+
+StackHull makes no rules in Maintainerr and deletes nothing through it. When you stream with Mycelium, your own rules can ask
+for the tag `virtual-ready`, which Radarr and Sonarr have only on titles with a good streamed copy. Use a delay of several days, run the rules
+more often than the deletions, and know that a second Radarr or Sonarr you entered in Maintainerr yourself is deleted from without this check:
+[A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed).
 
 ## Remote desktop: three servers, one group
 

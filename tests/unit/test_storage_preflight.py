@@ -56,14 +56,14 @@ def test_registered_in_the_shared_runner():
     ids = {i for i in checks._REGISTRY if i.startswith("storage.")}
     names = ("mountpoint", "app_mountpoint", "roots", "free_space", "fs_type", "same_device",
              "hardlink", "root_squash", "layout", "ownership", "transcode_capacity",
-             "data_usage", "virtual_mount", "virtual_library")  # fmt: skip
+             "data_usage", "virtual_mount", "virtual_library", "copy_tag")  # fmt: skip
     assert ids == {f"storage.{n}" for n in names}
     assert checks._REGISTRY["storage.roots"].phases >= {"setup", "doctor"}
     for n in ("mountpoint", "same_device", "hardlink"):  # also gate setup and install
         assert checks._REGISTRY[f"storage.{n}"].phases == {"setup", "install", "doctor"}
     assert checks._REGISTRY["storage.transcode_capacity"].phases == {"doctor"}  # never a blocker
     assert checks._REGISTRY["storage.app_mountpoint"].phases == {"doctor"}  # an app bind never blocks setup
-    for n in ("data_usage", "virtual_mount", "virtual_library"):  # advice only
+    for n in ("data_usage", "virtual_mount", "virtual_library", "copy_tag"):  # advice only
         assert checks._REGISTRY[f"storage.{n}"].phases == {"doctor"}
 
 

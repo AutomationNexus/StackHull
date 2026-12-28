@@ -46,7 +46,7 @@ STORAGE_CHECKS = (
     "storage.roots", "storage.free_space", "storage.fs_type", "storage.same_device",
     "storage.hardlink", "storage.root_squash", "storage.layout", "storage.ownership",
     "storage.app_mountpoint", "storage.data_usage", "storage.virtual_mount",
-    "storage.virtual_library",
+    "storage.virtual_library", "storage.copy_tag",
 )  # fmt: skip
 _chown: Chown | None = None  # tests inject one; the daemon runs as root and uses os.chown
 # fixed once the network exists; the manager listens on the stored gateways, so they must stay the live bridge's
@@ -85,7 +85,7 @@ def read_only_reasons(rt: Any, group: str) -> dict[str, str]:
         # with its next redeploy
         if not (virtual_names() - {VIEW_FOLDER}) & set(records.installed_apps(rt.db)):
             del fixed["virtual_root"]
-        del fixed["virtual_library"]  # no container is rendered with it
+        del fixed["virtual_library"], fixed["virtual_ready_tag"]  # no container is rendered with them
     elif group == "network" and _network_may_exist(rt):
         why = "The Docker network already exists (or Docker can't say), so this can't change."
         fixed |= dict.fromkeys(NETWORK_FIXED, why)
@@ -361,6 +361,8 @@ def _routes(group: str) -> None:
             require_recent_reauth(request)  # a host folder that installed apps get at their next redeploy
         if group == "paths" and patch.get("virtual_library", now.get("virtual_library")) != now.get("virtual_library"):
             require_recent_reauth(request)  # it changes what Plex shows and restarts Clyde, like the run by hand
+        if group == "paths" and patch.get("virtual_ready_tag", now["virtual_ready_tag"]) != now["virtual_ready_tag"]:
+            require_recent_reauth(request)  # rules outside StackHull may delete local files by this tag
         if group == "dns" and any(v != now[k] for k, v in patch.items()):
             require_recent_reauth(request)  # every dns change can write or delete public records
         if group == "edge" and _domain_choice_changes(patch, now) and domain_step_ever_done(rt.db, current):

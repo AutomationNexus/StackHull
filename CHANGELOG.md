@@ -6,6 +6,17 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-28
+
+### Added
+
+- Mycelium has a new setting, **Add titles from MDBList every day**, off by default. With it on, StackHull starts Mycelium's own list sync once a day, which adds up to 10 new titles; a new series starts with season 1. Enter your MDBList key and choose your lists in Mycelium first. `hull doctor` shows the last run. [docs/apps.md](docs/apps.md#virtual-media-mycelium) explains it.
+- Storage: the setting **Tag titles that can be streamed** (`paths.virtual_ready_tag`), off by default. Every hour StackHull puts the tag `virtual-ready` on films in Radarr and series in Sonarr while Mycelium has a good copy of every local file of them, and takes it off as soon as that is not certain. A title that nobody has opened in Mycelium for 45 days loses it too. Your own Maintainerr rules can ask for the tag before they delete a local file; StackHull deletes nothing itself. The new doctor check `storage.copy_tag` shows how it goes. Read [docs/storage.md](docs/storage.md#a-tag-for-titles-that-can-be-streamed) before you let a rule delete by it.
+
+### Fixed
+
+- Mycelium: its network share could stop after many titles had been opened, and its titles were then unavailable in Plex until the app was restarted. The share keeps memory for every title it reads and never frees it. Once Mycelium is redeployed, its container starts the share afresh after a quiet moment, and starts it again if it ever ends. Mycelium shows as pending until you redeploy it.
+
 ## [2.8.0] - 2026-12-28
 
 ### Added

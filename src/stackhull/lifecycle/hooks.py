@@ -43,6 +43,7 @@ PHASES: dict[str, tuple[tuple[str, ...], int]] = {
     "exchange": (("enable",), 300),  # Stalwart's Exchange (ActiveSync) service on or off, role step first
     "exchange_status": ((), 30),  # Exchange flag, role marker and Autodiscover answer, returned; read-only
     "dns_rewrites": (("action", "pairs"), 60),  # AdGuard's rewrites: list, add or delete ``pairs``
+    "list_sync": ((), 300),  # Mycelium's own list sync, started once; ``lifecycle.list_sync`` keeps it to once a day
     "rotate": (("name",), 120),  # #31: after a rotation's gate, refresh the app's own copy of secret ``name``
 }
 VERIFY_HTTP_TIMEOUT = 10.0  # one attempt per request, never longer than this

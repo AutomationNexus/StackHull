@@ -25,9 +25,11 @@ class FakeMycelium:
         self.db = folder / "requests.db"
         self.calls: list[tuple[str, str]] = []
         self.requests: list[tuple[str, str, list[int]]] = []  # what /webhook took: (type, IMDb id, seasons)
+        self.sync_answer = (200, b'{"ok": true, "added": 3}')  # of "Sync now"; an exception is raised instead
         self.sessions: dict[str, dict] = {}  # cookie -> {"token", "user"}
         with self._open() as con:
-            con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT)")
+            con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, "
+                        "mdblist_api_key TEXT NOT NULL DEFAULT '', mdblist_list_ids TEXT NOT NULL DEFAULT '')")
             con.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
         self.set(WEBHOOK_SECRET_AUTO=WEBHOOK_SECRET)
 
@@ -52,6 +54,10 @@ class FakeMycelium:
         with self._open() as con:
             con.execute("DELETE FROM users WHERE username=?", (name,))
             con.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", (name, password))
+
+    def set_lists(self, key, lists, user="admin"):
+        with self._open() as con:
+            con.execute("UPDATE users SET mdblist_api_key=?, mdblist_list_ids=? WHERE username=?", (key, lists, user))
 
     def posts(self):
         return [path for method, path in self.calls if method == "POST"]
@@ -113,6 +119,10 @@ class FakeMycelium:
             return 302, [("Location", f"/login?next={route}")], b""
         if (method, route) == ("GET", "/app"):
             return 200, cookie, f'<head><meta name="csrf-token" content="{session["token"]}" /></head>'.encode()
+        if (method, route) == ("POST", "/ui/api/mdblist/sync"):
+            if isinstance(self.sync_answer, Exception):
+                raise self.sync_answer
+            return self.sync_answer[0], [], self.sync_answer[1]
         if (method, route) == ("POST", "/setup/save"):
             if set(form) - ALLOWED:
                 return 400, [], b'{"error": "non-whitelisted keys rejected"}'

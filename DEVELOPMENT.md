@@ -92,6 +92,7 @@ Custom apps never get hooks.
 | `link_<cap>(ctx, provider)`, `unlink_<cap>(ctx, provider)` | link reconciler | 60 s |
 | `on_cert_renew(ctx, cert)`, `adopt(ctx, v1)`, `login_check(ctx)` | cert fan-out, migration, auth checks | 300 / 300 / 30 s |
 | `verify_credentials(ctx)` (check mode, returns `{name: Verdict}`) | credentials check: after deploys and rotations, daily, on demand | 45 s |
+| `list_sync(ctx)` (returns `{"added": n}` or `{"skipped": why}`) | the daily `app.list_sync` job; Mycelium only | 300 s |
 | `rotate(ctx, name)` (`ctx.secrets.get(name)` is the new value) | a rotation of `name`, after the health gate and before the store | 120 s |
 
 A module constant `TIMEOUTS = {"configure": 600}` overrides a default (capped at 900 s). A failed
