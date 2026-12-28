@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-28
+
 ### Added
 
 - Storage: StackHull can prepare titles for the tag `virtual-ready`, off by default. Name one Maintainerr collection in **Prepare titles from a collection** (`paths.virtual_ready_collection`), and StackHull lets Mycelium add a streamed copy of its largest titles and opens each copy once, so that the tag can be decided. It prepares 5 titles a day (`paths.virtual_ready_daily`), starts nothing while 30 titles went into TorBox in the last hour, and stops for a day after a rate limit. Your own Maintainerr rule chooses the titles, and StackHull deletes nothing. The new doctor check `storage.copy_prepare` shows what was prepared and why others were left out. Read [docs/storage.md](docs/storage.md#prepare-titles-for-the-tag) first.

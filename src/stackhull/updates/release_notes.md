@@ -4,6 +4,12 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.11.0
+
+- New: StackHull can prepare titles for the tag `virtual-ready`, off by default. Name one Maintainerr collection under "Prepare titles from a collection"; StackHull then has Mycelium add a streamed copy of its largest titles, 5 a day unless you change it, and opens each copy once.
+- Changed: the tag `virtual-ready` also accepts a streamed copy in the title's original language when every soundtrack of the local file is in that language.
+- Fixed: Clyde accepted requests but added nothing, because it had no source for title data. The install now also asks for a TVDB and a TMDB API key. For a Clyde that is already installed, add the TVDB key in Clyde's settings.
+
 ## 2.10.0
 
 - New: Mycelium has the setting "Start new series with the newest season", off by default. It works together with "Add titles from MDBList every day": a new series from your lists then starts with its newest season instead of season 1.
