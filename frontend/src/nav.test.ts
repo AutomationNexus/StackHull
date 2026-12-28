@@ -11,7 +11,7 @@ test('the main menu is ten entries, daily work first and Settings last', () => {
 })
 
 // Every page once, in the order of the menu; the command palette lists them like this.
-test('the nav is 33 pages in table order, each in one area', () => {
+test('the nav is 34 pages in table order, each in one area', () => {
   expect(NAV).toEqual([
     { path: '/', label: 'Dashboard', section: 'Dashboard' },
     { path: '/attention', label: 'Needs attention', section: 'Needs attention' },
@@ -26,6 +26,7 @@ test('the nav is 33 pages in table order, each in one area', () => {
     { path: '/system/doctor', label: 'Doctor', section: 'Health' },
     { path: '/system/stats', label: 'Stats', section: 'Health' },
     { path: '/system/cleanup', label: 'Cleanup', section: 'Health' },
+    { path: '/system/library-report', label: 'Library report', section: 'Health' },
     { path: '/network/map', label: 'Network map', section: 'Network' },
     { path: '/settings', label: 'Settings', section: 'Settings' },
     { path: '/settings/general', label: 'General', section: 'Settings' },

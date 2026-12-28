@@ -1,8 +1,9 @@
-usage: hull storage [-h] {library} ...
+usage: hull storage [-h] {library,report} ...
 
 positional arguments:
-  {library}
-    library   bring the virtual library up to date now
+  {library,report}
+    library         bring the virtual library up to date now
+    report          compare the local files in Radarr and Sonarr with the streamed copies in Mycelium; change nothing
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help        show this help message and exit
