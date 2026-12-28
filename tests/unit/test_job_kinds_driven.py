@@ -299,6 +299,7 @@ QUIET = [
     ("jobs.prune", "wal checkpointed and truncated"),
     ("net.grant_expire", "expired grants: none"),
     ("app.list_sync", "the daily list sync is off; nothing to do"),
+    ("app.list_watch", "the newest season for new series is off; nothing to do"),
     ("storage.copy_tag", "the tag virtual-ready is off; nothing to do"),
     ("storage.network_share", "no installed app has a share"),
 ]

@@ -119,6 +119,15 @@ settings:
     help: >-
       Off by default. First sign in to Mycelium as admin, enter your MDBList key and choose your lists there. Once a day
       StackHull then starts its "Sync now", which adds up to 10 new titles. A new series starts with season 1.
+  # as above: no default, and Mycelium does not know the variable. lifecycle/list_newest.py reads it
+  - key: list_newest_season
+    env: HULL_LIST_NEWEST_SEASON
+    type: bool
+    label: Start new series with the newest season
+    help: >-
+      Off by default. It changes the setting above: a new series starts with its newest season that has started, not with
+      season 1; older seasons and specials stay out. StackHull starts at most 40 titles or episodes an hour. Keep it on: once
+      it is off, Mycelium may add the older seasons.
 secrets:
   # the hook makes the account once; a later change belongs in Mycelium
   - { name: admin_password, kind: password, harvest: preseed, rotatable: false }

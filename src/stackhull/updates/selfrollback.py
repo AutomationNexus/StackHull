@@ -94,6 +94,7 @@ SAFE_JOBS = frozenset({
     "edge.reconcile",  # re-renders derived edge files from the database
     "app.pcd_check",  # judges profilarr's mirror by outcome; records the verdict the next run redoes
     "app.list_sync",  # starts an app's own list sync; its record is a file, so a restore does not start a second one
+    "app.list_watch",  # looks after the series the list sync added; its record is a file
     "storage.virtual_library",  # derives a folder of links from the apps and the disk; its record is a file
     "storage.copy_tag",  # its record is a file; a version without this job leaves the tags as they are (``TAGS_LEFT``)
     "storage.library_report",  # only asks the apps; its report is a file that nothing else reads
