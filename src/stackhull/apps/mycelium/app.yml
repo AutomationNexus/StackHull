@@ -17,6 +17,38 @@ containers:
         repo: corveck79/mycelium
     # the image has no other user, and its SMB server binds port 445
     runs_as: image
+    # the image's own start command, with its SMB server watched. That server keeps up to 48 MB for every title it ever
+    # read and never frees it; at the container's limit the kernel ended it, and nothing started it again. So it starts
+    # afresh above 600 MB in a half minute in which the container sent less than 1 MB: an open file goes on after that,
+    # while one that is being read would wait for minutes. The ulimit (KB, below mem_limit) is the backstop, and
+    # whatever ends the server, it is started again. Compare this with the image's CMD when the tag moves
+    command:
+      - sh
+      - -c
+      - |
+        sent() { awk '/:/ && !/lo:/ { sub(/.*:/, ""); s += $9 } END { print int(s / 1048576) }' /proc/net/dev; }
+        fresh() {
+          before=$(sent)
+          while sleep 30; kill -0 $1 2>/dev/null; do
+            now=$(sent)
+            held=$(awk '/VmRSS/ { print int($2 / 1024) }' /proc/$1/status)
+            if [ "${held:-0}" -gt 600 ] && [ $((now - before)) -lt 1 ]; then kill $1; fi
+            before=$now
+          done
+        }
+        share() {
+          ulimit -v 1572864
+          export MALLOC_ARENA_MAX=2 LISTEN_ADDR=0.0.0.0:445
+          while :; do
+            spore-smb & pid=$!
+            fresh $pid &
+            wait $pid
+            echo "spore-smb ended ($?), starting it again"
+            sleep 1
+          done
+        }
+        share &
+        exec gunicorn --bind 0.0.0.0:8088 --workers 1 --threads 16 --access-logfile - app:app
     web_port: 8088
     # its SMB server. Guest access, read-only, and never published: the host mounts it at the container's own address
     listens: [445]

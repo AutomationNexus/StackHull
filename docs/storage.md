@@ -122,6 +122,10 @@ Mycelium offers its files as an SMB share, at its container's own address and on
 - **It touches nothing else.** StackHull never mounts over a folder that holds something, and never takes off a mount it did
   not make. It then says so and waits.
 - **It holds nothing up.** Every step has a time limit. A share that is away never stops Plex or another app.
+- **It starts afresh now and then.** Mycelium's share server keeps memory for every title it reads. Above 600 MB the
+  container starts that server again in a moment when nothing is being read. The log then says
+  `spore-smb ended (143), starting it again`. Any other number there means it ended by itself; a film that was
+  playing can then stop for some minutes.
 - **It needs** the `cifs` kernel module, which some small cloud kernels leave out, and systemd. It does not need `cifs-utils`.
 - systemd makes the mount, so it stays when StackHull itself restarts or updates. It is read-only.
 

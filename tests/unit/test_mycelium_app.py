@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 import yaml
 from _render_helpers import ctx, settings
@@ -113,3 +115,18 @@ def test_no_or_an_unknown_choice_is_english(manifest, options):
 def test_an_automatic_update_is_off_and_the_database_is_saved_as_one(manifest):
     assert manifest.snapshot.sqlite == ("data/requests.db",) or list(manifest.snapshot.sqlite) == ["data/requests.db"]
     assert "data/backups/**" in manifest.snapshot.exclude  # copies of the database, keys included
+
+
+def test_the_share_server_is_started_again_and_stays_below_the_memory_limit(manifest):
+    svc = service(manifest)
+    shell, flag, script = svc["command"]
+    assert (shell, flag, svc["mem_limit"]) == ("sh", "-c", "2g")
+    script = script.replace("$$", "$")  # Compose's escape
+    assert "$$" not in script and "${held:-0}" in script and "pid=$!" in script
+    cap = int(re.search(r"ulimit -v (\d+)", script)[1])  # KB
+    fresh = int(re.search(r'"\$\{held:-0\}" -gt (\d+)', script)[1])  # MB
+    assert fresh * 1024 < cap < 2 * 1024 * 1024
+    # the web app is the container's main process, as in the image, on the port the health check asks
+    assert script.rstrip().splitlines()[-1].startswith(f"exec gunicorn --bind 0.0.0.0:{manifest.containers.main.web_port} --workers 1 ")
+    # the command replaces the image's own, which reads these two switches
+    assert svc["environment"]["SPORE_NFS_ENABLED"] == "false" and "spore-nfs" not in script
