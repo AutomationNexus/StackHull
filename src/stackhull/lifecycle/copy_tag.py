@@ -14,7 +14,8 @@ release that is gone changes none of these; Mycelium then only notes in ``playab
 Mycelium deletes each of these notes 14 days after its last change, so StackHull remembers what it read (``_proof``). A bad
 note always wins; a good one counts for the release it was first seen with, and for a limited time. Without a note the memory
 counts in the same way, but only while StackHull looked often enough that no other note can have come and gone unseen. After a
-bad note only a later success counts, as an older one can come back with a backup of Mycelium's database.
+bad note only a later success counts, as an older one can come back with a backup of Mycelium's database. The memory goes on
+while a title is away from the list or in it twice; it has no tag then, and a success from that time belongs to no known release.
 
 Radarr or Sonarr without a complete list of titles is left as it is until the next run, and the doctor says so. A single
 series that Sonarr says nothing about has no known copy, so it loses the tag and holds up nothing else. After the setting
@@ -154,25 +155,34 @@ def _recent(at: Any, most: float, now: float) -> bool:
 
 
 def _proof(note: tuple[Any, Any] | None, old: Any, release: str, now: float) -> list[Any] | None:
-    """Return what is known about whether a title plays: its release, status, last success and StackHull's last look."""
-    known = isinstance(old, list) and len(old) == 4
-    failed = known and old[1] != "playable"
-    if failed:  # a look in the future: a clock was set back, and no real success could be later than that
-        old = [*old[:3], min(old[3], now) if type(old[3]) in (int, float) else now]
-    if note is not None:
-        try:
-            ok = datetime.strptime(note[1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp()
-        except (TypeError, ValueError):
-            ok = None
-        if failed and note[0] == "playable" and (ok is None or ok <= old[3]):
-            return old  # from before the failure: Mycelium's database was restored
-        # a swap leaves the note as it is, so the same success still belongs to the release it was first seen with
-        return [old[0] if known and ok is not None and old[2] == ok else release, str(note[0]), ok, now]
-    if failed:  # after that time an older success is too old anyway
-        return old if _recent(old[3], PROOF_S, now) else None
-    if known and old[:2] == [release, "playable"] and _recent(old[2], PROOF_S, now) and _recent(old[3], LOOK_S, now):
-        return [*old[:3], now]
-    return None
+    """Return what is known about whether a title plays: its release, status, last success and StackHull's last look.
+
+    ``release`` is empty while it is not clear which one a new success would belong to.
+    """
+    whose, status, last, look = old if isinstance(old, list) and len(old) == 4 else (release, "playable", None, None)
+    last = last if type(last) in (int, float) else None
+    if status != "playable":  # a look in the future: a clock was set back, and no real success could be later than that
+        look = min(look, now) if type(look) in (int, float) else now
+    if note is None:
+        if status != "playable":  # after that time an older success is too old anyway
+            return [whose, status, last, look] if now - look <= PROOF_S else None
+        if last is None or now - last > PROOF_S:
+            return None
+        # after too long without a look a failure can have come and gone, so then only a later success counts
+        return [whose, status if _recent(look, LOOK_S, now) else "unknown", last, now]
+    try:
+        ok = datetime.strptime(note[1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp()
+    except (TypeError, ValueError):
+        ok = None
+    if note[0] != "playable" or ok is None:
+        return [whose, "unknown" if note[0] == "playable" else str(note[0]), last if ok is None else ok, now]
+    if status != "playable" and ok <= look:
+        return [whose, status, last, look]  # from before the failure: Mycelium's database was restored
+    # not later than the last success, so nothing new: a swap leaves the note as it is, and it is still about the release of that
+    # time, or still from before the failure. A last success in the future must not hold back the real ones
+    if last is not None and (ok == last or ok < last <= now):
+        return [whose, status, ok, now]
+    return [release, "playable", ok, now]
 
 
 def _lengths(before: Mapping[str, Any], now: float) -> dict[str, list[Any]]:
@@ -188,10 +198,15 @@ def _copies(rt: Any, last: Mapping[str, Any], now: float) -> Copies:
     listed, there, notes = library.mycelium_list(rt, ("id", "spore_tracks", "quality", "info_hash"), LOCK)
     read = _clock()  # a title can be opened while this runs; measured from ``now`` that success would be in the future
     rows = [(row, raw) for row, raw in listed if row]
-    out = Copies(seen={key: old for key, old in before.items() if now - old[2] <= SEEN_S},
-                 proofs={key: bad for key, old in proofs.items() if (bad := _proof(None, old, "", now)) and bad[1] != "playable"})
+    ids = {str(raw["id"]) for _, raw in listed}  # also the rows without a path: they keep their old length too
+    out = Copies(seen={key: [*old[:2], now if key in ids else old[2]]
+                       for key, old in before.items() if key in ids or now - old[2] <= SEEN_S})  # fmt: skip
     paths, owners = Counter((row.exact, row.file) for row, _ in rows), {}
     titles = Counter(key for row, raw in listed for key in {_noted(raw), _key(row) if row else None})
+    named = {_key(row): str(raw["info_hash"] or "").lower() for row, raw in rows if "imdb" in row.ids}
+    for key in {*proofs, *named}:  # also a title that is away, or there twice: its note goes on, but not for a known release
+        if proof := _proof(notes.get(key), proofs.get(key), named.get(key, "") if titles[key] == 1 else "", now):
+            out.proofs[key] = proof
     played = Counter(_played(row, raw) for row, raw in rows)
     # when no file of a pack has the number of an episode, Mycelium plays the largest one for it
     doubtful = {row.ids.get("imdb") for row, raw in rows if (file := _played(row, raw)) and played[file] > 1}
@@ -199,16 +214,9 @@ def _copies(rt: Any, last: Mapping[str, Any], now: float) -> Copies:
         owners.setdefault(_home(row), set()).update(row.ids.values())
     for row, raw in rows:
         key, length, release = str(raw["id"]), _measured(raw["spore_tracks"]), str(raw["info_hash"] or "").lower()
-        old = before.get(key)
-        if old and old[0] == length:
-            out.seen[key] = [*old[:2], now]
-        elif length is not None:
+        if length is not None and (key not in out.seen or out.seen[key][0] != length):
             out.seen[key] = [length, release if raw["quality"] is not None else None, now]
-        proof = None
-        if "imdb" in row.ids and titles[_key(row)] == 1:
-            proof = _proof(notes.get(_key(row)), proofs.get(_key(row)), release, now)
-        if proof:
-            out.proofs[_key(row)] = proof
+        proof = out.proofs.get(_key(row))
         if why := _refusal(row, there, twice=paths[row.exact, row.file] > 1 or len(owners[_home(row)]) > 1):
             out.refused[why] += 1
         elif titles[_key(row)] > 1:

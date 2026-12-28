@@ -654,15 +654,15 @@ def test_the_length_of_a_title_that_left_the_list_is_remembered_for_60_days(box,
     """It comes back with another release and the old length, which must not pass for the length of that release."""
     box.ready()
     with closing(sqlite3.connect(box.db / "requests.db")) as con:
-        paths = dict(con.execute("SELECT id, strm_path FROM virtual_items"))
+        rows = {row[0]: row for row in con.execute("SELECT * FROM virtual_items")}
     for n in gone:
-        box.change(n, strm_path=None)
+        box.sql("DELETE FROM virtual_items WHERE id = ?", n)
     box.run()
     box.now += days * DAY
     box.run()
     assert ("1" in box.state["seen"]) is remembered
     for n in gone:
-        box.change(n, strm_path=paths[n])
+        box.sql(f"INSERT INTO virtual_items VALUES ({', '.join('?' * len(COLUMNS))})", *rows[n])
     box.change(1, info_hash="f" * 40)
     box.plays(FILM)
     for _ in range(3):
@@ -679,14 +679,34 @@ def test_a_long_break_does_not_forget_the_length_of_a_title_that_is_still_listed
     assert box.radarr.tagged() == set()
 
 
-def test_a_length_that_is_missing_for_a_while_is_remembered(box):
-    box.ready().change(1, spore_tracks=None)
-    box.run()
-    box.change(1, spore_tracks='{"duration_s": 6000.4}', info_hash="f" * 40)
+@pytest.mark.parametrize("missing", ["spore_tracks", "strm_path"])
+@pytest.mark.parametrize("days", [0, 59, 200])
+def test_a_length_that_is_missing_while_its_title_stays_listed_is_remembered(box, missing, days):
+    before = {"spore_tracks": '{"duration_s": 6000.4}', "strm_path": FILM_PATH}
+    box.ready().change(1, **{missing: None})
+    for _ in range(3):
+        box.run(days / 2 * DAY + 60)
+    box.change(1, **{missing: before[missing]}, info_hash="f" * 40)
     box.plays(FILM)
     for _ in range(3):
         box.run()
     assert box.radarr.tagged() == set()
+
+
+def test_the_60_days_of_a_length_begin_when_its_title_leaves_the_list(box):
+    box.ready().change(1, spore_tracks=None)
+    box.run(100 * DAY)
+    box.run()
+    with closing(sqlite3.connect(box.db / "requests.db")) as con:
+        row = con.execute("SELECT * FROM virtual_items WHERE id = 1").fetchone()
+    box.sql("DELETE FROM virtual_items WHERE id = 1")
+    box.run()
+    box.sql(f"INSERT INTO virtual_items VALUES ({', '.join('?' * len(COLUMNS))})", *row)
+    box.change(1, spore_tracks='{"duration_s": 6000.4}', info_hash="f" * 40)
+    box.plays(FILM)
+    for _ in range(3):
+        box.run()
+        assert box.radarr.tagged() == set()
 
 
 def test_a_record_whose_lengths_have_no_time_still_counts(box):
@@ -705,22 +725,159 @@ def test_a_clock_that_was_set_back_ends_the_memory(box):
     box.ready().forget(FILM)
     later, box.now = box.now, box.state["proofs"][FILM][3] - 1
     box.run()
-    assert box.tagged[0] == set() and FILM not in box.state["proofs"]
+    assert box.tagged[0] == set() and box.state["proofs"][FILM][1] == "unknown"
     box.now = later
     for _ in range(3):
         box.run()
     assert box.tagged == (set(), {21})
 
 
-def test_a_title_that_mycelium_no_longer_lists_is_forgotten(box):
-    box.ready().forget(FILM)
-    box.sql("UPDATE virtual_items SET strm_path = NULL WHERE id = 1")
+FILM_PATH = f"/data/media/{FILM_DIR}/The Matrix (1999).strm"
+NOT_CLEAR = {  # a film that is not in Mycelium's list, or there twice: how that begins, and how it ends
+    "away": (lambda b: b.change(1, strm_path=None), lambda b: b.change(1, strm_path=FILM_PATH)),
+    "twice": (lambda b: b.no_path(9, FILM), lambda b: b.sql("DELETE FROM virtual_items WHERE id = 9")),
+}
+
+
+@pytest.mark.parametrize("note", [True, False])
+@pytest.mark.parametrize("swapped", [True, False])
+@pytest.mark.parametrize("fault", NOT_CLEAR)
+def test_a_title_that_is_not_clear_for_a_run_keeps_the_release_of_its_success(box, fault, swapped, note):
+    """The success goes on for the release that played; the one that came in the meantime has its own length."""
+    box.ready()
+    if not note:
+        box.forget(FILM)
+    NOT_CLEAR[fault][0](box)
     box.run()
-    assert set(box.state["proofs"]) == set(EPISODES)
-    box.change(1, strm_path=f"/data/media/{FILM_DIR}/The Matrix (1999).strm")
+    assert box.tagged == (set(), {21})
+    if swapped:
+        box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    NOT_CLEAR[fault][1](box)
     for _ in range(3):
         box.run()
-    assert box.tagged == (set(), {21})
+    assert box.tagged == (set() if swapped else {11}, {21})
+    box.plays(FILM)
+    box.run()
+    box.run()
+    assert box.tagged == ({11}, {21})
+
+
+@pytest.mark.parametrize("fault", NOT_CLEAR)
+def test_a_success_while_a_title_is_not_clear_belongs_to_no_release(box, fault):
+    box.ready()
+    NOT_CLEAR[fault][0](box)
+    box.plays(FILM)
+    box.run()
+    NOT_CLEAR[fault][1](box)
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
+    box.plays(FILM)
+    box.run()
+    box.run()
+    assert box.tagged == ({11}, {21})
+
+
+@pytest.mark.parametrize("fault", NOT_CLEAR)
+def test_a_failure_seen_while_a_title_is_not_clear_is_remembered(box, fault):
+    success = datetime.fromtimestamp(box.now, UTC).strftime("%Y-%m-%d %H:%M:%S")
+    box.ready()
+    NOT_CLEAR[fault][0](box)
+    box.plays(FILM, "degraded", ok=None)
+    box.run()
+    NOT_CLEAR[fault][1](box)
+    box.plays(FILM, ok=success)  # with a backup of Mycelium's database
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
+
+
+def test_a_title_that_stays_away_is_forgotten_45_days_after_its_last_success(box):
+    start = box.now
+    box.ready().forget(FILM)
+    box.change(1, strm_path=None)
+    for day in range(6, 49, 6):
+        box.now = start + day * DAY
+        box.run()
+        assert (FILM in box.state["proofs"]) is (day <= 45), day
+
+
+def test_a_memory_that_is_too_old_does_not_pass_a_restored_success_to_another_release(box):
+    success = datetime.fromtimestamp(box.now, UTC).strftime("%Y-%m-%d %H:%M:%S")
+    box.ready().forget(FILM)
+    box.now += 8 * DAY
+    box.run()
+    box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.plays(FILM, ok=success)
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
+    box.plays(FILM)
+    box.run()
+    box.run()
+    assert box.tagged == ({11}, {21})
+
+
+def test_after_a_failure_a_success_must_be_later_than_the_last_one_too(box):
+    """A title that is opened, and then fails, while the job runs: its success is later than the time of that look."""
+    box.ready().plays(FILM, "degraded", ok=20.0)
+    success = datetime.fromtimestamp(box.now + 20, UTC).strftime("%Y-%m-%d %H:%M:%S")
+    box.run()
+    box.plays(FILM, ok=success)
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
+    box.plays(FILM)
+    box.run()
+    box.run()
+    assert box.tagged == ({11}, {21})
+
+
+def test_after_a_failure_a_success_that_no_look_saw_does_not_count(box):
+    """It was between two looks, and the failure was noted anew without its time, so only the time of the look tells."""
+    box.ready().plays(FILM, "degraded", ok=None)
+    success = datetime.fromtimestamp(box.now - 1800, UTC).strftime("%Y-%m-%d %H:%M:%S")
+    box.run()
+    box.plays(FILM, ok=success)
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
+
+
+@pytest.mark.parametrize("told", [True, False])
+def test_after_a_failure_a_success_in_the_future_never_counts(box, told):
+    """Both are from a time when the clock was ahead; when that time really comes, they still prove nothing."""
+    future = datetime.fromtimestamp(box.now + 3 * DAY, UTC).strftime("%Y-%m-%d %H:%M:%S")
+    box.plays(FILM, ok=future)
+    box.run()
+    box.plays(FILM, "degraded", ok=future if told else None)
+    box.run()
+    box.plays(FILM, ok=future)
+    for _ in range(6):
+        box.run(DAY)
+        assert box.tagged == (set(), {21})
+    box.plays(FILM)
+    box.run()
+    box.run()
+    assert box.tagged == ({11}, {21})
+
+
+def test_a_success_in_the_future_does_not_hold_back_a_real_one_of_another_release(box):
+    box.ready().plays(FILM, ok=300.0 * DAY)
+    box.run()
+    box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.plays(FILM)
+    box.run()
+    box.run()
+    assert box.tagged == ({11}, {21})
+
+
+def test_a_restored_older_success_stays_with_the_release_of_the_last_one(box):
+    box.ready().change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.plays(FILM, ok=-3.0 * DAY)
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
 
 
 @pytest.mark.parametrize("note", [True, False])
