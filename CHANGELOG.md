@@ -8,7 +8,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Added
 
-- **Library report** under Health, also as `hull storage report`: where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ, for films and for each season of a series. It lists local files without a streamed copy, streamed copies that Radarr and Sonarr do not have, titles with neither, and streamed copies that did not play the last time or were never opened. It runs only when you start it and changes nothing. When an app is away, its counts read "Not known". [docs/storage.md](docs/storage.md#library-report) explains it.
+- **Library report** under Health, also as `hull storage report`: where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ, for films and for each season of a series. It lists local files without a streamed copy, streamed copies that were not found in Radarr and Sonarr, titles with neither, and streamed copies that did not play the last time or were never opened. It runs only when you start it and changes nothing. When Radarr or Sonarr is away, the counts that need it read "Not known"; when Mycelium is, no report is made and the last one stays. [docs/storage.md](docs/storage.md#library-report) explains it.
 
 ### Changed
 

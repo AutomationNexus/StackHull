@@ -6,6 +6,8 @@ Mycelium, Radarr and Sonarr are the ones of ``test_copy_tag``.
 from __future__ import annotations
 
 import json
+import os
+import stat
 
 import pytest
 from _links_helpers import LinkCtx
@@ -150,19 +152,32 @@ def _unreadable(world):
     (world.db / "requests.db").write_bytes(b"not a database" * 100)
 
 
-@pytest.mark.parametrize(("away", "state"), [
-    (lambda w: records.set_desired_state(w.rt.db, "mycelium", "stopped"), "stopped"),
-    (lambda w: w.mounted.clear(), "unknown"),
-    (_unreadable, "unknown"),
-], ids=["stopped", "no-share", "no-list"])  # fmt: skip
-def test_without_mycelium_there_is_no_group_and_nobody_is_asked(world, away, state):
+def _hold_with_a_path(world):
+    def hold(*_):
+        raise vl.Hold("cannot read /srv/hidden/requests.db")
+
+    world.monkeypatch.setattr(vl, "mycelium_list", hold)
+
+
+@pytest.mark.parametrize(("away", "why"), [
+    (lambda w: records.set_desired_state(w.rt.db, "mycelium", "stopped"), "it is stopped"),
+    (lambda w: w.mounted.clear(), ""),
+    (_unreadable, ""),
+    (_hold_with_a_path, "its list or its share cannot be read"),
+    (lambda w: w.setting(virtual_root=None), "the virtual media folder is not set"),
+], ids=["stopped", "no-share", "no-list", "path", "no-root"])  # fmt: skip
+def test_without_mycelium_the_last_report_stays_and_nobody_is_asked(world, monkeypatch, away, why):
+    before, world.monkeypatch = make(world), monkeypatch
+    root, ctx = world.root, Ctx(world.rt)
+    world.radarr.calls, world.sonarr.calls = [], []
     away(world)
-    report = make(world)
-    assert report["groups"] == {"films": {}, "series": {}}
-    assert [report["sides"][a]["state"] for a in lr.NAMES] == [state, "skipped", "skipped"]
-    side = report["sides"]["mycelium"]
-    assert side["why"] and side["titles"] is None and str(world.db) not in json.dumps(report) and world.root not in json.dumps(report)
-    assert world.radarr.calls == world.sonarr.calls == []
+    with pytest.raises(RuntimeError, match="no report was made") as failed:
+        lr._job(ctx, {})
+    said = str(failed.value) + "\n".join(map(str, ctx.lines))
+    assert why in said and "TypeError" not in said
+    for path in (str(world.db), root, "/srv/hidden"):
+        assert path not in said
+    assert lr.load(world.rt.paths) == before and world.radarr.calls == world.sonarr.calls == []
 
 
 def test_a_stopped_radarr_leaves_the_films_open_and_the_series_known(world):
@@ -185,6 +200,13 @@ def test_an_incomplete_answer_of_radarr_is_not_a_gap(world, answer):
     side = report["sides"]["radarr"]
     assert side["state"] == "unknown" and side["why"] and side["titles"] is None
     assert not OF_BOTH & set(report["groups"]["films"]) and OF_BOTH < set(report["groups"]["series"])
+    assert report["upcoming"] == {"films": None, "series": 1}  # not 0 films: nobody knows
+
+
+def test_an_address_or_key_in_an_error_of_radarr_is_not_repeated(world):
+    world.radarr.answers["GET", "movie"] = OSError("http://hidden.example:7878/api/v3/movie?apikey=abc123hidden failed")
+    said = json.dumps(make(world)) + world.log
+    assert "hidden" not in said and "7878" not in said and "Radarr: " in world.log
 
 
 @pytest.mark.parametrize("broken", [[], [{"seasonNumber": 1, "episodeNumber": 1}], [{"episodeFileId": 5}]],
@@ -222,6 +244,87 @@ def test_a_cancelled_run_keeps_the_last_report(world, monkeypatch):
     assert lr.load(world.rt.paths) == before
 
 
+def test_a_run_cancelled_while_a_series_is_read_keeps_the_last_report(world):
+    before = make(world)
+    world.sonarr.answers["GET", "episode"] = JobCancelled()
+    with pytest.raises(JobCancelled):
+        lr._job(Ctx(world.rt), {})
+    assert lr.load(world.rt.paths) == before
+
+
+# ---------------------------------------------------------------- unclear files, and titles that are listed twice
+
+
+def test_a_file_with_two_episodes_makes_no_gap_of_the_second(world):
+    world.stream(4, "series/Lost/Season 03/Lost S03E01-E02", SHOW, 2400, 3, 1)
+    world.sonarr.episodes[21] += [world.episode(3, 1, 301), world.episode(3, 2, 302)]
+    report = make(world)
+    assert not [r for g in lr.GROUPS for r in rows(report, "series", g) if r[1] == 3]
+    assert report["sides"]["mycelium"]["unmatched"] == 1
+
+
+def test_a_file_that_names_another_episode_is_no_copy_of_its_own(world):
+    world.stream(4, "series/Lost/Season 03/Lost S03E05", SHOW, 2400, 3, 1)
+    report = make(world)
+    assert rows(report, "series", "stream_only") == [] and report["sides"]["mycelium"]["unmatched"] == 1
+
+
+def test_an_unclear_file_takes_nothing_from_a_clear_copy(world):
+    world.sonarr.episodes[21] = [world.episode(1, 1, 101)]
+    before = rows(make(world), "series", "stream_only")
+    world.stream(4, "series/Lost/Season 01/Lost S01E02-E03", SHOW, 2400, 1, 2)
+    assert rows(make(world), "series", "stream_only") == before != []
+
+
+def test_unmatched_episodes_of_one_series_are_one_title(world):
+    for n in (1, 2, 3):
+        world.stream(3 + n, f"series/Nameless/Season 01/Nameless S01E0{n}", None, 2400, 1, n)
+    assert make(world)["sides"]["mycelium"]["unmatched"] == 1
+
+
+@pytest.mark.parametrize("order", [(4, 5), (5, 4)])
+def test_a_copy_that_is_listed_twice_and_was_opened_once_is_opened(world, order):
+    for n in order:
+        world.stream(n, f"movies/Twice ({n})/Twice ({n})", "tt0000077", 5000)
+    world.forget("tt0000077")
+    world.change(4, spore_tracks=None)
+    assert "unopened" not in counts(make(world), "films")
+
+
+@pytest.mark.parametrize("first", [0, 1])
+@pytest.mark.parametrize(("best", "other", "group"), [
+    ({"hasFile": True}, {"hasFile": False, "isAvailable": True}, "local_only"),
+    ({"hasFile": True}, {"hasFile": False, "isAvailable": False}, "local_only"),
+    ({"hasFile": False, "isAvailable": True}, {"hasFile": False, "isAvailable": False}, "neither"),
+], ids=["file-none", "file-upcoming", "none-upcoming"])  # fmt: skip
+def test_of_a_film_that_radarr_has_twice_the_better_one_counts(world, first, best, other, group):
+    pair = [{"title": "Best", **best}, {"title": "Other", **other}]
+    for n, item in enumerate(pair if first == 0 else pair[::-1]):
+        world.radarr.items[50 + n] = {"id": 50 + n, "imdbId": "tt0000050", **item}
+    report = make(world)
+    assert [g for g in lr.GROUPS if ("Best", None, None, None) in rows(report, "films", g)] == [group]
+    assert "Other" not in json.dumps(report) and report["upcoming"]["films"] == 0
+
+
+@pytest.mark.parametrize("file", [23, 24])
+def test_of_a_series_that_sonarr_has_twice_the_file_counts(world, file):
+    for n in (23, 24):
+        world.sonarr.items[n] = {"id": n, "title": "Twice", "imdbId": "tt0000023"}
+        world.sonarr.episodes[n] = [{**world.episode(1, 1, 900 if n == file else 0), "airDateUtc": PAST}]
+    report = make(world)
+    assert ("Twice", 1, 1, 1) in rows(report, "series", "local_only") and rows(report, "series", "neither") == []
+
+
+@pytest.mark.parametrize("silent", [23, 24])
+def test_a_series_that_sonarr_has_twice_and_answers_about_once_is_in_no_group(world, silent):
+    for n in (23, 24):
+        world.sonarr.items[n] = {"id": n, "title": "Twice", "imdbId": "tt0000023"}
+        world.sonarr.episodes[n] = [] if n == silent else [world.episode(1, 1, 900)]
+    report = make(world)
+    assert report["sides"]["sonarr"]["unchecked"] == 1
+    assert not [g for g in OF_BOTH for r in rows(report, "series", g) if r[0] == "Twice"]
+
+
 # ---------------------------------------------------------------- what it must never do or say
 
 
@@ -240,7 +343,13 @@ def test_mycelium_is_read_through_its_list_alone(world, monkeypatch):
     seen, real = [], vl.mycelium_list
     monkeypatch.setattr(vl, "mycelium_list", lambda rt, *a: seen.append(a) or real(rt, *a))
     make(world)
-    assert seen == [(("spore_tracks",), lr.LOCK)]
+    assert seen == [(("spore_tracks",), "library-report-mount.lock")]  # not the lock of the virtual library or of the tag
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
+def test_only_its_owner_can_read_the_report(world):
+    make(world)
+    assert stat.S_IMODE((world.rt.paths.root / lr.STATE).stat().st_mode) == 0o600
 
 
 def test_no_secret_path_hash_or_id_in_the_report_the_log_or_the_activity(world):
@@ -260,7 +369,7 @@ def test_the_lists_are_cut_and_the_counts_are_not(world, monkeypatch):
     assert all(len(r["title"]) <= lr.MAX_TITLE for r in got["rows"])
 
 
-@pytest.mark.parametrize("text", ["", "{", "[]", '{"version": 0}'])
+@pytest.mark.parametrize("text", ["", "{", "[]", '{"version": 0}', '{"version": 1}'])
 def test_a_damaged_report_is_an_error_and_none_is_none(world, text):
     assert lr.load(world.rt.paths) is None
     (world.rt.paths.root / lr.STATE).write_text(text, "utf-8")

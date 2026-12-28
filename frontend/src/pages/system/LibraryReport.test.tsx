@@ -24,7 +24,7 @@ const groups = (known: Partial<Record<string, Partial<Count>>> = {}): Count[] =>
   (['films', 'series'] as const).flatMap((kind) =>
     IDS.map((group) => ({ kind, group, titles: 0, rows: 0, episodes: 0, ...known[`${kind} ${group}`] })))
 const report = (more: Partial<Report> = {}): Report => ({
-  at: new Date(Date.now() - 2 * 3_600_000).toISOString(), problem: null, not_on_share: 0, upcoming: 0,
+  at: new Date(Date.now() - 2 * 3_600_000).toISOString(), problem: null, not_on_share: 0, upcoming: { films: 0, series: 0 },
   sides: [side('mycelium', 'Mycelium'), side('radarr', 'Radarr'), side('sonarr', 'Sonarr')], groups: groups(), ...more,
 })
 const film = (n: number): Schemas['ReportItem'] => ({ title: `Film ${String(n)}`, year: 2001, season: null, episodes: null, of: null })
@@ -54,7 +54,7 @@ test('a start that is refused shows why and can be tried again', async () => {
 test('it says how old the report is, and what is only counted', async () => {
   stubFetch({
     [`GET ${URL}`]: res(report({
-      not_on_share: 1, upcoming: 12, sides: [side('mycelium', 'Mycelium', { unmatched: 3 }), side('radarr', 'Radarr'), side('sonarr', 'Sonarr')],
+      not_on_share: 1, upcoming: { films: 12, series: null }, sides: [side('mycelium', 'Mycelium', { unmatched: 3 }), side('radarr', 'Radarr'), side('sonarr', 'Sonarr')],
     })),
   })
   render(<LibraryReport />)
@@ -63,7 +63,7 @@ test('it says how old the report is, and what is only counted', async () => {
   expect(both.getByRole('row', { name: /Mycelium Complete 4 3/ })).toBeInTheDocument()
   expect(both.getByText(/no usable IMDb id/)).toBeInTheDocument()
   expect(screen.getByText(/^1 title or episode in Mycelium's list/)).toBeInTheDocument()
-  expect(screen.getByText(/^12 films or episodes without a file/)).toBeInTheDocument()
+  expect(screen.getByText(/films 12, episodes not known\./)).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'None' })).toBeInTheDocument()
 })
 

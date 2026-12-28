@@ -8645,11 +8645,7 @@ export interface components {
              * @default []
              */
             sides: components["schemas"]["ReportSide"][];
-            /**
-             * Upcoming
-             * @default 0
-             */
-            upcoming: number;
+            upcoming?: components["schemas"]["ReportUpcoming"] | null;
         };
         /**
          * LinkJob
@@ -10261,7 +10257,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "ok" | "partial" | "stopped" | "missing" | "unknown" | "skipped";
+            state: "ok" | "partial" | "stopped" | "missing" | "unknown";
             /** Titles */
             titles: number | null;
             /** Unchecked */
@@ -10270,6 +10266,16 @@ export interface components {
             unmatched: number;
             /** Why */
             why: string | null;
+        };
+        /**
+         * ReportUpcoming
+         * @description Films and episodes that are not out yet, without a file or a copy: in no group. Null: that side is not known.
+         */
+        ReportUpcoming: {
+            /** Films */
+            films: number | null;
+            /** Series */
+            series: number | null;
         };
         /**
          * RestoreBody

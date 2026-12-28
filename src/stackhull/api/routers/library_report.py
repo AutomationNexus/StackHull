@@ -18,20 +18,15 @@ from stackhull.lifecycle import library_report
 router = APIRouter(prefix="/api")  # the full path lives on the router; see app.ROUTERS
 Runtime = Annotated[Any, Depends(get_runtime)]
 Kind = Literal["films", "series"]
-Group = Literal["local_only", "stream_only", "neither", "failed", "unopened"]
+Group = library_report.Group
 DAMAGED = "the last report cannot be read; make a new one"
 
 
-class ReportSide(BaseModel):
+class ReportSide(library_report.SideFacts):
     """How well one app's side is known. ``why`` says what is missing."""
 
     app: Literal["mycelium", "radarr", "sonarr"]
     name: str
-    state: Literal["ok", "partial", "stopped", "missing", "unknown", "skipped"]
-    why: str | None
-    titles: int | None  # films and series; null while the side is not known
-    unmatched: int  # titles without a usable id or number: in no group
-    unchecked: int  # series without an answer: in no group
 
 
 class ReportGroup(BaseModel):
@@ -52,17 +47,7 @@ class LibraryReport(BaseModel):
     sides: list[ReportSide] = []
     groups: list[ReportGroup] = []
     not_on_share: int = 0  # listed by Mycelium, but not on its share: in no group
-    upcoming: int = 0  # films and episodes that are not out yet, without a file or a copy: in no group
-
-
-class ReportItem(BaseModel):
-    """A film, or one season of a series: ``episodes`` of its ``of`` are in the group."""
-
-    title: str
-    year: int | None
-    season: int | None
-    episodes: int | None
-    of: int | None
+    upcoming: library_report.ReportUpcoming | None = None
 
 
 class ReportPage(BaseModel):
@@ -70,7 +55,7 @@ class ReportPage(BaseModel):
 
     at: str
     total: int
-    items: list[ReportItem]
+    items: list[library_report.ReportItem]
 
 
 @router.get("/system/library-report", response_model=LibraryReport)
@@ -86,7 +71,7 @@ def library_report_summary(rt: Runtime) -> dict[str, Any]:
               for kind in library_report.KINDS for group in library_report.GROUPS
               for got in (report["groups"][kind].get(group) or {},)]  # fmt: skip
     return {"at": report["at"], "groups": groups, "not_on_share": report["not_on_share"],
-            "upcoming": sum(report["upcoming"].values()),
+            "upcoming": report["upcoming"],
             "sides": [{"app": app, "name": name, **report["sides"][app]} for app, name in library_report.NAMES.items()]}  # fmt: skip
 
 

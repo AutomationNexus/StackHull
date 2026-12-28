@@ -9465,9 +9465,14 @@
             "type": "array"
           },
           "upcoming": {
-            "default": 0,
-            "title": "Upcoming",
-            "type": "integer"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportUpcoming"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "LibraryReport",
@@ -13455,8 +13460,7 @@
               "partial",
               "stopped",
               "missing",
-              "unknown",
-              "skipped"
+              "unknown"
             ],
             "title": "State",
             "type": "string"
@@ -13493,15 +13497,48 @@
           }
         },
         "required": [
-          "app",
-          "name",
           "state",
           "why",
           "titles",
           "unmatched",
-          "unchecked"
+          "unchecked",
+          "app",
+          "name"
         ],
         "title": "ReportSide",
+        "type": "object"
+      },
+      "ReportUpcoming": {
+        "description": "Films and episodes that are not out yet, without a file or a copy: in no group. Null: that side is not known.",
+        "properties": {
+          "films": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Films"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          }
+        },
+        "required": [
+          "films",
+          "series"
+        ],
+        "title": "ReportUpcoming",
         "type": "object"
       },
       "RestoreBody": {

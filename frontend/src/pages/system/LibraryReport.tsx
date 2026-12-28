@@ -31,7 +31,7 @@ const KINDS = [['films', 'Films'], ['series', 'Series']] as const
 /** What a group is, and which episodes its "of" counts for a season. */
 const GROUPS: readonly { id: Group; label: string; of: string }[] = [
   { id: 'local_only', label: 'Local file, no streamed copy', of: 'local episodes' },
-  { id: 'stream_only', label: 'Streamed copy, not in Radarr or Sonarr', of: 'streamed episodes' },
+  { id: 'stream_only', label: 'Streamed copy, not found in Radarr or Sonarr', of: 'streamed episodes' },
   { id: 'neither', label: 'In Radarr or Sonarr, no file and no streamed copy', of: 'episodes that are out' },
   { id: 'failed', label: 'Streamed copy that did not play the last time', of: 'streamed episodes' },
   { id: 'unopened', label: 'Streamed copy, never opened as far as Mycelium knows', of: 'streamed episodes' },
@@ -43,7 +43,6 @@ const STATES: Record<Side['state'], readonly ['ok' | 'warn' | 'info', string]> =
   stopped: ['warn', 'Stopped'],
   missing: ['info', 'Not installed'],
   unknown: ['warn', 'Not known'],
-  skipped: ['info', 'Not asked'],
 }
 
 const SIDES: Column<Side>[] = [
@@ -65,6 +64,8 @@ const ITEMS: Record<Kind, Column<Item>[]> = {
 }
 
 const plural = (n: number, one: string, more = `${one}s`) => `${String(n)} ${n === 1 ? one : more}`
+
+const upcoming = (n: number | null) => (n === null ? 'not known' : String(n))
 
 function countText(c: Count | undefined): string {
   if (c?.titles == null) return 'Not known'
@@ -112,8 +113,10 @@ function Differences({ report }: { report: Report }) {
         {(report.not_on_share ?? 0) > 0 && (
           <p className="muted">{`${plural(report.not_on_share ?? 0, 'title or episode', 'titles or episodes')} in Mycelium's list but not on its share: counted here only.`}</p>
         )}
-        {(report.upcoming ?? 0) > 0 && (
-          <p className="muted">{`${plural(report.upcoming ?? 0, 'film or episode', 'films or episodes')} without a file and not out yet, or without a date: counted here only.`}</p>
+        {report.upcoming && (report.upcoming.films !== 0 || report.upcoming.series !== 0) && (
+          <p className="muted">
+            {`Without a file and not out yet, or without a date: films ${upcoming(report.upcoming.films)}, episodes ${upcoming(report.upcoming.series)}. Counted here only.`}
+          </p>
         )}
       </Panel>
       <Panel title="Titles" actions={<Segmented label="Kind" value={kind} options={KINDS} onChange={setKind} />}
@@ -174,7 +177,7 @@ export function LibraryReport() {
             <Table label="Both sides" columns={SIDES} rows={data.sides ?? []} rowKey={(s) => s.app} />
             {unmatched > 0 && (
               <p className="muted">
-                A title that could not be matched has no usable IMDb id, or no season or episode number. It is in no list below, but the same title on the other side can be.
+                A title that could not be matched has no usable IMDb id, or episodes whose number is missing or unclear; a series counts once. What could not be matched is in no list below, but the same title on the other side can be.
               </p>
             )}
           </Panel>

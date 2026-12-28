@@ -300,7 +300,6 @@ QUIET = [
     ("net.grant_expire", "expired grants: none"),
     ("app.list_sync", "the daily list sync is off; nothing to do"),
     ("storage.copy_tag", "the tag virtual-ready is off; nothing to do"),
-    ("storage.library_report", "Mycelium: it is not installed"),
     ("storage.network_share", "no installed app has a share"),
 ]
 
@@ -311,6 +310,12 @@ def test_a_reconciler_with_nothing_to_do_succeeds_and_says_so(world, kind, line)
     d = world()
     d.allowed = {kind}
     assert line in d.ok(kind, actor="scheduler")
+
+
+@drives("storage.library_report")
+def test_a_library_report_without_mycelium_is_refused(world):
+    d = world()
+    d.refused("storage.library_report", {}, "Mycelium are not known: it is not installed")
 
 
 @drives("health.sweep")
