@@ -178,6 +178,7 @@ hull.settings.txt
 hull.settings.show.txt
 hull.storage.txt
 hull.storage.library.txt
+hull.storage.report.txt
 hull.migrate.txt
 hull.migrate-host.txt
 hull.adopt.txt

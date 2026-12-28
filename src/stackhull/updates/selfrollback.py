@@ -97,6 +97,7 @@ SAFE_JOBS = frozenset({
     "app.list_watch",  # looks after the series the list sync added; its record is a file
     "storage.virtual_library",  # derives a folder of links from the apps and the disk; its record is a file
     "storage.copy_tag",  # its record is a file; a version without this job leaves the tags as they are (``TAGS_LEFT``)
+    "storage.library_report",  # only asks the apps; its report is a file that nothing else reads
     "storage.network_share",  # mounts and unmounts the share of an app from live facts; its record is a file
     # the net-grant expiry drafts no Docker layout of its own. A restored 1.6.x database has no
     # ``net_grants`` table and 1.6.x registers no such kind, so the row a restore forgets is only history; a live

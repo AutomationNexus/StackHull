@@ -9,6 +9,7 @@ All notable changes to StackHull are documented here. The format follows
 ### Added
 
 - Mycelium has a new setting, **Start new series with the newest season**, off by default. With it and **Add titles from MDBList every day** on, StackHull reads your MDBList lists itself (at `api.mdblist.com`) and adds a new series with the newest season that has started, and later seasons as they come, instead of season 1. It starts at most 40 titles or episodes an hour, below TorBox's limit of 60, and nothing for an hour after a sign of a rate limit. Series you added yourself are left alone. The new doctor check `app.list_watch` names what was left out. [docs/apps.md](docs/apps.md#virtual-media-mycelium) explains it.
+- **Library report** under Health, also as `hull storage report`: where the local files in Radarr and Sonarr and the streamed copies in Mycelium differ, for films and for each season of a series. It lists local files without a streamed copy, streamed copies that were not found in Radarr and Sonarr, titles with neither, and streamed copies that did not play the last time or were never opened. It runs only when you start it and changes nothing. When Radarr or Sonarr is away, the counts that need it read "Not known"; when Mycelium is, no report is made and the last one stays. [docs/storage.md](docs/storage.md#library-report) explains it.
 
 ### Changed
 

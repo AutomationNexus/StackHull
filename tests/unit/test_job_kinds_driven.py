@@ -313,6 +313,12 @@ def test_a_reconciler_with_nothing_to_do_succeeds_and_says_so(world, kind, line)
     assert line in d.ok(kind, actor="scheduler")
 
 
+@drives("storage.library_report")
+def test_a_library_report_without_mycelium_is_refused(world):
+    d = world()
+    d.refused("storage.library_report", {}, "Mycelium are not known: it is not installed")
+
+
 @drives("health.sweep")
 def test_a_health_sweep_probes_every_installed_app(world):
     d = world()

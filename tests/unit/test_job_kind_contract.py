@@ -75,6 +75,7 @@ DRIVEN = {
     "secret.rotate",
     "stalwart.exchange",
     "storage.copy_tag",
+    "storage.library_report",
     "storage.network_share",
     "storage.virtual_library",
     "system.cleanup",
