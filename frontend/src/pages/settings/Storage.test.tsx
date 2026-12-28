@@ -125,6 +125,21 @@ test('the collection to prepare is empty, and it is saved with a whole number of
   expect(JSON.parse(sent(f, 'PUT /api/settings/paths')?.body as string)).toEqual({ virtual_ready_collection: 'Old films', virtual_ready_daily: 3 })
 })
 
+test('two collections are saved one per line without empty lines, and a third one is refused', async () => {
+  const f = stubFetch(routes({ 'PUT /api/settings/paths': res({}) }))
+  open()
+  const name = await screen.findByLabelText('Prepare titles from a collection')
+  await userEvent.type(name, ' Old films; and more {enter}{enter}Old shows{enter}Third')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect((await screen.findAllByText('Enter at most two names, one on each line.')).length).toBeGreaterThan(0)
+  expect(name).toHaveAccessibleDescription(/Enter at most two names/)
+  expect(sentCount(f, 'PUT /api/settings/paths')).toBe(0)
+  await userEvent.type(name, '{backspace>5/}')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(JSON.parse(sent(f, 'PUT /api/settings/paths')?.body as string)).toEqual({ virtual_ready_collection: 'Old films; and more\nOld shows' })
+})
+
 test('the hardlink badge is OK when both checks pass and shows the remedy when one fails', async () => {
   const f = stubFetch(routes({ 'POST /api/settings/storage/check': doctor(check('storage.same_device'), check('storage.hardlink')) }))
   open()

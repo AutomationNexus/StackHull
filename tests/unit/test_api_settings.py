@@ -661,7 +661,8 @@ def test_the_tag_for_streamed_titles_is_off_and_needs_the_virtual_folder(api):
 
 
 @pytest.mark.parametrize("bad", [{"virtual_ready_daily": 0}, {"virtual_ready_daily": 21}, {"virtual_ready_collection": " x"},
-                                 {"virtual_ready_collection": "a\nb"}, {"virtual_ready_collection": "x" * 201}])  # fmt: skip
+                                 *({"virtual_ready_collection": bad} for bad in (
+                                     "x" * 201, "a\n" + "x" * 201, "a\n", "\na", "a\n b", "a\r\nb", "a\n\nb", "a\nb\nc", "a\tb"))])  # fmt: skip
 def test_the_preparation_of_copies_is_off_and_its_values_have_bounds(api, bad):
     paths = api.rt.settings.paths
     assert (paths.virtual_ready_collection, paths.virtual_ready_daily) == ("", 5)
@@ -670,7 +671,7 @@ def test_the_preparation_of_copies_is_off_and_its_values_have_bounds(api, bad):
 
 @pytest.mark.usefixtures("cheap_hash")
 @pytest.mark.parametrize(("key", "values"), [("virtual_ready_tag", (True, False)), ("virtual_ready_daily", (6, 5)),
-                                            ("virtual_ready_collection", ("Old films", ""))])  # fmt: skip
+                                            ("virtual_ready_collection", ("Old films", "Old films\nOld; shows", ""))])  # fmt: skip
 def test_switching_the_tag_for_streamed_titles_needs_a_fresh_reauth(api, monkeypatch, key, values):
     clock = freeze(monkeypatch)
     setup_admin(api)

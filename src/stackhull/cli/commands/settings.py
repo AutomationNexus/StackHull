@@ -12,7 +12,7 @@ from stackhull.core.settings import GROUPS
 
 def _flat(group: str, data: dict[str, Any]) -> list[str]:
     return [
-        f"{group}.{k} = {v if isinstance(v, str) else json.dumps(v, separators=(',', ':'))}"
+        f"{group}.{k} = {v if isinstance(v, str) and '\n' not in v else json.dumps(v, separators=(',', ':'))}"
         for k, v in sorted(data.items())
     ]
 

@@ -2,16 +2,18 @@
 
 ``copy_tag`` counts a copy only when Mycelium has measured it, and Mycelium measures when a title is opened. With "Local
 files first" Plex plays the local file, so nobody opens the copy, and an old title that is on no list never gets one. This
-part of the tag job does both, for the titles of one Maintainerr collection. Which titles are old enough, not watched and
-not to be kept is Maintainerr's to decide: this module reads the members and nothing else.
+part of the tag job does both, for the titles of one Maintainerr collection, or of one with films and one with series. Which
+titles are old enough, not watched and not to be kept is Maintainerr's to decide: this module reads the members and nothing
+else. With two collections all of both is read before anything is decided, so when one cannot be read nothing starts and no
+title counts as gone. They share every limit, the record and the pause.
 
 It adds nothing to the judgement either. A title is ready when ``copy_tag`` says so of every copy it needs; that module
 then sets the tag, or does not, for example because the lengths differ.
 
 Slow on purpose, as TorBox flags accounts that add many titles or keep a cache warm:
 
-* a few titles a day (``virtual_ready_daily``), the largest first, and nothing while TorBox's last hour has 30 adds. The
-  count is Mycelium's own plus what StackHull started (``add_budget``);
+* a few titles a day (``virtual_ready_daily``), the largest first, films and series in turn, and nothing while TorBox's last
+  hour has 30 adds. The count is Mycelium's own plus what StackHull started (``add_budget``);
 * a copy is opened once. ``copy-prepare.json`` notes it before the call, so a crash does not open it again. A title that
   failed waits 90 days, and one that is ready is never opened again;
 * a rate limit, a refused sign-in or an answer that is not understood stops everything for a day.
@@ -33,6 +35,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
+from itertools import zip_longest
 from typing import Any
 
 from stackhull.core import activity
@@ -260,11 +263,27 @@ def _ask(http: Any, path: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _members(ctx: JobContext, name: str) -> tuple[str, list[dict[str, Any]]]:
-    """Return the type and the members of the collection with that name, as Maintainerr has them in its own database."""
+def _names(settings: Any) -> list[str]:
+    return [name for name in settings.paths.virtual_ready_collection.split("\n") if name]  # not splitlines(): it splits at more
+
+
+def _chosen(ctx: JobContext, names: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Return type -> members of the named collections, or raise when one of them is not known for sure."""
     _running(ctx, CHOOSER)
     http = copy_tag.app_hook(ctx, CHOOSER, "check").http
-    found = [c for c in _ask(http, "/api/collections") if str(c.get("title")).strip().casefold() == name.casefold()]
+    listed, out = _ask(http, "/api/collections"), {}
+    for name in names:
+        kind, rows = _members(http, listed, name)
+        if kind in out:
+            raise copy_tag.Incomplete(f"the collections {' and '.join(names)} both hold {'films' if kind == 'movie' else 'series'}; "
+                                      "with two names, one has to hold films and the other one series")  # fmt: skip
+        out[kind] = rows
+    return out
+
+
+def _members(http: Any, listed: list[dict[str, Any]], name: str) -> tuple[str, list[dict[str, Any]]]:
+    """Return the type and the members of the collection with that name, as Maintainerr has them in its own database."""
+    found = [c for c in listed if str(c.get("title")).strip().casefold() == name.casefold()]
     if len(found) != 1:
         raise copy_tag.Incomplete(f"Maintainerr has {'more than one' if found else 'no'} collection with the name {name}")
     one = found[0]
@@ -313,33 +332,44 @@ def _local(http: Any, app: str, item: dict[str, Any], wanted: set[str] | None, n
 
 
 def _titles(ctx: JobContext, desk: Desk, copies: copy_tag.Copies) -> list[Title]:
-    """Return the titles for this run: those that were started, then new ones, the largest first."""
+    """Return the titles for this run: those that were started, then new ones, the largest first.
+
+    Started films go before started series, as a film needs one opening and a series can use up many runs. New films and series
+    take turns, and the kind that was not the last one to start goes first: series are larger and would take every place.
+    """
     paths, now = ctx.runtime.settings.paths, copy_tag._clock()
-    kind, rows = _members(ctx, paths.virtual_ready_collection)
-    app, shared = KINDS[kind]
-    _running(ctx, app)
-    http = copy_tag.app_hook(ctx, app, "check").http
-    tag, items = copy_tag.label_id(http), copy_tag._list(http, copy_tag.ARRS[app][0])
-    member = {(k, r[k]): r for r in rows for k in (shared, "tmdbId") if type(r.get(k)) is int and r[k] > 0}
-    started, new, seen = [], [], set()
-    for item in sorted(items, key=_size, reverse=True):
-        row = member.get((shared, item.get(shared))) or member.get(("tmdbId", item.get("tmdbId")))
-        if row is None:
+    chosen = _chosen(ctx, _names(ctx.runtime.settings))
+    started, queues, seen = [], [], set()
+    for kind, (app, shared) in KINDS.items():
+        if kind not in chosen:
             continue
-        # by its IMDb id: the app's own number means another title once its database was made anew
-        title_id = f"{app}:{view.ids_of(imdb=item.get('imdbId')).get('imdb') or item['id']}"
-        entry = desk.entries.get(title_id, {})
-        seen.add(title_id)
-        if entry.get("step") == "busy":
-            started.append((title_id, item, row, entry))
-        elif not entry and tag not in (item.get("tags") or ()):
-            new.append((title_id, item, row, {}))
+        _running(ctx, app)
+        http = copy_tag.app_hook(ctx, app, "check").http
+        tag, items = copy_tag.label_id(http), copy_tag._list(http, copy_tag.ARRS[app][0])
+        member = {(k, r[k]): r for r in chosen[kind] for k in (shared, "tmdbId") if type(r.get(k)) is int and r[k] > 0}
+        new = []
+        for item in sorted(items, key=_size, reverse=True):
+            row = member.get((shared, item.get(shared))) or member.get(("tmdbId", item.get("tmdbId")))
+            if row is None:
+                continue
+            # by its IMDb id: the app's own number means another title once its database was made anew
+            title_id = f"{app}:{view.ids_of(imdb=item.get('imdbId')).get('imdb') or item['id']}"
+            entry = desk.entries.get(title_id, {})
+            seen.add(title_id)
+            if entry.get("step") == "busy":
+                started.append((app, http, title_id, item, row, entry))
+            elif not entry and tag not in (item.get("tags") or ()):
+                new.append((app, http, title_id, item, row, {}))
+        queues.append((max((e["begun"] for i, e in desk.entries.items() if i.startswith(f"{app}:")), default=0.0), new))
+    # from here on both collections and both lists are known, so a title that is not in them is really gone
+    queues.sort(key=lambda q: q[0])
+    new = [title for turn in zip_longest(*(q for _, q in queues)) for title in turn if title]
     for title_id, entry in list(desk.entries.items()):
         if entry["step"] == "busy" and title_id not in seen:
             desk.leave(title_id, entry["name"], "it is no longer in the collection")
     today = sum(1 for e in desk.entries.values() if e["step"] == "busy" or e["begun"] and now - e["begun"] < DAY_S)
     room, out = paths.virtual_ready_daily - today, []
-    for title_id, item, row, entry in [*started, *new[:CHECKED if room > 0 else 0]]:
+    for app, http, title_id, item, row, entry in [*started, *new[:CHECKED if room > 0 else 0]]:
         if not entry and room <= 0:
             break
         ctx.check_cancel()
@@ -395,13 +425,13 @@ def _waits(settings: Any, paths: Any) -> str:
 
 def _off(rt: Any) -> str:
     """Say why a run has to stop, by the settings as they are now, or ""."""
-    return _waits(rt.settings, rt.paths) if rt.settings.paths.virtual_ready_collection else "no collection is named any more"
+    return _waits(rt.settings, rt.paths) if _names(rt.settings) else "no collection is named any more"
 
 
 def run(ctx: JobContext, copies: copy_tag.Copies) -> None:
     """Prepare some titles; whatever goes wrong here is written down, and the tag job ends well."""
-    rt, name = ctx.runtime, ctx.runtime.settings.paths.virtual_ready_collection
-    if not name:
+    rt = ctx.runtime
+    if not _names(rt.settings):
         return
     if why := _waits(rt.settings, rt.paths):
         ctx.log(f"no titles are prepared: {why}")
@@ -455,10 +485,11 @@ def _run(ctx: JobContext, state: dict[str, Any], copies: copy_tag.Copies) -> Non
 
 def check_copy_prepare(ctx: CheckContext) -> CheckResult | None:
     """Say what was prepared and why other titles were left out; silent while no collection is named."""
-    if ctx.paths is None or not (name := ctx.settings.paths.virtual_ready_collection):
+    if ctx.paths is None or not (names := _names(ctx.settings)):
         return None
+    named = f"the collection{'s' if len(names) > 1 else ''} {' and '.join(names)}"
     if why := _waits(ctx.settings, ctx.paths):
-        return CheckResult(KIND, "warn", f"no titles of the collection {name} are prepared: {why}",
+        return CheckResult(KIND, "warn", f"no titles of {named} are prepared: {why}",
                            "change that under Settings, Storage, or take the folders of the mount out of that Plex library, or "
                            "empty the name of the collection")  # fmt: skip
     now = copy_tag._clock()
@@ -470,7 +501,7 @@ def check_copy_prepare(ctx: CheckContext) -> CheckResult | None:
     entries = state["titles"].values()
     steps, whys = Counter(e["step"] for e in entries), Counter(e["why"] for e in entries if e["step"] == "left")
     last = [e["name"] for e in sorted((e for e in entries if e["step"] == "ready"), key=lambda e: -e["until"])[:3]]
-    text = (f"titles of the collection {name}: {steps['ready']} have a streamed copy that is ready"
+    text = (f"titles of {named}: {steps['ready']} have a streamed copy that is ready"
             + (f" (last: {', '.join(last)})" if last else "") + f", {steps['busy']} in progress, {steps['left']} left out"
             + (": " + "; ".join(f"{why} ({n})" for why, n in whys.most_common(5)) if whys else ""))  # fmt: skip
     facts = {"last_run": state.get("at"), **{k: steps[k] for k in ("ready", "busy", "left")}}
