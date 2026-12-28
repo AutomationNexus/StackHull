@@ -248,6 +248,11 @@ in a row, at least half an hour apart, and loses it in the first run in which so
 - **The same release.** Mycelium measures a title once and keeps that length when it swaps the release later. After a swap the length
   proves nothing, so the title has no tag until Mycelium measures it again. Mycelium normally does not do that for a title that
   already has a length, so a film it upgraded usually stays without the tag, and its local file stays.
+- **A picture of at least 1080p.** Mycelium takes the quality from the name of the release. Below 1080p, or when it is not known, there
+  is no tag. StackHull does not compare it with your local file, so a 4K file can get the tag for a 1080p copy.
+- **The right language.** One soundtrack must be marked with the language of Mycelium's setting **Audio language**; with `Dutch, then
+  English` either will do, and with `No preference` any. A soundtrack without a mark does not count. The mark comes from whoever made
+  the release, so it can be wrong.
 - **Mycelium noted that it found a stream.** When somebody opens a title, Mycelium looks for a stream and notes `playable` or that it
   found none. StackHull asks for the note `playable`, for this release and not older than 45 days; with any other the title has no
   tag. After a failure only a later success counts. Mycelium deletes a note 14 days after its last change, so StackHull remembers

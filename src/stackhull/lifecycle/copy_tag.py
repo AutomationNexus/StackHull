@@ -11,6 +11,9 @@ title was played for the first time. It never measures again, also not after it 
 only with the release (``info_hash``) that StackHull first saw it with. A swap during playback also empties ``quality``. A
 release that is gone changes none of these; Mycelium then only notes in ``playability_state`` that it found no stream.
 
+The copy must also be good enough to replace the file: at least 1080p by the name of its release, which is all that Mycelium
+notes, and with a soundtrack that is marked with the language chosen for Mycelium. A track without a language is not known.
+
 Mycelium deletes each of these notes 14 days after its last change, so StackHull remembers what it read (``_proof``). A bad
 note always wins; a good one counts for the release it was first seen with, and for a limited time. Without a note the memory
 counts in the same way, but only while StackHull looked often enough that no other note can have come and gone unseen. After a
@@ -58,6 +61,9 @@ APART_S = 30 * 60  # two good runs right after each other would prove no more th
 CHUNK = 100  # titles in one change
 SAMPLES = 20
 ARRS = {"radarr": ("movie", "movieIds"), "sonarr": ("series", "seriesIds")}  # app -> its list, the ids in a change
+SHARP = frozenset({"1080p", "2160p", "4k"})  # Mycelium's words for a picture that may replace a local file
+SPOKEN = {"English": {"en", "eng"}, "Dutch": {"nl", "nld", "dut"}, "Dutch, then English": {"nl", "nld", "dut", "en", "eng"},
+          "Russian": {"ru", "rus"}, "No preference": None}  # Mycelium's "Audio language" -> its codes  # fmt: skip
 UNFINISHED = "the last run did not finish, or it is still going, so the tags may be out of date"
 _clock = time.time
 _LENGTH = re.compile(r"(?:([0-9]+):)?([0-9]{1,2}):([0-9]{2})(?:\.[0-9]+)?")
@@ -149,6 +155,25 @@ def _measured(tracks: Any) -> float | None:
         return None
 
 
+def _wanted(rt: Any) -> set[str] | None:
+    """Return the codes of the language chosen for Mycelium, English when that is not known; ``None``: any will do."""
+    rec = records.get_app(rt.db, "mycelium")
+    chosen = ((rec.options.get("settings") or {}) if rec else {}).get("audio_language")
+    return SPOKEN.get(chosen if isinstance(chosen, str) else "English", SPOKEN["English"])
+
+
+def _spoken(tracks: Any, wanted: set[str] | None) -> bool:
+    """Say whether a soundtrack is marked with a wanted language; a track without a mark does not count."""
+    if wanted is None:
+        return True
+    try:
+        audio = json.loads(tracks)["audio"]
+        marks = [(t.get("tags") or {}).get("language") or t.get("language") for t in audio]
+    except (AttributeError, LookupError, TypeError, ValueError):
+        return False
+    return any(isinstance(m, str) and re.split("[-_]", m.strip().lower())[0] in wanted for m in marks)
+
+
 def _recent(at: Any, most: float, now: float) -> bool:
     """Say whether a time is at most ``most`` seconds ago; one in the future is not, as then a clock was set back."""
     return type(at) in (int, float) and 0 <= now - at <= most
@@ -196,6 +221,7 @@ def _copies(rt: Any, last: Mapping[str, Any], now: float) -> Copies:
     """Return the copies that can stand in for a local file; ``Hold``: that is not known now."""
     before, proofs = _lengths(last.get("seen", {}), now), last.get("proofs", {})
     listed, there, notes = library.mycelium_list(rt, ("id", "spore_tracks", "quality", "info_hash"), LOCK)
+    wanted = _wanted(rt)
     read = _clock()  # a title can be opened while this runs; measured from ``now`` that success would be in the future
     rows = [(row, raw) for row, raw in listed if row]
     ids = {str(raw["id"]) for _, raw in listed}  # also the rows without a path: they keep their old length too
@@ -227,6 +253,10 @@ def _copies(rt: Any, last: Mapping[str, Any], now: float) -> Copies:
             out.refused["its release was swapped after its length was measured"] += 1
         elif not proof or proof[:2] != [release, "playable"] or not _recent(proof[2], PROOF_S, read):
             out.refused["nothing recent says that it plays"] += 1
+        elif str(raw["quality"]).strip().lower() not in SHARP:
+            out.refused["its picture is below 1080p, or its quality is not known"] += 1
+        elif not _spoken(raw["spore_tracks"], wanted):
+            out.refused["no soundtrack is marked with the language chosen for Mycelium"] += 1
         elif row.kind == "movie":
             out.films[row.ids["imdb"]] = length
         elif row.ids["imdb"] in doubtful:

@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The tag `virtual-ready` now asks for more: the copy in Mycelium must be at least 1080p and have a soundtrack marked with the language of Mycelium's setting **Audio language**. Titles that do not meet this lose the tag at the first run after the update.
+
 ## [2.9.1] - 2026-12-28
 
 ### Fixed
