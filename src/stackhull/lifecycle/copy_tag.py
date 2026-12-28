@@ -181,7 +181,7 @@ def _proof(note: tuple[Any, Any] | None, old: Any, release: str, now: float) -> 
     # not later than the last success, so nothing new: a swap leaves the note as it is, and it is still about the release of that
     # time, or still from before the failure. A last success in the future must not hold back the real ones
     if last is not None and (ok == last or ok < last <= now):
-        return [whose, status, ok, now]
+        return [whose, status, last, now]
     return [release, "playable", ok, now]
 
 

@@ -580,8 +580,8 @@ def test_a_success_in_the_future_proves_nothing(box, note):
 @pytest.mark.parametrize(("since", "kept"), [(45 * DAY, True), (45 * DAY + 1, False)])
 def test_a_success_of_more_than_45_days_ago_proves_nothing_even_while_its_note_is_there(box, since, kept):
     """Mycelium deletes notes long before that, but its database can come from a backup."""
-    box.ready().plays(FILM, ok=float(-since))
-    box.run()
+    box.plays(FILM, ok=float(2 * 3600 - since))
+    box.ready().run()
     assert box.tagged == ({11} if kept else set(), {21})
 
 
@@ -878,6 +878,23 @@ def test_a_restored_older_success_stays_with_the_release_of_the_last_one(box):
     for _ in range(3):
         box.run()
         assert box.tagged == (set(), {21})
+
+
+def test_an_older_backup_and_then_the_newer_one_do_not_pass_a_success_to_another_release(box):
+    success = datetime.fromtimestamp(box.now, UTC).strftime("%Y-%m-%d %H:%M:%S")
+    box.ready().plays(FILM, ok=success)
+    box.run()
+    box.plays(FILM, ok=-3.0 * DAY)
+    box.run()
+    box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.plays(FILM, ok=success)
+    for _ in range(3):
+        box.run()
+        assert box.tagged == (set(), {21})
+    box.plays(FILM)
+    box.run()
+    box.run()
+    assert box.tagged == ({11}, {21})
 
 
 @pytest.mark.parametrize("note", [True, False])
