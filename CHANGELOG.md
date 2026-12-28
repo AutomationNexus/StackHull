@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-28
+
 ### Added
 
 - Mycelium has a new setting, **Start new series with the newest season**, off by default. With it and **Add titles from MDBList every day** on, StackHull reads your MDBList lists itself (at `api.mdblist.com`) and adds a new series with the newest season that has started, and later seasons as they come, instead of season 1. It starts at most 40 titles or episodes an hour, below TorBox's limit of 60, and nothing for an hour after a sign of a rate limit. Series you added yourself are left alone. The new doctor check `app.list_watch` names what was left out. [docs/apps.md](docs/apps.md#virtual-media-mycelium) explains it.
