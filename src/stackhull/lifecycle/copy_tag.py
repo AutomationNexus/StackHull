@@ -64,6 +64,7 @@ ARRS = {"radarr": ("movie", "movieIds"), "sonarr": ("series", "seriesIds")}  # a
 SHARP = frozenset({"1080p", "2160p", "4k"})  # Mycelium's words for a picture that may replace a local file
 SPOKEN = {"English": {"en", "eng"}, "Dutch": {"nl", "nld", "dut"}, "Dutch, then English": {"nl", "nld", "dut", "en", "eng"},
           "Russian": {"ru", "rus"}, "No preference": None}  # Mycelium's "Audio language" -> its codes  # fmt: skip
+ASIDE = ("comment", "visual_impaired", "descriptions")  # ffprobe's marks of a soundtrack that is not the main one
 UNFINISHED = "the last run did not finish, or it is still going, so the tags may be out of date"
 _clock = time.time
 _LENGTH = re.compile(r"(?:([0-9]+):)?([0-9]{1,2}):([0-9]{2})(?:\.[0-9]+)?")
@@ -151,7 +152,7 @@ def _measured(tracks: Any) -> float | None:
     try:
         length = json.loads(tracks)["duration_s"]
         return float(length) if not isinstance(length, bool) and math.isfinite(length) and length > 0 else None
-    except (LookupError, TypeError, ValueError, OverflowError):
+    except (LookupError, TypeError, ValueError, OverflowError, RecursionError):
         return None
 
 
@@ -163,15 +164,18 @@ def _wanted(rt: Any) -> set[str] | None:
 
 
 def _spoken(tracks: Any, wanted: set[str] | None) -> bool:
-    """Say whether a soundtrack is marked with a wanted language; a track without a mark does not count."""
-    if wanted is None:
-        return True
+    """Say whether a soundtrack is marked with a wanted language; one without a mark does not count, nor does a commentary."""
     try:
-        audio = json.loads(tracks)["audio"]
-        marks = [(t.get("tags") or {}).get("language") or t.get("language") for t in audio]
-    except (AttributeError, LookupError, TypeError, ValueError):
-        return False
-    return any(isinstance(m, str) and re.split("[-_]", m.strip().lower())[0] in wanted for m in marks)
+        for track in json.loads(tracks)["audio"]:
+            tags, use = track.get("tags") or {}, track.get("disposition") or {}
+            if any(use.get(k) for k in ASIDE) or "comment" in str(tags.get("title")).lower():
+                continue
+            mark = tags.get("language") or track.get("language")
+            if wanted is None or isinstance(mark, str) and re.split("[-_]", mark.strip().lower())[0] in wanted:
+                return True
+    except (AttributeError, LookupError, TypeError, ValueError, RecursionError):
+        pass
+    return False
 
 
 def _recent(at: Any, most: float, now: float) -> bool:

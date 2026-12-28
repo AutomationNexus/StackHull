@@ -341,10 +341,10 @@ def _length(value):
 FILM_FAULTS = {
     "never-measured": _length(None),
     "length-missing": _length('{"audio": []}'),
-    "length-zero": _length('{"duration_s": 0}'),
-    "length-true": _length('{"duration_s": true}'),
-    "length-text": _length('{"duration_s": "6000"}'),
-    "length-not-a-number": _length('{"duration_s": NaN}'),
+    "length-zero": _length(_tracks(0)),
+    "length-true": _length(_tracks(True)),
+    "length-text": _length(_tracks("6000")),
+    "length-not-a-number": _length(_tracks(float("nan"))),
     "length-damaged": _length('{"duration_s": 60'),
     "wrong-length": _length(_tracks(5000)),
     "swapped-while-playing": lambda b: b.change(1, quality=None),
@@ -381,6 +381,13 @@ FILM_FAULTS |= {
     "language-not-marked": _audio(None),
     "language-undetermined": _audio("rus", "und"),
     "language-not-a-text": _audio(7),
+    "only-a-commentary": lambda b: b.change(1, spore_tracks=_tracks(6000.4, {"tags": {"language": "rus"}},
+                                                                    {**ENGLISH, "disposition": {"comment": 1}})),
+    "only-a-commentary-by-its-title": lambda b: b.change(1, spore_tracks=_tracks(
+        6000.4, {"tags": {"language": "eng", "title": "Director's Commentary"}})),
+    "only-a-description-for-the-blind": lambda b: b.change(1, spore_tracks=_tracks(
+        6000.4, {**ENGLISH, "disposition": {"visual_impaired": 1}})),
+    "nested-too-deep": _length("[" * 200_000),
     "no-soundtrack-noted": _length('{"duration_s": 6000.4}'),
     "soundtracks-empty": _length('{"duration_s": 6000.4, "audio": []}'),
     "soundtracks-damaged": _length('{"duration_s": 6000.4, "audio": ["eng"]}'),
