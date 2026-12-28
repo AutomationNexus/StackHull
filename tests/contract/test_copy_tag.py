@@ -37,6 +37,11 @@ COLUMNS = ("id INTEGER PRIMARY KEY", "token TEXT", "title TEXT", "media_type TEX
 PLAYS = ("content_key TEXT PRIMARY KEY", "status TEXT NOT NULL DEFAULT 'unknown'", "last_ok_provider TEXT", "last_ok_at TEXT",
          "last_fail_reason TEXT", "consecutive_failures INTEGER NOT NULL DEFAULT 0", "updated_at TEXT")  # fmt: skip
 OURS, OTHER = 7, 3  # tag ids
+ENGLISH = {"codec_name": "eac3", "tags": {"language": "eng"}}  # a soundtrack, as Mycelium's probe writes it down
+
+
+def _tracks(length, *audio):
+    return json.dumps({"duration_s": length, "audio": list(audio) or [ENGLISH]})
 
 
 class Arr:
@@ -130,7 +135,7 @@ class Box:
 
     def stream(self, n, path, imdb, length, season=None, episode=None):
         """Add a title to Mycelium's list; its folder on the share stays empty, so a look at the file would fail."""
-        tracks = json.dumps({"duration_s": length, "audio": []}) if length is not None else None
+        tracks = json.dumps({"duration_s": length, "audio": [ENGLISH]}) if length is not None else None
         self.sql(f"INSERT INTO virtual_items VALUES ({', '.join('?' * len(COLUMNS))})", n, TOKEN, path.rpartition("/")[2],
                  "movie" if path.startswith("movies") else "series", f"/data/media/{path}.strm", imdb, season, episode, None,
                  tracks, "1080p", f"{n:040x}")  # fmt: skip
@@ -304,7 +309,7 @@ def test_a_title_that_lost_the_tag_elsewhere_needs_two_runs_again(box):
 ])  # fmt: skip
 def test_how_far_the_lengths_of_a_film_may_differ(box, local, length, good):
     box.film(11, FILM, local)
-    box.change(1, spore_tracks=json.dumps({"duration_s": length}))
+    box.change(1, spore_tracks=_tracks(length))
     box.run()
     box.run()
     assert box.radarr.tagged() == ({11} if good else set())
@@ -316,7 +321,7 @@ def test_how_far_the_lengths_of_a_film_may_differ(box, local, length, good):
 ])  # fmt: skip
 def test_how_far_the_lengths_of_an_episode_may_differ(box, local, length, good):
     box.sonarr.files[21][0]["mediaInfo"]["runTime"] = local
-    box.change(2, spore_tracks=json.dumps({"duration_s": length}))
+    box.change(2, spore_tracks=_tracks(length))
     box.run()
     box.run()
     assert box.sonarr.tagged() == ({21} if good else set())
@@ -336,12 +341,12 @@ def _length(value):
 FILM_FAULTS = {
     "never-measured": _length(None),
     "length-missing": _length('{"audio": []}'),
-    "length-zero": _length('{"duration_s": 0}'),
-    "length-true": _length('{"duration_s": true}'),
-    "length-text": _length('{"duration_s": "6000"}'),
-    "length-not-a-number": _length('{"duration_s": NaN}'),
+    "length-zero": _length(_tracks(0)),
+    "length-true": _length(_tracks(True)),
+    "length-text": _length(_tracks("6000")),
+    "length-not-a-number": _length(_tracks(float("nan"))),
     "length-damaged": _length('{"duration_s": 60'),
-    "wrong-length": _length('{"duration_s": 5000}'),
+    "wrong-length": _length(_tracks(5000)),
     "swapped-while-playing": lambda b: b.change(1, quality=None),
     "no-release": lambda b: b.change(1, info_hash=None),
     "folder-gone": lambda b: (b.share / FILM_DIR).rmdir(),
@@ -360,6 +365,32 @@ FILM_FAULTS = {
     "played-at-a-damaged-time": lambda b: b.plays(FILM, ok="2027-01-15"),
     "no-local-file": lambda b: b.radarr.items[11].update(hasFile=False, movieFile=None),
     "local-length-unknown": lambda b: b.radarr.items[11]["movieFile"].pop("mediaInfo"),
+}
+
+
+def _audio(*marks):
+    return lambda b: b.change(1, spore_tracks=_tracks(6000.4, *({"tags": {"language": m}} if m else {"index": 1} for m in marks)))
+
+
+FILM_FAULTS |= {
+    "quality-720p": lambda b: b.change(1, quality="720p"),
+    "quality-480p": lambda b: b.change(1, quality="480p"),
+    "quality-unknown": lambda b: b.change(1, quality="unknown"),
+    "quality-empty": lambda b: b.change(1, quality=""),
+    "other-language": _audio("rus"),
+    "language-not-marked": _audio(None),
+    "language-undetermined": _audio("rus", "und"),
+    "language-not-a-text": _audio(7),
+    "only-a-commentary": lambda b: b.change(1, spore_tracks=_tracks(6000.4, {"tags": {"language": "rus"}},
+                                                                    {**ENGLISH, "disposition": {"comment": 1}})),
+    "only-a-commentary-by-its-title": lambda b: b.change(1, spore_tracks=_tracks(
+        6000.4, {"tags": {"language": "eng", "title": "Director's Commentary"}})),
+    "only-a-description-for-the-blind": lambda b: b.change(1, spore_tracks=_tracks(
+        6000.4, {**ENGLISH, "disposition": {"visual_impaired": 1}})),
+    "nested-too-deep": _length("[" * 200_000),
+    "no-soundtrack-noted": _length('{"duration_s": 6000.4}'),
+    "soundtracks-empty": _length('{"duration_s": 6000.4, "audio": []}'),
+    "soundtracks-damaged": _length('{"duration_s": 6000.4, "audio": ["eng"]}'),
 }
 
 
@@ -385,7 +416,7 @@ def test_a_film_loses_the_tag_in_the_first_run_in_which_something_is_wrong(box, 
 def test_a_replaced_release_counts_again_only_with_a_new_length_and_a_new_success(box, first):
     """Mycelium keeps the length and the note of the release it replaced, so both prove nothing for the new one."""
     box.ready().change(1, info_hash="f" * 40)
-    news = {"length": lambda: box.change(1, spore_tracks='{"duration_s": 6010}'), "success": lambda: box.plays(FILM)}
+    news = {"length": lambda: box.change(1, spore_tracks=_tracks(6010)), "success": lambda: box.plays(FILM)}
     for new in (lambda: None, news.pop(first)):
         new()
         for _ in range(3):
@@ -407,9 +438,9 @@ def test_a_copy_that_plays_again_needs_two_runs(box):
     assert box.tagged == ({11}, {21})
 
 
-@pytest.mark.parametrize("change", [{"info_hash": "e" * 40}, {"spore_tracks": '{"duration_s": 2400.001}'}])
+@pytest.mark.parametrize("change", [{"info_hash": "e" * 40}, {"spore_tracks": _tracks(2400.001)}])
 def test_episodes_of_one_pack_or_of_one_length_are_not_the_same_file(box, change):
-    box.change(3, **{"info_hash": f"{2:040x}", "spore_tracks": '{"duration_s": 2400}', **change})
+    box.change(3, **{"info_hash": f"{2:040x}", "spore_tracks": _tracks(2400), **change})
     box.ready()
 
 
@@ -423,14 +454,14 @@ def test_a_length_first_seen_after_a_swap_never_counts(box):
 
 
 SHOW_FAULTS = {
-    "bad-episode-in-another-season": lambda b: b.change(3, spore_tracks='{"duration_s": 1200}'),
+    "bad-episode-in-another-season": lambda b: b.change(3, spore_tracks=_tracks(1200)),
     "episode-never-opened": lambda b: b.change(3, spore_tracks=None),
     "episode-not-in-mycelium": lambda b: b.sql("DELETE FROM virtual_items WHERE id = 3"),
     "season-folder-gone": lambda b: (b.share / SHOW_DIR / "Season 02").rmdir(),
     "other-number-in-mycelium": lambda b: b.change(3, episode=2),
     "two-numbers-in-mycelium": lambda b: b.change(3, strm_path=f"/data/media/{SHOW_DIR}/Season 02/Lost S02E05.strm"),
     "episode-did-not-play": lambda b: b.plays(f"{SHOW}:S02E01", "degraded"),
-    "two-episodes-play-one-file": lambda b: b.change(3, info_hash=f"{2:040x}", spore_tracks='{"duration_s": 2400}'),
+    "two-episodes-play-one-file": lambda b: b.change(3, info_hash=f"{2:040x}", spore_tracks=_tracks(2400)),
     "episode-listed-again-without-a-path": lambda b: b.no_path(9, SHOW, 2, 1),
     "episode-with-another-id": lambda b: b.change(3, imdb_id="tt7654321"),
     "a-local-special": lambda b: (b.sonarr.files[21].append({"id": 103, "mediaInfo": {"runTime": "40:00"}}),
@@ -557,7 +588,7 @@ def test_the_memory_is_about_one_release_only(box, note):
     box.ready()
     if not note:
         box.forget(FILM)
-    box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.change(1, info_hash="f" * 40, spore_tracks=_tracks(6010))
     for _ in range(3):
         box.run()
         assert box.tagged == (set(), {21})
@@ -682,7 +713,7 @@ def test_a_long_break_does_not_forget_the_length_of_a_title_that_is_still_listed
 @pytest.mark.parametrize("missing", ["spore_tracks", "strm_path"])
 @pytest.mark.parametrize("days", [0, 59, 200])
 def test_a_length_that_is_missing_while_its_title_stays_listed_is_remembered(box, missing, days):
-    before = {"spore_tracks": '{"duration_s": 6000.4}', "strm_path": FILM_PATH}
+    before = {"spore_tracks": _tracks(6000.4), "strm_path": FILM_PATH}
     box.ready().change(1, **{missing: None})
     for _ in range(3):
         box.run(days / 2 * DAY + 60)
@@ -702,7 +733,7 @@ def test_the_60_days_of_a_length_begin_when_its_title_leaves_the_list(box):
     box.sql("DELETE FROM virtual_items WHERE id = 1")
     box.run()
     box.sql(f"INSERT INTO virtual_items VALUES ({', '.join('?' * len(COLUMNS))})", *row)
-    box.change(1, spore_tracks='{"duration_s": 6000.4}', info_hash="f" * 40)
+    box.change(1, spore_tracks=_tracks(6000.4), info_hash="f" * 40)
     box.plays(FILM)
     for _ in range(3):
         box.run()
@@ -751,7 +782,7 @@ def test_a_title_that_is_not_clear_for_a_run_keeps_the_release_of_its_success(bo
     box.run()
     assert box.tagged == (set(), {21})
     if swapped:
-        box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+        box.change(1, info_hash="f" * 40, spore_tracks=_tracks(6010))
     NOT_CLEAR[fault][1](box)
     for _ in range(3):
         box.run()
@@ -807,7 +838,7 @@ def test_a_memory_that_is_too_old_does_not_pass_a_restored_success_to_another_re
     box.ready().forget(FILM)
     box.now += 8 * DAY
     box.run()
-    box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.change(1, info_hash="f" * 40, spore_tracks=_tracks(6010))
     box.plays(FILM, ok=success)
     for _ in range(3):
         box.run()
@@ -865,7 +896,7 @@ def test_after_a_failure_a_success_in_the_future_never_counts(box, told):
 def test_a_success_in_the_future_does_not_hold_back_a_real_one_of_another_release(box):
     box.ready().plays(FILM, ok=300.0 * DAY)
     box.run()
-    box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.change(1, info_hash="f" * 40, spore_tracks=_tracks(6010))
     box.plays(FILM)
     box.run()
     box.run()
@@ -873,7 +904,7 @@ def test_a_success_in_the_future_does_not_hold_back_a_real_one_of_another_releas
 
 
 def test_a_restored_older_success_stays_with_the_release_of_the_last_one(box):
-    box.ready().change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.ready().change(1, info_hash="f" * 40, spore_tracks=_tracks(6010))
     box.plays(FILM, ok=-3.0 * DAY)
     for _ in range(3):
         box.run()
@@ -886,7 +917,7 @@ def test_an_older_backup_and_then_the_newer_one_do_not_pass_a_success_to_another
     box.run()
     box.plays(FILM, ok=-3.0 * DAY)
     box.run()
-    box.change(1, info_hash="f" * 40, spore_tracks='{"duration_s": 6010}')
+    box.change(1, info_hash="f" * 40, spore_tracks=_tracks(6010))
     box.plays(FILM, ok=success)
     for _ in range(3):
         box.run()
@@ -1373,3 +1404,41 @@ def test_the_token_shows_up_nowhere_whatever_goes_wrong(box, fault, monkeypatch)
     written += [f"{r.target} {r.detail}" for r in activity.list_recent(box.rt.db, 200)]
     assert text in "\n".join(written)  # the fault did come up
     assert TOKEN not in "\n".join(written) and box.radarr.key not in "\n".join(written)
+
+
+# ---------------------------------------------------------------- good enough to replace the file
+
+
+@pytest.mark.parametrize("quality", ["1080p", "2160p", "4K"])
+def test_a_copy_of_at_least_1080p_is_good_enough(box, quality):
+    box.change(1, quality=quality)
+    box.ready()
+
+
+def _choose(box, choice):
+    options = dict(records.get_app(box.rt.db, "mycelium").options)
+    options["settings"] = {**(options.get("settings") or {}), "audio_language": choice}
+    with box.rt.db.transaction() as con:
+        con.execute("UPDATE apps SET options_json = ? WHERE id = 'mycelium'", (json.dumps(options),))
+
+
+@pytest.mark.parametrize(("choice", "marks", "good"), [
+    ("English", ["rus", "eng"], True), ("English", ["en-US"], True), ("English", ["dut"], False),
+    ("Dutch", ["dut"], True), ("Dutch", ["nld"], True), ("Dutch", ["eng"], False),
+    ("Dutch, then English", ["eng"], True), ("Dutch, then English", ["rus"], False),
+    ("Russian", ["rus"], True), ("Russian", ["eng"], False),
+    ("No preference", ["rus"], True), ("No preference", [None], True),
+    ("Klingon", ["eng"], True), ("Klingon", ["rus"], False), (None, ["rus"], False)])  # fmt: skip
+def test_the_copy_must_have_the_language_chosen_for_mycelium(box, choice, marks, good):
+    _choose(box, choice)
+    _audio(*marks)(box)
+    box.run()
+    box.run()
+    assert (11 in box.tagged[0]) is good, box.logs
+
+
+@pytest.mark.parametrize("values", [{"quality": "720p"}, {"spore_tracks": _tracks(2450, {"tags": {"language": "rus"}})}])
+def test_one_episode_that_is_not_good_enough_keeps_the_tag_off_the_series(box, values):
+    box.ready().change(3, **values)
+    box.run()
+    assert box.tagged == ({11}, set())

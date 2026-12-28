@@ -248,6 +248,12 @@ in a row, at least half an hour apart, and loses it in the first run in which so
 - **The same release.** Mycelium measures a title once and keeps that length when it swaps the release later. After a swap the length
   proves nothing, so the title has no tag until Mycelium measures it again. Mycelium normally does not do that for a title that
   already has a length, so a film it upgraded usually stays without the tag, and its local file stays.
+- **A picture of at least 1080p.** Mycelium takes the quality from the name of the release. Below 1080p, or when it is not known, there
+  is no tag. StackHull does not compare it with your local file, so a 4K file can get the tag for a 1080p copy.
+  The name can mislead: `4K.Remastered.720p` counts as 2160p for Mycelium.
+- **The right language.** One soundtrack must be marked with the language of Mycelium's setting **Audio language**; with `Dutch, then
+  English` either will do, and with `No preference` any soundtrack. One without a mark does not count, nor does one marked or named as a commentary. The mark comes from whoever made
+  the release, so it can be wrong.
 - **Mycelium noted that it found a stream.** When somebody opens a title, Mycelium looks for a stream and notes `playable` or that it
   found none. StackHull asks for the note `playable`, for this release and not older than 45 days; with any other the title has no
   tag. After a failure only a later success counts. Mycelium deletes a note 14 days after its last change, so StackHull remembers
@@ -281,10 +287,11 @@ or the time for a run is over before its turn, only that series loses the tag, a
   when StackHull could not read Mycelium's list for more than 7 days, or when its record was damaged, and Mycelium's own note is
   gone already. When Mycelium could not get a stream only for a moment, for example because TorBox had too many
   requests, the tag is away until the next time it is opened too.
-- **The same length proves neither the language nor the quality.** The streamed copy can have another audio language, no subtitles
-  or a lower resolution. Look at a title yourself when that matters.
+- **Language and quality are only as true as their labels.** A release can be named or marked wrongly. A commentary that is not marked or
+  named as one can pass for the main soundtrack. The copy can also lack subtitles, or have a lower resolution than a local 4K
+  file. Look at a title yourself when that matters.
 - **A swap from before StackHull first saw the length of a title can't be noticed,** when Mycelium had filled in the new release
-  completely, as its automatic upgrade does. The length is then that of the old release, and the note `playable` can be from it too. This also holds after the record of
+  completely, as its automatic upgrade does. The length and the languages are then those of the old release, and the note `playable` can be from it too. This also holds after the record of
   StackHull (`copy-tag.json`) was damaged or deleted, because every title is then seen for the first time again, and
   for a title that was missing from Mycelium's list for more than 60 days.
 - **An episode can still play the wrong file** when Mycelium did not find it in a pack and has not measured the episode whose file it
