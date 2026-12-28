@@ -15,7 +15,9 @@ services:
       DEFAULT_ADMIN_PASSWORD: ${HULL_SECRET__ADMIN_PASSWORD:?missing}
       DEFAULT_ADMIN_USER: admin
       DISABLE_ONBOARDING: 'true'
+      HULL_TMDB_INPUT: ${HULL_SECRET__TMDB_INPUT:-}
       HULL_TORBOX_INPUT: ${HULL_SECRET__TORBOX_INPUT:-}
+      HULL_TVDB_INPUT: ${HULL_SECRET__TVDB_INPUT:-}
       MALLOC_ARENA_MAX: '2'
       PGID: '911'
       PUID: '911'
@@ -26,7 +28,7 @@ services:
       io.stackhull.app: clyde
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:c3391a7cd185a62855724f5d790eeeea0ae26cdc59de5eb904afabf3f6938f0c
+      io.stackhull.render-hash: sha256:05958b1cfc6f96b9b442de3c78c3845a9885bd3fd3ae9a7728b94d7828eeec41
       io.stackhull.rev: '1'
       io.stackhull.service: clyde
       io.stackhull.tag: dev-1.0.13

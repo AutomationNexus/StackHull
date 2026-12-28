@@ -13,6 +13,12 @@ def test_one_shot_defaults_to_false_and_parses():
     assert ok(make(secrets=[ONE])).secrets[0].one_shot is True
 
 
+def test_optional_is_for_a_one_shot_input_only():
+    assert ok(make(secrets=[ONE])).secrets[0].optional is False
+    assert ok(make(secrets=[{**ONE, "optional": True}])).secrets[0].optional is True
+    bad(make(secrets=[{"name": "k", "kind": "api_key", "harvest": "preseed", "optional": True}]), "optional")
+
+
 @pytest.mark.parametrize("change", [{"harvest": "preseed"}, {"harvest": "readback"}, {"env": None}])
 def test_one_shot_needs_harvest_none_and_an_env(change):
     bad(make(secrets=[{**ONE, **change}]), "one_shot")

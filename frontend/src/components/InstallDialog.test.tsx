@@ -23,7 +23,7 @@ const preview = {
   },
   exposure: { mode: 'lan', allowed: ['lan'], url: 'http://host:32400' },
   auth: { mode: 'app', allowed: ['app'], bypass_paths: ['/hook'] },
-  one_shot: ['claim'], one_shot_labels: { claim: 'Plex claim token' }, capabilities: [], route_takeovers: [] as string[],
+  one_shot: ['claim'], one_shot_optional: [], one_shot_labels: { claim: 'Plex claim token' }, capabilities: [], route_takeovers: [] as string[],
   port_conflicts: [] as Record<string, unknown>[],
 }
 const show = (over = {}) => {
@@ -253,7 +253,7 @@ const lanRisks = (...codes: ('no_login' | 'first_visitor_admin' | 'needs_https')
 }
 /** The preview of a host with no domain: `exposure` is what a new install takes (the LAN fallback, or nothing). */
 const noDomain = (exposure: Record<string, unknown>, over = {}) => ({
-  missing_requires: [], capabilities: [], one_shot: [], one_shot_labels: {},
+  missing_requires: [], capabilities: [], one_shot: [], one_shot_optional: [], one_shot_labels: {},
   auth: { mode: 'sso', allowed: ['sso'], bypass_paths: [] },
   exposure: { url: '', needs_domain: false, lan_without_login: false, own_login: true, lan_risks: [], lan_risk_messages: {}, ...exposure },
   ...over,

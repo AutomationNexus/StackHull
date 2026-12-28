@@ -48,6 +48,7 @@ test('a routine check StackHull starts itself is news only when it fails; the op
 test('a domain row reads as a sentence; an app without a known name keeps its id, a missing one is "an app"', () => {
   expect(say('auth.login_failed')).toEqual(['Sign-in failed', 'warn'])
   expect(say('app.options', { target: 'radarr' })).toEqual(['Options of radarr changed', 'info'])
+  expect(say('storage.copy_prepare', { target: 'virtual-ready' })).toEqual(['Preparing streamed copies has news', 'info'])
   expect(say('app.options')).toEqual(['Options of an app changed', 'info'])
   expect(say('thing.done', { target: 'sonarr' })).toEqual(['Thing done: Sonarr', 'info'])
   expect(say('thing.done')).toEqual(['Thing done', 'info'])

@@ -85,14 +85,22 @@ def install(client: LocalClient, a: Any) -> int:
             return _common.DECLINED
         with_requires = True
     asked = preview.get("one_shot", [])  # an input whose purpose is met is left out
+    optional = preview.get("one_shot_optional", [])
+
+    def prompt(n: str) -> str:
+        if n in optional:
+            return prompt_secret(f"{a.app} {n} (optional, Enter to skip)", optional=True)
+        return prompt_secret(f"{a.app} {n} token")
+
     try:  # each value is registered for masking as it is read
-        given = {n: stdin_line() if piped else prompt_secret(f"{a.app} {n} token") for n, piped in sources if n in asked}
+        given = {n: stdin_line() if piped else prompt(n) for n, piped in sources if n in asked}
         for name in asked:
             if name not in given and _common.interactive():
-                given[name] = prompt_secret(f"{a.app} {name} token")
+                given[name] = prompt(name)
     except _Usage as exc:
         warn(str(exc))
         return 2
+    given = {n: v for n, v in given.items() if v}  # a skipped optional input is not sent
     body: dict[str, Any] = {"with_requires": with_requires, "secrets": given}
     if exposure:
         body["exposure"] = exposure

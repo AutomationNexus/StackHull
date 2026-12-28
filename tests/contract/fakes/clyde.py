@@ -7,6 +7,9 @@ import json
 DEFAULTS = {
     "Plex": {"url": "", "token": "", "mounted_file_location": "/mnt/virtual/clyde/__all__"},
     "Debrid Provider": {"provider": "Torbox", "api_key": "demo_key"},
+    "TVDB": {"api_key": ""},
+    "TMDB": {"api_key": ""},
+    "Trakt": {"client_id": "", "client_secret": ""},
     "Webhooks": {"token": ""},
     "Debug": {"auto_run_program": False},
     "Overseerr": {"url": "", "api_key": ""},

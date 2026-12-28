@@ -54,10 +54,15 @@ def stdin_line() -> str:
     return value
 
 
-def prompt_secret(label: str, *, twice: bool = False) -> str:
-    """Ask for a value with echo off (asked twice when ``twice``, and the answers must match)."""
+def prompt_secret(label: str, *, twice: bool = False, optional: bool = False) -> str:
+    """Ask for a value with echo off (asked twice when ``twice``, and the answers must match).
+
+    An empty answer is refused, or returned as it is when ``optional``.
+    """
     value = getpass.getpass(f"{label}: ")
     if not value:
+        if optional:
+            return ""
         raise _Usage("an empty value is refused")
     register_secret_value(value)
     if twice and getpass.getpass(f"{label} (again): ") != value:

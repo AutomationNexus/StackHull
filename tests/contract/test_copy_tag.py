@@ -94,11 +94,11 @@ class Arr:
 class Box:
     """Mycelium with a film and a series that can be streamed, and Radarr and Sonarr with the same as local files."""
 
-    def __init__(self, env, tmp_path):
+    def __init__(self, env, tmp_path, db=None):
         self.rt, self.root = env.rt, (tmp_path / "v").as_posix()
-        self.share, self.db = Path(self.root, "mycelium"), tmp_path / "requests"
+        self.share, self.db = Path(self.root, "mycelium"), db or tmp_path / "requests"
         self.share.mkdir(parents=True)
-        self.db.mkdir()
+        self.db.mkdir(exist_ok=True)
         self.mounted, self.logs, self.acted = [self.share.as_posix()], [], False
         self.now = 1_800_000_000.0
         self.radarr, self.sonarr = Arr(env.key("radarr", "api_key"), "movie"), Arr(env.key("sonarr", "api_key"), "series")
@@ -1069,10 +1069,10 @@ def test_when_the_time_runs_out_the_series_not_reached_lose_the_tag(box, monkeyp
     box.ready()
     asked, real = [], copy_tag._whole_series
 
-    def slow(http, show, copies):
-        asked.append(show)
+    def slow(http, show, copies, wanted):
+        asked.append(show["id"])
         http._c.arm(-1)
-        return real(http, show, copies)
+        return real(http, show, copies, wanted)
 
     monkeypatch.setattr(copy_tag, "_whole_series", slow)
     box.run()
@@ -1435,6 +1435,109 @@ def test_the_copy_must_have_the_language_chosen_for_mycelium(box, choice, marks,
     box.run()
     box.run()
     assert (11 in box.tagged[0]) is good, box.logs
+
+
+def _marked(length, *marks):
+    return _tracks(length, *({"tags": {"language": m}} if m else {"index": 1} for m in marks))
+
+
+def _speaks(item, file, original, local, count=None):
+    """Let Radarr or Sonarr say the original language of a title and the soundtracks of one of its files."""
+    item["originalLanguage"] = {"id": 1, "name": original}
+    file["mediaInfo"].update(audioLanguages=local, audioStreamCount=len(local.split("/")) if count is None else count)
+
+
+@pytest.mark.parametrize(("original", "local", "marks", "good"), [
+    ("Bengali", "ben", ["ben"], True),  # no English release: the original language will do
+    ("Bengali", "ben", ["bn-IN"], True), ("Bengali", "ben/ben", ["hin", "ben"], True),
+    ("Bengali", "ben/hin", ["hin", "ben"], False),  # the file has a dub, and no copy but one in the chosen language makes up for it
+    ("Bengali", "ben", ["eng"], True),  # the chosen language always does
+    ("Bengali", "ben", ["hin"], False), ("Bengali", "ben", [None], False), ("Bengali", "ben", ["und"], False),
+    ("Bengali", "ben/eng", ["ben"], False), ("English", "eng", ["ben"], False),
+    ("Japanese", "jpn/eng", ["jpn"], False),  # the file has an English dub, and the copy does not
+    ("Japanese", "fre", ["jpn"], False), ("Japanese", "jpn/fre", ["jpn"], False),  # the only French one would be lost
+    ("Japanese", "fre", ["eng"], True), ("Japanese", "jpn/en-US", ["jpn"], False), ("Japanese", "jpn", ["jpn"], True), ("French", "fre", ["fra"], True),
+    ("Spanish (Latino)", "spa", ["es-MX"], True), ("Japanese", "eng", ["jpn", "eng"], True),
+])  # fmt: skip
+def test_the_original_language_will_do_only_for_a_file_that_has_no_other(box, original, local, marks, good):
+    film = box.radarr.items[11]
+    _speaks(film, film["movieFile"], original, local)
+    box.change(1, spore_tracks=_marked(6000.4, *marks))
+    box.run()
+    box.run()
+    assert (11 in box.tagged[0]) is good, box.logs
+
+
+UNKNOWN_AUDIO = {
+    "no-local-languages": lambda item, info: info.pop("audioLanguages"),
+    "local-languages-empty": lambda item, info: info.update(audioLanguages=""),
+    "local-languages-not-a-text": lambda item, info: info.update(audioLanguages=["ben"]),
+    "one-local-soundtrack-without-a-mark": lambda item, info: info.update(audioLanguages="ben/und", audioStreamCount=2),
+    "one-local-soundtrack-not-listed": lambda item, info: info.update(audioStreamCount=2),
+    "no-count": lambda item, info: info.pop("audioStreamCount"),
+    "a-code-that-is-not-known": lambda item, info: info.update(audioLanguages="ben/mul", audioStreamCount=2),
+    "no-original-language": lambda item, info: item.pop("originalLanguage"),
+    "original-language-null": lambda item, info: item.update(originalLanguage=None),
+    "original-language-unknown": lambda item, info: item.update(originalLanguage={"id": 0, "name": "Unknown"}),
+    "original-language-new-to-us": lambda item, info: item.update(originalLanguage={"id": 999, "name": "Klingon"}),
+}
+
+
+@pytest.mark.parametrize("fault", UNKNOWN_AUDIO)
+def test_without_sure_facts_about_the_local_file_only_the_chosen_language_will_do(box, fault):
+    film = box.radarr.items[11]
+    _speaks(film, film["movieFile"], "Bengali", "ben")
+    box.change(1, spore_tracks=_marked(6000.4, "ben"))
+    box.ready()
+    UNKNOWN_AUDIO[fault](film, film["movieFile"]["mediaInfo"])
+    box.run()
+    assert box.tagged == (set(), {21})
+    assert f"1 in Radarr have a streamed copy that does not count: {copy_tag.FOREIGN}" in box.logs
+    box.change(1, spore_tracks=_marked(6000.4, "eng"))
+    box.run()
+    box.run()
+    assert box.tagged == ({11}, {21})
+
+
+@pytest.mark.parametrize(("local", "good"), [("jpn", True), ("jpn/eng", False), ("jpn/dut", False)])
+def test_with_another_chosen_language_the_file_still_may_have_the_original_one_only(box, local, good):
+    _choose(box, "Dutch")
+    film = box.radarr.items[11]
+    _speaks(film, film["movieFile"], "Japanese", local)
+    box.change(1, spore_tracks=_marked(6000.4, "jpn"))
+    box.run()
+    box.run()
+    assert (11 in box.tagged[0]) is good
+
+
+@pytest.mark.parametrize(("local", "good"), [(("jpn", "jpn"), True), (("jpn", "jpn/eng"), False), (("jpn", ""), False)])
+def test_every_episode_of_a_series_is_judged_by_its_own_file(box, local, good):
+    for file, languages in zip(box.sonarr.files[21], local, strict=True):
+        _speaks(box.sonarr.items[21], file, "Japanese", languages)
+    box.change(2, spore_tracks=_marked(2400, "jpn"))
+    box.change(3, spore_tracks=_marked(2450, "jpn"))
+    box.run()
+    box.run()
+    assert (21 in box.tagged[1]) is good, box.logs
+
+
+def test_an_episode_with_an_english_file_needs_an_english_copy_and_the_other_does_not(box):
+    for file, languages in zip(box.sonarr.files[21], ("jpn", "jpn/eng"), strict=True):
+        _speaks(box.sonarr.items[21], file, "Japanese", languages)
+    box.change(2, spore_tracks=_marked(2400, "jpn"))
+    box.ready()  # the copy of the second one has English
+
+
+def test_every_language_of_radarr_and_sonarr_has_its_codes():
+    names = """Afrikaans;Albanian;Arabic;Azerbaijani;Bengali;Bosnian;Bulgarian;Catalan;Chinese;Croatian;Czech;Danish;Dutch;English;
+        Estonian;Finnish;Flemish;French;Georgian;German;Greek;Hebrew;Hindi;Hungarian;Icelandic;Indonesian;Irish;Italian;Japanese;
+        Kannada;Korean;Latvian;Lithuanian;Macedonian;Malay;Malayalam;Marathi;Mongolian;Norwegian;Persian;Polish;Portuguese;
+        Portuguese (Brazil);Romanian;Romansh;Russian;Serbian;Slovak;Slovenian;Spanish;Spanish (Latino);Swedish;Tagalog;Tamil;
+        Telugu;Thai;Turkish;Ukrainian;Urdu;Uzbek;Vietnamese"""
+    assert copy_tag.ORIGINAL.keys() == {n.strip() for n in names.split(";")}
+    known = frozenset().union(*copy_tag.ORIGINAL.values())
+    assert all(re.fullmatch("[a-z]{2,3}", c) for c in known) and "und" not in known
+    assert all({len(c) for c in codes} == {2, 3} for codes in copy_tag.ORIGINAL.values())
 
 
 @pytest.mark.parametrize("values", [{"quality": "720p"}, {"spore_tracks": _tracks(2450, {"tags": {"language": "rus"}})}])
