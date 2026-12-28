@@ -5,6 +5,10 @@ networks:
     name: stackhull
 services:
   mycelium:
+    command:
+    - sh
+    - -c
+    - "moved() { awk '/:/ && !/lo:/ { sub(/.*:/, \"\"); s += $$1 + $$9 } END { print int(s / 1048576) }' /proc/net/dev; }\nfresh() {\n  quiet=0\n  before=$$(moved)\n  while sleep 30; kill -0 $$1 2>/dev/null; do\n    now=$$(moved)\n    held=$$(awk '/VmRSS/ { print int($$2 / 1024) }' /proc/$$1/status)\n    if [ $$((now - before)) -lt 2 ]; then quiet=$$((quiet + 1)); else quiet=0; fi\n    if [ \"$${held:-0}\" -gt 600 ] && [ $$quiet -ge 3 ]; then kill $$1; fi\n    before=$$now\n  done\n}\nshare() {\n  ulimit -v 1572864\n  export MALLOC_ARENA_MAX=2 LISTEN_ADDR=0.0.0.0:445\n  while :; do\n    spore-smb & pid=$$!\n    fresh $$pid &\n    wait $$pid\n    echo \"spore-smb ended ($$?), starting it again\"\n    sleep 1\n  done\n}\nshare &\nexec gunicorn --bind 0.0.0.0:8088 --workers 1 --threads 16 --access-logfile - app:app\n"
     container_name: hull-mycelium
     environment:
       AUDIO_LANGUAGE_PREFERENCE: en
@@ -33,7 +37,7 @@ services:
       io.stackhull.app: mycelium
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:c3ce161206bdea0e1e276a025ded0282fedecc3cb6627ef102b9d90e60cf3058
+      io.stackhull.render-hash: sha256:e190a0c7af0e07cfb83255a01d62ab92097b409f3ee54a6015fdc444f7b7c7fb
       io.stackhull.rev: '1'
       io.stackhull.service: mycelium
       io.stackhull.tag: 0.6.3
