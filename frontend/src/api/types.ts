@@ -8340,6 +8340,11 @@ export interface components {
             one_shot_labels: {
                 [key: string]: string;
             };
+            /**
+             * One Shot Optional
+             * @default []
+             */
+            one_shot_optional: string[];
             /** Order */
             order: string[];
             /**

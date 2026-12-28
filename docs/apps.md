@@ -324,12 +324,24 @@ may use, and within TorBox's terms.
 - **Before the install,** set the **Virtual media folder** ([storage.md](storage.md#virtual-media)). Clyde is refused
   without it, and while the folder holds anything that is not its own. The mount appears in `<virtual_root>/clyde`, with
   the folders `Movies` and `TV Shows`.
-- **At the install** StackHull asks for the TorBox API key. It makes the account (`admin`, generated password), closes the
+- **At the install** StackHull asks for the TorBox API key, and for two more keys you may leave empty:
+  - a **TVDB API key** ([thetvdb.com](https://thetvdb.com/api-information)). Clyde needs it, or a Trakt sign-in, to look up
+    titles. Without either it accepts requests but adds nothing. If you prefer Trakt, leave the key empty and sign in to
+    Trakt in Clyde's settings after the install;
+  - a **TMDB API key**, the short v3 one, for better titles and dates. It does not replace the TVDB key.
+
+  It makes the account (`admin`, generated password), closes the
   public default login, and sets TorBox as the only provider, cached releases only and a 30 GB cache. Its version
   `Default` takes at most 1080p, prefers the higher resolution, and refuses HDR and cinema recordings. These are start
-  values: Clyde's own settings page owns them afterwards. A key you change in Clyde later is kept.
+  values: Clyde's own settings page owns them afterwards. StackHull does not check the TVDB and TMDB keys, so a wrong one
+  shows up only in Clyde. A key you change in Clyde later is kept. A TVDB or TMDB key you empty there stays empty at
+  redeploys and updates, but a reinstall or a restore puts StackHull's copy back; the TVDB key only while Clyde has no
+  Trakt client ID.
 - **Installed before this version existed?** Your settings stay as they are. Without any version Clyde takes releases up
   to 2160p; check its versions in Clyde's settings and add one if there is none.
+- **Installed without a TVDB key?** Clyde keeps working and updating as before. Add the key in Clyde: Settings, Required
+  Settings, **TVDB**, then save. StackHull has no page for it on an installed Clyde. The step on Clyde's page in
+  StackHull goes away at the next redeploy; with Trakt, tick it yourself.
 - **Upgrades are off.** If you turn them on, Clyde only looks for a better copy of titles released in the last 7 days.
   Raise `Scraping.upgrade_max_release_age_days` for older ones.
 - **Plex:** the link writes Plex's address and token into Clyde and lets its program start with the container. Clyde

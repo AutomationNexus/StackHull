@@ -192,6 +192,25 @@ A `kind: data` mount takes two flags that an app option acts on:
 A pack that uses `optional` or `data_access` sets `min_manager: 2.7.1` in `pack.yml`: an older StackHull refuses the
 field, and this gives the clearer message.
 
+## Keys asked for at the install
+
+A secret with `one_shot: true` is an input of the install: the dialog and `hull install` ask for it.
+
+```yaml
+secrets:
+  - { name: lookup_input, kind: api_key, harvest: none, env: LOOKUP_INPUT, one_shot: true, optional: true, unless_secret: lookup_key, label: Lookup API key }
+  - { name: lookup_key, kind: api_key, harvest: none }
+```
+
+- It needs `harvest: none` and an `env`. The value is deleted once the app is healthy and its `harvest` hook has run
+  (stage `readback`), and the variable is empty from then on. To keep the key, that hook stores it in a second secret.
+- `unless_secret` names that second secret: once it exists, the install does not ask again.
+- `optional: true` lets the install, and a switch to the app, go on without a value. Without it they are refused. It is
+  for one-shot secrets only.
+
+A StackHull older than 2.10.1 does not know `optional` on a secret and refuses the app's manifest. A pack that uses it
+sets `min_manager: 2.10.1` in `pack.yml`, which gives the clearer message.
+
 ## Extra settings that are secret
 
 An app can read a key from an environment variable that only some users need, such as an API key of another service.

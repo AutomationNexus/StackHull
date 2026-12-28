@@ -1,10 +1,11 @@
-"""Clyde hooks: the TorBox key, the webhook token and the Plex server in ``config.json``.
+"""Clyde hooks: the TorBox, TVDB and TMDB keys, the webhook token and the Plex server in ``config.json``.
 
 Notes
 -----
 Tested on a running dev-1.0.13 without keys: ``/auth/login`` answers 200 and ``/login`` 404;
 ``/program_operation/api/program_status`` answers 401 without a session; ``/webhook`` answers 401 without the right
-``X-Api-Key`` and 200 with it; the first start with StackHull 2.9.1's values leaves ``Scraping.versions`` empty.
+``X-Api-Key`` and 200 with it; the first start with StackHull 2.9.1's values leaves ``Scraping.versions`` empty; without
+a TVDB key or Trakt a request is accepted, but Clyde finds no data for the title and adds nothing.
 
 Only read in the source of that build, not tested, like the version `Default` now in ``app.yml``:
 
@@ -15,6 +16,10 @@ Only read in the source of that build, not tested, like the version `Default` no
 * ``Debrid Provider.api_key`` ships as ``demo_key``. A key entered at an install goes into the file at once. Later an
   operator may have to replace the key in Clyde (TorBox changes it after a warning), so a real key found in the file wins
   over the stored one, except after a restore: the file is then the older of the two.
+* Titles come from TVDB when ``TVDB.api_key`` is set, else from Trakt; TMDB alone is not enough. Clyde's settings own both
+  keys: one entered at an install is written, and a later value is only copied to the store. A key that was emptied stays
+  empty at a redeploy or an update. An install or a restore writes the stored one when Clyde has none, TVDB's only
+  without a Trakt client id: the checklist step is hidden then, so nobody would be told that the key is missing.
 * An empty ``Webhooks.token`` accepts every call to ``/webhook``.
 * ``Plex.disable_plex_library_checks``: Clyde normally counts a title as collected once Plex shows the file, and fetches it
   again when it never does. With the virtual library on, Plex does not see a title that has a local file. With this
@@ -38,6 +43,8 @@ LOGIN_PAGE = "/auth/login"  # also the health path in app.yml; `/login` is a 404
 DEBRID, WEBHOOKS, PLEX, DEBUG = "Debrid Provider", "Webhooks", "Plex", "Debug"
 NO_CHECKS, CHECKS_SAVED = "disable_plex_library_checks", naming.CLYDE_CHECKS_SAVED
 PLACEHOLDERS = ("", "demo_key")
+# input at the install, stored secret, section of config.json
+KEYS = (("torbox_input", "torbox_key", DEBRID), ("tvdb_input", "tvdb_key", "TVDB"), ("tmdb_input", "tmdb_key", "TMDB"))
 PLEX_ONLY = "media-server-plex-only"
 # a clean stop takes the mount down first (40 seconds), and Clyde needs a while to start
 TIMEOUTS = {"harvest": 300, "link_media_server": 180, "unlink_media_server": 180}
@@ -118,22 +125,49 @@ def _write(ctx, conf):
 
 
 def harvest(ctx):
-    """Keep the TorBox key given at install and write it over any older one; the input is deleted after the install."""
+    """Keep the keys given at install and write them over any older ones; the inputs are deleted after the install."""
     if ctx.stage != "readback":
         return
-    key = _secret(ctx, "torbox_input")
-    if key:
-        ctx.remember(key)
-        ctx.secrets.put("torbox_key", key)
-        if _apply(ctx, lambda conf: _section(conf, DEBRID).update(api_key=key)):
-            ctx.http.wait_ready(LOGIN_PAGE)
+    given = {}
+    for entered, name, section in KEYS:
+        if key := (_secret(ctx, entered) or "").strip():
+            ctx.remember(key)
+            ctx.secrets.put(name, key)
+            given[section] = key
+
+    def change(conf):
+        for section, key in given.items():
+            _section(conf, section)["api_key"] = key
+
+    if given and _apply(ctx, change):
+        ctx.http.wait_ready(LOGIN_PAGE)
+
+
+def _key_in(conf, section, field="api_key"):
+    found = conf.get(section)
+    return str((found.get(field) if isinstance(found, dict) else "") or "").strip()
+
+
+def _metadata_keys(ctx, conf):
+    """Copy the TVDB and TMDB keys Clyde has to the store; return the stored ones an install or a restore has to write."""
+    missing = {}
+    for _, name, section in KEYS[1:]:
+        current, stored = _key_in(conf, section), _secret(ctx, name)
+        if current:
+            ctx.remember(current)
+            if current != stored:
+                ctx.secrets.put(name, current)
+        elif stored and ctx.mode in ("install", "restore") and not (section == "TVDB" and _key_in(conf, "Trakt", "client_id")):
+            missing[section] = stored  # a kept key is not asked for again, and a backup may be older than it
+    return missing
 
 
 def configure(ctx):
-    """Write the TorBox key while Clyde has none, and always the webhook token."""
+    """Write the keys Clyde lacks (TVDB and TMDB only at an install or a restore), and always the webhook token."""
     key, token = _secret(ctx, "torbox_key"), ctx.secrets.get("webhook_token").reveal()
     ctx.remember(token)
-    current = str((_load(ctx).get(DEBRID) or {}).get("api_key") or "").strip()
+    conf = _load(ctx)
+    current, metadata = _key_in(conf, DEBRID), _metadata_keys(ctx, conf)
     if current not in PLACEHOLDERS and current != key and not (key and ctx.mode == "restore"):  # changed in Clyde
         ctx.remember(current)
         ctx.secrets.put("torbox_key", current)
@@ -146,6 +180,9 @@ def configure(ctx):
         checks(conf)
         if key:
             _section(conf, DEBRID)["api_key"] = key
+        for section, value in metadata.items():
+            if not _key_in(conf, section):  # Clyde may have saved one since
+                _section(conf, section)["api_key"] = value
         _section(conf, WEBHOOKS)["token"] = token
 
     restarted = _apply(ctx, change)

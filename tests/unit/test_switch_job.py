@@ -593,10 +593,22 @@ def test_a_failed_restore_holds_the_group(env, monkeypatch):
 def test_phase_0_refuses_a_missing_one_shot_input(env, monkeypatch):
     from stackhull.lifecycle import install
 
-    monkeypatch.setattr(install, "one_shot_inputs", lambda rt, m: [SimpleNamespace(name="claim")] if m.id == "newdesk" else [])
+    monkeypatch.setattr(install, "one_shot_inputs", lambda rt, m: [SimpleNamespace(name="claim", optional=False)] if m.id == "newdesk" else [])
     rec = go(env)
     assert rec.status == "failed" and "needs a claim token" in rec.error
     assert row(env.rt) is None and installed(env.rt, "olddesk") and switch._running(env.rt, "olddesk")
+
+
+def test_a_switch_goes_on_without_an_optional_input(env, tmp_path):
+    path = tmp_path / "apps" / "newdesk" / "app.yml"
+    text = path.read_text(encoding="utf-8")
+    assert text.count("secrets: []") == 1
+    path.write_text(text.replace("secrets: []", "secrets: [{ name: claim, kind: token, harvest: none, env: CLAIM_TOKEN, "
+                                 "one_shot: true, optional: true }]"), encoding="utf-8")  # fmt: skip
+    env.rt.registry = Registry.load(tmp_path / "apps")
+    rec = go(env)
+    assert rec.status == "succeeded", rec.error
+    assert installed(env.rt, "newdesk") and not installed(env.rt, "olddesk")
 
 
 def risky_target(env, tmp_path):
