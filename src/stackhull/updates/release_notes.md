@@ -4,6 +4,16 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.8.0
+
+- New: the app Mycelium plays films and series from a TorBox account in Plex. It is an alternative to Clyde that needs no special rights and has its own page to look titles up. It needs the storage setting "Virtual media folder", a TorBox key and a TMDB key. Read "Mycelium" in docs/apps.md first.
+- New: StackHull connects Mycelium's network share to the virtual media folder by itself, read-only, and reconnects it when it is lost.
+- New: Mycelium has the setting "Audio language", English by default. It applies to titles added from then on.
+- New: Seerr sends approved requests to Mycelium too, next to Sonarr and Radarr. A webhook that already sends elsewhere, or to Clyde, stays as it is.
+- New: "Local files first" also works with Mycelium. With Clyde and Mycelium both installed it follows one of them.
+- New: qui has the option `data_access`, off by default. It gives qui a read-only view of the data folder, so its automations can use the hardlink condition.
+- Changed: if you had turned Local filesystem access on by hand for the qBittorrent that StackHull manages in qui, it goes off with this update. Turn on `data_access` to get it back.
+
 ## 2.7.0
 
 - New: the app Clyde plays films and series from a TorBox account in Plex, without filling your disks. It needs the new storage setting "Virtual media folder" and more rights than other apps. Read "Virtual media" in docs/storage.md and "Clyde" in docs/apps.md first.
