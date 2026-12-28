@@ -4,6 +4,11 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.0
+
+- Changed: "Prepare titles from a collection" now takes two Maintainerr collections, one with films and one with series, each name on its own line. The daily number and the limit of 30 an hour count for both together. Before you go back to 2.11.0 or older, take one of the two names out.
+- Fixed: a title that StackHull was already preparing was given up for 90 days when Maintainerr could not check its rules once. It now goes on while it is in the collection.
+
 ## 2.11.0
 
 - New: StackHull can prepare titles for the tag `virtual-ready`, off by default. Name one Maintainerr collection under "Prepare titles from a collection"; StackHull then has Mycelium add a streamed copy of its largest titles, 5 a day unless you change it, and opens each copy once.
