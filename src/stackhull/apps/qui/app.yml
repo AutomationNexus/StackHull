@@ -20,10 +20,12 @@ containers:
     env:
       # StackHull pins and updates the image: the web UI must not replace the binary inside the container
       QUI__DISABLE_SELF_UPDATE: "true"
-    # no data mount on purpose: qui talks to qBittorrent over its API. Only its orphan scan, hardlink and path features
-    # read files, and the orphan scan deletes what no torrent uses, hardlinked library files included
+    # qui talks to qBittorrent over its API, so it has no data folder by default. The option data_access adds a
+    # read-only view for the hardlink condition of its automations (a file has to be stat'ed for that), at the path
+    # qBittorrent sees. Never writable: qBittorrent deletes, and an orphan scan of qui could delete library files
     mounts:
       - { kind: config, subpath: config, target: /config }
+      - { kind: data, target: /homeserver/data, read_only: true, optional: true }
 # it controls every torrent of the linked qBittorrent, so it is never offered on a LAN port
 exposure: { default: internal, allowed: [internal, domain] }
 auth: { default: app }
@@ -47,7 +49,7 @@ checklist:
     title: "qui: create an API key (Settings, API keys) with the permission Instances: write and no instance limit, then save it as this app's API key, so StackHull can link qBittorrent"
     unless_secret: api_key
   - id: rules
-    title: "qui: automations, orphan scan and cross-seed are off, and StackHull never turns them on. Run now runs a rule even while it is disabled, and an orphan scan can delete hardlinked library files. Leave cross-seeding to the CrossSeed app"
+    title: "qui: automations, orphan scan and cross-seed are off, StackHull never turns them on. Run now runs even a disabled rule, and a rule can delete torrents with files. Orphan scan takes hardlinked library files for orphans (the view is read-only). Leave cross-seeding to the CrossSeed app"
 # config.toml stays in the snapshot: its sessionSecret decrypts the qBittorrent passwords in qui.db
 snapshot: { exclude: [config/logs, config/peer-client-icons], sqlite: [config/qui.db] }
 # it can delete torrents and their files by rule, so it must not change under the operator without a look

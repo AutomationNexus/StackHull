@@ -30,6 +30,7 @@ prometheus and uptime-kuma: fetched 2026-11-28; audiobookshelf, jellyfin and imm
 | jellyfin | jellyfin/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/jellyfin.svg | Apache-2.0 (collection); mark (c) its owner |
 | lidarr | lidarr/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/lidarr.svg | Apache-2.0 (collection); mark (c) its owner |
 | loki | loki/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/loki.svg | Apache-2.0 (collection); mark (c) its owner |
+| mycelium | mycelium/icon.svg | https://github.com/AutomationNexus/StackHull (a plain mushroom drawn for this app) | MIT (this repository); not Mycelium's own logo |
 | ntfy | ntfy/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/ntfy.svg | Apache-2.0 (collection); mark (c) its owner |
 | paperless | paperless/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/paperless-ngx.svg | Apache-2.0 (collection); mark (c) its owner |
 | plex | plex/icon.svg | https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/svg/plex.svg | Apache-2.0 (collection); mark (c) its owner |

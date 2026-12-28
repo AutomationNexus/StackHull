@@ -953,6 +953,9 @@ class _Update:
             phase = "render"
             ctx.step("render")
             self._render()
+            res = run_phase(ctx, self.id, "before_update", mode="update")
+            if not res.ok:
+                raise _Step("render", f"{self.id} before_update hook {res.status}: {res.message}")
             ctx.check_cancel()
         except JobCancelled:
             self._undo_pre()

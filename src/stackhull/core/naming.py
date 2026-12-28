@@ -191,6 +191,7 @@ PLEX_LIBRARY_FAILED = f"{PREFIX}library-prefs.failed"
 CLYDE_CHECKS_SAVED = f"{PREFIX}plex-checks.json"
 ADGUARD_TLS_FAILED = f"{PREFIX}tls.failed"
 TAUTULLI_PROXY_ON = f"{PREFIX}http-proxy.on"
+QUI_LOCAL_ACCESS = f"{PREFIX}local-access.on"
 STALWART_CERT_ID = TAG
 
 # ---------------------------------------------------------------- certificates and self-update

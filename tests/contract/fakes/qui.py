@@ -118,5 +118,9 @@ class FakeQui:
         if method == "DELETE":
             del self.instances[cur["id"]]
             return self._r(200, {"message": "deleted"})
+        after = {**cur, **data}
+        ssh = after.get("sshHost") and after.get("sshHostKeyPinned")
+        if not after["hasLocalFilesystemAccess"] and (after.get("useReflinks") or (after.get("useHardlinks") and not ssh)):
+            return self._r(400, {"error": "Cannot enable hardlink mode without filesystem write access"})
         cur.update({k: v for k, v in data.items() if not (k == "password" and not v)}, hasDecryptionError=False)
         return self._r(200, self._show(cur))

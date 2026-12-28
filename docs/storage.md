@@ -66,7 +66,8 @@ A root may be on NFS or another network filesystem.
   `backup_target` or an app's extra bind (for example the Plex transcode scratch). A declared
   root that is not mounted fails `storage.mountpoint`; the apps on it are not started, and StackHull never
   creates paths under an absent mount, so nothing is written to the local disk underneath. A
-  sentinel directory inside the mount makes "mounted" provable. StackHull never mounts anything itself.
+  sentinel directory inside the mount makes "mounted" provable. StackHull mounts nothing itself, except the
+  [share of Mycelium](#the-share-of-mycelium).
 - **Boot ordering:** if you bind a network path somewhere else, or guard it, do it with a oneshot
   systemd unit that has `After=` and `Requires=` on the network mount unit. **Never put a bind over
   an NFS path in `/etc/fstab`**: if the network mount fails at boot, the bind fails too and the host
@@ -79,7 +80,7 @@ A root may be on NFS or another network filesystem.
 
 ## Virtual media
 
-A streaming app can show remote files as a normal folder through a FUSE mount. Such mounts live below
+A streaming app can show remote files as a normal folder through a FUSE mount or a network share. Such mounts live below
 `paths.virtual_root` (Settings, Storage, **Virtual media folder**), for example `/mnt/virtual`. It is not
 set by default, and then no app gets anything from it.
 
@@ -87,6 +88,7 @@ set by default, and then no app gets anything from it.
   the folder read-write. An app that only plays the files has the folder read-only. Only built-in apps can
   be either, never a pack or a custom app. The provider is
   [Clyde](apps.md#virtual-media-clyde), in the subfolder `clyde`. Plex reads the folder at `/mnt/virtual`.
+  [Mycelium](apps.md#virtual-media-mycelium) does not get the folder: StackHull mounts its share in the subfolder `mycelium`.
 - **The parent folder is shared, never the mount itself.** A mount that goes away and comes back then
   shows up again in the running player. No restart is needed, and a dead mount never stops an app from
   starting. For the same reason `virtual_root` cannot be declared as a mount.
@@ -107,28 +109,52 @@ set by default, and then no app gets anything from it.
 - Virtual files are not in `data_root`: the download apps and cross-seed never see them, and they are
   not backed up.
 
+### The share of Mycelium
+
+Mycelium offers its files as an SMB share, at its container's own address and on no port of the host. StackHull mounts it at
+`<virtual_root>/mycelium` and keeps it right by itself: when StackHull starts, after each job of the app, and every minute.
+
+- **It follows the app.** A new container has a new address, so after a redeploy the share is mounted again from there. A
+  restart with the same address needs nothing. A mount that no longer answers is taken off and made again, at most
+  every two minutes.
+- **It is taken off** when you stop or remove Mycelium, and when you change or unset the virtual media folder.
+- **It touches nothing else.** StackHull never mounts over a folder that holds something, and never takes off a mount it did
+  not make. It then says so and waits.
+- **It holds nothing up.** Every step has a time limit. A share that is away never stops Plex or another app.
+- **It needs** the `cifs` kernel module, which some small cloud kernels leave out, and systemd. It does not need `cifs-utils`.
+- systemd makes the mount, so it stays when StackHull itself restarts or updates. It is read-only.
+
+`hull doctor` says why it is away (`storage.virtual_mount`). Uninstalling only StackHull, while the apps stay, leaves the
+mount until the next restart of the host.
+
 ### Local files first
 
 Plex has no rule that a file on your disk comes before a streamed one: with both in a library it shows two versions.
 The setting **Local files first** (Settings, Storage, under the virtual media folder; `paths.virtual_library`) adds that
-rule. It is off by default, and it needs Clyde and Plex, linked and running.
+rule. It is off by default, and it needs Plex and Clyde (linked) or Mycelium, running.
+
+The view follows one streaming app. With Clyde and Mycelium both installed that is the one it followed first, and it stays
+there until that app is removed. After that it moves to the other one; the old links go like any link whose file is
+away, so a large view waits for `hull storage library --accept`. Below, "the app" is the one it follows.
 
 StackHull then keeps the folder `<virtual_root>/library` with `Movies` and `TV Shows` in it. It holds one link per title
-that Clyde has collected and Plex lists no existing local file of. When Plex has found a local file, the next run takes the
+that the app has and Plex lists no existing local file of. When Plex has found a local file, the next run takes the
 link away; when that file is gone later, a run brings the link back. Use the same Plex library for both, so that Plex can
 join them by their id and keep your watch history.
 
 **Set it up**
 
 1. See what it would do: `hull storage library --preview`. This works before you turn it on, and changes nothing.
-2. Turn on **Local files first**. Clyde restarts once, because it must stop looking for its titles in Plex: otherwise it
+2. Turn on **Local files first**. With Clyde installed, Clyde restarts once, because it must stop looking for its titles in Plex: otherwise it
    would fetch each hidden title again.
 3. In Plex, add `/mnt/virtual/library/Movies` to your film library and `/mnt/virtual/library/TV Shows` to your show
-   library. Take folders below `/mnt/virtual/clyde` out of them, or Plex shows every title twice.
+   library. Take folders below `/mnt/virtual/clyde` or `/mnt/virtual/mycelium` out of them, or Plex shows every title twice.
 
 **How a run decides.** It runs every ten minutes, or at once with `hull storage library`.
 
-- **What streams** comes from Clyde's own list: titles it has collected, with a TMDB or IMDb id, whose file is on the mount.
+- **What streams** comes from the app's own list: titles Clyde has collected, with a TMDB or IMDb id, or titles in Mycelium
+  with an IMDb id, whose file is on the mount. StackHull reads only the folders of Mycelium's share, so a run adds nothing to
+  TorBox.
 - **What is local** comes from Plex: a film or episode with a file in the media folder whose first bytes can be
   read. Plex keeps listing a file after it is gone, so StackHull looks.
 - They are compared by id, and by season and episode, never by title. A file counts for each episode its name gives:
@@ -139,21 +165,21 @@ join them by their id and keep your watch history.
   these episodes under which Plex lists it, and for no other. All six multi-episode styles of Sonarr work this way.
 - A new title without a usable id, or with ids that contradict each other, gets no link. It is counted and listed in the
   job's log, for review. So is a local show that Plex knows only by a TVDB id: Clyde has none of those, so its episodes can't
-  hide a stream.
+  hide a stream. Mycelium has only IMDb ids, so there it is every local title without one.
 - A title that somebody is watching stays as it is until a later run.
 - Plex is asked to scan the changed folders, and the folder above one that was removed.
 
 **When a link goes.** For two reasons only: a local file of exactly that film or episode is there, or the link's own file is
 gone from the mount: a run misses it, and a run at least five minutes later still does, with none in between that found it or
-held still. While its file is on the mount, a link stays, also when Clyde drops the title, looks for a better version or lists
+held still. While its file is on the mount, a link stays, also when the app drops the title, looks for a better version or lists
 contradicting ids. A title can also get another link in place of the old one: for a better version, a corrected name or id, or
-when Clyde gives the same file another episode number.
+when the app gives the same file another episode number.
 
 **When something is unknown, nothing changes.** A run holds still, and says why:
 
-- Clyde or Plex is stopped or does not answer completely, or Clyde still looks for its titles in Plex.
+- The app or Plex is stopped or does not answer completely, or Clyde still looks for its titles in Plex.
 - The streaming mount is away, empty or silent, or the media folder is away or empty.
-- Clyde's list is empty while there are links. Look in Clyde whether its collection is still there; the runs go on by
+- The app's list is empty while there are links. Look in the app whether its collection is still there; the runs go on by
   themselves once it is back. `--accept` does not help for long here: the next run holds still again.
 - Plex lists no local title and had more than 10 at the last run, or it lists fewer by more than 25 titles and more than a
   quarter.
@@ -165,7 +191,7 @@ when Clyde gives the same file another episode number.
 - More than 25 local titles, and more than a quarter of them, are gone at once. Their streams wait.
 
 If such a change is right, let it pass once with `hull storage library --accept`. It also removes links whose file is away
-without waiting for a later run. New links have no limit: a first fill or a long list in Clyde looks just like that, and
+without waiting for a later run. New links have no limit: a first fill or a long list in the app looks just like that, and
 the next run takes a link away again when there is a local file.
 
 **Titles that stay as they are.** StackHull can't always tell whether a local file is still there. Such a title keeps the link
@@ -185,10 +211,10 @@ back, and what to do about titles it can't tell.
 media file, and never changes a file, folder or link of somebody else there.
 
 **Turn it off.** The switch in the panel asks for your password again when your login is not recent. The
-links stay as they are, and Clyde gets back the setting it had. Clyde then looks for its titles in Plex again, and may fetch
+links stay as they are, and Clyde, when installed, gets back the setting it had. Clyde then looks for its titles in Plex again, and may fetch
 those again that Plex shows only as a local file or not at all. So first take the two folders out of your Plex libraries and
-add Clyde's own ones, then turn it off. After that you can delete `<virtual_root>/library` when nothing of yours is in
-it: `hull doctor` counts the links that are left, and the entries StackHull did not make. Do the same before you uninstall Clyde: the links stay then too, and point at nothing.
+add the app's own ones, then turn it off. After that you can delete `<virtual_root>/library` when nothing of yours is in
+it: `hull doctor` counts the links that are left, and the entries StackHull did not make. Do the same before you uninstall the app: the links stay then too, and point at nothing.
 
 **Know this**
 

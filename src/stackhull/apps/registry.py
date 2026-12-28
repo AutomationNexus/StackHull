@@ -61,6 +61,8 @@ CONFIG_ROOT_ALLOWED = frozenset({("code-server", "main")})  # the option-gated c
 # those that may read it. A consumer is listed too: its bind is read-only, but a filesystem mounted below it later keeps
 # its own rights, so only the provider's filesystem refuses its writes.
 VIRTUAL_PROVIDER_ALLOWED: frozenset[tuple[str, str]] = frozenset({("clyde", "main")})
+# whose SMB share StackHull mounts at ``<virtual_root>/<app id>`` on the host (``lifecycle.network_share``)
+NETWORK_SHARE_ALLOWED: frozenset[tuple[str, str]] = frozenset({("mycelium", "main")})
 VIEW_FOLDER = "library"  # beside the providers' mounts, ``<virtual_root>/<app id>``, so no provider may have this id
 VIRTUAL_CONSUMER_ALLOWED: frozenset[tuple[str, str]] = frozenset({("plex", "main")})
 # the bundled apps that may join a link network (hull-observe) or leave the StackHull network. Any other
@@ -90,6 +92,11 @@ def _reaches_fuse(device: str) -> bool:
     return FUSE_DEVICE == path or FUSE_DEVICE.startswith(path.rstrip("/") + "/")
 
 
+def virtual_names() -> frozenset[str]:
+    """Return every name StackHull or an app of it may use in ``paths.virtual_root``."""
+    return frozenset({VIEW_FOLDER, *(app for app, _ in VIRTUAL_PROVIDER_ALLOWED | NETWORK_SHARE_ALLOWED)})
+
+
 def _privilege_problems(m: AppManifest) -> Iterable[str]:
     custom = m.group == "custom"  # its cap_add goes through the custom-app guardrails, never this allowlist
     for key, c in m.all_containers.items():
@@ -115,6 +122,8 @@ def _privilege_problems(m: AppManifest) -> Iterable[str]:
             if any(mo.kind == "virtual" and mo.role == role for mo in c.mounts) and (
                     custom or m.id == VIEW_FOLDER or where not in allow):
                 yield f"{m.id}: containers.{key}.mounts virtual {role} is not allowed"
+        if c.network_share is not None and (custom or m.id == VIEW_FOLDER or where not in NETWORK_SHARE_ALLOWED):
+            yield f"{m.id}: containers.{key}.network_share is not allowed"
         if getattr(c, "netns", None) is not None and (custom or where not in NETNS_ALLOWED):
             yield f"{m.id}: containers.{key}.netns is not allowed"
         if c.link_networks or not c.on_default_network:

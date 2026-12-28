@@ -24,7 +24,7 @@ from stackhull.core.systemd import Systemd, SystemdError
 from stackhull.core import cli_link
 from stackhull.core.unit import EXEC_PATH, UNIT_NAME, UNIT_PATH
 from stackhull.docker.controller import DockerError, DockerUnavailable, ProjectName
-from stackhull.lifecycle import records
+from stackhull.lifecycle import network_share, records
 
 PHRASES = {"state": "purge state", "apps": "purge apps"}
 _DENY = {Path(p) for p in ("/", "/etc", "/var", "/var/lib", "/opt", "/usr", "/home", "/root", "/srv")}
@@ -131,6 +131,7 @@ def run(
             sysd.disable(UNIT_NAME)
             done.append("service stopped and disabled")
         if a.purge_apps:
+            done += network_share.release_all(StatePaths(state))  # before the containers that serve them
             _purge_apps(make_docker(), ids, state, settings, done)
         ours = [lk for lk in layout.links if lk.is_symlink() and os.readlink(lk) in (EXEC_PATH, *cli_link.TARGETS)]
         for path in (layout.unit, *ours):

@@ -28,6 +28,7 @@ PHASES: dict[str, tuple[tuple[str, ...], int]] = {
     "harvest": ((), 120),
     "pre_install": ((), 120),
     "before_start": ((), 120),  # what must be true before the containers start: Tautulli's trusted-proxy flag off
+    "before_update": ((), 120),  # before an update recreates the containers, the old ones still up: qui's file access
     "health": ((), 30),
     "post_install": ((), 300),
     "post_update": (("previous",), 300),

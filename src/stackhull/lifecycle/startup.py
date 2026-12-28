@@ -42,6 +42,7 @@ from stackhull.lifecycle.health import PROJECT_LABEL, HealthGateFailed
 from stackhull.lifecycle.order import start_order
 from stackhull.lifecycle.redeploy import (
     LifecycleError,
+    bound_options,
     load_holds,
     mount_consumers,
     reconcile_mounts,
@@ -129,8 +130,14 @@ def reconcile(ctx: JobContext) -> list[str]:
         except RegistryError:  # a removed custom app: nothing to start
             continue
         app = records.get_app(rt.db, app_id)
-        if app is None or not owns_startup(m, required, app.options, declared):
-            continue  # its startup is not the manager's business
+        try:
+            if app is None or not owns_startup(m, required, bound_options(rt, m, app.options), declared):
+                continue  # its startup is not the manager's business
+        except DockerError as exc:  # one app's failure, not the sweep's
+            if app_id not in refused:  # reconcile_mounts reported the same failure already
+                ctx.log(f"{app_id}: {exc}")
+                refusals.append(f"{app_id}: {exc}")
+            continue
         if app_id in refused or any(entry.get("app") == app_id for entry in held.values()):
             continue  # reconcile_mounts just refused or held it: a declared mount is gone
         if _update_pending(rt, app_id):

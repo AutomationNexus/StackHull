@@ -1,0 +1,53 @@
+name: hull-qui
+networks:
+  stackhull:
+    external: true
+    name: stackhull
+services:
+  qui:
+    container_name: hull-qui
+    environment:
+      QUI__DISABLE_SELF_UPDATE: 'true'
+      TZ: Etc/UTC
+    image: ghcr.io/autobrr/qui@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    labels:
+      io.stackhull.app: qui
+      io.stackhull.managed: 'true'
+      io.stackhull.manifest-version: '1'
+      io.stackhull.render-hash: sha256:1811783df46cae1d5c04f31697e92be14e0f5ae1dca7956900b13c53dc3d5b65
+      io.stackhull.rev: '1'
+      io.stackhull.service: qui
+      io.stackhull.tag: v1.40.0
+    logging:
+      driver: json-file
+      options:
+        max-file: '3'
+        max-size: 10m
+    networks:
+      stackhull:
+        aliases:
+        - qui
+    pids_limit: 1024
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    user: 911:911
+    volumes:
+    - bind:
+        create_host_path: false
+      read_only: false
+      source: /srv/stackhull/config/qui/config
+      target: /config
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /srv/stackhull/data
+      target: /homeserver/data
+      type: bind
+    - bind:
+        create_host_path: false
+      read_only: true
+      source: /etc/localtime
+      target: /etc/localtime
+      type: bind

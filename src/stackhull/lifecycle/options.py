@@ -36,7 +36,7 @@ FORBIDDEN = frozenset({*records.PRIVATE_OPTIONS, "mount_sources"})
 SECRET_FIELDS: dict[str, tuple[str, ...]] = {"vpn": vpn.SECRET_FIELDS, "pcd": ("token",)}
 SECRET_KIND = {"vpn": "password", "pcd": "token"}
 KEYS = frozenset({"network", "gpu", "vpn", "pcd", "auth_mode", "exposure", "workspace_configs", "data_read_only",
-                  "settings", "extra_env"})
+                  "data_access", "settings", "extra_env"})
 # profilarr's profile-database mirror: the non-secret keys the hooks read from options.pcd
 PCD_KEYS = frozenset({"repo_url", "branch", "git_user_name", "git_user_email", "expected_profiles",
                       "upstream_names", "expected_tweaks"})
@@ -154,6 +154,11 @@ def validate(rt: Any, m: Any, incoming: dict[str, Any], *, installing: bool = Fa
         elif key == "data_read_only":
             if not any(mo.kind == "data" and mo.read_only_option for c in m.all_containers.values() for mo in c.mounts):
                 bad(key, f"{m.id} has no data folder that can be made read-only")
+            elif not isinstance(value, bool):
+                bad(key, "must be true or false")
+        elif key == "data_access":
+            if not any(mo.kind == "data" and mo.optional for c in m.all_containers.values() for mo in c.mounts):
+                bad(key, f"{m.id} has no optional view of the data folder")
             elif not isinstance(value, bool):
                 bad(key, "must be true or false")
         elif key == "pcd":

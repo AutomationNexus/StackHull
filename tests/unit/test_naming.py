@@ -58,6 +58,7 @@ DERIVED = {
     "PLEX_VPN_PREFS": "hull-vpn-prefs.json",
     "PLEX_VPN_FAILED": "hull-vpn-prefs.failed",
     "PLEX_LIBRARY_PREFS": "hull-library-prefs.json",
+    "QUI_LOCAL_ACCESS": "hull-local-access.on",
     "PLEX_LIBRARY_FAILED": "hull-library-prefs.failed",
     "CLYDE_CHECKS_SAVED": "hull-plex-checks.json",
     "ADGUARD_TLS_FAILED": "hull-tls.failed",

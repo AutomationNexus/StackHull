@@ -350,6 +350,33 @@ Reviewed image: `3.33.0`.
 |---|---|---|---|---|
 | Sportarr metadata | `SPORTARR_NET` | one of `on` | the app's own default | Fetches artwork and descriptions for leagues no Sportarr connection tracks. Only the exact value on enables it; unset turns the feature off. |
 
+## Mycelium (`mycelium`)
+
+Reviewed image: `0.6.3`.
+
+| Setting | Variable | Type | Default | Notes |
+|---|---|---|---|---|
+| Audio language | `HULL_AUDIO_LANGUAGE` | one of `English`, `Dutch`, `Dutch, then English`, `Russian`, `No preference` | `English` | For newly added titles. Mycelium knows only these languages, from the release name. A release with several languages is always allowed. A language it avoids is used only when no other release was found. |
+
+Set by StackHull, not tunable:
+
+- `AUDIO_LANGUAGE_PREFERENCE` — follows the setting Audio language
+- `AUTH_ENABLED` — Mycelium does not start without its login
+- `AUTO_UPGRADE_ENABLED` — off, so nothing fills the TorBox account by itself
+- `CATBOX_IDLE_MINUTES` — the tested value; its own settings page can change it
+- `CATBOX_LAZY_ADD` — a title goes into TorBox only when it is opened
+- `CATBOX_MODE` — titles are small entries until they are opened
+- `CATBOX_PRELOAD` — off, so nothing fills the TorBox account by itself
+- `EXCLUDE_LANGUAGES` — follows the setting Audio language
+- `PROWLARR_ENABLED` — off, so no private tracker account is used
+- `SEASON_PACK_CONSOLIDATION_ENABLED` — off, so nothing fills the TorBox account by itself
+- `SPORE_ENABLED` — the share StackHull mounts needs it
+- `SPORE_NFS_ENABLED` — off, its NFS server crashes under parallel reads
+- `SPORE_SMB_ENABLED` — the share StackHull mounts
+- `STRICT_NO_CAM` — the tested value; its own settings page can change it
+- `TRENDING_PRECACHE_COUNT` — off, so nothing fills the TorBox account by itself
+- `TRENDING_TV_COUNT` — off, so nothing fills the TorBox account by itself
+
 ## ntfy (`ntfy`)
 
 Reviewed image: `v2.38.3`.
