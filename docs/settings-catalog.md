@@ -358,6 +358,7 @@ Reviewed image: `0.6.3`.
 |---|---|---|---|---|
 | Audio language | `HULL_AUDIO_LANGUAGE` | one of `English`, `Dutch`, `Dutch, then English`, `Russian`, `No preference` | `English` | For newly added titles. Mycelium knows only these languages, from the release name. A release with several languages is always allowed. A language it avoids is used only when no other release was found. |
 | Add titles from MDBList every day | `HULL_LIST_SYNC` | bool | the app's own default | Off by default. First sign in to Mycelium as admin, enter your MDBList key and choose your lists there. Once a day StackHull then starts its "Sync now", which adds up to 10 new titles. A new series starts with season 1. |
+| Start new series with the newest season | `HULL_LIST_NEWEST_SEASON` | bool | the app's own default | Off by default. It changes the setting above: a new series starts with its newest season that has started, not with season 1; older seasons and specials stay out. StackHull starts at most 40 titles or episodes an hour. Keep it on: once it is off, Mycelium may add the older seasons. |
 
 Set by StackHull, not tunable:
 

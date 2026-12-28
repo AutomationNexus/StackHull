@@ -379,6 +379,21 @@ Install one of the two; both together work, but [Local files first](storage.md#l
   the host was off at that time is left out. When Mycelium was stopped or not set up, nothing was asked, and
   `hull schedule run app.list_sync` tries again at once. `hull doctor` shows the last run. Mycelium does not say when MDBList refuses the
   key: that also looks like 0 new titles.
+- **Start new series with the newest season** changes the setting above; it is off by default too. StackHull then never presses "Sync
+  now". It reads the lists at `api.mdblist.com` with your key and adds each new title through Mycelium itself:
+  - A series gets the newest season that has started, and later seasons as they come. Specials, seasons without a date and
+    older seasons stay out. A series is left out, and `hull doctor` names it, when no season is known to have started or
+    when the season has more than 40 episodes.
+  - Titles that Mycelium already knows are skipped, and the same maximum a day counts (`MDBLIST_AUTO_REQUEST_CAP`).
+  - TorBox takes 60 new titles an hour. StackHull starts one only while the last hour stays at 40 or less, counting what it
+    started itself for an hour as well and a season by its episodes. The rest follows later the same day. After a sign of
+    a rate limit it starts nothing for an hour. This counts only what StackHull starts: titles you open in Plex are held back
+    by Mycelium's own limit of 58, so still open new ones in small batches.
+  - After it found a series, Mycelium wants all its seasons. StackHull sets it back to "future episodes" within some
+    minutes, and keeps looking. It does this only for series it added this way, and stops for one as soon as you ask
+    for that series yourself in Mycelium. When Mycelium's own check, every 6 hours, comes in between, older episodes can still
+    get in; `hull doctor` says so.
+  - Keep it on. When you turn it off, nobody looks after these series any more, and Mycelium may add their older seasons.
 - **Audio language** is a setting of the app in StackHull: English (the default), Dutch, "Dutch, then English", Russian, or no
   preference. Mycelium reads the language from the release name, and knows only these for now. The preference decides between
   releases of the same quality. A release with several languages is always allowed. The languages of the list that you did not

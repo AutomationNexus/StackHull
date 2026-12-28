@@ -47,7 +47,7 @@ from stackhull.lifecycle import workspace_check as _workspace_check  # noqa: F40
 from stackhull.lifecycle import plex_library_check as _plex_library_check  # noqa: F401  (registers apps.plex_library)
 from stackhull.lifecycle import virtual_library as _virtual_library  # noqa: F401  (registers storage.virtual_library)
 from stackhull.lifecycle import network_share as _network_share  # noqa: F401  (registers storage.network_share)
-from stackhull.lifecycle import list_sync as _list_sync  # noqa: F401  (registers app.list_sync)
+from stackhull.lifecycle import list_sync as _list_sync  # noqa: F401  (registers app.list_sync and app.list_watch)
 from stackhull.lifecycle import copy_tag as _copy_tag  # noqa: F401  (registers storage.copy_tag)
 from stackhull.lifecycle import plain_secrets_check as _plain_secrets_check  # noqa: F401  (registers apps.plain_secrets)
 from stackhull.lifecycle import switch_checks as _switch_checks  # noqa: F401  (registers apps.switch_group_dual)

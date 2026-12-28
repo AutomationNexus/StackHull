@@ -46,6 +46,7 @@ DRIVEN = {
     "app.generation_upgrade",
     "app.install",
     "app.list_sync",
+    "app.list_watch",
     "app.redeploy",
     "app.remove",
     "app.restart",

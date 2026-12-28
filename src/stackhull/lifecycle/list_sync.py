@@ -4,6 +4,9 @@ Mycelium adds titles from those lists only when somebody presses "Sync now". Wit
 job sends the same request (the app's ``list_sync`` hook). There is one request a day at most: the day is written to
 ``list-sync.json`` before the hook runs, so a restart, a crash halfway or "run now" sends no second one, and a request that
 failed waits for the next day. A run that could not ask at all (stopped, not set up, no answer) gives the day back.
+
+With ``list_newest_season`` on as well, the run of the day adds the titles itself and that request is never sent
+(``list_newest``). The job ``app.list_watch`` then looks after the series it added, also while ``list_sync`` is off.
 """
 
 from __future__ import annotations
@@ -17,14 +20,15 @@ from stackhull.core.atomic import atomic_write
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.db import now_iso
 from stackhull.core.jobs import JobConflict, JobContext, register_kind
-from stackhull.lifecycle import records
+from stackhull.lifecycle import add_budget, list_newest, records
 from stackhull.lifecycle.hookctx import run_phase
 
-KIND = "app.list_sync"
+KIND, WATCH = "app.list_sync", "app.list_watch"
 APP, NAME = "mycelium", "Mycelium"
 SETTING = PHASE = "list_sync"
 STATE = "list-sync.json"
 DAILY_AT = "06:10"  # after the backups and the other daily checks
+WATCH_S = 300  # a look at the record; a job is queued only when there is something to look after
 
 
 def _today() -> str:
@@ -77,7 +81,8 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
         _skipped(ctx, last, f"{NAME} is stopped")
         return
     _save(rt, {**last, "day": today, "tried": now_iso(), "problem": "the last run did not finish"})
-    res = run_phase(ctx, APP, PHASE, mode="redeploy")
+    newest = list_newest.on(rt.db)
+    res = list_newest.add_titles(ctx, today) if newest else run_phase(ctx, APP, PHASE, mode="redeploy")
     value = res.value if isinstance(res.value, dict) else {}
     if res.ok and "added" not in value:
         _skipped(ctx, last, value.get("skipped") or res.message or f"{NAME} was not asked")
@@ -101,6 +106,43 @@ def _skipped(ctx: JobContext, last: dict[str, Any], why: str) -> None:
         _record(ctx.runtime, {"ok": False, "error": why})
 
 
+def _watch(ctx: JobContext, params: dict[str, Any]) -> None:
+    """Look after the series ``list_newest`` added, and go on with today's titles when the gate had closed."""
+    rt = ctx.runtime
+    if not list_newest.on(rt.db):
+        ctx.log("the newest season for new series is off; nothing to do")
+        return
+    if not records.wants_running(rt.db, APP):
+        ctx.log(f"nothing was looked at: {NAME} is stopped")
+        return
+    res = list_newest.look_after(ctx, _today())
+    if not res.ok:
+        raise RuntimeError(f"the series from the lists were not looked after: {res.message.removeprefix('LinkFailed: ')}")
+    value = res.value if isinstance(res.value, dict) else {}
+    if value.get("changed"):
+        ctx.mark_acted()
+    if value.get("skipped"):
+        ctx.log(f"nothing was added: {value['skipped']}")
+    if added := value.get("added"):
+        ctx.mark_acted()
+        _record(rt, {"ok": True, "added": added})
+        ctx.log(f"{NAME} added {added} more title(s) from its lists")
+        try:
+            state = _load(rt.paths)
+        except ValueError:  # the run of the day reports a damaged record
+            return
+        _save(rt, {**state, "added": (state.get("added") or 0) + added})
+
+
+def _watch_tick(rt: Any) -> int | None:
+    if not list_newest.due(rt, _today()) or not records.wants_running(rt.db, APP):
+        return None
+    try:
+        return rt.runner.submit(WATCH, {}, app_id=APP, actor="scheduler")
+    except JobConflict:
+        return None
+
+
 def _tick(rt: Any) -> int | None:
     if not _on(rt.db):
         return None
@@ -115,6 +157,13 @@ def register_schedule(scheduler: Any) -> None:
     from stackhull.core.scheduler import Daily
 
     scheduler.register(KIND, Daily(DAILY_AT, jitter=600), _tick)
+
+
+def register_watch(scheduler: Any) -> None:
+    """Every five minutes: soon after a series was added, before Mycelium's own check can want its old seasons."""
+    from stackhull.core.scheduler import Interval
+
+    scheduler.register(WATCH, Interval(WATCH_S, jitter=30), _watch_tick)
 
 
 def check_list_sync(ctx: CheckContext) -> CheckResult | None:
@@ -137,9 +186,36 @@ def check_list_sync(ctx: CheckContext) -> CheckResult | None:
     if not state.get("at"):
         return CheckResult(KIND, "ok", f"the daily list sync of {NAME} is on; it runs at about {DAILY_AT}", data=facts)
     return CheckResult(KIND, "ok", f"the daily list sync of {NAME} added {state.get('added')} new titles at the last run "
-                       f"({state['at']})", "" if state.get("added") else
+                       f"({state['at']})", "" if state.get("added") or list_newest.on(ctx.db) else
                        "a key that MDBList refuses also gives 0: look in Mycelium when you expected new titles", facts)  # fmt: skip
 
 
+def check_list_watch(ctx: CheckContext) -> CheckResult | None:
+    """Say how it goes with the newest season; silent while that setting is off."""
+    if ctx.paths is None or ctx.db is None or not list_newest.on(ctx.db):
+        return None
+    try:
+        state = list_newest.load(ctx.paths)
+    except (OSError, ValueError):
+        return CheckResult(WATCH, "warn", f"the newest season of {NAME}: {list_newest.STATE} cannot be read, so StackHull does "
+                           "not know which series it added; it adds and changes nothing",
+                           "put the file back from a backup, or remove it: the series added before are then no longer "
+                           "looked after, so check their seasons in Mycelium")  # fmt: skip
+    kept, notes = state["series"], [str(n) for n in state.get("notes") or []]
+    facts = {"series": len(kept), "waiting": sum(not s.get("settled") for s in kept.values()), "notes": notes}
+    if state.get("problem"):
+        return CheckResult(WATCH, "warn", f"the newest season of {NAME}: the last look had a problem: {state['problem']}",
+                           "StackHull tries again about every hour while there is a series to look after", facts)  # fmt: skip
+    if closed := add_budget.paused(ctx.paths):
+        return CheckResult(WATCH, "warn", f"the newest season of {NAME}: StackHull adds nothing for an hour ({closed})",
+                           "it goes on by itself; open few new titles until then", facts)  # fmt: skip
+    if notes:
+        return CheckResult(WATCH, "warn", f"the newest season of {NAME}: {len(notes)} remark(s) at the last run: "
+                           f"{'; '.join(notes)}", "add or change such a title in Mycelium by hand when you want it", facts)  # fmt: skip
+    return CheckResult(WATCH, "ok", f"the newest season of {NAME} is on; StackHull looks after {len(kept)} series", data=facts)
+
+
 register_kind(KIND, _job, locks=lambda params, rt: [], single_flight=True)
+register_kind(WATCH, _watch, locks=lambda params, rt: [], single_flight=True, quiet=True)
 register_check(KIND, check_list_sync, order=60, phases=["doctor"])
+register_check(WATCH, check_list_watch, order=60, phases=["doctor"])
