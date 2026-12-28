@@ -398,6 +398,8 @@ Install one of the two; both together work, but [Local files first](storage.md#l
 - **One webhook:** Seerr has a single one. If yours already sends elsewhere, the link is a conflict and nothing changes until you
   choose **Take over**, which replaces it for good. With Clyde installed as well, the one that was linked first keeps it, and
   Clyde comes first when both are new; choose the other one under Links on the Connections page.
+- **To delete local files that can be streamed too,** StackHull can tag them for your own Maintainerr rules; it is off by default. Read
+  [A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed) first.
 - **Updates** are off by default and stay within 0.6. A redeploy gives the container a new address; the mount follows
   within about a minute, and a film that plays at that moment stops.
 - Mycelium takes a title out of TorBox when nobody opened it for 7 days, and adds it again when it is opened. Its
@@ -586,6 +588,11 @@ With both installed, StackHull enters Seerr's address and API key in Maintainerr
 link). A different Seerr you entered there yourself is shown as a conflict and left alone until you choose **Take over**.
 The same Seerr entered under another address, such as its LAN address or domain, shows as a conflict too. **Take over**
 is safe there: it only switches to the internal address.
+
+StackHull makes no rules in Maintainerr and deletes nothing through it. When you stream with Mycelium, your own rules can ask
+for the tag `virtual-ready`, which Radarr and Sonarr have only on titles with a good streamed copy. Use a delay of several days, run the rules
+more often than the deletions, and know that a second Radarr or Sonarr you entered in Maintainerr yourself is deleted from without this check:
+[A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed).
 
 ## Remote desktop: three servers, one group
 

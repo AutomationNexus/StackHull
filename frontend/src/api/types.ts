@@ -9517,6 +9517,7 @@ export interface components {
          *     ``virtual_root`` is the parent folder of streaming filesystems (the ``virtual`` mounts); unset, no app gets one.
          *     It is not declarable: an absent streaming mount never holds an app back. ``virtual_library`` keeps a folder of links
          *     in it that shows Plex a streamed title only while there is no local file of it (``lifecycle.virtual_library``).
+         *     ``virtual_ready_tag`` tags the films and series whose local files all have a good streamed copy (``lifecycle.copy_tag``).
          */
         PathsSettings: {
             /** Backup Target */
@@ -9543,6 +9544,11 @@ export interface components {
              * @default false
              */
             virtual_library: boolean;
+            /**
+             * Virtual Ready Tag
+             * @default false
+             */
+            virtual_ready_tag: boolean;
             /** Virtual Root */
             virtual_root?: string | null;
         };
@@ -9560,6 +9566,8 @@ export interface components {
             } | null;
             /** Virtual Library */
             virtual_library?: boolean | null;
+            /** Virtual Ready Tag */
+            virtual_ready_tag?: boolean | null;
             /** Virtual Root */
             virtual_root?: string | null;
         };

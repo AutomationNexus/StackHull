@@ -876,13 +876,13 @@ class Files:
 
 
 def _transport(method: str, url: str, headers: dict[str, str], body: bytes | None,
-               timeout: float) -> tuple[int, list[tuple[str, str]], bytes]:  # fmt: skip
+               timeout: float, *, limit: int = 8 * 1024 * 1024) -> tuple[int, list[tuple[str, str]], bytes]:  # fmt: skip
     u = urlsplit(url)
     conn = http.client.HTTPConnection(u.hostname, u.port, timeout=timeout)
     try:  # redirects are never followed
         conn.request(method, u.path + (f"?{u.query}" if u.query else ""), body=body, headers=headers)
         resp = conn.getresponse()
-        return resp.status, resp.getheaders(), resp.read(8 * 1024 * 1024)
+        return resp.status, resp.getheaders(), resp.read(limit)
     finally:
         conn.close()
 

@@ -127,6 +127,25 @@ def _source(rt: Any, last: Mapping[str, Any]) -> str:
     return next((a for a in installed if records.wants_running(rt.db, a)), (*installed, CLYDE)[0])
 
 
+def _share_mounted(rt: Any, source: str) -> layout.MountTable:
+    """Return the host's mount table once it shows the streaming app's mount in a virtual folder that is in order."""
+    root = rt.settings.paths.virtual_root
+    if why := layout.virtual_root_path_problem(root, owned=virtual_names()):
+        raise Hold(f"the virtual media folder: {why}")
+    table = layout.read_host_mount_table()
+    if not table.available:
+        raise Hold("the mount table is unavailable")
+    if posixpath.join(root, source) not in {r.mount_point for r in table.records}:
+        raise Hold("the streaming mount is away", f"read `{naming.cmd('logs', source)}`")
+    return table
+
+
+def _share_answers(rt: Any, source: str) -> None:
+    mount = posixpath.join(rt.settings.paths.virtual_root, source)
+    if why := virtual_probe.problem(mount, str(rt.paths.locks / f"virtual-mount-{source}.lock")):
+        raise Hold(f"the streaming mount: {why}", f"read `{naming.cmd('logs', source)}`")
+
+
 def _check_hosts(rt: Any, source: str) -> str:
     """Return the virtual folder once everything a run stands on is in place."""
     settings, root = rt.settings, rt.settings.paths.virtual_root
@@ -136,16 +155,9 @@ def _check_hosts(rt: Any, source: str) -> str:
             other = next((rt.registry.get(a).name for a in SOURCES if a != source and records.wants_running(rt.db, a)), "")
             raise Hold(f"{name} is not installed or is stopped", f"the virtual library follows {name}; it follows {other} "
                        f"once {name} is removed" if other and app == source else "")  # fmt: skip
-    if why := layout.virtual_root_path_problem(root, owned=virtual_names()):
-        raise Hold(f"the virtual media folder: {why}")
-    table = layout.read_host_mount_table()
-    if not table.available:
-        raise Hold("the mount table is unavailable")
-    mounted, inside = {r.mount_point for r in table.records}, posixpath.join(root, view.LIBRARY)
-    if any(p == inside or p.startswith(inside + "/") for p in mounted):
+    table, inside = _share_mounted(rt, source), posixpath.join(root, view.LIBRARY)
+    if any(r.mount_point == inside or r.mount_point.startswith(inside + "/") for r in table.records):
         raise Hold(f"something is mounted at or below {inside}")
-    if posixpath.join(root, source) not in mounted:
-        raise Hold("the streaming mount is away", f"read `{naming.cmd('logs', source)}`")
     try:
         layout.require_mounts(settings, ["data_root"], table=table)
         from stackhull.lifecycle.redeploy import app_declared_mounts  # lazy: redeploy imports most of the lifecycle
@@ -155,8 +167,7 @@ def _check_hosts(rt: Any, source: str) -> str:
                                table=table)  # fmt: skip
     except layout.MountUnavailableError as exc:
         raise Hold(f"the media folder is away: {exc}") from None
-    if why := virtual_probe.problem(posixpath.join(root, source), str(rt.paths.locks / f"virtual-mount-{source}.lock")):
-        raise Hold(f"the streaming mount: {why}", f"read `{naming.cmd('logs', source)}`")
+    _share_answers(rt, source)
     return root
 
 
@@ -228,10 +239,19 @@ def _row(raw: Mapping[str, Any]) -> view.Row:
                     ready=raw["state"] in _COLLECTED)  # fmt: skip
 
 
-def _read_items(con: sqlite3.Connection) -> list[dict[str, Any]]:
-    _columns(con, "virtual_items", _LISTED, "Mycelium")
-    rows = con.execute(f"SELECT {', '.join(_LISTED)} FROM virtual_items WHERE strm_path IS NOT NULL")  # noqa: S608 # nosec B608 - fixed names
-    return [dict(zip(_LISTED, r, strict=True)) for r in rows]
+def _read_items(con: sqlite3.Connection, more: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """Read Mycelium's list, with the columns ``more`` as well. Never its ``token``: that gives access without a login."""
+    columns = (*_LISTED, *more)
+    _columns(con, "virtual_items", columns, "Mycelium")
+    rows = con.execute(f"SELECT {', '.join(columns)} FROM virtual_items")  # noqa: S608 # nosec B608 - fixed names
+    return [dict(zip(columns, r, strict=True)) for r in rows]
+
+
+def _playability(con: sqlite3.Connection) -> dict[str, tuple[Any, Any]]:
+    """Return the status and the last success of each title: ``tt0000001`` for a film, ``tt0000001:S01E02`` for an episode."""
+    _columns(con, "playability_state", ("content_key", "status", "last_ok_at"), "Mycelium")
+    rows = con.execute("SELECT content_key, status, last_ok_at FROM playability_state")
+    return {str(key): (status, ok) for key, status, ok in rows}
 
 
 def _item(raw: Mapping[str, Any]) -> view.Row | None:
@@ -241,7 +261,7 @@ def _item(raw: Mapping[str, Any]) -> view.Row | None:
     one of these names as well, so the start is the one from which the whole path has the shape of a film or an episode. The
     names in it are the title too: the row itself has the episode in its title.
     """
-    parts = [p for p in str(raw["strm_path"]).split("/") if p not in ("", ".")]
+    parts = [p for p in str(raw["strm_path"] or "").split("/") if p not in ("", ".")]
     at = next((i for i in range(len(parts)) if view.share_folder("/".join(parts[i:-1]))), len(parts))
     folder, file = "/".join(parts[at:-1]), posixpath.splitext(parts[-1])[0] + ".mkv" if parts else ""
     if not view.share_folder(folder) or "\0" in file:
@@ -265,6 +285,30 @@ def _rows(rt: Any, source: str) -> list[view.Row]:
         return [_row(r) for r in read_copy(_db_folder(rt), "media_items.db", _read_rows)]
     except OSError as exc:
         raise Hold(f"{rt.registry.get(source).name}'s list can't be read ({exc.strerror or exc})") from None
+
+
+def mycelium_list(rt: Any, more: tuple[str, ...], lock: str) -> (
+        tuple[list[tuple[view.Row | None, dict[str, Any]]], set[str], dict[str, tuple[Any, Any]]]):  # fmt: skip
+    """Return Mycelium's titles with the columns ``more``, which of their folders are on the mount, and its ``_playability``.
+
+    A title without a path on the share is there too, with ``None`` as its row.
+    ``lock`` is the name of the caller's own lock file for the look at the mount. Only folder names are read there.
+
+    Raises
+    ------
+    Hold
+        Mycelium is stopped, its mount is away, or its list can't be read.
+    """
+    if not records.wants_running(rt.db, MYCELIUM):
+        raise Hold("Mycelium is not installed or is stopped")
+    _share_mounted(rt, MYCELIUM)
+    _share_answers(rt, MYCELIUM)
+    try:
+        listed, plays = read_copy(_db_folder(rt, MYCELIUM), "requests.db", lambda con: (_read_items(con, more), _playability(con)))
+    except OSError as exc:
+        raise Hold(f"Mycelium's list can't be read ({exc.strerror or exc})") from None
+    rows = [(_item(raw), raw) for raw in listed]
+    return rows, set(_mount(rt, rt.settings.paths.virtual_root, [row for row, _ in rows if row], {}, MYCELIUM, lock)), plays
 
 
 # ---------------------------------------------------------------- Plex
@@ -444,9 +488,10 @@ def _answer(path: str | None, state: Mapping[str, str], away: Iterable[str]) -> 
     return "unknown" if got == "no" and any(_below(path, folder) for folder in away) else got
 
 
-def _mount(rt: Any, root: str, rows: list[view.Row], current: Mapping[str, str], source: str) -> dict[str, dict[str, int]]:
+def _mount(rt: Any, root: str, rows: list[view.Row], current: Mapping[str, str], source: str,
+           lock_name: str = "virtual-library-mount.lock") -> dict[str, dict[str, int]]:  # fmt: skip
     names = view.wanted_folders(rows) | {t[0] for p, x in current.items() if (t := view.target_of(p, x, source))}
-    lock = str(rt.paths.locks / "virtual-library-mount.lock")
+    lock = str(rt.paths.locks / lock_name)
     try:
         if source == MYCELIUM:
             # the share is made from the rows, so a row whose folder is there has its file; to list the files themselves
