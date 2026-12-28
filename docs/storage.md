@@ -248,7 +248,8 @@ in a row, at least half an hour apart, and loses it in the first run in which so
   found none. StackHull asks for the note `playable`, for this release and not older than 45 days; with any other the title has no
   tag. After a failure only a later success counts. Mycelium deletes a note 14 days after its last change, so StackHull remembers
   it for the rest of the 45 days, as long as it could read Mycelium's list at least once every 7 days. A title that Mycelium lists
-  twice has no tag, because the note does not say which of the two played.
+  twice has no tag, because the note does not say which of the two played. When it was opened while it was there twice, or while
+  it was missing from the list, it gets the tag only after somebody opens it once more.
 - **For a series, every local episode file in every season.** One episode without a good copy, a local special (season 0) or
   a file with several episodes, and the series has no tag. The same goes when two episodes have the same release and exactly the
   same length, because Mycelium plays the largest file of a pack when it does not find the episode in it. Some shows really have
