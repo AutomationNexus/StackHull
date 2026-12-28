@@ -4,6 +4,14 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.10.0
+
+- New: Mycelium has the setting "Start new series with the newest season", off by default. It works together with "Add titles from MDBList every day": a new series from your lists then starts with its newest season instead of season 1.
+- New: the library report under Health, also as `hull storage report`. It shows where your local files and the streamed copies in Mycelium differ, for films and seasons. It runs only when you start it and changes nothing.
+- Changed: the tag `virtual-ready` now needs a streamed copy of at least 1080p with a soundtrack in the language of Mycelium's setting "Audio language". Titles that do not meet this lose the tag at the first run after the update.
+- Fixed: Clyde could not be installed, because StackHull waited for its login page at a wrong address.
+- Fixed: a new Clyde install took releases up to 2160p. It now starts with at most 1080p, no HDR and no cinema recordings. An installed Clyde keeps its settings and shows as pending until you redeploy it. Read "Clyde" in docs/apps.md for what to check.
+
 ## 2.9.1
 
 - Fixed: Mycelium could leave a crash file of about 1.5 GB in its container when its network share reached its memory limit. Redeploy Mycelium once after this update (`hull redeploy mycelium`); that also removes the files already there.
