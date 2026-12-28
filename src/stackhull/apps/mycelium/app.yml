@@ -19,20 +19,23 @@ containers:
     runs_as: image
     # the image's own start command, with its SMB server watched. That server keeps up to 48 MB for every title it ever
     # read and never frees it; at the container's limit the kernel ended it, and nothing started it again. So it starts
-    # afresh above 600 MB in a half minute in which the container sent less than 1 MB: an open file goes on after that,
-    # while one that is being read would wait for minutes. The ulimit (KB, below mem_limit) is the backstop, and
+    # afresh above 600 MB after 90 quiet seconds, less than 2 MB in and out in each half minute: an open file goes on
+    # after that, while one that is being read would wait for minutes. 90 because Mycelium itself waits up to 45 seconds
+    # for TorBox when a title is played, and nothing flows until then. The ulimit (KB, below mem_limit) is the backstop, and
     # whatever ends the server, it is started again. Compare this with the image's CMD when the tag moves
     command:
       - sh
       - -c
       - |
-        sent() { awk '/:/ && !/lo:/ { sub(/.*:/, ""); s += $9 } END { print int(s / 1048576) }' /proc/net/dev; }
+        moved() { awk '/:/ && !/lo:/ { sub(/.*:/, ""); s += $1 + $9 } END { print int(s / 1048576) }' /proc/net/dev; }
         fresh() {
-          before=$(sent)
+          quiet=0
+          before=$(moved)
           while sleep 30; kill -0 $1 2>/dev/null; do
-            now=$(sent)
+            now=$(moved)
             held=$(awk '/VmRSS/ { print int($2 / 1024) }' /proc/$1/status)
-            if [ "${held:-0}" -gt 600 ] && [ $((now - before)) -lt 1 ]; then kill $1; fi
+            if [ $((now - before)) -lt 2 ]; then quiet=$((quiet + 1)); else quiet=0; fi
+            if [ "${held:-0}" -gt 600 ] && [ $quiet -ge 3 ]; then kill $1; fi
             before=$now
           done
         }

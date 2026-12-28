@@ -13,7 +13,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
-- Mycelium: its network share could stop after many titles had been opened, and its titles were then unavailable in Plex until the app was restarted. The share keeps memory for every title it reads and never frees it. StackHull now starts the share afresh while nothing is being read, and starts it again if it ever ends.
+- Mycelium: its network share could stop after many titles had been opened, and its titles were then unavailable in Plex until the app was restarted. The share keeps memory for every title it reads and never frees it. Once Mycelium is redeployed, its container starts the share afresh after a quiet moment, and starts it again if it ever ends. Mycelium shows as pending until you redeploy it.
 
 ## [2.8.0] - 2026-12-28
 

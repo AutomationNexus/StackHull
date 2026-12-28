@@ -126,6 +126,13 @@ def test_the_share_server_is_started_again_and_stays_below_the_memory_limit(mani
     cap = int(re.search(r"ulimit -v (\d+)", script)[1])  # KB
     fresh = int(re.search(r'"\$\{held:-0\}" -gt (\d+)', script)[1])  # MB
     assert fresh * 1024 < cap < 2 * 1024 * 1024
+    lines = [line.strip() for line in script.splitlines()]
+    # the loop runs beside the web app, and each server it starts gets its own watcher
+    assert "share &" in lines and "while :; do" in lines and "wait $pid" in lines
+    assert lines.index("spore-smb & pid=$!") < lines.index("fresh $pid &") < lines.index("wait $pid")
+    # longer quiet than the 45 seconds Mycelium waits for TorBox on a play
+    every, times = int(re.search(r"while sleep (\d+);", script)[1]), int(re.search(r"\$quiet -ge (\d+) \]; then kill \$1; fi", script)[1])
+    assert every * (times - 1) > 45 and "s += $1 + $9" in script
     # the web app is the container's main process, as in the image, on the port the health check asks
     assert script.rstrip().splitlines()[-1].startswith(f"exec gunicorn --bind 0.0.0.0:{manifest.containers.main.web_port} --workers 1 ")
     # the command replaces the image's own, which reads these two switches
