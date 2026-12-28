@@ -625,7 +625,8 @@ is safe there: it only switches to the internal address.
 StackHull makes no rules in Maintainerr and deletes nothing through it. When you stream with Mycelium, your own rules can ask
 for the tag `virtual-ready`, which Radarr and Sonarr have only on titles with a good streamed copy. Use a delay of several days, run the rules
 more often than the deletions, and know that a second Radarr or Sonarr you entered in Maintainerr yourself is deleted from without this check:
-[A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed).
+[A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed). StackHull can also read one collection you name and
+[prepare its titles](storage.md#prepare-titles-for-the-tag) for that tag.
 
 ## Remote desktop: three servers, one group
 

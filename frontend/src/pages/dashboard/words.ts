@@ -178,6 +178,7 @@ const ACTIONS: ReadonlyMap<string, ActionWords> = new Map([
   ['settings.update', act('Settings changed: {s}')],
   ['shell.close', act('Shell of {s} closed')],
   ['shell.open', act('Shell of {s} opened')],
+  ['storage.copy_prepare', act('Preparing streamed copies has news')],
   ['system.self_rollback', act('StackHull put back to the version before', 'warn', 'self')],
   ['system.self_update', act('StackHull updated to {s}', 'ok', 'self')],
   ['update.applied', act('{s} updated', 'ok', 'update')],

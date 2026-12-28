@@ -45,6 +45,7 @@ PHASES: dict[str, tuple[tuple[str, ...], int]] = {
     "dns_rewrites": (("action", "pairs"), 60),  # AdGuard's rewrites: list, add or delete ``pairs``
     "list_sync": ((), 300),  # Mycelium's own list sync, started once; ``lifecycle.list_sync`` keeps it to once a day
     "list_newest": (("desk",), 300),  # the lists of Mycelium with the newest season; ``lifecycle.list_newest`` makes the desk
+    "prepare_copies": (("desk",), 300),  # adds and opens a few titles in Mycelium; ``lifecycle.copy_prepare`` makes the desk
     "rotate": (("name",), 120),  # #31: after a rotation's gate, refresh the app's own copy of secret ``name``
 }
 VERIFY_HTTP_TIMEOUT = 10.0  # one attempt per request, never longer than this
