@@ -483,6 +483,22 @@ def test_a_rollback_without_a_migration_keeps_the_database(host):
     assert p.update_ts == TS and set(p.changed_since) == {"jobs", "activity"} and "kept" in p.warning
 
 
+@pytest.mark.parametrize("record, known, warned", [
+    (None, False, False), ('{"clean": true}', False, False),  # it was never on, or the tags are gone
+    ('{"clean": false}', False, True), ("{", False, True),  # a damaged record does not tell
+    ('{"clean": false}', True, False),  # the older version has the job too
+])  # fmt: skip
+def test_a_rollback_that_leaves_the_streaming_tag_behind_says_so(host, record, known, warned):
+    if record is not None:
+        (host.paths.root / "copy-tag.json").write_text(record, encoding="utf-8")
+    if known:
+        code = host.opt / "venv-1.0.0" / "lib" / "python3.13" / "site-packages" / "stackhull" / "lifecycle" / "copy_tag.py"
+        code.parent.mkdir(parents=True)
+        code.write_text("")
+    p = preview(host)
+    assert p.available and "kept" in p.warning and ("virtual-ready" in p.warning) is warned
+
+
 def test_a_migrated_database_is_restored_and_the_loss_is_counted(host):
     migrate_live(host)
     p = preview(host)

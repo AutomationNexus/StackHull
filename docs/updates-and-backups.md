@@ -362,6 +362,8 @@ step back**: to the version the last successful update replaced, whose venv is k
   (`strict_login`): the release a rollback returns to cannot render that mode, so the edge config,
   certificate renewals included, would stop. The reason names the apps; switch each one to `sso+bypass`
   or `app`, then roll back.
+- The preview **warns** when titles may still have the tag `virtual-ready` and the older version does not know it: that version
+  never takes the tag off. [Turn it off first](storage.md#a-tag-for-titles-that-can-be-streamed).
 - The rollback checks all of this again right before it stops the service. If something changed, it ends
   `failed` with the reason and nothing is touched.
 - The old version must come up healthy. If it does not, the newer version and its live database come back.

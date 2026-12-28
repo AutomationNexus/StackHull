@@ -95,7 +95,7 @@ SAFE_JOBS = frozenset({
     "app.pcd_check",  # judges profilarr's mirror by outcome; records the verdict the next run redoes
     "app.list_sync",  # starts an app's own list sync; its record is a file, so a restore does not start a second one
     "storage.virtual_library",  # derives a folder of links from the apps and the disk; its record is a file
-    "storage.copy_tag",  # sets one tag in Radarr and Sonarr from live facts, and the next run does it again; its record is a file
+    "storage.copy_tag",  # its record is a file; a version without this job leaves the tags as they are (``TAGS_LEFT``)
     "storage.network_share",  # mounts and unmounts the share of an app from live facts; its record is a file
     # the net-grant expiry drafts no Docker layout of its own. A restored 1.6.x database has no
     # ``net_grants`` table and 1.6.x registers no such kind, so the row a restore forgets is only history; a live
@@ -114,6 +114,8 @@ SEGMENT_MIGRATION = 2110  # 2110_stack_networks.sql: a backup without it is a pr
 SEGMENT_NOT_REVERTED = "the stack-network migration has not been reverted"
 SEGMENT_REVERT_WARNING = ("the stack-network migration is reverted first: every app is recreated on the shared "
                           "network (short downtime per app)")
+TAGS_LEFT = ("the older version does not know the tag virtual-ready and never takes it off again: first switch off \"Tag titles "
+             f"that can be streamed\", run `{naming.cmd('schedule', 'run', 'storage.copy_tag')}` and stop the Maintainerr rules that use the tag")
 # A rollback may not cross the release that renamed the stored files: the target would open the old
 # database name and come up empty. It is refused by name, never renamed back (the owner's decision).
 BOUNDARY = "storage_migration_boundary"
@@ -557,7 +559,17 @@ def preview(rt: Any, opt: Path, *, running: str | None = None, exclude_job: int 
         p.warning = "the database is kept as it is (the update did not migrate it)"
     if p.segment_revert:
         p.warning = f"{p.warning}; {SEGMENT_REVERT_WARNING}"
+    if _tags_stay(paths, opt, prev):
+        p.warning = f"{p.warning}; {TAGS_LEFT}"
     return p
+
+
+def _tags_stay(paths: StatePaths, opt: Path, prev: str) -> bool:
+    """Say whether titles have the tag ``virtual-ready`` and the older version has no job that takes it off."""
+    from stackhull.lifecycle import copy_tag  # lifecycle imports the updates tree
+
+    known = any((opt / f"venv-{prev}").glob("lib/python*/site-packages/stackhull/lifecycle/copy_tag.py"))
+    return not known and copy_tag.tags_left(paths)
 
 
 def _state_refusal(rt: Any, paths: StatePaths, opt: Path, prev: str, new: str, exclude_job: int | None) -> str | None:

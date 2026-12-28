@@ -247,6 +247,13 @@ def _read_items(con: sqlite3.Connection, more: tuple[str, ...] = ()) -> list[dic
     return [dict(zip(columns, r, strict=True)) for r in rows]
 
 
+def _playability(con: sqlite3.Connection) -> dict[str, tuple[Any, Any]]:
+    """Return the status and the last success of each title: ``tt0000001`` for a film, ``tt0000001:S01E02`` for an episode."""
+    _columns(con, "playability_state", ("content_key", "status", "last_ok_at"), "Mycelium")
+    rows = con.execute("SELECT content_key, status, last_ok_at FROM playability_state")
+    return {str(key): (status, ok) for key, status, ok in rows}
+
+
 def _item(raw: Mapping[str, Any]) -> view.Row | None:
     """Turn one of Mycelium's rows into a ``Row``; ``None``: it is not on the share.
 
@@ -280,8 +287,9 @@ def _rows(rt: Any, source: str) -> list[view.Row]:
         raise Hold(f"{rt.registry.get(source).name}'s list can't be read ({exc.strerror or exc})") from None
 
 
-def mycelium_list(rt: Any, more: tuple[str, ...], lock: str) -> tuple[list[tuple[view.Row, dict[str, Any]]], set[str]]:
-    """Return each title of Mycelium's list with the columns ``more``, and which of their folders are on the mount.
+def mycelium_list(rt: Any, more: tuple[str, ...], lock: str) -> (
+        tuple[list[tuple[view.Row, dict[str, Any]]], set[str], dict[str, tuple[Any, Any]]]):  # fmt: skip
+    """Return Mycelium's titles with the columns ``more``, which of their folders are on the mount, and its ``_playability``.
 
     ``lock`` is the name of the caller's own lock file for the look at the mount. Only folder names are read there.
 
@@ -295,11 +303,11 @@ def mycelium_list(rt: Any, more: tuple[str, ...], lock: str) -> tuple[list[tuple
     _share_mounted(rt, MYCELIUM)
     _share_answers(rt, MYCELIUM)
     try:
-        listed = read_copy(_db_folder(rt, MYCELIUM), "requests.db", lambda con: _read_items(con, more))
+        listed, plays = read_copy(_db_folder(rt, MYCELIUM), "requests.db", lambda con: (_read_items(con, more), _playability(con)))
     except OSError as exc:
         raise Hold(f"Mycelium's list can't be read ({exc.strerror or exc})") from None
     rows = [(row, raw) for raw in listed if (row := _item(raw))]
-    return rows, set(_mount(rt, rt.settings.paths.virtual_root, [row for row, _ in rows], {}, MYCELIUM, lock))
+    return rows, set(_mount(rt, rt.settings.paths.virtual_root, [row for row, _ in rows], {}, MYCELIUM, lock)), plays
 
 
 # ---------------------------------------------------------------- Plex
