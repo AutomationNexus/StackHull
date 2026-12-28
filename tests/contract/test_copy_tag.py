@@ -1449,15 +1449,17 @@ def _speaks(item, file, original, local, count=None):
 
 @pytest.mark.parametrize(("original", "local", "marks", "good"), [
     ("Bengali", "ben", ["ben"], True),  # no English release: the original language will do
-    ("Bengali", "ben", ["bn-IN"], True), ("Bengali", "ben/hin", ["hin", "ben"], True),
+    ("Bengali", "ben", ["bn-IN"], True), ("Bengali", "ben/ben", ["hin", "ben"], True),
+    ("Bengali", "ben/hin", ["hin", "ben"], False),  # the file has a dub, and no copy but one in the chosen language makes up for it
     ("Bengali", "ben", ["eng"], True),  # the chosen language always does
     ("Bengali", "ben", ["hin"], False), ("Bengali", "ben", [None], False), ("Bengali", "ben", ["und"], False),
     ("Bengali", "ben/eng", ["ben"], False), ("English", "eng", ["ben"], False),
     ("Japanese", "jpn/eng", ["jpn"], False),  # the file has an English dub, and the copy does not
-    ("Japanese", "jpn/en-US", ["jpn"], False), ("Japanese", "jpn", ["jpn"], True), ("French", "fre", ["fra"], True),
+    ("Japanese", "fre", ["jpn"], False), ("Japanese", "jpn/fre", ["jpn"], False),  # the only French one would be lost
+    ("Japanese", "fre", ["eng"], True), ("Japanese", "jpn/en-US", ["jpn"], False), ("Japanese", "jpn", ["jpn"], True), ("French", "fre", ["fra"], True),
     ("Spanish (Latino)", "spa", ["es-MX"], True), ("Japanese", "eng", ["jpn", "eng"], True),
 ])  # fmt: skip
-def test_the_original_language_will_do_only_for_a_file_without_the_chosen_one(box, original, local, marks, good):
+def test_the_original_language_will_do_only_for_a_file_that_has_no_other(box, original, local, marks, good):
     film = box.radarr.items[11]
     _speaks(film, film["movieFile"], original, local)
     box.change(1, spore_tracks=_marked(6000.4, *marks))
@@ -1497,17 +1499,15 @@ def test_without_sure_facts_about_the_local_file_only_the_chosen_language_will_d
     assert box.tagged == ({11}, {21})
 
 
-def test_a_chosen_language_other_than_english_counts_as_the_one_that_the_file_must_not_have(box):
+@pytest.mark.parametrize(("local", "good"), [("jpn", True), ("jpn/eng", False), ("jpn/dut", False)])
+def test_with_another_chosen_language_the_file_still_may_have_the_original_one_only(box, local, good):
     _choose(box, "Dutch")
     film = box.radarr.items[11]
-    _speaks(film, film["movieFile"], "Japanese", "jpn/eng")
+    _speaks(film, film["movieFile"], "Japanese", local)
     box.change(1, spore_tracks=_marked(6000.4, "jpn"))
     box.run()
     box.run()
-    assert 11 in box.tagged[0]
-    _speaks(film, film["movieFile"], "Japanese", "jpn/dut")
-    box.run()
-    assert 11 not in box.tagged[0]
+    assert (11 in box.tagged[0]) is good
 
 
 @pytest.mark.parametrize(("local", "good"), [(("jpn", "jpn"), True), (("jpn", "jpn/eng"), False), (("jpn", ""), False)])
@@ -1535,7 +1535,8 @@ def test_every_language_of_radarr_and_sonarr_has_its_codes():
         Portuguese (Brazil);Romanian;Romansh;Russian;Serbian;Slovak;Slovenian;Spanish;Spanish (Latino);Swedish;Tagalog;Tamil;
         Telugu;Thai;Turkish;Ukrainian;Urdu;Uzbek;Vietnamese"""
     assert copy_tag.ORIGINAL.keys() == {n.strip() for n in names.split(";")}
-    assert all(re.fullmatch("[a-z]{2,3}", c) for c in copy_tag.CODES) and "und" not in copy_tag.CODES
+    known = frozenset().union(*copy_tag.ORIGINAL.values())
+    assert all(re.fullmatch("[a-z]{2,3}", c) for c in known) and "und" not in known
     assert all({len(c) for c in codes} == {2, 3} for codes in copy_tag.ORIGINAL.values())
 
 

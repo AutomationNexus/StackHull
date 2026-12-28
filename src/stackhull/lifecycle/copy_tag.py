@@ -81,7 +81,6 @@ Polish: pl pol; Portuguese: pt por; Portuguese (Brazil): pt por; Romanian: ro ro
 Serbian: sr srp; Slovak: sk slk slo; Slovenian: sl slv; Spanish: es spa; Spanish (Latino): es spa; Swedish: sv swe;
 Tagalog: tl tgl; Tamil: ta tam; Telugu: te tel; Thai: th tha; Turkish: tr tur; Ukrainian: uk ukr; Urdu: ur urd; Uzbek: uz uzb;
 Vietnamese: vi vie""".split(";"))}
-CODES = frozenset().union(*ORIGINAL.values())
 ASIDE = ("comment", "visual_impaired", "descriptions")  # ffprobe's marks of a soundtrack that is not the main one
 # why a copy does not count yet, when opening it once can change that
 UNOPENED, SILENT = "never opened, so its length is not known", "nothing recent says that it plays"
@@ -223,17 +222,18 @@ def _code(mark: Any) -> str:
 def original_codes(item: Mapping[str, Any], file: Any, wanted: set[str] | None) -> frozenset[str]:
     """Return the codes of the title's original language when they will do for a copy of this local file, else none.
 
-    That takes a file that surely has no soundtrack in the chosen language. Radarr and Sonarr write the languages as
-    ``eng/ben`` and count the soundtracks, so one without a mark shows as a part that is missing or empty.
+    That takes a file that surely has soundtracks in the original language only: any other one, the chosen language or a dub,
+    would be lost with the file. Radarr and Sonarr write the languages as ``eng/ben`` and count the soundtracks, so one without
+    a mark shows as a part that is missing or empty.
     """
     info = file.get("mediaInfo") if isinstance(file, dict) else None
     named, tongue = (info.get("audioLanguages") if isinstance(info, dict) else None), item.get("originalLanguage")
     if wanted is None or not isinstance(named, str) or not isinstance(tongue, dict):
         return frozenset()
-    local = [_code(part) for part in named.split("/")]
-    if not CODES.issuperset(local) or info.get("audioStreamCount") != len(local) or wanted.intersection(local):
+    local, own = [_code(part) for part in named.split("/")], ORIGINAL.get(str(tongue.get("name")), frozenset())
+    if not own.issuperset(local) or info.get("audioStreamCount") != len(local) or wanted.intersection(local):
         return frozenset()
-    return ORIGINAL.get(str(tongue.get("name")), frozenset())
+    return own
 
 
 def speaks(marks: frozenset[str], wanted: set[str] | None, more: Iterable[str]) -> bool:

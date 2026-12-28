@@ -255,9 +255,9 @@ in a row, at least half an hour apart, and loses it in the first run in which so
   is no tag. StackHull does not compare it with your local file, so a 4K file can get the tag for a 1080p copy.
   The name can mislead: `4K.Remastered.720p` counts as 2160p for Mycelium.
 - **The right language.** One soundtrack must be marked with the language of Mycelium's setting **Audio language**; with `Dutch, then
-  English` either will do, and with `No preference` any soundtrack. The title's original language will do as well, but only when your
-  local file has no soundtrack in the chosen language. So with `English`, a Bengali film that you have in Bengali only can get the tag
-  for a Bengali copy, while a Japanese film that you have with an English dub needs a copy with English. For a series that is
+  English` either will do, and with `No preference` any soundtrack. The title's original language will do as well, but only when
+  every soundtrack of your local file is in the original language. So with `English`, a Bengali film that you have in Bengali only can
+  get the tag for a Bengali copy, while a Japanese film that you have with an English or a French dub needs a copy with English. For a series that is
   decided for each episode by its own file. Radarr and Sonarr tell the original language and the soundtracks of the local file; when
   one of these is missing, or one local soundtrack has no language, only the chosen language will do. In the copy, a soundtrack without a
   mark does not count, nor does one marked or named as a commentary. The mark comes from whoever made the release, so it can be wrong.
@@ -335,6 +335,7 @@ and opens that copy once, so that Mycelium measures it. The tag job then judges 
 It is off by default. To use it:
 
 1. Turn on **Tag titles that can be streamed** and **Local files first**. Without the second one Plex would open every new copy itself.
+   For the same reason it waits while a Plex library still has a folder of the streaming mount itself.
 2. Make a rule in Maintainerr that collects the titles you would like to clean up, for example films added more than 30 days ago that
    nobody watched for 30 days. Leave out what you want to keep for ever. Let the collection hold films or whole series, not seasons or
    episodes, and choose the action **Do nothing**: this collection only chooses. Do not ask for the tag `virtual-ready` in this rule.

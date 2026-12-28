@@ -8,7 +8,8 @@ A title that was started is not in Mycelium's count yet: the torrent is added wh
 So what was let through keeps its place here for an hour, next to that count. Some titles are counted twice then, which
 only makes the gate stricter. Everything that is not known closes it: no count, a strange count, a damaged record.
 
-``add-budget.json`` holds the places and the pause, so a restart forgets neither. Work that takes long should take the
+``add-budget.json`` holds the places and the pause, so a restart forgets neither; ``add-pause.json`` holds the pause of a run
+that met a rate limit without the gate, and the run that has it looks there before each title. Work that takes long should take the
 gate again for each part, as every other run waits for it.
 """
 
@@ -29,7 +30,7 @@ from stackhull.core.paths import ensure_dir
 LIMIT = 40  # of TorBox's 60 in an hour
 WINDOW_S = 3600
 PAUSE_S = 3600
-STATE, LOCK = "add-budget.json", "add-budget"
+STATE, NOTE, LOCK = "add-budget.json", "add-pause.json", "add-budget"
 _now = time.time
 
 
@@ -48,6 +49,24 @@ def _load(path: Path, now: float) -> dict[str, Any]:
         raise ValueError("not a record")
     # a clock that was set back must not close the gate for longer than the pause itself
     return {"taken": [t for t in taken if now - t[0] < WINDOW_S], "until": min(until, now + PAUSE_S), "why": why}
+
+
+def pause(paths: Any, why: str) -> None:
+    """Start nothing for an hour, without the gate: the run that holds it stops too, before its next title."""
+    _note(paths.root / NOTE, why)
+
+
+def _note(path: Path, why: str) -> None:
+    atomic_write(path, json.dumps({"taken": [], "until": _now() + PAUSE_S, "why": why}).encode(), 0o600)
+
+
+def _noted(path: Path) -> dict[str, Any]:
+    """Return that pause; a damaged one starts again, as the record itself does."""
+    try:
+        return _load(path, _now())
+    except ValueError:
+        _note(path, "its record was damaged")
+        return _load(path, _now())
 
 
 def _count(answer: Any) -> int | None:
@@ -75,11 +94,17 @@ class Budget:
 
     def paused(self) -> str:
         """Return why nothing starts now, or ""."""
+        noted = _noted(self._path.with_name(NOTE))
+        if noted["until"] > self._state["until"]:
+            self._state.update(until=noted["until"], why=noted["why"])
         left = self._state["until"] - _now()
         return f"paused for {math.ceil(left / 60)} more minutes: {self._state['why']}" if left > 0 else ""
 
-    def pause(self, why: str) -> None:
-        """Start nothing for an hour: something looked like TorBox's rate limit."""
+    def pause(self, why: str, wait: float = 0.0) -> None:
+        """Start nothing for an hour: something looked like TorBox's rate limit.
+
+        ``wait`` is the ``Retry-After`` of Mycelium. It changes nothing here, as none of its own limits lasts over an hour.
+        """
         self._state.update(until=_now() + PAUSE_S, why=why)
         self._save()
 
@@ -139,7 +164,7 @@ def paused(paths: Any) -> str:
     """Return why nothing is started now, or "" (for the doctor; it changes nothing)."""
     now = _now()
     try:
-        state = _load(paths.root / STATE, now)
+        state = max((_load(paths.root / name, now) for name in (STATE, NOTE)), key=lambda s: s["until"])
     except (OSError, ValueError):
         return "its record cannot be read"
     return str(state["why"]) if state["until"] > now else ""

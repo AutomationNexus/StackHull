@@ -275,7 +275,7 @@ class _Web:
         except LinkFailed as exc:
             self._limited(exc.http_status)
             raise
-        self._limited(resp.status)
+        self._limited(resp.status, _wait_asked(resp))
         return resp
 
     def json(self, path):
@@ -294,9 +294,9 @@ class _Web:
         self.ctx.http.cap = ADD_S
         return _token(self.ctx, "/app")
 
-    def _limited(self, status):
+    def _limited(self, status, wait=0.0):
         if status == 429:
-            self.budget.pause("Mycelium answered 429, too many requests")
+            self.budget.pause("Mycelium answered 429, too many requests", wait)
 
 
 @dataclass
@@ -654,6 +654,16 @@ def _wait_asked(resp):
     return float(value) if re.fullmatch(r"[0-9]{1,9}", value) else 0.0
 
 
+def _again(ctx, desk):
+    """Look again right before an add or an opening. Returns ``(Mycelium's titles, why nothing more may start)``."""
+    if off := desk.off():
+        return None, off
+    have = _have(ctx)
+    if have.limited:
+        desk.pause("Mycelium noted a rate limit of TorBox in the last hour")
+    return have, desk.stopped
+
+
 def _add_copy(web, desk, have, title):
     """Let Mycelium make a streamed copy of a title. Returns why the gate is closed, or ""."""
     if title.imdb in {*have.rows, *have.asked, *have.done}:
@@ -681,6 +691,8 @@ def _stream(ctx, desk, method, path, token):
     """Ask for one title by its token, which must not get into an error; return the answer, or None after a rate limit."""
     try:
         resp = ctx.http.request(method, f"{path}/{token}")
+    except ConnectionRefusedError:  # Mycelium is restarting, and got nothing of it
+        raise
     except (OSError, LookupError):
         raise LinkFailed(f"Mycelium gave no answer on {path}") from None
     if resp.status == 429:
@@ -722,6 +734,9 @@ def _open_copy(web, desk, title, key, row):
     before, ctx.http.cap = ctx.http.cap, OPEN_S
     try:  # HEAD: Mycelium does all of its work for it, and sends nothing of the film
         resp = _stream(ctx, desk, "HEAD", "/spore-stream", token)
+    except ConnectionRefusedError:
+        desk.unopened(title, key)
+        raise
     finally:
         ctx.http.cap = before
     if resp is None:
@@ -749,23 +764,30 @@ def prepare_copies(ctx, desk):
     except (OSError, LookupError):
         return {"skipped": "Mycelium does not answer"}
     _switched(ctx)
-    have = _have(ctx)
-    if have.limited:
-        desk.stop("Mycelium noted a rate limit of TorBox in the last hour")
-        return {"closed": desk.stopped}
+    try:
+        return _prepare(ctx, desk)
+    except ConnectionRefusedError:
+        return {"skipped": "Mycelium does not answer"}
+
+
+def _prepare(ctx, desk):
     web, left = _Web(ctx, desk), OPENS
     for title in desk.titles:
         if ctx.remaining() < SPARE_S:
             return {"closed": "this run has no time left"}
-        if not title.opens and (closed := _add_copy(web, desk, have, title)):
-            return {"closed": closed}
+        if not title.opens:
+            have, closed = _again(ctx, desk)
+            if closed := closed or _add_copy(web, desk, have, title):
+                return {"closed": closed}
         for key, row in title.opens:
             if left < 1 or ctx.remaining() < SPARE_S:
                 return {"closed": f"a run opens no more than {OPENS} copies"}
             if left < OPENS:
                 desk.sleep()
             left -= 1
-            opened, closed = _open_copy(web, desk, title, key, row)
+            opened, closed = False, _again(ctx, desk)[1]
+            if not closed:
+                opened, closed = _open_copy(web, desk, title, key, row)
             if closed:
                 return {"closed": closed}
             if not opened:

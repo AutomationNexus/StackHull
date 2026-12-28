@@ -29,17 +29,17 @@ import json
 import math
 import time
 from collections import Counter
-from collections.abc import Mapping
-from contextlib import suppress
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from stackhull.core import activity
 from stackhull.core.atomic import atomic_write
 from stackhull.core.checks import CheckContext, CheckResult, register_check
 from stackhull.core.jobs import JobCancelled, JobContext
-from stackhull.lifecycle import add_budget, copy_tag, records
+from stackhull.lifecycle import add_budget, copy_tag, records, virtual_library
 from stackhull.lifecycle.hookctx import run_phase
 from stackhull.storage import virtual_view as view
 
@@ -107,9 +107,9 @@ def _time(value: Any) -> float:
 class Desk:
     """What the hook gets for one run: the titles, the gate and the record, which is written at every change."""
 
-    def __init__(self, paths: Any, state: dict[str, Any]) -> None:
-        """Take the loaded ``state``."""
-        self._paths, self._state, self._open = paths, state, True
+    def __init__(self, paths: Any, state: dict[str, Any], off: Callable[[], str] = str) -> None:
+        """Take the loaded ``state``; ``off`` says why nothing may start any more, by the settings as they are then."""
+        self._paths, self._state, self._open, self.off = paths, state, True, off
         self.titles: list[Title] = []
         self.ready: list[str] = []  # names; what this run brought
         self.failed: dict[str, str] = {}  # name -> why
@@ -132,15 +132,20 @@ class Desk:
         atomic_write(self._paths.root / STATE, json.dumps(self._state, sort_keys=True).encode(), 0o600)
 
     def stop(self, why: str, wait: float = 0.0) -> None:
-        """Ask nothing of Mycelium for a day, or for ``wait`` seconds when somebody asked for more."""
-        self._state.update(until=copy_tag._clock() + min(max(DAY_S, wait), LONGEST_S), why=why)
+        """Ask nothing of Mycelium for a day, or for ``wait`` seconds when somebody asked for more; never shorten a stop."""
+        until = copy_tag._clock() + min(max(DAY_S, wait), LONGEST_S)
+        if until > self._state["until"]:
+            self._state.update(until=until, why=why)
         self.save()
 
     def pause(self, why: str, wait: float = 0.0) -> None:
         """Stop for a rate limit; the other work that adds titles waits an hour then."""
         self.stop(why, wait)
-        with suppress(add_budget.locks.LockBusy), add_budget.turn(self._paths, PHASE, wait=5.0) as gate:
-            gate.pause(why)
+        try:
+            with add_budget.turn(self._paths, PHASE) as gate:
+                gate.pause(why)
+        except add_budget.locks.LockBusy:  # the run that has it adds titles just now, so it has to know at once
+            add_budget.pause(self._paths, why)
 
     def ask(self, adds: int, quota: Any) -> str:
         """Take a place for ``adds`` adds; return why not, or "". ``quota`` is Mycelium's answer about the last hour.
@@ -166,6 +171,11 @@ class Desk:
     def opening(self, title: Title, key: str) -> None:
         """Note that a copy is opened now, so that it never happens twice."""
         self.begin(title)["opened"].append(key)
+        self.save()
+
+    def unopened(self, title: Title, key: str) -> None:
+        """Take that note back: the connection was refused, so Mycelium did nothing."""
+        self.entries[title.id]["opened"].remove(key)
         self.save()
 
     def later(self, title_id: str, why: str) -> None:
@@ -329,7 +339,13 @@ def _titles(ctx: JobContext, desk: Desk, copies: copy_tag.Copies) -> list[Title]
             break
         ctx.check_cancel()
         name, tmdb = str(item.get("title"))[:200], item.get("tmdbId") or row.get("tmdbId")
-        needed, why = (entry["needed"], "") if entry else _local(http, app, item, copies.wanted, now)
+        try:
+            needed, why = (entry["needed"], "") if entry else _local(http, app, item, copies.wanted, now)
+        except JobCancelled:
+            raise
+        except Exception as exc:  # it costs this title a week, unless the app gives no answer to a plain question either
+            copy_tag.label_id(http)
+            needed, why = {}, copy_tag._why(exc)
         opens = _opens(copies, needed, entry.get("opened", ())) if needed else ()
         if entry:
             if not opens:
@@ -362,11 +378,19 @@ def _unfit(copies: copy_tag.Copies, needed: Mapping[str, list[str]], tmdb: Any) 
 # ---------------------------------------------------------------- the run
 
 
-def _waits(settings: Any) -> str:
-    """Say which other setting is missing, or "". Without the local files first a Plex scan would open every new copy."""
+def _waits(settings: Any, paths: Any) -> str:
+    """Say what else is missing, or "". Without the local files first a Plex scan would open every new copy."""
     if not copy_tag._on(settings):
         return "the tag itself is off"
-    return "" if settings.paths.virtual_library else "'Local files first' is off, and Plex would open every new copy itself"
+    if not settings.paths.virtual_library:
+        return "'Local files first' is off, and Plex would open every new copy itself"
+    direct = virtual_library.load_state(paths).get("direct")
+    return "a Plex library still reads the streaming mount itself, and would open every new copy" if direct else ""
+
+
+def _off(rt: Any) -> str:
+    """Say why a run has to stop, by the settings as they are now, or ""."""
+    return _waits(rt.settings, rt.paths) if rt.settings.paths.virtual_ready_collection else "no collection is named any more"
 
 
 def run(ctx: JobContext, copies: copy_tag.Copies) -> None:
@@ -374,7 +398,7 @@ def run(ctx: JobContext, copies: copy_tag.Copies) -> None:
     rt, name = ctx.runtime, ctx.runtime.settings.paths.virtual_ready_collection
     if not name:
         return
-    if why := _waits(rt.settings):
+    if why := _waits(rt.settings, rt.paths):
         ctx.log(f"no titles are prepared: {why}")
         return
     try:
@@ -386,7 +410,7 @@ def run(ctx: JobContext, copies: copy_tag.Copies) -> None:
 
 
 def _run(ctx: JobContext, state: dict[str, Any], copies: copy_tag.Copies) -> None:
-    desk, before, problem = Desk(ctx.runtime.paths, state), state.get("problem"), None
+    desk, before, problem = Desk(ctx.runtime.paths, state, partial(_off, ctx.runtime)), state.get("problem"), None
     try:
         _judge(desk, copies)
         if not desk.stopped:
@@ -428,9 +452,10 @@ def check_copy_prepare(ctx: CheckContext) -> CheckResult | None:
     """Say what was prepared and why other titles were left out; silent while no collection is named."""
     if ctx.paths is None or not (name := ctx.settings.paths.virtual_ready_collection):
         return None
-    if why := _waits(ctx.settings):
+    if why := _waits(ctx.settings, ctx.paths):
         return CheckResult(KIND, "warn", f"no titles of the collection {name} are prepared: {why}",
-                           "turn that setting on under Settings, Storage, or empty the name of the collection")  # fmt: skip
+                           "change that under Settings, Storage, or take the folders of the mount out of that Plex library, or "
+                           "empty the name of the collection")  # fmt: skip
     now = copy_tag._clock()
     try:
         state = _load(ctx.paths, now)

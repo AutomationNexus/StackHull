@@ -25,6 +25,8 @@ from stackhull.storage import layout, virtual_probe
 OLD, OLDER = "tt0000012", "tt0000013"  # films without a copy
 NAME = "Old films"
 DAY, HOUR = 86400, 3600
+GAP = copy_prepare.GAP_S  # the fixture sets it to 0
+TOKENS = [f"fake-stream-token-{n}" for n in range(30)]
 
 
 class Maintainerr:
@@ -59,6 +61,7 @@ class Desk(Box):
         self.chooser, self.down = Maintainerr(), set()
         self.sizes, self.lengths, self.streams = {}, {}, {}  # token -> cached size, measured length, answer to an opening
         self.opened, self.sized = [], []
+        self.meanwhile = lambda: None  # what happens during an opening
         self.film(12, OLD, "1:40:00", "Old One")
         self.film(13, OLDER, "1:30:00", "Older One")
         for n, tmdb, size in ((11, 110, 1), (12, 120, 9_000), (13, 130, 5_000)):
@@ -90,6 +93,7 @@ class Desk(Box):
                 if route == "/spore-nfs/size/":
                     return 200, [], json.dumps({"size": self.sizes[token]}).encode()
                 assert method == "HEAD"
+                self.meanwhile()
                 if token in self.streams:
                     return self.streams[token]
                 n, key, length = self.lengths[token]
@@ -412,6 +416,15 @@ def test_a_rate_limit_or_an_answer_not_understood_stops_everything_for_a_day(des
 
 
 @pytest.mark.parametrize(("asked", "waits"), [("172800", 2 * DAY), ("30", DAY), ("99999999", 30 * DAY), ("soon", DAY)])
+def test_a_retry_after_on_a_route_of_the_api_is_honoured_too(desk, asked, waits):
+    real = desk.app.handle
+    desk.app.handle = lambda method, path, *rest: (
+        (429, [("Retry-After", asked)], b"") if path.startswith("/ui/api/torbox-quota") else real(method, path, *rest))
+    desk.run(later=0)
+    assert desk.record["until"] == desk.now + waits and add_budget.paused(desk.rt.paths)
+
+
+@pytest.mark.parametrize(("asked", "waits"), [("172800", 2 * DAY), ("30", DAY), ("99999999", 30 * DAY), ("soon", DAY)])
 def test_a_retry_after_is_honoured(desk, asked, waits):
     desk.found(5, OLD)
     desk.streams["fake-stream-token-5"] = (429, [("Retry-After", asked)], b"")
@@ -467,6 +480,180 @@ def test_with_a_damaged_record_nothing_is_opened_and_the_doctor_says_so(desk, te
     assert desk.run() is None
     assert desk.quiet and desk.advice.status == "warn" and "damaged" in desk.advice.summary
     assert (desk.rt.paths.root / copy_prepare.STATE).read_text("utf-8") == text
+
+
+# ---------------------------------------------------------------- a run that is under way
+
+
+TB_429 = "INSERT INTO playability_state (content_key, last_fail_reason, updated_at) VALUES ('x', 'TB_429', datetime('now'))"
+
+
+@pytest.fixture
+def two(desk):
+    """Both films have a copy that is there and was never opened."""
+    desk.found(5, OLD)
+    desk.found(6, OLDER)
+    return desk
+
+
+@pytest.mark.parametrize(("count", "opened"), [(28, 1), (29, 0)])
+def test_an_opening_needs_two_places_below_the_limit(two, count, opened):
+    two.app.quota_answer = (200, json.dumps({"count": count}).encode())
+    two.run()
+    assert len(two.opened) == opened and any("it stops at 30 an hour" in line for line in two.logs)
+
+
+def test_a_run_opens_eight_copies_with_a_pause_between_them(show, monkeypatch):
+    seen = []
+    monkeypatch.setattr(copy_prepare, "GAP_S", GAP)
+    monkeypatch.setattr(copy_prepare, "time", SimpleNamespace(sleep=seen.append))
+    show.meanwhile = lambda: seen.append("open")
+    show.sonarr.files[22] = [{"id": 200 + n, "mediaInfo": {"runTime": f"40:{n:02d}"}} for n in range(1, 11)]
+    show.sonarr.episodes[22] = [show.episode(1, n, 200 + n) for n in range(1, 11)]
+    for n in range(1, 11):
+        show.found(10 + n, "tt0000022", 2400 + n, 1, n)
+    show.run()
+    assert seen == ["open", *[GAP, "open"] * 7] and 7 * GAP > 25  # Mycelium refuses eight within 25 seconds
+    show.run()
+    assert show.opened == TOKENS[11:21]
+
+
+def test_nothing_starts_while_another_run_holds_the_gate(desk, monkeypatch):
+    real = add_budget.turn
+    monkeypatch.setattr(add_budget, "turn", lambda paths, owner, wait=0: real(paths, owner))  # do not wait here
+    desk.found(5, OLD)
+    with real(desk.rt.paths, "another run"):
+        desk.run()
+    assert desk.opened == desk.added == []
+    desk.run()
+    assert desk.opened == [TOKENS[5]] and desk.added == [130]
+
+
+def test_a_rate_limit_reaches_the_run_that_holds_the_gate(desk, monkeypatch):
+    real = add_budget.turn
+    monkeypatch.setattr(add_budget, "turn", lambda paths, owner, wait=0: real(paths, owner))
+    desk.app.add_answers.append((429, b""))
+    with real(desk.rt.paths, "another run") as gate:
+        monkeypatch.setattr(copy_prepare.Desk, "ask", lambda *a: "")  # the other run came after this one had its place
+        desk.run(later=0)
+        assert "429" in gate.ask(1, lambda: {"count": 0})
+
+
+def test_a_title_that_left_the_collection_is_given_up(desk):
+    desk.collect(120)
+    desk.run()
+    desk.found(5, OLD)
+    desk.collect()
+    desk.run()
+    assert desk.record["titles"][f"radarr:{OLD}"]["step"] == "left" and desk.opened == []
+    assert desk.said[0]["left_out"] == ["Old One: it is no longer in the collection"]
+
+
+def test_nothing_is_prepared_when_the_record_of_the_tags_could_not_be_written(desk, monkeypatch):
+    real, failed = copy_tag._save, []
+
+    def full(rt, state):
+        if not failed:
+            failed.append(1)
+            raise OSError(28, "No space left on device")
+        real(rt, state)
+
+    monkeypatch.setattr(copy_tag, "_save", full)
+    desk.found(5, OLD)
+    assert desk.run() is None
+    assert failed and desk.quiet and not (desk.rt.paths.root / copy_prepare.STATE).exists()
+
+
+def test_a_rate_limit_during_an_opening_stops_the_next_one(two):
+    two.meanwhile = lambda: two.app.execute(TB_429)
+    two.run(later=0)
+    assert len(two.opened) == 1 and two.record["until"] == two.now + DAY and add_budget.paused(two.rt.paths)
+
+
+def test_a_rate_limit_during_an_opening_stops_the_next_add(desk):
+    desk.found(5, OLD)
+    desk.meanwhile = lambda: desk.app.execute(TB_429)
+    desk.run()
+    assert len(desk.opened) == 1 and desk.added == [] and desk.record["until"] == desk.now - HOUR + DAY
+
+
+@pytest.mark.parametrize("change", [{"virtual_ready_collection": ""}, {"virtual_ready_tag": False}, {"virtual_library": False}])
+@pytest.mark.parametrize("other", ["opening", "add"])
+def test_switching_it_off_stops_a_run_before_the_next_title(desk, change, other):
+    desk.found(5, OLD)
+    if other == "opening":
+        desk.found(6, OLDER)
+    desk.meanwhile = lambda: desk.setting(**change)
+    desk.run()
+    assert desk.opened == [TOKENS[5]] and desk.added == [] and not desk.record["until"]
+
+
+def test_nothing_is_prepared_while_a_plex_library_reads_the_mount_itself(two):
+    record = two.rt.paths.root / vl.STATE
+    record.write_text('{"direct": true}', "utf-8")
+    two.run()
+    assert two.quiet and two.advice.status == "warn" and "still reads the streaming mount itself" in two.advice.summary
+    record.write_text('{"direct": false}', "utf-8")
+    two.run()
+    assert len(two.opened) == 2
+
+
+def test_a_refused_connection_opened_nothing_so_the_title_goes_on_an_hour_later(desk, monkeypatch):
+    desk.collect(120)
+    desk.found(5, OLD)
+
+    def restarting(method, url, *rest, **kw):
+        if "/spore-stream/" in url:
+            raise ConnectionRefusedError("connection refused")
+        return desk.transport(method, url, *rest, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(hookctx, "_transport", restarting)
+        desk.run()
+    entry = desk.record["titles"][f"radarr:{OLD}"]
+    assert (entry["step"], entry["opened"], desk.record["until"]) == ("busy", [], 0)
+    assert "Mycelium does not answer" in desk.advice.summary
+    for _ in range(4):
+        desk.run()
+    assert desk.opened == [TOKENS[5]] and 12 in desk.radarr.tagged()
+
+
+@pytest.fixture
+def shows(show):
+    """A second, smaller series in the collection."""
+    show.sonarr.items[23] = {**show.sonarr.items[22], "id": 23, "title": "Small Show", "tvdbId": 2300, "tmdbId": 230,
+                             "imdbId": "tt0000023", "statistics": {"sizeOnDisk": 3}}  # fmt: skip
+    show.sonarr.files[23] = [{"id": 301, "mediaInfo": {"runTime": "40:00"}}]
+    show.sonarr.episodes[23] = [show.episode(1, 1, 301)]
+    show.chooser.members.append({"tmdbId": 230, "tvdbId": 2300, "isManual": False, "ruleEvaluationFailed": False})
+    show.app.add_title(230, "tt0000023", "Small Show", [(1, "2020-01-01", 1)])
+    return show
+
+
+@pytest.mark.parametrize("whole_app", [False, True])
+def test_a_series_that_cannot_be_read_waits_a_week_and_the_next_one_goes_on(shows, monkeypatch, whole_app):
+    broken = [False]
+
+    def answer(method, url, *rest, **kw):
+        if urlsplit(url).hostname == "sonarr" and "seriesId=22" in url:
+            broken[0] = True
+            return 500, [], b"{}"
+        if whole_app and broken[0] and urlsplit(url).hostname == "sonarr":
+            raise TimeoutError
+        return shows.transport(method, url, *rest, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(hookctx, "_transport", answer)
+        shows.run()
+    if whole_app:
+        assert shows.quiet and shows.record["titles"] == {} and shows.record["problem"]
+        return
+    assert shows.added == [230] and "HTTP 500" in shows.record["titles"]["sonarr:tt0000022"]["why"]
+    shows.run(later=6 * DAY)
+    assert shows.added == [230]
+    shows.run(later=DAY)
+    shows.run()
+    assert shows.added == [230, 220]
 
 
 # ---------------------------------------------------------------- secrets
