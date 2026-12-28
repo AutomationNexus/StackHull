@@ -50,7 +50,7 @@ def test_every_read_only_field_carries_a_reason_on_get_and_put(api):
     records.mark_installed(api.rt.db, "base", 1)
     paths = c.get("/api/settings/paths").json()
     assert set(paths["read_only_reasons"]) == set(GROUPS["paths"].model_fields) - {
-        "virtual_root", "virtual_library", "virtual_ready_tag"}
+        "virtual_root", "virtual_library", *settings_router.READY}
     assert all("Apps are installed" in v for v in paths["read_only_reasons"].values())
     assert c.get("/api/settings/media").json()["read_only_reasons"] == {}
 
@@ -141,7 +141,7 @@ def test_paths_are_read_only_once_an_app_is_installed(api):
     records.upsert_app(api.rt.db, "base", options={}, exposure="lan", auth_mode="none")
     records.mark_installed(api.rt.db, "base", 1)
     assert set(c.get("/api/settings/paths").json()["read_only"]) == set(GROUPS["paths"].model_fields) - {
-        "virtual_root", "virtual_library", "virtual_ready_tag"}
+        "virtual_root", "virtual_library", *settings_router.READY}
     r = c.put("/api/settings/paths", json={"config_root": "/srv/third/config"})
     assert r.status_code == 409 and r.json()["code"] == "read_only"
     assert r.json()["detail"] == {"fields": ["config_root"]}
@@ -295,7 +295,7 @@ def test_the_settings_hook_fires_once_after_commit_and_a_raising_listener_is_har
 def test_storage_check_returns_the_storage_checks(api):
     body = api.client().post("/api/settings/storage/check").json()
     assert {c["id"] for c in body["checks"]} == set(settings_router.STORAGE_CHECKS) - {
-        "storage.virtual_mount", "storage.virtual_library", "storage.copy_tag"}  # silent without a streaming app
+        "storage.virtual_mount", "storage.virtual_library", "storage.copy_tag", "storage.copy_prepare"}  # silent without a streaming app
     assert set(body) == {"version", "checks", "summary"}
 
 
@@ -660,15 +660,25 @@ def test_the_tag_for_streamed_titles_is_off_and_needs_the_virtual_folder(api):
     assert r.status_code == 422 and api.rt.settings.paths.virtual_root == "/mnt/virtual"
 
 
+@pytest.mark.parametrize("bad", [{"virtual_ready_daily": 0}, {"virtual_ready_daily": 21}, {"virtual_ready_collection": " x"},
+                                 {"virtual_ready_collection": "a\nb"}, {"virtual_ready_collection": "x" * 201}])  # fmt: skip
+def test_the_preparation_of_copies_is_off_and_its_values_have_bounds(api, bad):
+    paths = api.rt.settings.paths
+    assert (paths.virtual_ready_collection, paths.virtual_ready_daily) == ("", 5)
+    assert api.client().put("/api/settings/paths", json=bad).status_code == 422
+
+
 @pytest.mark.usefixtures("cheap_hash")
-def test_switching_the_tag_for_streamed_titles_needs_a_fresh_reauth(api, monkeypatch):
+@pytest.mark.parametrize(("key", "values"), [("virtual_ready_tag", (True, False)), ("virtual_ready_daily", (6, 5)),
+                                            ("virtual_ready_collection", ("Old films", ""))])  # fmt: skip
+def test_switching_the_tag_for_streamed_titles_needs_a_fresh_reauth(api, monkeypatch, key, values):
     clock = freeze(monkeypatch)
     setup_admin(api)
     b = Browser(api)
     assert b.login().status_code == 200
-    for value in (True, False):
+    for value in values:
         clock.advance(seconds=400)
-        patch = {"virtual_root": "/mnt/virtual", "virtual_ready_tag": value}
+        patch = {"virtual_root": "/mnt/virtual", key: value}
         r = b.request("PUT", "/api/settings/paths", json=patch)
         assert (r.status_code, r.json()["code"]) == (403, "reauth_required")
         assert b.post("/api/auth/reauth", {"password": PASSWORD}).status_code == 200

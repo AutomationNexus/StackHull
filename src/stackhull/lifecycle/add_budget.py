@@ -83,10 +83,11 @@ class Budget:
         self._state.update(until=_now() + PAUSE_S, why=why)
         self._save()
 
-    def ask(self, adds: int, read: Callable[[], Any]) -> str:
+    def ask(self, adds: int, read: Callable[[], Any], most: int = LIMIT) -> str:
         """Take a place for a title that can cause ``adds`` adds; return why not, or "" when it may start now.
 
-        ``read`` asks Mycelium for its count of the last hour; it runs for every title, and may call ``pause``.
+        ``read`` asks Mycelium for its count of the last hour; it runs for every title, and may call ``pause``. ``most`` is a
+        lower limit than ``LIMIT``, for work that can wait.
         """
         if not self._open:
             return "this run is over"
@@ -105,9 +106,10 @@ class Budget:
         now = _now()
         self._state["taken"] = [t for t in self._state["taken"] if now - t[0] < WINDOW_S]
         held = sum(n for _, n in self._state["taken"])
-        if count + held + adds > LIMIT:
+        most = min(most, LIMIT)
+        if count + held + adds > most:
             return (f"TorBox took {count} in the last hour, StackHull started titles for {held} more and this one can need "
-                    f"{adds}; it stops at {LIMIT} an hour")  # fmt: skip
+                    f"{adds}; it stops at {most} an hour")  # fmt: skip
         self._state["taken"].append([now, adds])
         self._save()  # before the title starts: a crash after this only makes the gate stricter
         return ""

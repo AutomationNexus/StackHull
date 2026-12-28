@@ -599,6 +599,10 @@ def _job(ctx: JobContext, params: dict[str, Any]) -> None:
         _save(rt, {**memory, "clean": not failed, "problem": "; ".join(failed) or None})
     if broken:  # a job that succeeds would not show that something was wrong
         raise RuntimeError(broken)
+    if known:  # last, with all tags done and written down: what goes wrong there changes none of them
+        from stackhull.lifecycle import copy_prepare  # it imports this module
+
+        copy_prepare.run(ctx, copies)
 
 
 def _tick(rt: Any) -> int | None:

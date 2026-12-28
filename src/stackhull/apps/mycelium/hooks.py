@@ -31,6 +31,12 @@ Read in the source of 0.6.3; the calls below are not yet proven against a runnin
   asked for the title. ``requests.seasons`` has the seasons that were last looked for.
 * ``GET /ui/api/torbox-quota`` counts the torrents added in the last hour. A 429 of TorBox shows as ``rate_limited`` in
   ``requests`` or as ``TB_429`` in ``playability_state``.
+* A title of its list goes into TorBox at the first ``GET /spore-stream/<token>``. That call checks no cache: when TorBox
+  has dropped the release it would download it, or Mycelium looks for another release and adds that one too, so one call
+  can be two adds. Only ``discover/add`` takes nothing but cached releases. ``GET /spore-nfs/size/<token>`` asks TorBox
+  whether the release is cached and adds nothing; it says 0 when it is not, and also when that question failed. Neither
+  needs a sign-in: the token is the key. After the first call Mycelium measures the title by itself, in the background.
+  A 404 means that it found no stream; TorBox's own 429 is seen only in ``playability_state``, without its ``Retry-After``.
 * The sign-in allows 5 tries a minute and 30 an hour, so a run with nothing to write does not sign in.
 
 The language is a setting of StackHull (``app.yml``). A language stored inside Mycelium would win over it, so those two
@@ -63,7 +69,11 @@ ADD_S = 90.0  # it asks TMDB several times first
 SPARE_S = 200.0  # what must be left of the hook's time to start another title
 CAP = ("MDBLIST_AUTO_REQUEST_CAP", 10)  # Mycelium's own setting for its list sync, and its default
 DAY_S = 24 * 3600
-TIMEOUTS = {"list_newest": 900}
+OPENS = 8  # copies opened in one run
+OPEN_S = 120.0  # TorBox can take most of a minute to hand out a new title
+OPEN_ADDS = 2  # what opening one copy can add
+SWITCHES = {"CATBOX_MODE": True, "CATBOX_LAZY_ADD": True, "CATBOX_PRELOAD": False}  # as app.yml sets them
+TIMEOUTS = {"list_newest": 900, "prepare_copies": 900}
 
 
 def _secret(ctx, name):
@@ -444,7 +454,7 @@ def _details(web, item):
     if not isinstance(detail, dict):
         return None, "Mycelium's answer about it is not the expected one"
     if detail.get("imdb_id") != imdb:  # Mycelium would keep it under the other id, maybe that of a title that is there
-        return None, "MDBList and TMDB do not mean the same title"
+        return None, "TMDB has another title under its number"
     return detail, ""
 
 
@@ -624,6 +634,143 @@ def list_newest(ctx, desk):
     except LinkFailed as exc:
         ctx.progress(f"the last look at the series failed: {exc}")
     return {"added": added, "notes": notes, "again": again, "changed": web.changed}
+
+
+def _switched(ctx):
+    """Fail when a setting inside Mycelium makes it add titles to TorBox by itself, before anybody opens them."""
+    names = tuple(SWITCHES)
+    try:
+        rows = ctx.files.sqlite_query("config", DB, "SELECT key, value FROM settings WHERE key IN (?, ?, ?)", names)
+    except (FileNotFoundError, SqliteQueryError) as exc:
+        raise LinkFailed(f"Mycelium's {DB} is missing or unreadable") from exc
+    for key, value in rows:
+        if value is not None and (str(value).strip().lower() in ("1", "true", "yes", "on")) is not SWITCHES[key]:
+            raise LinkFailed(f"the setting {key} was changed inside Mycelium, so it adds titles to TorBox by itself")
+
+
+def _wait_asked(resp):
+    """Return the seconds of a ``Retry-After``; 0 without one that is a plain number."""
+    value = str(resp.headers.get("retry-after") or "").strip()
+    return float(value) if re.fullmatch(r"[0-9]{1,9}", value) else 0.0
+
+
+def _add_copy(web, desk, have, title):
+    """Let Mycelium make a streamed copy of a title. Returns why the gate is closed, or ""."""
+    if title.imdb in {*have.rows, *have.asked, *have.done}:
+        desk.leave(title.id, title.name, "Mycelium knows it already, but has no copy of all of it")
+        return ""
+    detail, why = _details(web, (title.kind, title.imdb, title.tmdb, title.name))
+    if not detail:
+        desk.leave(title.id, title.name, why)
+        return ""
+    if closed := desk.ask(1, web.json(QUOTA)):
+        return closed
+    desk.begin(title)
+    body = {"tmdb_id": title.tmdb, "media_type": title.kind, "title": str(detail.get("title") or title.name)[:200]}
+    resp = web.call("POST", ADD, body if title.kind == "movie" else {**body, "monitor_mode": "all"})
+    if resp.status == 400:
+        desk.leave(title.id, title.name, "Mycelium could not add it")
+    elif resp.status != 200:
+        raise LinkFailed(f"Mycelium answered {resp.status} on {ADD}", http_status=resp.status)
+    else:
+        web.ctx.progress(f"{title.name}: Mycelium looks for a cached copy")
+    return ""
+
+
+def _stream(ctx, desk, method, path, token):
+    """Ask for one title by its token, which must not get into an error; return the answer, or None after a rate limit."""
+    try:
+        resp = ctx.http.request(method, f"{path}/{token}")
+    except (OSError, LookupError):
+        raise LinkFailed(f"Mycelium gave no answer on {path}") from None
+    if resp.status == 429:
+        desk.pause("Mycelium answered 429, too many requests", _wait_asked(resp))
+        return None
+    return resp
+
+
+def _open_copy(web, desk, title, key, row):
+    """Open one copy once. Returns ``(opened, why nothing more is opened in this run)``."""
+    ctx = web.ctx
+    try:
+        found = ctx.files.sqlite_query("config", DB, "SELECT token FROM virtual_items WHERE id = ?", (row,))
+    except (FileNotFoundError, SqliteQueryError) as exc:
+        raise LinkFailed(f"Mycelium's {DB} is missing or unreadable") from exc
+    token = str(found[0][0]) if found else ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", token):
+        raise LinkFailed(f"Mycelium's {DB} is not as expected: a title has no usable token")
+    ctx.remember(token)
+    quota = web.json(QUOTA)  # before the size: that one has to be the last thing asked
+    resp = _stream(ctx, desk, "GET", "/spore-nfs/size", token)
+    if resp is None:
+        return False, desk.stopped
+    if resp.status not in (200, 404):
+        raise LinkFailed(f"Mycelium answered {resp.status} on /spore-nfs/size", http_status=resp.status)
+    try:
+        size = resp.json()["size"] if resp.status == 200 else 0
+    except (ValueError, KeyError, TypeError):
+        size = None
+    if type(size) is not int:
+        raise LinkFailed("Mycelium's answer on /spore-nfs/size is not the expected one")
+    if size <= 0:
+        desk.begin(title)
+        desk.later(title.id, "TorBox does not have its release cached any more")
+        return False, ""
+    if closed := desk.ask(OPEN_ADDS, quota):
+        return False, closed
+    desk.opening(title, key)
+    before, ctx.http.cap = ctx.http.cap, OPEN_S
+    try:  # HEAD: Mycelium does all of its work for it, and sends nothing of the film
+        resp = _stream(ctx, desk, "HEAD", "/spore-stream", token)
+    finally:
+        ctx.http.cap = before
+    if resp is None:
+        return False, desk.stopped
+    if resp.status in (200, 206, 302):  # 302 points to TorBox and is not followed
+        ctx.progress(f"{title.name}: opened once")
+        return True, ""
+    if resp.status != 404:
+        raise LinkFailed(f"Mycelium answered {resp.status} on /spore-stream", http_status=resp.status)
+    if _have(ctx).limited:
+        desk.pause("Mycelium noted a rate limit of TorBox in the last hour")
+        return False, desk.stopped
+    desk.leave(title.id, title.name, "Mycelium found no stream for it")
+    return False, "Mycelium found no stream for a title"
+
+
+def prepare_copies(ctx, desk):
+    """Add the titles of the desk that Mycelium does not know, and open the copies of the others, each one once.
+
+    Returns ``closed``, why the rest waits for a later run, or ``skipped``: nothing was asked. An error means that Mycelium
+    did something unexpected, and the caller then stops for a day.
+    """
+    try:
+        ctx.http.wait_ready("/health", wait=30)
+    except (OSError, LookupError):
+        return {"skipped": "Mycelium does not answer"}
+    _switched(ctx)
+    have = _have(ctx)
+    if have.limited:
+        desk.stop("Mycelium noted a rate limit of TorBox in the last hour")
+        return {"closed": desk.stopped}
+    web, left = _Web(ctx, desk), OPENS
+    for title in desk.titles:
+        if ctx.remaining() < SPARE_S:
+            return {"closed": "this run has no time left"}
+        if not title.opens and (closed := _add_copy(web, desk, have, title)):
+            return {"closed": closed}
+        for key, row in title.opens:
+            if left < 1 or ctx.remaining() < SPARE_S:
+                return {"closed": f"a run opens no more than {OPENS} copies"}
+            if left < OPENS:
+                desk.sleep()
+            left -= 1
+            opened, closed = _open_copy(web, desk, title, key, row)
+            if closed:
+                return {"closed": closed}
+            if not opened:
+                break
+    return {}
 
 
 def login_check(ctx):

@@ -94,11 +94,11 @@ class Arr:
 class Box:
     """Mycelium with a film and a series that can be streamed, and Radarr and Sonarr with the same as local files."""
 
-    def __init__(self, env, tmp_path):
+    def __init__(self, env, tmp_path, db=None):
         self.rt, self.root = env.rt, (tmp_path / "v").as_posix()
-        self.share, self.db = Path(self.root, "mycelium"), tmp_path / "requests"
+        self.share, self.db = Path(self.root, "mycelium"), db or tmp_path / "requests"
         self.share.mkdir(parents=True)
-        self.db.mkdir()
+        self.db.mkdir(exist_ok=True)
         self.mounted, self.logs, self.acted = [self.share.as_posix()], [], False
         self.now = 1_800_000_000.0
         self.radarr, self.sonarr = Arr(env.key("radarr", "api_key"), "movie"), Arr(env.key("sonarr", "api_key"), "series")

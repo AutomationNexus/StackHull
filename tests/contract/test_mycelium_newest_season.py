@@ -306,7 +306,7 @@ def test_a_title_with_another_id_at_tmdb_is_left_out_every_day(box, kind):
     box.lists["11"] = {kind: box.lists["11"][kind]}
     for box.day in ("2027-01-01", "2027-01-02", "2027-01-03"):
         assert daily(box) is None
-    assert box.app.added == [] and "do not mean the same title" in doctor(box).summary
+    assert box.app.added == [] and "TMDB has another title under its number" in doctor(box).summary
 
 
 def test_two_runs_never_add_at_once(box, monkeypatch):
