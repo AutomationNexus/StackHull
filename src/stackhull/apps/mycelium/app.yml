@@ -9,7 +9,7 @@ containers:
     # Mycelium 0.6.3 with a corrected share (images/mycelium): valid file dates, without which Plex can't direct play
     # (corveck79/mycelium#52), bounded memory, and no error page's length taken for a film's size
     image: ghcr.io/automationnexus/stackhull-mycelium
-    tag: 0.6.3.2
+    tag: 0.6.3.3
     update:
       ceiling: "0.6"
       scheme: semver
