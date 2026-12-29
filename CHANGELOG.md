@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- SnappyMail: a new install now gets version 3.3.3. Before, it got 3.2.1, which lacks the security fixes of 3.3.1, and StackHull held every 3.3 version back as "not yet validated". Installed ones are now offered the 3.3 versions, and automatic updates take them. The link to Stalwart works as before. New in SnappyMail 3.3.2: it no longer opens web addresses in your home network itself, for example to unsubscribe you from a mailing list that runs there.
+
 ## [2.12.1] - 2026-12-29
 
 ### Fixed

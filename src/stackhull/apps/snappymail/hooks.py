@@ -44,7 +44,7 @@ def _managed(host, port):
 
 
 def _no_sieve():
-    """Mail filters switched off: at v3.2.1 ``Domain::fromArray`` fails every login when the ``Sieve`` part is missing."""
+    """Mail filters switched off: up to v3.3.3 ``Domain::fromArray`` fails every login when the ``Sieve`` part is missing."""
     return {"enabled": False, "host": "", "port": SIEVE_PORT, "type": 0, "ssl": dict(SSL)}
 
 
