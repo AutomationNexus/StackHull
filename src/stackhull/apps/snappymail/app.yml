@@ -12,6 +12,8 @@ containers:
       ceiling: "3.3"
       scheme: semver
       series: '^v\d+\.\d+\.\d+(\.\d+)?(-\d+)?$'
+      # releases have three numbers and now and then a fourth: v3.3.4 has to follow the four-part pin
+      min_parts: 3
       notes:
         repo: the-djmaze/snappymail
     runs_as: image
