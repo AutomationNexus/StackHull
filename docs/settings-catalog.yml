@@ -166,7 +166,7 @@ apps:
       STRICT_NO_CAM: the tested value; its own settings page can change it
       TRENDING_PRECACHE_COUNT: off, so nothing fills the TorBox account by itself
       TRENDING_TV_COUNT: off, so nothing fills the TorBox account by itself
-    reviewed_image: 0.6.3.1
+    reviewed_image: 0.6.3.2
   ntfy:
     fixed:
       NTFY_BASE_URL: the internal base URL the metrics store links with

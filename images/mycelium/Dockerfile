@@ -1,7 +1,7 @@
-# Mycelium with one correction: its share gives every file a valid date. README.md says why and how to publish it.
+# Mycelium with corrections: valid file dates and bounded memory in its share, no error page taken for a film. README.md says why and how to publish it.
 
 # The number StackHull publishes: Mycelium's version, then the build of this directory. A published number is never reused.
-ARG IMAGE_VERSION=0.6.3.1
+ARG IMAGE_VERSION=0.6.3.2
 
 # The compiler Mycelium 0.6.3 was built with, on the Debian release (and so the glibc) of its image.
 FROM rust:1.98-trixie@sha256:a8a5f0a1e5fe7dfe1d352591e4a1c7dd2c08fd70475cae872cf3458ba0df0546 AS build
@@ -12,20 +12,22 @@ RUN git init -q . \
     && git fetch -q --depth 1 https://github.com/corveck79/mycelium.git "$MYCELIUM_COMMIT" \
     && test "$(git rev-parse FETCH_HEAD)" = "$MYCELIUM_COMMIT" \
     && git checkout -q FETCH_HEAD
-COPY fixed-date.patch cargo-lock.patch /patches/
-RUN git apply --verbose /patches/fixed-date.patch /patches/cargo-lock.patch
-RUN cd spore-smb && cargo build --release --locked
+COPY fixed-date.patch read-ahead.patch size-check.patch cargo-lock.patch /patches/
+RUN git apply --verbose /patches/fixed-date.patch /patches/read-ahead.patch /patches/size-check.patch /patches/cargo-lock.patch
+RUN cd spore-smb && cargo test --release --locked && cargo build --release --locked
 
-# only the program: the publish job replaces this stage with the ones it checked (--build-context binary=<folder>)
-FROM scratch AS binary
-COPY --from=build /src/spore-smb/target/release/spore-smb /spore-smb
+# only the corrected files: the publish job replaces this stage with the ones it checked (--build-context corrected=<folder>)
+FROM scratch AS corrected
+COPY --from=build /src/spore-smb/target/release/spore-smb /src/app.py /src/mp4_faststart.py /
 
 # ghcr.io/corveck79/mycelium:0.6.3
 FROM ghcr.io/corveck79/mycelium@sha256:2e3262e85fdba3d5c7ad537a6f47fbaf5c3930595c92439e93bcd64608a5c8de
 ARG IMAGE_VERSION
 LABEL org.opencontainers.image.title="mycelium for StackHull" \
-      org.opencontainers.image.description="Mycelium with a valid file date in its SMB share" \
+      org.opencontainers.image.description="Mycelium with a corrected SMB share and size check" \
       org.opencontainers.image.version="${IMAGE_VERSION}" \
       org.opencontainers.image.source="https://github.com/AutomationNexus/StackHull" \
       org.opencontainers.image.licenses="MIT"
-COPY --from=binary --chmod=0755 /spore-smb /usr/local/bin/spore-smb
+COPY --from=corrected --chmod=0755 /spore-smb /usr/local/bin/spore-smb
+COPY --from=corrected --chmod=0755 /app.py /app/app.py
+COPY --from=corrected --chmod=0644 /mp4_faststart.py /app/mp4_faststart.py

@@ -1,11 +1,11 @@
 name: Mycelium image
 
-# Builds images/mycelium: the upstream image with one corrected program. A pull request builds it for both
-# architectures and reads a file date over the share; it publishes nothing. Started by hand on dev or main, the
+# Builds images/mycelium: the upstream image with three corrected files. A pull request builds it for both
+# architectures and tests the corrections; it publishes nothing. Started by hand on dev or main, the
 # run also publishes the number in the Dockerfile to ghcr.io. On any other branch a run by hand only builds and checks.
 #
 # The job that compiles upstream's code has no right to publish. The publish job runs none of that code: it puts
-# the checked programs on the pinned upstream image. The steps are in images/mycelium/README.md.
+# the checked files on the pinned upstream image. The steps are in images/mycelium/README.md.
 
 on:
   pull_request:
@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq smbclient
-          docker run -d --name mycelium-check -p 127.0.0.1:10445:445 \
+          docker run -d --name mycelium-check -p 127.0.0.1:10445:445 -e MALLOC_ARENA_MAX=2 -e MALLOC_MMAP_THRESHOLD_=1048576 \
             -v "$PWD/images/mycelium/fake_mycelium.py:/fake_mycelium.py:ro" --entrypoint sh stackhull-mycelium:check \
             -c 'python /fake_mycelium.py & sleep 2; exec spore-smb'
           for _ in 1 2 3 4 5 6; do
@@ -54,18 +54,38 @@ jobs:
           echo "$listing"
           docker logs mycelium-check
           grep -E 'Example \(2000\)\.mkv .* Jan +1 00:00:00 2024$' <<<"$listing"
-      - name: take the program out of the image that was checked
+      - name: an error page of TorBox is not taken for a film
+        run: |
+          docker run --rm --network none -v "$PWD/images/mycelium/check_size.py:/check_size.py:ro" -e PYTHONPATH=/app \
+            --entrypoint python stackhull-mycelium:check /check_size.py
+      - name: 40 files read in a row do not fill the memory
+        run: |
+          for n in $(seq 0 39); do echo "get \"movies\\Many\\$n.mkv\" /dev/null"; done > many.txt
+          smbclient -p 10445 -N //127.0.0.1/media < many.txt > got.txt 2>&1 || true
+          tail -n 3 got.txt
+          held=$(docker exec mycelium-check sh -c 'cat /proc/[0-9]*/status' | awk '/^Name:/ { n = $2 } /^VmRSS:/ && n == "spore-smb" { print int($2 / 1024) }')
+          echo "the share holds $held MB"
+          docker logs mycelium-check
+          # without 40 whole files read, the number says nothing
+          test "$(grep -c 'of size 50331648 ' got.txt)" = 40
+          # smbclient names a file before it reads it, so a read that failed must be looked for
+          ! grep -E 'NT_STATUS_|parallel_read returned' got.txt || exit 1
+          # 16 files of 48 MB are 768 MB; all 40 would be 1920. The two MALLOC settings are those of app.yml
+          test "$held" -gt 500 && test "$held" -lt 1000
+      - name: take the corrected files out of the image that was checked
         if: github.event_name == 'workflow_dispatch'
         run: |
           # from a container that never ran, so nothing in the check can change what is published
-          mkdir program
-          docker create --name mycelium-program stackhull-mycelium:check
-          docker cp mycelium-program:/usr/local/bin/spore-smb program/spore-smb
+          mkdir corrected
+          docker create --name mycelium-corrected stackhull-mycelium:check
+          for file in /usr/local/bin/spore-smb /app/app.py /app/mp4_faststart.py; do
+            docker cp "mycelium-corrected:$file" corrected/
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: spore-smb-${{ matrix.arch }}
-          path: program/
+          name: corrected-${{ matrix.arch }}
+          path: corrected/
           if-no-files-found: error
           retention-days: 7
 
@@ -90,8 +110,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: spore-smb-*
-          path: programs
+          pattern: corrected-*
+          path: corrected
       # the runner's own docker CLI, so the repo allows no third-party action beyond the pinned PyPI publisher
       - name: sign in to ghcr.io
         env:
@@ -123,7 +143,7 @@ jobs:
         run: |
           for arch in amd64 arm64; do
             docker build --platform "linux/$arch" --provenance=false --tag "$IMAGE:$VERSION-$arch" \
-              --build-context "binary=programs/spore-smb-$arch" images/mycelium
+              --build-context "corrected=corrected/corrected-$arch" images/mycelium
             docker push "$IMAGE:$VERSION-$arch"
           done
           docker buildx imagetools create --tag "$IMAGE:$VERSION-candidate" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"

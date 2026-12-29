@@ -6,6 +6,13 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.12.1] - 2026-12-29
+
+### Fixed
+
+- Mycelium: a TorBox title could stay unreadable, for 30 minutes or for good, after TorBox refused one question about it, because Mycelium took the length of the error page for the size of the film. The next try now asks again, and wrong sizes that were kept earlier are ignored.
+- Mycelium: its share kept up to 48 MB for every file it had ever read, and restarted when about 30 files filled its memory. It now keeps that for at most 16 files. Update Mycelium to get both corrections (`hull update mycelium`); a redeploy keeps the running version. A Mycelium installed before 2.12.0 that was not redeployed since gets them with its redeploy.
+
 ## [2.12.0] - 2026-12-28
 
 ### Changed
