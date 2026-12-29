@@ -1,0 +1,59 @@
+diff --git a/app.py b/app.py
+index ff1b221..22dcb11 100644
+--- a/app.py
++++ b/app.py
+@@ -1675,10 +1675,8 @@ def spore_stream_proxy(token: str):
+                 daemon=True,
+                 name=f"fsh-{token[:8]}",
+             ).start()
+-            import requests as _req
+             try:
+-                head = _req.head(cdn_url, timeout=10, allow_redirects=True)
+-                _spore_cold_sizes[token] = int(head.headers.get("Content-Length", 0))
++                _spore_cold_sizes[token] = mp4_faststart.cdn_file_size(cdn_url)
+             except Exception as exc:
+                 log.warning("spore-stream: HEAD failed for cold token=%s: %s", token, exc)
+                 abort(502)
+diff --git a/mp4_faststart.py b/mp4_faststart.py
+index 0a0ec34..1c942d8 100644
+--- a/mp4_faststart.py
++++ b/mp4_faststart.py
+@@ -36,6 +36,7 @@ _CONNECT_TIMEOUT = 10
+ _READ_TIMEOUT    = 60
+ _MAX_MOOV_BYTES  = 128 * 1024 * 1024  # refuse to buffer a moov bigger than this
+ _MAX_FTYP_BYTES  = 1024 * 1024        # real ftyp boxes are a few dozen bytes; same cap idea as moov
++_MIN_CDN_SIZE    = 1024 * 1024        # no video is smaller; an error page is a few KB
+ _MAX_429_RETRIES = 4
+ _RETRY_BASE_DELAY_S = 0.3
+ # gunicorn runs with a small, fixed thread count for the whole app (see
+@@ -257,6 +258,20 @@ def _locate_moov(cdn_url: str, cdn_size: int) -> tuple[int, int] | None:
+     return None
+ 
+ 
++def cdn_file_size(cdn_url: str) -> int:
++    """
++    Ask the CDN for the size of a file. When it refuses, its error page has a
++    Content-Length too; taken for the size of the file, that made a good title
++    unreadable for as long as the caller kept it. The error text leaves out
++    the URL, which holds a key.
++    """
++    head = req_lib.head(cdn_url, timeout=_CONNECT_TIMEOUT, allow_redirects=True)
++    size = int(head.headers.get("Content-Length", 0))
++    if head.status_code != 200 or size < _MIN_CDN_SIZE:
++        raise ValueError(f"no usable size from the CDN (status {head.status_code}, {size} bytes)")
++    return size
++
++
+ def build_and_cache(cdn_url: str, token: str) -> bool:
+     """
+     Fetch ftyp + moov from CDN, build fast-start header, write to .fsh cache.
+@@ -269,8 +284,7 @@ def build_and_cache(cdn_url: str, token: str) -> bool:
+             return True
+ 
+         try:
+-            head = req_lib.head(cdn_url, timeout=_CONNECT_TIMEOUT, allow_redirects=True)
+-            cdn_size = int(head.headers["Content-Length"])
++            cdn_size = cdn_file_size(cdn_url)
+ 
+             def _atomic_write(dest: Path, data: bytes) -> None:
+                 tmp = dest.with_suffix(".tmp")

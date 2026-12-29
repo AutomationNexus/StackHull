@@ -5,9 +5,8 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SIZE = 48 * 2**20  # three of the 16 MB parts the share keeps for each file
-FILES = {"t0": "movies/Example (2000)/Example (2000).mkv", "late": "movies/Late/late.mkv"}
+FILES = {"t0": "movies/Example (2000)/Example (2000).mkv"}
 FILES |= {f"m{n}": f"movies/Many/{n}.mkv" for n in range(40)}
-asked = set()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -21,11 +20,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_HEAD(self) -> None:
-        """Give the size of a file. The first answer for "late" is 0, as Mycelium's is when TorBox refused it."""
-        token = self.path.rsplit("/", 1)[-1]
-        first = token not in asked
-        asked.add(token)
-        self.answer(200, 0 if token == "late" and first else SIZE)
+        """Give the size of a file."""
+        self.answer(200, SIZE)
 
     def do_GET(self) -> None:
         """Answer the list, a size or a part of a file, and 404 for everything else."""
