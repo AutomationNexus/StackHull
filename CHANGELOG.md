@@ -9,6 +9,7 @@ All notable changes to StackHull are documented here. The format follows
 ### Changed
 
 - SnappyMail: a new install now gets version 3.3.3. Before, it got 3.2.1, which lacks the security fixes of 3.3.1, and StackHull held every 3.3 version back as "not yet validated". Installed ones are now offered the 3.3 versions, and automatic updates take them. Newer versions are found from there on too: this one has a fourth number, and StackHull would have skipped every later version with three. The link to Stalwart works as before. If you sign in with a plus address (user+tag@example.com), your settings and contacts look empty after the update: since 3.3.1 SnappyMail keeps them in a folder with a new name and does not move the old one, whose files stay where they are.
+- Mycelium: StackHull now offers three-part releases (0.6.4, 0.7.0) after its four-part build. Before, a newer release with fewer numbers counted as a moving tag and was never offered. Mycelium sets `min_parts: 3` in its update block.
 
 ## [2.12.1] - 2026-12-29
 

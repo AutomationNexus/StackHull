@@ -14,6 +14,8 @@ containers:
       ceiling: "0.6"
       scheme: semver
       series: '^\d+\.\d+\.\d+(\.\d+)?$'  # the fourth number is StackHull's build
+      # plain releases have three numbers and StackHull's builds a fourth: 0.6.4 has to follow the four-part pin
+      min_parts: 3
       release_notes: https://github.com/AutomationNexus/StackHull/blob/dev/images/mycelium/README.md#{tag}
       notes:
         repo: corveck79/mycelium
