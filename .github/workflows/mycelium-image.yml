@@ -58,6 +58,10 @@ jobs:
         run: |
           docker run --rm --network none -v "$PWD/images/mycelium/check_size.py:/check_size.py:ro" -e PYTHONPATH=/app \
             --entrypoint python stackhull-mycelium:check /check_size.py
+      - name: a size is asked for once
+        run: |
+          docker run --rm --network none -v "$PWD/images/mycelium/check_remember.py:/check_remember.py:ro" -e PYTHONPATH=/app \
+            --entrypoint python stackhull-mycelium:check /check_remember.py
       - name: Linux gets every byte of a file on the share
         run: |
           sudo apt-get install -y -qq cifs-utils

@@ -80,7 +80,7 @@ ALLOW_V4 = {
     "src/stackhull/apps/snappymail/app.yml": {_v4(3, 0, 1, 2), _v4(3, 3, 3, 1)},
     "tests/golden/snappymail/compose.yml": {_v4(3, 3, 3, 1)},
     # the Mycelium build named by its update test: a four-part version, not an address
-    "tests/unit/test_update_min_parts.py": {_v4(0, 6, 3, 3), _v4(3, 3, 3, 1), _v4(3, 3, 4, 1)},
+    "tests/unit/test_update_min_parts.py": {_v4(0, 6, 3, 4), _v4(3, 3, 3, 1), _v4(3, 3, 4, 1)},
     # the Paperless Tika sidecar pin (3.3.1.0) and the releases its test names: four-part image versions,
     # not addresses (the same four-part shape as the SnappyMail pin above)
     "src/stackhull/apps/paperless/app.yml": {_v4(3, 3, 1, 0)},
@@ -88,13 +88,13 @@ ALLOW_V4 = {
     "tests/golden/paperless-vpn-shared/compose.yml": {_v4(3, 3, 1, 0)},
     "tests/unit/test_paperless_tika_pin.py": {_v4(3, 3, 0, 0), _v4(3, 3, 1, 0), _v4(3, 3, 3, 0), _v4(3, 3, 3, 1)},
     # the number of StackHull's own Mycelium image: a four-part version, not an address
-    "images/mycelium/Dockerfile": {_v4(0, 6, 3, 3)},
-    "images/mycelium/README.md": {_v4(0, 6, 3, 3)},
-    "src/stackhull/apps/mycelium/app.yml": {_v4(0, 6, 3, 2), _v4(0, 6, 3, 3)},
-    "docs/settings-catalog.yml": {_v4(0, 6, 3, 3), _v4(3, 3, 3, 1)},
-    "docs/settings-catalog.md": {_v4(0, 6, 3, 3), _v4(3, 3, 3, 1)},
-    "tests/golden/mycelium/compose.yml": {_v4(0, 6, 3, 3)},
-    "tests/unit/test_mycelium_app.py": {_v4(0, 6, 3, 3)},
+    "images/mycelium/Dockerfile": {_v4(0, 6, 3, 4)},
+    "images/mycelium/README.md": {_v4(0, 6, 3, 4)},
+    "src/stackhull/apps/mycelium/app.yml": {_v4(0, 6, 3, 2), _v4(0, 6, 3, 4)},
+    "docs/settings-catalog.yml": {_v4(0, 6, 3, 4), _v4(3, 3, 3, 1)},
+    "docs/settings-catalog.md": {_v4(0, 6, 3, 4), _v4(3, 3, 3, 1)},
+    "tests/golden/mycelium/compose.yml": {_v4(0, 6, 3, 4)},
+    "tests/unit/test_mycelium_app.py": {_v4(0, 6, 3, 4)},
 }
 _CF6 = _v6(0x2606, 0x4700)
 ALLOW_V6 = {

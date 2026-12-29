@@ -16,6 +16,7 @@ All notable changes to StackHull are documented here. The format follows
 ### Fixed
 
 - Mycelium: a TorBox film or episode could look damaged or without sound in Plex although the file was fine, because Mycelium's share answered some reads with less than was asked for and Linux kept zeros in place of the rest. The share now always answers in full. It also no longer fetches the same 16 MB again for every read after a short one. Update Mycelium to get the correction (`hull update mycelium`).
+- Mycelium: every scan by Plex asked TorBox's file servers for the size of each file again, and after thousands of these questions they refused all connections for hours. Mycelium now remembers a size for 7 days, also after a restart. Update Mycelium to get the correction (`hull update mycelium`).
 
 ## [2.12.1] - 2026-12-29
 
