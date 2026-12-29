@@ -1,0 +1,96 @@
+diff --git a/app.py b/app.py
+index 8729e1c..b5d2021 100755
+--- a/app.py
++++ b/app.py
+@@ -1543,6 +1543,25 @@ def spore_stream_proxy(token: str):
+     ua  = request.headers.get("User-Agent", "?")[:80]
+     rng = request.headers.get("Range", "-")
+ 
++    item = db.get_virtual_item(token)
++    if request.method == "HEAD" and "Range" not in request.headers:
++        # Only the size is asked for. The network share does that for every file
++        # it opens or looks at, and thousands of those questions in a few hours
++        # made the CDN refuse us. A size it gave before answers them; reading
++        # the file still gets a fresh link below.
++        size = mp4_faststart.known_size(token, item["info_hash"]) if item else None
++        if size:
++            resp = Response(status=200, mimetype="video/mp4")
++            resp.headers["Accept-Ranges"]  = "bytes"
++            resp.headers["Content-Length"] = str(size)
++            return resp
++
++    def _remember_size(size: int) -> None:
++        # materialize() may have changed the release; the next question keeps it
++        now = db.get_virtual_item(token)
++        if item and now and now["info_hash"] == item["info_hash"]:
++            mp4_faststart.remember_size(token, item["info_hash"], size)
++
+     url = catbox.materialize(token)
+     if not url:
+         log.warning("spore-stream: materialize FAILED token=%s ua=%r range=%s (%.1fs)",
+@@ -1677,6 +1696,7 @@ def spore_stream_proxy(token: str):
+             ).start()
+             try:
+                 _spore_cold_sizes[token] = mp4_faststart.cdn_file_size(cdn_url)
++                _remember_size(_spore_cold_sizes[token])
+             except Exception as exc:
+                 if isinstance(exc, ValueError):
+                     # the link may be dead, so ask for a new one next time
+@@ -1726,6 +1746,8 @@ def spore_stream_proxy(token: str):
+                     alive = False
+                 if alive:
+                     _spore_alive_cache[cdn_url] = now_mono + _ALIVE_CHECK_TTL_SEC
++                    if head.status_code == 200:
++                        _remember_size(int(head.headers.get("Content-Length") or 0))
+             if not alive:
+                 log.warning("spore-stream: cached CDN url dead for token=%s, re-resolving", token)
+                 catbox.invalidate_url_cache(token)
+diff --git a/mp4_faststart.py b/mp4_faststart.py
+index 59b1238..51fc7f9 100644
+--- a/mp4_faststart.py
++++ b/mp4_faststart.py
+@@ -37,6 +37,7 @@ _READ_TIMEOUT    = 60
+ _MAX_MOOV_BYTES  = 128 * 1024 * 1024  # refuse to buffer a moov bigger than this
+ _MAX_FTYP_BYTES  = 1024 * 1024        # real ftyp boxes are a few dozen bytes; same cap idea as moov
+ _MIN_CDN_SIZE    = 1024 * 1024        # no video is smaller; an error page is a few KB
++_SIZE_KEEP_SEC   = 7 * 86400          # a kept size is asked for again after a week
+ _MAX_429_RETRIES = 4
+ _RETRY_BASE_DELAY_S = 0.3
+ # gunicorn runs with a small, fixed thread count for the whole app (see
+@@ -274,6 +275,36 @@ def cdn_file_size(cdn_url: str) -> int:
+     return size
+ 
+ 
++def remember_size(token: str, info_hash: str, size: int) -> None:
++    """
++    Keep a size the CDN gave, next to the .fsh files, so it outlives a restart.
++    The release belongs to it: another release of the title has another size.
++    """
++    if not info_hash or size < _MIN_CDN_SIZE:
++        return
++    path = _cache_path(token).with_suffix(".size")
++    tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
++    try:
++        tmp.write_text(f"{info_hash.lower()} {size}", encoding="ascii")
++        tmp.replace(path)
++    except OSError as exc:
++        log.warning("FastStart: size of token=%s not kept: %s", token, exc)
++
++
++def known_size(token: str, info_hash: str) -> int | None:
++    """The kept size of this release, or None when the CDN has to be asked (again)."""
++    path = _cache_path(token).with_suffix(".size")
++    try:
++        if time.time() - path.stat().st_mtime > _SIZE_KEEP_SEC:
++            return None
++        kept_hash, size = path.read_text(encoding="ascii").split()
++        if kept_hash == (info_hash or "").lower() and int(size) >= _MIN_CDN_SIZE:
++            return int(size)
++    except (OSError, ValueError):
++        pass
++    return None
++
++
+ def build_and_cache(cdn_url: str, token: str) -> bool:
+     """
+     Fetch ftyp + moov from CDN, build fast-start header, write to .fsh cache.

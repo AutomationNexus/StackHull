@@ -37,10 +37,10 @@ services:
       io.stackhull.app: mycelium
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:6c6fa0129ce1da3fc79550ce6eff68a96d39a93b677c7455559aebff221c4baa
+      io.stackhull.render-hash: sha256:06a3b535477aa103cf35c56c6d91354631a8dfd6ab122295cca5b14297125cc9
       io.stackhull.rev: '1'
       io.stackhull.service: mycelium
-      io.stackhull.tag: 0.6.3.3
+      io.stackhull.tag: 0.6.3.4
     logging:
       driver: json-file
       options:

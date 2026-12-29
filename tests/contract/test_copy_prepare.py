@@ -94,7 +94,7 @@ class Desk(Box):
                 seen.append(token)
                 if route == "/spore-nfs/size/":
                     return 200, [], json.dumps({"size": self.sizes[token]}).encode()
-                assert method == "HEAD"
+                assert method == "HEAD" and {k.lower(): v for k, v in headers.items()}["range"] == "bytes=0-0"
                 self.meanwhile()
                 if token in self.streams:
                     return self.streams[token]

@@ -7,6 +7,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 ## 2.12.2
 
 - Fixed: a streamed film or episode from Mycelium could look damaged or have no sound in Plex although the file was fine, because Mycelium's share sometimes answered a read with too little. Update Mycelium once after this update (`hull update mycelium`); a redeploy keeps the running version.
+- Fixed: scans by Plex asked TorBox for the size of every Mycelium file again and again, until TorBox refused connections for hours. Mycelium now remembers sizes for 7 days. The same Mycelium update brings this.
 - Changed: SnappyMail 3.3.3 with the security fixes of 3.3.1, for new installs and as an update for installed ones. If you sign in with a plus address (user+tag@example.com), your settings and contacts look empty after the update, because SnappyMail now keeps them in a folder with a new name. The old files stay where they are.
 - Changed: StackHull now also offers Mycelium's own newer releases with three numbers, such as 0.6.4.
 
