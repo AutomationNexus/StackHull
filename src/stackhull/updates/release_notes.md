@@ -4,6 +4,12 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.2
+
+- Fixed: a streamed film or episode from Mycelium could look damaged or have no sound in Plex although the file was fine, because Mycelium's share sometimes answered a read with too little. Update Mycelium once after this update (`hull update mycelium`); a redeploy keeps the running version.
+- Changed: SnappyMail 3.3.3 with the security fixes of 3.3.1, for new installs and as an update for installed ones. If you sign in with a plus address (user+tag@example.com), your settings and contacts look empty after the update, because SnappyMail now keeps them in a folder with a new name. The old files stay where they are.
+- Changed: StackHull now also offers Mycelium's own newer releases with three numbers, such as 0.6.4.
+
 ## 2.12.1
 
 - Fixed: a streamed title from Mycelium could stay unreadable, for 30 minutes or for good, after TorBox had refused one question about it. The next try now asks again, and wrong sizes that were kept earlier are ignored.
