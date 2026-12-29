@@ -68,6 +68,8 @@ jobs:
           docker logs mycelium-check
           # without 40 whole files read, the number says nothing
           test "$(grep -c 'of size 50331648 ' got.txt)" = 40
+          # smbclient names a file before it reads it, so a read that failed must be looked for
+          ! grep -E 'NT_STATUS_|parallel_read returned' got.txt || exit 1
           # 16 files of 48 MB are 768 MB; all 40 would be 1920. The two MALLOC settings are those of app.yml
           test "$held" -gt 500 && test "$held" -lt 1000
       - name: take the corrected files out of the image that was checked

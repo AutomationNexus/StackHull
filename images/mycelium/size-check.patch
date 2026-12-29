@@ -1,8 +1,8 @@
 diff --git a/app.py b/app.py
-index ff1b221..22dcb11 100644
+index ff1b221..d1839c1 100644
 --- a/app.py
 +++ b/app.py
-@@ -1675,10 +1675,8 @@ def spore_stream_proxy(token: str):
+@@ -1675,11 +1675,12 @@ def spore_stream_proxy(token: str):
                  daemon=True,
                  name=f"fsh-{token[:8]}",
              ).start()
@@ -12,10 +12,14 @@ index ff1b221..22dcb11 100644
 -                _spore_cold_sizes[token] = int(head.headers.get("Content-Length", 0))
 +                _spore_cold_sizes[token] = mp4_faststart.cdn_file_size(cdn_url)
              except Exception as exc:
++                if isinstance(exc, ValueError):
++                    # the CDN answered with a refusal: the link may be dead, so ask for a new one next time
++                    catbox.invalidate_url_cache(token)
                  log.warning("spore-stream: HEAD failed for cold token=%s: %s", token, exc)
                  abort(502)
+ 
 diff --git a/mp4_faststart.py b/mp4_faststart.py
-index 0a0ec34..1c942d8 100644
+index 0a0ec34..5944ece 100644
 --- a/mp4_faststart.py
 +++ b/mp4_faststart.py
 @@ -36,6 +36,7 @@ _CONNECT_TIMEOUT = 10
@@ -34,8 +38,8 @@ index 0a0ec34..1c942d8 100644
 +    """
 +    Ask the CDN for the size of a file. When it refuses, its error page has a
 +    Content-Length too; taken for the size of the file, that made a good title
-+    unreadable for as long as the caller kept it. The error text leaves out
-+    the URL, which holds a key.
++    unreadable for as long as the caller kept it. The text of this ValueError
++    leaves out the URL, which holds a key.
 +    """
 +    head = req_lib.head(cdn_url, timeout=_CONNECT_TIMEOUT, allow_redirects=True)
 +    size = int(head.headers.get("Content-Length", 0))
@@ -47,7 +51,12 @@ index 0a0ec34..1c942d8 100644
  def build_and_cache(cdn_url: str, token: str) -> bool:
      """
      Fetch ftyp + moov from CDN, build fast-start header, write to .fsh cache.
-@@ -269,8 +284,7 @@ def build_and_cache(cdn_url: str, token: str) -> bool:
+@@ -265,12 +280,11 @@ def build_and_cache(cdn_url: str, token: str) -> bool:
+     """
+     path = _cache_path(token)
+     with _token_lock(token):
+-        if path.exists():
++        if load(token) is not None:
              return True
  
          try:
@@ -57,3 +66,12 @@ index 0a0ec34..1c942d8 100644
  
              def _atomic_write(dest: Path, data: bytes) -> None:
                  tmp = dest.with_suffix(".tmp")
+@@ -370,6 +384,8 @@ def load(token: str) -> dict | None:
+         else:
+             ftyp_size, moov_size, cdn_size, moov_offset = struct.unpack_from(">QQQQ", raw, 0)
+             header = raw[32:]
++        if cdn_size < _MIN_CDN_SIZE:
++            return None  # the size of an error page, kept by an earlier version
+         return {
+             "ftyp_size":    ftyp_size,
+             "moov_size":    moov_size,

@@ -1,9 +1,11 @@
 """Run in the image: a refusal by TorBox's file server must not be taken for the size of a film."""
 
 import os
+import struct
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 SIZE = 50 * 2**20
 refusal: int | None = 400  # the status of the 2,250 byte error page, or None while the server answers
@@ -40,7 +42,7 @@ import app  # noqa: E402  (/app/app.py of the image; it opens its database at on
 import mp4_faststart  # noqa: E402
 
 mp4_faststart.init(f"{data}/fsh")
-app.catbox.materialize = lambda token: url
+app.catbox.materialize = lambda token: app.catbox._url_cache.setdefault(token, url)  # keeps a link, as the real one does
 client = app.app.test_client()
 
 
@@ -61,7 +63,11 @@ for refusal in (400, 200):  # noqa: B007  (the file server reads it)
     status, length = ask(token)
     must(status == 502, f"refused with {refusal}: Mycelium answered {status} with the size {length}")
     must(not mp4_faststart.build_and_cache(url, token) and mp4_faststart.load(token) is None, f"{token}: a wrong size is kept")
+    must(token not in app.catbox._url_cache, f"{token}: the refused link is kept")
 refusal = None
 for token in ("film400", "film200"):
     must(ask(token) == (200, str(SIZE)), f"{token} does not open at the next try")
+# what 0.6.3 may have kept: an error page's size for a film that needs no new header
+Path(f"{data}/fsh/old.fsh").write_bytes(struct.pack(">QQQQ", 32, 0, 2250, 32))
+must(ask("old") == (200, str(SIZE)), "a wrong size kept by an earlier version is still used")
 print("a refused size is an error, and the next try gives the right one")

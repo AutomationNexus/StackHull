@@ -4,6 +4,11 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.1
+
+- Fixed: a streamed title from Mycelium could stay unreadable, for 30 minutes or for good, after TorBox had refused one question about it. The next try now asks again, and wrong sizes that were kept earlier are ignored.
+- Fixed: Mycelium's share filled its memory after about 30 opened files and restarted, which could interrupt someone watching. It now keeps data for at most 16 files. Redeploy Mycelium once after this update (`hull redeploy mycelium`) to get both corrections.
+
 ## 2.12.0
 
 - Changed: "Prepare titles from a collection" now takes two Maintainerr collections, one with films and one with series, each name on its own line. The daily number and the limit of 30 an hour count for both together. Before you go back to 2.11.0 or older, take one of the two names out.
