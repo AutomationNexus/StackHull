@@ -1,7 +1,7 @@
 name: Mycelium image
 
 # Builds images/mycelium: the upstream image with one corrected program. A pull request builds it for both
-# architectures and reads a file date over the share; it publishes nothing. Started by hand on dev or main, the
+# architectures and tests the corrections over the share; it publishes nothing. Started by hand on dev or main, the
 # run also publishes the number in the Dockerfile to ghcr.io. On any other branch a run by hand only builds and checks.
 #
 # The job that compiles upstream's code has no right to publish. The publish job runs none of that code: it puts
@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq smbclient
-          docker run -d --name mycelium-check -p 127.0.0.1:10445:445 \
+          docker run -d --name mycelium-check -p 127.0.0.1:10445:445 -e MALLOC_ARENA_MAX=2 -e MALLOC_MMAP_THRESHOLD_=1048576 \
             -v "$PWD/images/mycelium/fake_mycelium.py:/fake_mycelium.py:ro" --entrypoint sh stackhull-mycelium:check \
             -c 'python /fake_mycelium.py & sleep 2; exec spore-smb'
           for _ in 1 2 3 4 5 6; do
@@ -54,6 +54,21 @@ jobs:
           echo "$listing"
           docker logs mycelium-check
           grep -E 'Example \(2000\)\.mkv .* Jan +1 00:00:00 2024$' <<<"$listing"
+      - name: a file whose size was refused once opens at the next try
+        run: |
+          get() { smbclient -p 10445 -N //127.0.0.1/media -c 'get "movies\Late\late.mkv" late.mkv' 2>&1 || true; }
+          get
+          get
+          test "$(stat -c %s late.mkv)" = 50331648
+      - name: 40 files read in a row do not fill the memory
+        run: |
+          for n in $(seq 0 39); do echo "get \"movies\\Many\\$n.mkv\" /dev/null"; done > many.txt
+          smbclient -p 10445 -N //127.0.0.1/media < many.txt 2>&1 | tail -n 3
+          held=$(docker exec mycelium-check sh -c 'cat /proc/[0-9]*/status' | awk '/^Name:/ { n = $2 } /^VmRSS:/ && n == "spore-smb" { print int($2 / 1024) }')
+          echo "the share holds $held MB"
+          docker logs mycelium-check
+          # 16 files of 48 MB are 768 MB; all 40 would be 1920. The two MALLOC settings are those of app.yml
+          test "$held" -gt 0 && test "$held" -lt 1000
       - name: take the program out of the image that was checked
         if: github.event_name == 'workflow_dispatch'
         run: |

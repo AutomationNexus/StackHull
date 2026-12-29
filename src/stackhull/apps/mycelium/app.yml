@@ -6,9 +6,10 @@ containers:
   main:
     # an alternative to Clyde, by one author (MIT); tags carry no v. Pinned: the hook uses the setup and sign-in calls of
     # 0.6, and the share's behaviour was tested on this build
-    # Mycelium 0.6.3 with a valid file date in its share, without which Plex can't direct play (corveck79/mycelium#52): images/mycelium
+    # Mycelium 0.6.3 with a corrected share (images/mycelium): valid file dates, without which Plex can't direct play
+    # (corveck79/mycelium#52), bounded memory, and no size of 0 that is kept
     image: ghcr.io/automationnexus/stackhull-mycelium
-    tag: 0.6.3.1
+    tag: 0.6.3.2
     update:
       ceiling: "0.6"
       scheme: semver
@@ -18,8 +19,8 @@ containers:
         repo: corveck79/mycelium
     # the image has no other user, and its SMB server binds port 445
     runs_as: image
-    # the image's own start command, with its SMB server watched. That server keeps up to 48 MB for every title it ever
-    # read and never frees it; at the container's limit the kernel ended it, and nothing started it again. So it starts
+    # the image's own start command, with its SMB server watched. That server keeps up to 48 MB for each of the last
+    # 16 titles; before 0.6.3.2 it was every title it ever read, and at the container's limit the kernel ended it. So it starts
     # afresh above 600 MB after 90 quiet seconds, less than 2 MB in and out in each half minute: an open file goes on
     # after that, while one that is being read would wait for minutes. 90 because Mycelium itself waits up to 45 seconds
     # for TorBox when a title is played, and nothing flows until then. The ulimit (KB, below mem_limit) is the backstop, and
@@ -43,7 +44,7 @@ containers:
         share() {
           ulimit -v 1572864
           ulimit -c 0
-          export MALLOC_ARENA_MAX=2 LISTEN_ADDR=0.0.0.0:445
+          export MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 LISTEN_ADDR=0.0.0.0:445
           while :; do
             spore-smb & pid=$!
             fresh $pid &
