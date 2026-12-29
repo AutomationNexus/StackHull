@@ -58,14 +58,15 @@ def must(true: bool, what: str) -> None:
         raise SystemExit(what)
 
 
-for refusal in (400, 200):  # noqa: B007  (the file server reads it)
+for refusal in (400, 200, 429, 503):  # noqa: B007  (the file server reads it)
     token = f"film{refusal}"
     status, length = ask(token)
     must(status == 502, f"refused with {refusal}: Mycelium answered {status} with the size {length}")
     must(not mp4_faststart.build_and_cache(url, token) and mp4_faststart.load(token) is None, f"{token}: a wrong size is kept")
-    must(token not in app.catbox._url_cache, f"{token}: the refused link is kept")
+    busy = refusal in (429, 503)  # the link is still good, and a new one costs calls to TorBox
+    must((token in app.catbox._url_cache) == busy, f"{token}: the link is {'dropped' if busy else 'kept'}")
 refusal = None
-for token in ("film400", "film200"):
+for token in ("film400", "film200", "film429", "film503"):
     must(ask(token) == (200, str(SIZE)), f"{token} does not open at the next try")
 # what 0.6.3 may have kept: an error page's size for a film that needs no new header
 Path(f"{data}/fsh/old.fsh").write_bytes(struct.pack(">QQQQ", 32, 0, 2250, 32))

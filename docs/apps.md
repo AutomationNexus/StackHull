@@ -447,9 +447,11 @@ Install one of the two; both together work, but [Local files first](storage.md#l
   [A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed) first.
 - **The image is StackHull's own build** of Mycelium 0.6.3 (`ghcr.io/automationnexus/stackhull-mycelium`), until Mycelium
   corrects [a fault in its share](https://github.com/corveck79/mycelium/issues/52): files had no valid date, and Plex then refused to
-  play them directly. Only the share's program differs; `images/mycelium` in StackHull's repository shows how it is made. **An
+  play them directly. It also corrects the memory of the share and titles that stayed unreadable after TorBox refused a request.
+  Three files differ from Mycelium's own image; `images/mycelium` in StackHull's repository shows how it is made. **An
   app installed before 2.12.0** gets it at its next redeploy: read
-  [Before you redeploy for the new file date](storage.md#before-you-redeploy-for-the-new-file-date) first.
+  [Before you redeploy for the new file date](storage.md#before-you-redeploy-for-the-new-file-date) first. An app that already runs
+  StackHull's build gets a newer one with `hull update mycelium`; a redeploy keeps the running version.
 - **Updates** are off by default and stay within 0.6. A redeploy gives the container a new address; the mount follows
   within about a minute, and a film that plays at that moment stops.
 - Mycelium takes a title out of TorBox when nobody opened it for 7 days, and adds it again when it is opened. Its

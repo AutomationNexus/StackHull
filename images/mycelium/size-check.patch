@@ -1,5 +1,5 @@
 diff --git a/app.py b/app.py
-index ff1b221..d1839c1 100644
+index ff1b221..8729e1c 100644
 --- a/app.py
 +++ b/app.py
 @@ -1675,11 +1675,12 @@ def spore_stream_proxy(token: str):
@@ -13,13 +13,13 @@ index ff1b221..d1839c1 100644
 +                _spore_cold_sizes[token] = mp4_faststart.cdn_file_size(cdn_url)
              except Exception as exc:
 +                if isinstance(exc, ValueError):
-+                    # the CDN answered with a refusal: the link may be dead, so ask for a new one next time
++                    # the link may be dead, so ask for a new one next time
 +                    catbox.invalidate_url_cache(token)
                  log.warning("spore-stream: HEAD failed for cold token=%s: %s", token, exc)
                  abort(502)
  
 diff --git a/mp4_faststart.py b/mp4_faststart.py
-index 0a0ec34..5944ece 100644
+index 0a0ec34..59b1238 100644
 --- a/mp4_faststart.py
 +++ b/mp4_faststart.py
 @@ -36,6 +36,7 @@ _CONNECT_TIMEOUT = 10
@@ -30,7 +30,7 @@ index 0a0ec34..5944ece 100644
  _MAX_429_RETRIES = 4
  _RETRY_BASE_DELAY_S = 0.3
  # gunicorn runs with a small, fixed thread count for the whole app (see
-@@ -257,6 +258,20 @@ def _locate_moov(cdn_url: str, cdn_size: int) -> tuple[int, int] | None:
+@@ -257,6 +258,22 @@ def _locate_moov(cdn_url: str, cdn_size: int) -> tuple[int, int] | None:
      return None
  
  
@@ -38,20 +38,22 @@ index 0a0ec34..5944ece 100644
 +    """
 +    Ask the CDN for the size of a file. When it refuses, its error page has a
 +    Content-Length too; taken for the size of the file, that made a good title
-+    unreadable for as long as the caller kept it. The text of this ValueError
-+    leaves out the URL, which holds a key.
++    unreadable for as long as the caller kept it. Raises ValueError when the
++    link may be dead, and OSError when the CDN is only busy (429, 5xx). Both
++    texts leave out the URL, which holds a key.
 +    """
 +    head = req_lib.head(cdn_url, timeout=_CONNECT_TIMEOUT, allow_redirects=True)
 +    size = int(head.headers.get("Content-Length", 0))
 +    if head.status_code != 200 or size < _MIN_CDN_SIZE:
-+        raise ValueError(f"no usable size from the CDN (status {head.status_code}, {size} bytes)")
++        kind = OSError if head.status_code == 429 or head.status_code >= 500 else ValueError
++        raise kind(f"no usable size from the CDN (status {head.status_code}, {size} bytes)")
 +    return size
 +
 +
  def build_and_cache(cdn_url: str, token: str) -> bool:
      """
      Fetch ftyp + moov from CDN, build fast-start header, write to .fsh cache.
-@@ -265,12 +280,11 @@ def build_and_cache(cdn_url: str, token: str) -> bool:
+@@ -265,12 +282,11 @@ def build_and_cache(cdn_url: str, token: str) -> bool:
      """
      path = _cache_path(token)
      with _token_lock(token):
@@ -66,7 +68,7 @@ index 0a0ec34..5944ece 100644
  
              def _atomic_write(dest: Path, data: bytes) -> None:
                  tmp = dest.with_suffix(".tmp")
-@@ -370,6 +384,8 @@ def load(token: str) -> dict | None:
+@@ -370,6 +386,8 @@ def load(token: str) -> dict | None:
          else:
              ftyp_size, moov_size, cdn_size, moov_offset = struct.unpack_from(">QQQQ", raw, 0)
              header = raw[32:]

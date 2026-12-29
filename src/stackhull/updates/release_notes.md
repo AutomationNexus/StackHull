@@ -7,7 +7,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 ## 2.12.1
 
 - Fixed: a streamed title from Mycelium could stay unreadable, for 30 minutes or for good, after TorBox had refused one question about it. The next try now asks again, and wrong sizes that were kept earlier are ignored.
-- Fixed: Mycelium's share filled its memory after about 30 opened files and restarted, which could interrupt someone watching. It now keeps data for at most 16 files. Redeploy Mycelium once after this update (`hull redeploy mycelium`) to get both corrections.
+- Fixed: Mycelium's share filled its memory after about 30 opened files and restarted, which could interrupt someone watching. It now keeps data for at most 16 files. Update Mycelium once after this update (`hull update mycelium`) to get both corrections; a redeploy keeps the running version. If it shows as pending since 2.12.0, redeploy it instead.
 
 ## 2.12.0
 

@@ -14,7 +14,7 @@ server of its network share, and `app.py` and `mp4_faststart.py` of Mycelium its
    More than 16 files read at the same time still work, but parts of them are fetched more than once.
 3. When TorBox refuses the question for a size, Mycelium took the length of the error page, 2,250 bytes, for the size of the
    film. The share kept that for 30 minutes, and Mycelium itself could keep it for good, in `.fsh` files. The film could not be read
-   for as long. Here a refusal is an error, nothing is kept, the next try asks TorBox for a new link, and a wrong size that was
+   for as long. Here a refusal is an error, nothing is kept, the next try asks again (with a new link, unless TorBox was only busy), and a wrong size that was
    kept earlier is ignored. Mycelium's WebDAV server (`webdav.py`) has the same fault and is not corrected: StackHull doesn't use it.
 
 | File | What it is |
