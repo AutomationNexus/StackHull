@@ -62,6 +62,9 @@ const DEFAULTS: Partial<Values> = {
   virtual_ready_tag: false, virtual_ready_collection: '', virtual_ready_daily: '5',
 }
 
+/** One name per line, as the API wants them: no empty lines and no spaces around a name. */
+const names = (text: string) => text.split('\n').map((x) => x.trim()).filter(Boolean)
+
 const LISTS = [
   { key: 'categories', title: 'Categories', noun: 'category', help: 'One download folder per category of the torrent client.' },
   { key: 'libraries', title: 'Libraries', noun: 'library', help: 'One folder per media library.' },
@@ -90,6 +93,7 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
       ...(!v.data_root.trim() && { data_root: 'Enter a folder.' }),
       ...(v.virtual_library && !v.virtual_root.trim() && { virtual_library: 'Set the virtual media folder first, or turn this off.' }),
       ...(v.virtual_ready_tag && !v.virtual_root.trim() && { virtual_ready_tag: 'Set the virtual media folder first, or turn this off.' }),
+      ...(names(v.virtual_ready_collection).length > 2 && { virtual_ready_collection: 'Enter at most two names, one on each line.' }),
       ...(!/^([1-9]|1\d|20)$/.test(v.virtual_ready_daily.trim()) && { virtual_ready_daily: 'Enter a number from 1 to 20.' }),
       ...(!/^\d+$/.test(v.puid.trim()) && { puid: 'Enter a number, 0 or higher.' }),
       ...(!/^\d+$/.test(v.pgid.trim()) && { pgid: 'Enter a number, 0 or higher.' }),
@@ -100,7 +104,8 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
         id: 'folders', label: 'Folders',
         keys: ['config_root', 'data_root', 'backup_target', 'virtual_root', 'virtual_library', 'virtual_ready_tag', 'virtual_ready_collection', 'virtual_ready_daily'],
         save: async (v, changed) => {
-          const now = Object.fromEntries(changed.map((k) => [k, k === 'virtual_library' || k === 'virtual_ready_tag' ? v[k] : (v[k] as string).trim()])) as Partial<Values>
+          const now = Object.fromEntries(changed.map((k) => [k, k === 'virtual_library' || k === 'virtual_ready_tag' ? v[k]
+            : k === 'virtual_ready_collection' ? names(v[k]).join('\n') : (v[k] as string).trim()])) as Partial<Values>
           await api('/api/settings/paths', {
             method: 'PUT', body: Object.fromEntries(Object.entries(now).map(([k, x]) => [k, k === 'backup_target' || k === 'virtual_root' ? x || null : k === 'virtual_ready_daily' ? Number(x) : x])),
           })
@@ -136,11 +141,12 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
     ],
   })
 
-  const text = (key: 'config_root' | 'data_root' | 'backup_target' | 'virtual_root' | 'virtual_ready_collection' | 'virtual_ready_daily' | 'puid' | 'pgid' | 'umask', id: string, label: string, help: string) => (
+  const text = (key: 'config_root' | 'data_root' | 'backup_target' | 'virtual_root' | 'virtual_ready_daily' | 'puid' | 'pgid' | 'umask', id: string, label: string, help: string) => (
     <TextSetting id={id} label={label} help={help} {...form.row(key)} value={form.values[key]} reason={why[key]}
       inputMode={key === 'puid' || key === 'pgid' || key === 'virtual_ready_daily' ? 'numeric' : undefined} autoCapitalize="off" spellCheck={false}
       onChange={(x) => form.set(key, x)} />
   )
+  const collection = form.row('virtual_ready_collection')
 
   return (
     <SettingsForm form={form} label="Storage settings">
@@ -157,8 +163,13 @@ function StorageForm({ paths, media, onSaved }: { paths: Paths; media: Media; on
           help="Radarr and Sonarr get the tag virtual-ready on a film or series while Mycelium has a good copy of every local file of it. Your own Maintainerr rules can ask for that tag before they delete. StackHull deletes nothing.">
           <Toggle checked={form.values.virtual_ready_tag} onChange={(e) => form.set('virtual_ready_tag', e.target.checked)} />
         </SettingRow>
-        {text('virtual_ready_collection', 'virtual-ready-collection', 'Prepare titles from a collection', 'The name of one Maintainerr collection. Mycelium gets a streamed copy of its films or series, and StackHull opens each copy once, so that they can get the tag. Needs the tag and Local files first. Empty is off.')}
-        {text('virtual_ready_daily', 'virtual-ready-daily', 'Titles to prepare a day', 'From 1 to 20. TorBox can block an account that adds many titles at once.')}
+        <SettingRow id="virtual-ready-collection" label="Prepare titles from a collection" {...collection}
+          help="The name of one Maintainerr collection, or of one with films and one with series, each on its own line. Mycelium gets a streamed copy of their titles, and StackHull opens each copy once, so that they can get the tag. Needs the tag and Local files first. Empty is off.">
+          <textarea id="virtual-ready-collection" rows={2} value={form.values.virtual_ready_collection} autoCapitalize="off" spellCheck={false}
+            onChange={(e) => form.set('virtual_ready_collection', e.target.value)} aria-invalid={collection.error ? true : undefined}
+            aria-describedby={collection.error ? 'virtual-ready-collection-help virtual-ready-collection-error' : 'virtual-ready-collection-help'} />
+        </SettingRow>
+        {text('virtual_ready_daily', 'virtual-ready-daily', 'Titles to prepare a day', 'From 1 to 20, films and series together. TorBox can block an account that adds many titles at once.')}
       </Panel>
       <Panel title="Owner and permissions" {...form.section('owner')}>
         {text('puid', 'puid', 'PUID', 'The user id the apps run as and that owns their files.')}

@@ -58,6 +58,26 @@ jobs:
           fi
           echo "tag v$tag matches pyproject.toml version $version"
       - run: python -m pip install -e ".[dev]"
+      - name: check that StackHull's own images can be pulled without signing in
+        run: |
+          # A new package on ghcr.io starts out private. Every server would fail to pull it, and CI's token would hide that.
+          images=$(grep -hoE '^ +(image|tag): .*' src/stackhull/apps/*/app.yml | tr -d "\"'" \
+            | awk '$1 == "image:" { image = $2 } $1 == "tag:" && image ~ /^ghcr\.io\/automationnexus\// { print image, $2; image = "" }')
+          if [ -z "$images" ]; then
+            echo "::error::no image of StackHull's own found in src/stackhull/apps; adapt or remove this step"
+            exit 1
+          fi
+          while read -r image tag; do
+            name="${image#ghcr.io/}"
+            token=$(curl -sS --max-time 30 "https://ghcr.io/token?scope=repository:$name:pull" | jq -r '.token // empty')
+            code=$(curl -sS --max-time 30 --head -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$name/manifests/$tag" || true)
+            if [ "$code" != "200" ]; then
+              echo "::error::$image:$tag cannot be pulled without signing in (HTTP $code); publish it and make the package public"
+              exit 1
+            fi
+            echo "$image:$tag is public"
+          done <<< "$images"
       - run: python -m pytest tests/unit tests/contract tests/golden -q --no-cov -p no:randomly -n auto
       # One test in this file compares records that are kept per process, so it skips itself under -n.
       - run: python -m pytest tests/unit/test_job_kinds_driven.py -q --no-cov -p no:randomly

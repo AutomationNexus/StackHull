@@ -10,8 +10,8 @@
 | `paths.virtual_root` | not set | The parent folder of streaming mounts. See [Virtual media](#virtual-media) |
 | `paths.virtual_library` | `false` | Plex sees a streamed title only while there is no local file of it. See [Local files first](#local-files-first) |
 | `paths.virtual_ready_tag` | `false` | A tag in Radarr and Sonarr on titles that Mycelium has a good copy of. See [A tag for titles that can be streamed](#a-tag-for-titles-that-can-be-streamed) |
-| `paths.virtual_ready_collection` | empty | The name of one Maintainerr collection whose titles StackHull prepares for that tag. See [Prepare titles for the tag](#prepare-titles-for-the-tag) |
-| `paths.virtual_ready_daily` | `5` | How many titles it prepares a day, 1 to 20 |
+| `paths.virtual_ready_collection` | empty | The name of one Maintainerr collection whose titles StackHull prepares for that tag, or of one with films and one with series, separated by a line break. See [Prepare titles for the tag](#prepare-titles-for-the-tag) |
+| `paths.virtual_ready_daily` | `5` | How many titles it prepares a day, 1 to 20, films and series together |
 
 Choose them in the setup wizard (or `hull setup --config-root DIR --data-root DIR`), and see them in
 Settings, Storage. StackHull's own state is separate, in `/var/lib/stackhull`.
@@ -134,6 +134,25 @@ Mycelium offers its files as an SMB share, at its container's own address and on
 
 `hull doctor` says why it is away (`storage.virtual_mount`). Uninstalling only StackHull, while the apps stay, leaves the
 mount until the next restart of the host.
+
+#### Before you redeploy for the new file date
+
+Since 2.12.0 every file on the share is dated 2024-01-01. Before that it had no valid date, and Plex answered 404 when a player
+asked for the file itself (direct play). A Mycelium that was installed earlier shows as pending. `hull redeploy mycelium`,
+or any other redeploy of it, applies this; its data and settings stay.
+
+After that, Plex sees a new date on every file of the share, once, and may analyse them all again. That opens many files in a
+short time, and TorBox then refuses connections for a while, also for what you want to watch. So with more than some tens of
+titles:
+
+1. In Plex, before the redeploy, turn off the automatic library scans and, for these libraries, intro and credits detection
+   (also video preview thumbnails and loudness analysis, if they are on).
+2. Redeploy Mycelium, then scan folder by folder: a few titles at a time, and wait until Plex is done with them.
+3. When titles become unavailable in Plex, stop scanning and wait until they play again before you go on.
+4. Turn the scans on again at the end. Leave the detection off for streamed titles: it reads whole files.
+
+If you go back to StackHull 2.11.0, redeploy Mycelium there too. The files then lose their valid date again, so Plex sees a
+change once more: follow the same steps.
 
 ### Local files first
 
@@ -341,19 +360,23 @@ It is off by default. To use it:
 2. Make a rule in Maintainerr that collects the titles you would like to clean up, for example films added more than 30 days ago that
    nobody watched for 30 days. Leave out what you want to keep for ever. Let the collection hold films or whole series, not seasons or
    episodes, and choose the action **Do nothing**: this collection only chooses. Do not ask for the tag `virtual-ready` in this rule.
-3. Enter the name of that collection in **Prepare titles from a collection** (`paths.virtual_ready_collection`). It is one collection, so
-   films or series. Change the name when you want to do the other kind.
+3. Enter the name of that collection in **Prepare titles from a collection** (`paths.virtual_ready_collection`). For films and series
+   enter two names, each on its own line: one collection has to hold films and the other one series. A name can contain any other
+   character, such as a comma. Two collections of the same kind are refused, and so is a name that more than one collection has.
 4. Your deleting rule stays a separate one, and asks for the tag.
 
 It is a part of the hourly job `storage.copy_tag`, and slow on purpose, because TorBox can block an account that adds many titles or keeps
 them ready without a viewer:
 
-- **The largest titles first, 5 a day** (`paths.virtual_ready_daily`). It starts nothing while 30 titles went into TorBox in the last hour.
-  That counts all that Mycelium added and what StackHull started. A long series takes many hours, as every episode is opened.
+- **The largest titles first, 5 a day** (`paths.virtual_ready_daily`). With two collections, films and series take turns, the largest of
+  each kind first, and the kind that did not start the last title goes first. All limits here count for both together. It starts nothing while 30 titles went into TorBox in the last hour.
+  That counts all that Mycelium added and what StackHull started. A long series takes many hours, as every episode is opened, and new titles
+  can wait for that. Films that were started go before it.
 - **Each copy is opened once** and never again to keep it alive. A title that did not work out waits 90 days. One that did not qualify
   is looked at again after a week.
 - **It stops for a day** after a rate limit, a refused sign-in or an answer it does not know, or longer when Mycelium asks for more. When
   Mycelium, Maintainerr, Radarr or Sonarr does not answer, nothing is started, and it tries again an hour later.
+  With two collections this holds for both: when one can't be read, nothing is started from the other one either.
 - **Opening reads nothing of the film.** StackHull asks Mycelium for the headers of that one stream and looks at no file on the share.
 
 A title is left out when it already has the tag, has no IMDb id, the length of a local file is not known, or Mycelium knows it but has no
@@ -373,8 +396,10 @@ page has a row when something changed.
   somebody opens them. When one was changed inside Mycelium, nothing is prepared.
 - **A title whose original language is one Mycelium avoids** may get a copy in another language, and then no tag.
 - The record is `copy-prepare.json` in StackHull's own state directory. When it is deleted, titles can be opened a second time.
+- **StackHull 2.11.0 and older know one name only.** Before you go back to such a version, take one of two names out, or it cannot read
+  its settings and does not start.
 
-**Turn it off** by emptying the name of the collection. The copies stay in Mycelium.
+**Turn it off** by emptying the field. When you take out one of two names, its titles that were started and not finished wait 90 days. The copies stay in Mycelium.
 
 ### Library report
 

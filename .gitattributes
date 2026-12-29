@@ -10,3 +10,6 @@ tests/golden/** text eol=lf
 tests/gate/** text eol=lf
 *.j2    text eol=lf
 *.lock text eol=lf
+# built in a Linux container; a context line of a patch may be a lone space
+Dockerfile text eol=lf
+*.patch text eol=lf -whitespace

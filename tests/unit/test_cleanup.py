@@ -104,6 +104,16 @@ def test_images_of_repositories_cs_does_not_use_are_left_alone_and_never_deleted
     assert {c.args["image_id"] for c in d.calls if c.method == "remove_image"} == {"id-1", "id-dangling"}
 
 
+def test_images_of_a_repository_the_catalog_has_left_are_candidates(world):
+    rt, d, _ = world
+    old, new = "docker.io/other/moved", "docker.io/other/moved-here"
+    for status, n, repo in (("rolled_back", "6", old), ("superseded", "7", old), ("active", "8", new)):
+        deploy(rt, "c", status, dg(n), repo=repo)
+        put(d, f"m{n}", repo, dg(n), id_=f"id-{n}")
+    found = cands(rt)
+    assert dg("6") in found and not {dg("7"), dg("8")} & set(found)  # the rollback image stays
+
+
 def test_apply_deletes_only_previewed_still_candidates_skips_a_conflict_and_never_forces(world):
     rt, d, ids = world
     put(d, "c1", REPO_A, dg("c"), id_="id-c", size=30)

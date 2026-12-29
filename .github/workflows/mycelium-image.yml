@@ -1,0 +1,147 @@
+name: Mycelium image
+
+# Builds images/mycelium: the upstream image with one corrected program. A pull request builds it for both
+# architectures and reads a file date over the share; it publishes nothing. Started by hand on dev or main, the
+# run also publishes the number in the Dockerfile to ghcr.io. On any other branch a run by hand only builds and checks.
+#
+# The job that compiles upstream's code has no right to publish. The publish job runs none of that code: it puts
+# the checked programs on the pinned upstream image. The steps are in images/mycelium/README.md.
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - "images/mycelium/**"
+      - ".github/workflows/mycelium-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mycelium-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/automationnexus/stackhull-mycelium
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --tag stackhull-mycelium:check images/mycelium
+      - name: a file on the share is dated 2024-01-01
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq smbclient
+          docker run -d --name mycelium-check -p 127.0.0.1:10445:445 \
+            -v "$PWD/images/mycelium/fake_mycelium.py:/fake_mycelium.py:ro" --entrypoint sh stackhull-mycelium:check \
+            -c 'python /fake_mycelium.py & sleep 2; exec spore-smb'
+          for _ in 1 2 3 4 5 6; do
+            sleep 5
+            listing=$(TZ=UTC smbclient -p 10445 -N //127.0.0.1/media -c 'ls "movies\Example (2000)\*"' 2>&1) && break
+          done
+          echo "$listing"
+          docker logs mycelium-check
+          grep -E 'Example \(2000\)\.mkv .* Jan +1 00:00:00 2024$' <<<"$listing"
+      - name: take the program out of the image that was checked
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          # from a container that never ran, so nothing in the check can change what is published
+          mkdir program
+          docker create --name mycelium-program stackhull-mycelium:check
+          docker cp mycelium-program:/usr/local/bin/spore-smb program/spore-smb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: spore-smb-${{ matrix.arch }}
+          path: program/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish to ghcr.io
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+    # one at a time over all branches: two runs would share the candidate tags
+    concurrency:
+      group: mycelium-image-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: spore-smb-*
+          path: programs
+      # the runner's own docker CLI, so the repo allows no third-party action beyond the pinned PyPI publisher
+      - name: sign in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: read the number, and refuse one that is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^ARG IMAGE_VERSION=//p' images/mycelium/Dockerfile)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::IMAGE_VERSION in the Dockerfile must be four numbers, not '$version'"
+            exit 1
+          fi
+          # only a clear 404 means "not published"; after any other answer a published number could be overwritten
+          name=${IMAGE#ghcr.io/}
+          token=$(curl -sS --fail -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:$name:pull" \
+            <<<"user = \"$GITHUB_ACTOR:$GH_TOKEN\"" | jq -er .token)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -K - "https://ghcr.io/v2/$name/manifests/$version" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json' <<<"header = \"Authorization: Bearer $token\"")
+          case "$status" in
+            404) ;;
+            200) echo "::error::$IMAGE:$version is published already; raise the last number of IMAGE_VERSION"; exit 1 ;;
+            *) echo "::error::ghcr.io answered $status, so it is unknown if $IMAGE:$version is published; run this again"; exit 1 ;;
+          esac
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: push both architectures under a candidate tag
+        id: candidate
+        run: |
+          for arch in amd64 arm64; do
+            docker build --platform "linux/$arch" --provenance=false --tag "$IMAGE:$VERSION-$arch" \
+              --build-context "binary=programs/spore-smb-$arch" images/mycelium
+            docker push "$IMAGE:$VERSION-$arch"
+          done
+          docker buildx imagetools create --tag "$IMAGE:$VERSION-candidate" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION-candidate" --format '{{.Manifest.Digest}}')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.candidate.outputs.digest }}
+      # last, so a run that failed before this can simply run again
+      - name: give it its number
+        env:
+          DIGEST: ${{ steps.candidate.outputs.digest }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          published=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
+          if [ "$published" != "$DIGEST" ]; then
+            echo "::error::$IMAGE:$VERSION is $published, not the attested $DIGEST"
+            exit 1
+          fi
+          echo "Published \`$IMAGE:$VERSION\` (\`$DIGEST\`)." >> "$GITHUB_STEP_SUMMARY"

@@ -23,7 +23,8 @@ from stackhull.lifecycle import add_budget, copy_prepare, copy_tag, hookctx, rec
 from stackhull.storage import layout, virtual_probe
 
 OLD, OLDER = "tt0000012", "tt0000013"  # films without a copy
-NAME = "Old films"
+NAME, SHOWS = "Old films", "Old shows"
+SERIES = "tt0000022"
 DAY, HOUR = 86400, 3600
 GAP = copy_prepare.GAP_S  # the fixture sets it to 0
 TOKENS = [f"fake-stream-token-{n}" for n in range(30)]
@@ -35,6 +36,7 @@ class Maintainerr:
     def __init__(self):
         self.one = {"id": 4, "title": NAME, "type": "movie", "isActive": True}
         self.members, self.others, self.answer = [], [], None
+        self.second = []  # the members of number 5, which is one of the others
 
     def handle(self, url):
         if self.answer is not None:
@@ -45,8 +47,8 @@ class Maintainerr:
         if u.path == "/api/collections":
             rows = [{"mediaCount": len(self.members), **self.one}, *self.others]
         else:
-            assert u.path == "/api/collections/media" and parse_qs(u.query) == {"collectionId": ["4"]}
-            rows = self.members
+            assert u.path == "/api/collections/media"
+            rows = {"4": self.members, "5": self.second}[parse_qs(u.query)["collectionId"][0]]
         return 200, [], json.dumps(rows).encode()
 
 
@@ -231,9 +233,9 @@ def test_a_title_with_the_tag_or_without_a_place_in_the_collection_is_left_alone
     desk.radarr.items[12]["tags"] = [OTHER, OURS]
     desk.collect(120)
     ctx, new = LinkCtx(desk.rt), copy_prepare.Desk(desk.rt.paths, copy_prepare._load(desk.rt.paths, desk.now))
-    assert copy_prepare._titles(ctx, new, copy_tag.Copies()) == []
+    assert copy_prepare._titles(ctx, [NAME], new, copy_tag.Copies()) == []
     desk.collect(130)
-    assert [t.name for t in copy_prepare._titles(ctx, new, copy_tag.Copies())] == ["Older One"]
+    assert [t.name for t in copy_prepare._titles(ctx, [NAME], new, copy_tag.Copies())] == ["Older One"]
 
 
 FAULTY = {
@@ -268,6 +270,33 @@ def test_a_member_whose_rules_failed_is_left_out_unless_a_person_put_it_there(de
     assert desk.added == [130]
 
 
+def test_a_started_title_goes_on_when_its_rules_failed_later(desk):
+    desk.collect(120)
+    desk.run()
+    assert desk.added == [120]
+    desk.chooser.members[0]["ruleEvaluationFailed"] = True
+    desk.run()
+    assert desk.record["titles"][f"radarr:{OLD}"]["step"] == "busy"
+    desk.found(5, OLD)
+    desk.run()
+    assert desk.opened == [TOKENS[5]]
+
+
+@pytest.mark.parametrize("left", ["", NAME])
+def test_names_taken_out_while_a_run_begins_drop_no_started_title(both, monkeypatch, left):
+    both.run()
+    assert both.added == [120, 220, 130]
+    load = copy_prepare._load
+
+    def meanwhile(*args):
+        both.setting(virtual_ready_collection=left)
+        return load(*args)
+
+    monkeypatch.setattr(copy_prepare, "_load", meanwhile)
+    both.run()
+    assert [e["step"] for e in both.record["titles"].values()] == ["busy"] * 3
+
+
 @pytest.mark.parametrize("app", ["mycelium", "maintainerr", "radarr"])
 @pytest.mark.parametrize("how", ["no-answer", "stopped"])
 def test_when_a_service_is_away_nothing_is_added_or_opened(desk, app, how):
@@ -293,15 +322,20 @@ def test_when_the_share_is_away_nothing_is_added_or_opened(desk):
 # ---------------------------------------------------------------- series
 
 
-@pytest.fixture
-def show(desk):
-    """The collection holds a series of two episodes that Mycelium does not have."""
-    desk.chooser.one.update(type="show")
-    desk.chooser.members = [{"tmdbId": 220, "tvdbId": 2200, "isManual": False, "ruleEvaluationFailed": False}]
+def _series(desk):
+    """Sonarr has a series of two episodes that Mycelium does not have; return it as a member of a collection."""
     desk.sonarr.items[22].update(title="Old Show", tvdbId=2200, tmdbId=220, statistics={"sizeOnDisk": 5})
     desk.sonarr.files[22] = [{"id": 201, "mediaInfo": {"runTime": "40:00"}}, {"id": 202, "mediaInfo": {"runTime": "41:00"}}]
     desk.sonarr.episodes[22] = [desk.episode(1, 1, 201), desk.episode(1, 2, 202)]
-    desk.app.add_title(220, "tt0000022", "Old Show", [(1, "2020-01-01", 2)])
+    desk.app.add_title(220, SERIES, "Old Show", [(1, "2020-01-01", 2)])
+    return {"tmdbId": 220, "tvdbId": 2200, "isManual": False, "ruleEvaluationFailed": False}
+
+
+@pytest.fixture
+def show(desk):
+    """The collection holds that series."""
+    desk.chooser.one.update(type="show")
+    desk.chooser.members = [_series(desk)]
     return desk
 
 
@@ -330,6 +364,133 @@ def test_a_series_with_a_special_or_a_double_episode_is_left_out(show):
     show.sonarr.episodes[22].append(show.episode(0, 1, 202))
     show.run()
     assert show.quiet and "more than one episode" in show.advice.summary
+
+
+# ---------------------------------------------------------------- films and series
+
+
+@pytest.fixture
+def both(desk):
+    """Two collections are named: the one with the two films, and one with a series that is larger than both."""
+    desk.chooser.second = [_series(desk)]
+    desk.sonarr.items[22]["statistics"] = {"sizeOnDisk": 90_000}
+    desk.chooser.others = [{"id": 5, "title": SHOWS, "type": "show", "isActive": True, "mediaCount": 1}]
+    desk.setting(virtual_ready_collection=f"{NAME}\n{SHOWS}")
+    return desk
+
+
+def _copies(desk):
+    """Every title has a copy that was never opened; the numbers are those of the tokens."""
+    desk.found(5, OLD)
+    desk.found(6, OLDER)
+    desk.found(7, SERIES, 2400, 1, 1)
+    desk.found(8, SERIES, 2460, 1, 2)
+
+
+def test_films_and_series_take_turns_and_share_the_number_of_a_day(both):
+    both.setting(virtual_ready_daily=2)
+    both.run()
+    assert both.added == [120, 220]
+    for _ in range(3):
+        both.run()
+    assert both.added == [120, 220]
+    assert "titles of the collections Old films and Old shows: 0 have" in both.advice.summary
+
+
+def test_with_one_title_a_day_the_kind_that_waited_goes_first(both):
+    both.setting(virtual_ready_daily=1)
+    _copies(both)
+    days = []
+    for _ in range(3):
+        both.run()
+        days.append(list(both.opened))
+        both.run(later=DAY)
+    assert days == [[TOKENS[5]], [TOKENS[5], TOKENS[7], TOKENS[8]], [TOKENS[5], TOKENS[7], TOKENS[8], TOKENS[6]]]
+
+
+def test_one_kind_gets_all_places_when_the_other_has_nothing_to_do(both):
+    both.setting(virtual_ready_daily=2)
+    both.chooser.second = []
+    both.chooser.others[0].update(mediaCount=0)
+    both.run()
+    assert both.added == [120, 130]
+
+
+def test_started_films_do_not_wait_for_a_long_series(both):
+    both.run()
+    assert both.added == [120, 220, 130]
+    _copies(both)
+    both.run()
+    assert both.opened == [TOKENS[n] for n in (5, 6, 7, 8)]
+
+
+def test_the_hour_is_shared_by_films_and_series(both):
+    _copies(both)
+    both.app.quota_answer = (200, b'{"count": 26}')
+    both.run()
+    assert both.opened == [TOKENS[5], TOKENS[7]]  # two places each, and not 30 for each kind
+
+
+def test_a_rate_limit_with_a_film_stops_the_series_too(both):
+    _copies(both)
+    both.streams[TOKENS[5]] = (429, [], b"")
+    both.run()
+    for _ in range(22):
+        both.run()
+    assert both.opened == [TOKENS[5]]
+
+
+UNREADABLE = {
+    "no-second-collection": (lambda d: d.chooser.others.clear(), "no collection with the name Old shows"),
+    "two-with-that-name": (lambda d: d.chooser.others.append({**d.chooser.others[0], "id": 6}), "more than one collection"),
+    "switched-off": (lambda d: d.chooser.others[0].update(isActive=False), "Old shows is switched off"),
+    "episodes": (lambda d: d.chooser.others[0].update(type="episode"), "Old shows holds seasons or episodes"),
+    "both-films": (lambda d: d.chooser.others[0].update(type="movie"), "Old films and Old shows both hold films"),
+    "not-all-of-it": (lambda d: d.chooser.others[0].update(mediaCount=2), "did not give all of it"),
+    "the-first-one-is-gone": (lambda d: d.chooser.one.update(title="Other"), "no collection with the name Old films"),
+    "sonarr-away": (lambda d: d.down.add("sonarr"), "nothing was asked of Mycelium"),
+    "sonarr-stopped": (lambda d: records.set_desired_state(d.rt.db, "sonarr", "stopped"), "it is stopped"),
+    "radarr-away": (lambda d: d.down.add("radarr"), "nothing was asked of Mycelium"),
+}
+
+
+@pytest.mark.parametrize("fault", UNREADABLE)
+def test_when_one_kind_cannot_be_read_nothing_starts_and_no_title_is_dropped(both, fault):
+    both.collect(120)
+    both.run()
+    assert both.added == [120, 220]
+    before = both.record["titles"]
+    both.collect(120, 130)
+    _copies(both)
+    change, text = UNREADABLE[fault]
+    one, others = dict(both.chooser.one), [dict(c) for c in both.chooser.others]
+    change(both)
+    for _ in range(3):
+        both.run()
+    assert both.opened == [] and both.added == [120, 220] and both.record["until"] == 0
+    assert {k: e["step"] for k, e in both.record["titles"].items()} == {k: "busy" for k in before} and len(before) == 2
+    assert text in both.advice.summary
+    both.chooser.one, both.chooser.others = one, others
+    both.down.clear()
+    records.set_desired_state(both.rt.db, "sonarr", "running")
+    both.run()
+    assert {TOKENS[5], TOKENS[7], TOKENS[8]} <= {*both.opened}
+
+
+def test_a_title_that_left_one_collection_changes_nothing_for_the_other(both):
+    both.run()
+    both.collect(130)
+    both.run()
+    steps = {k: e["step"] for k, e in both.record["titles"].items()}
+    assert steps == {f"radarr:{OLD}": "left", f"radarr:{OLDER}": "busy", f"sonarr:{SERIES}": "busy"}
+
+
+@pytest.mark.parametrize("name", ["Old, but good; films | 4K / HD & more", "Old\u2028films", "Old\u0085films"])
+def test_one_name_is_never_split_at_a_character_it_may_have(desk, name):
+    desk.chooser.one.update(title=name)
+    desk.setting(virtual_ready_collection=name)
+    desk.run()
+    assert desk.added == [120, 130]
 
 
 # ---------------------------------------------------------------- the language

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import pytest
-from pydantic import ValidationError
+import re
 
+import pytest
 from _lifecycle_helpers import write_app
+from pydantic import ValidationError
 
 from stackhull import notify
 from stackhull.apps.registry import Registry
@@ -168,6 +169,7 @@ def with_release_notes(rt, tmp_path, template):
     app_yml = tmp_path / "apps" / "a" / "app.yml"
     text = app_yml.read_text(encoding="utf-8")
     block = f"    tag: \"1\"\n    update: {{series: '^\\d+$', release_notes: '{template}'}}\n"
+    text = re.sub(r"(?m)^    image: .*$", "    image: example.test/a", text, count=1)  # where the tests deploy it from
     app_yml.write_text(text.replace('    tag: "1"\n', block, 1), encoding="utf-8")
     rt.registry = Registry.load(tmp_path / "apps")
 
