@@ -14,7 +14,7 @@ Every `update:` block in a bundled `app.yml` carries exactly one of `ceiling` an
 
 A tag with fewer numbers than the running one is taken for a moving tag (`6.13` next to `6.13.9`) and is never offered.
 For an app that has three numbers and now and then a fourth, that would end the updates at the first four-part release.
-Such an app sets `min_parts` in its `update:` block (1 to 4, today SnappyMail with `min_parts: 3`): a tag with at least
+Such an app sets `min_parts` in its `update:` block (1 to 4, today SnappyMail and Mycelium with `min_parts: 3`): a tag with at least
 that many numbers is a full release, one with fewer a moving tag. The pin needs that many numbers itself. Leave the key
 out everywhere else.
 

@@ -79,7 +79,8 @@ ALLOW_V4 = {
     # versions, not addresses
     "src/stackhull/apps/snappymail/app.yml": {_v4(3, 0, 1, 2), _v4(3, 3, 3, 1)},
     "tests/golden/snappymail/compose.yml": {_v4(3, 3, 3, 1)},
-    "tests/unit/test_update_min_parts.py": {_v4(3, 3, 3, 1), _v4(3, 3, 4, 1)},
+    # the Mycelium build named by its update test: a four-part version, not an address
+    "tests/unit/test_update_min_parts.py": {_v4(0, 6, 3, 2), _v4(3, 3, 3, 1), _v4(3, 3, 4, 1)},
     # the Paperless Tika sidecar pin (3.3.1.0) and the releases its test names: four-part image versions,
     # not addresses (the same four-part shape as the SnappyMail pin above)
     "src/stackhull/apps/paperless/app.yml": {_v4(3, 3, 1, 0)},

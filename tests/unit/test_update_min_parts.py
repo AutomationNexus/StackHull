@@ -101,6 +101,13 @@ def test_the_bundled_snappymail_is_offered_the_release_after_its_four_part_pin()
     assert got.tag == "v3.3.4"
 
 
+def test_the_bundled_mycelium_is_offered_a_three_part_release_after_its_four_part_build():
+    main = Registry.load().get("mycelium").all_containers["main"]
+    assert main.update.min_parts == 3
+    got = series.pick(["0.6.3", "0.6.3.2", "0.6.4"], ["0.6.3.2"], main.update)
+    assert got.tag == "0.6.4"
+
+
 def test_a_later_catalog_pin_is_offered_even_when_the_tag_list_is_cut_short():
     run = SimpleNamespace(listing=lambda _repo: TagList([RUNNING, "v3.3.1"], True))
     got = series.check_series(run, "example.com/a", [RUNNING], KEYED, pin="v3.3.4")
