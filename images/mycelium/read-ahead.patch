@@ -1,0 +1,121 @@
+diff --git a/spore-smb/src/main.rs b/spore-smb/src/main.rs
+index c360dea..fc6ef26 100644
+--- a/spore-smb/src/main.rs
++++ b/spore-smb/src/main.rs
+@@ -468,6 +468,9 @@ impl AppState {
+ 
+ const READ_AHEAD_SIZE: i64 = 16 << 20;
+ const READ_AHEAD_WINDOWS: usize = 3;
++// Up to 48 MB is held per file. Nothing let go of it, so about 30 opened files used up the memory.
++const READ_AHEAD_FILES: usize = 16;
++const READ_AHEAD_IDLE: Duration = Duration::from_secs(60);
+ const SCAN_PROBE_THRESHOLD: i64 = 256 << 10;
+ const PROBE_MIN_FETCH: i64 = 1 << 20;
+ 
+@@ -493,6 +496,7 @@ struct ReadAheadSet {
+     // all windows for this token rather than one per window -- a spurious
+     // wakeup just costs a cheap re-check of `find`/`pending`.
+     notify: Arc<Notify>,
++    last_used: Instant,
+ }
+ 
+ impl ReadAheadSet {
+@@ -502,6 +506,7 @@ impl ReadAheadSet {
+             clock: 0,
+             pending: std::collections::HashSet::new(),
+             notify: Arc::new(Notify::new()),
++            last_used: Instant::now(),
+         }
+     }
+ 
+@@ -556,11 +561,37 @@ impl Drop for PendingGuard {
+     }
+ }
+ 
++/// Makes room for one more file: lets go of every file nobody has read for a
++/// minute, then of the longest unread ones until fewer than READ_AHEAD_FILES
++/// are left. A set that is locked at this moment counts as just used. A reader
++/// that still holds a dropped set, or waits for its download, finishes with it;
++/// the next read of that file fetches again.
++fn make_room(sets: &mut HashMap<String, Arc<Mutex<ReadAheadSet>>>) {
++    let now = Instant::now();
++    let mut ages: Vec<(Duration, String)> = sets
++        .iter()
++        .map(|(token, set)| {
++            let used = set.try_lock().map(|s| s.last_used).unwrap_or(now);
++            (now.saturating_duration_since(used), token.clone())
++        })
++        .collect();
++    ages.sort_by(|a, b| b.0.cmp(&a.0));
++    for (age, token) in ages {
++        if age < READ_AHEAD_IDLE && sets.len() < READ_AHEAD_FILES {
++            break;
++        }
++        sets.remove(&token);
++    }
++}
++
+ async fn get_read_ahead_set(state: &Arc<AppState>, token: &str) -> Arc<Mutex<ReadAheadSet>> {
+     if let Some(s) = state.read_aheads.read().await.get(token) {
+         return s.clone();
+     }
+     let mut g = state.read_aheads.write().await;
++    if !g.contains_key(token) {
++        make_room(&mut g);
++    }
+     g.entry(token.to_string())
+         .or_insert_with(|| Arc::new(Mutex::new(ReadAheadSet::new())))
+         .clone()
+@@ -593,6 +624,7 @@ async fn buffered_read(state: &Arc<AppState>, token: &str, offset: i64, want: i6
+     let start = grid_start(offset);
+ 
+     let mut s = set.lock().await;
++    s.last_used = Instant::now();
+     s.clock += 1;
+     let clock = s.clock;
+ 
+@@ -920,3 +952,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
+     server.serve().await?;
+     Ok(())
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn sets(ages: &[u64]) -> HashMap<String, Arc<Mutex<ReadAheadSet>>> {
++        ages.iter()
++            .map(|age| {
++                let mut set = ReadAheadSet::new();
++                set.last_used = Instant::now() - Duration::from_secs(*age);
++                (age.to_string(), Arc::new(Mutex::new(set)))
++            })
++            .collect()
++    }
++
++    #[test]
++    fn idle_files_are_let_go() {
++        let mut g = sets(&[1, 59, 61, 900]);
++        make_room(&mut g);
++        let mut left: Vec<_> = g.into_keys().collect();
++        left.sort();
++        assert_eq!(left, ["1", "59"]);
++    }
++
++    #[test]
++    fn the_longest_unread_file_goes_when_all_are_busy() {
++        let mut g = sets(&(1..=READ_AHEAD_FILES as u64).collect::<Vec<_>>());
++        make_room(&mut g);
++        assert_eq!(g.len(), READ_AHEAD_FILES - 1);
++        assert!(!g.contains_key("16") && g.contains_key("1"));
++    }
++
++    #[test]
++    fn a_locked_file_stays() {
++        let mut g = sets(&[900, 901]);
++        let reading = g["900"].clone();
++        let _lock = reading.try_lock().unwrap();
++        make_room(&mut g);
++        assert!(g.contains_key("900") && !g.contains_key("901"));
++    }
++}
