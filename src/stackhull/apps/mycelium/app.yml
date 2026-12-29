@@ -7,13 +7,16 @@ containers:
     # an alternative to Clyde, by one author (MIT); tags carry no v. Pinned: the hook uses the setup and sign-in calls of
     # 0.6, and the share's behaviour was tested on this build
     # Mycelium 0.6.3 with a corrected share (images/mycelium): valid file dates, without which Plex can't direct play
-    # (corveck79/mycelium#52), bounded memory, and no error page's length taken for a film's size
+    # (corveck79/mycelium#52), bounded memory, no error page's length taken for
+    # a film's size, and each size asked for once
     image: ghcr.io/automationnexus/stackhull-mycelium
-    tag: 0.6.3.2
+    tag: 0.6.3.4
     update:
       ceiling: "0.6"
       scheme: semver
       series: '^\d+\.\d+\.\d+(\.\d+)?$'  # the fourth number is StackHull's build
+      # plain releases have three numbers and StackHull's builds a fourth: 0.6.4 has to follow the four-part pin
+      min_parts: 3
       release_notes: https://github.com/AutomationNexus/StackHull/blob/dev/images/mycelium/README.md#{tag}
       notes:
         repo: corveck79/mycelium

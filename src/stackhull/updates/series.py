@@ -79,7 +79,7 @@ def pick(tags: list[str], running: list[str], spec: UpdateSpec) -> Candidate | N
 
 def pick_above(tags: list[str], cur: versions.Version, spec: UpdateSpec) -> Candidate:
     """Return the newest tag strictly above ``cur``, stopping short of a block (``pick`` of a known version)."""
-    cand = versions.newest(tags, cur, spec.scheme, spec.series)
+    cand = versions.newest(tags, cur, spec.scheme, spec.series, spec.min_parts)
     blocked = None
     usable = tags
     if cand is not None:
@@ -92,7 +92,7 @@ def pick_above(tags: list[str], cur: versions.Version, spec: UpdateSpec) -> Cand
             bound, block = min(hits, key=lambda h: h[0].key)
             blocked = f"{block.from_below}+: {block.reason}"
             usable = [t for t in tags if (v := versions.parse(t, spec.scheme, spec.series)) and v.key < bound.key]
-            cand = versions.newest(usable, cur, spec.scheme, spec.series)
+            cand = versions.newest(usable, cur, spec.scheme, spec.series, spec.min_parts)
     ceiling = ceiling_of(spec)
     untested = None
     if ceiling is not None and cand is not None:  # split the usable tags at the ceiling
@@ -101,8 +101,8 @@ def pick_above(tags: list[str], cur: versions.Version, spec: UpdateSpec) -> Cand
             v = versions.parse(t, spec.scheme, spec.series)
             if v is not None:
                 (inside if versions.within_ceiling(v, ceiling) else outside).append(t)
-        cand = versions.newest(inside, cur, spec.scheme, spec.series)
-        untested = versions.newest(outside, cur, spec.scheme, spec.series)
+        cand = versions.newest(inside, cur, spec.scheme, spec.series, spec.min_parts)
+        untested = versions.newest(outside, cur, spec.scheme, spec.series, spec.min_parts)
     return _candidate(cand, cur, spec, blocked, untested)
 
 
@@ -128,13 +128,13 @@ def head_order(tags: list[str], pin: versions.Version, spec: UpdateSpec, cap: in
 
     The pin is always one of them (a match at or below it is what an automatic track needs). The other
     ``cap - 1`` are the newest releases above the pin, then, while room is left, the nearest ones below it.
-    Only tags with as many numeric parts as the pin count.
+    Only tags with as many numeric parts as the pin (or as ``min_parts`` asks for) count.
     """
     above: list[versions.Version] = []
     below: list[versions.Version] = []
     for tag in dict.fromkeys(tags):
         v = versions.parse(tag, spec.scheme, spec.series)
-        if v is None or len(v.parts) < len(pin.parts) or v.key == pin.key:
+        if v is None or versions.is_floating(v, pin, spec.min_parts) or v.key == pin.key:
             continue
         (above if v.key > pin.key else below).append(v)
     above = sorted(above, key=lambda v: v.key, reverse=True)[:max(cap - 1, 0)]
@@ -152,7 +152,7 @@ def _track_pick(tags: list[str], pin: versions.Version, found: versions.Version 
     """
     cur = found or pin
     pool = [v for t in tags if (v := versions.parse(t, spec.scheme, spec.series))
-            and len(v.parts) >= len(pin.parts) and v.key >= pin.key] + [pin]  # fmt: skip
+            and not versions.is_floating(v, pin, spec.min_parts) and v.key >= pin.key] + [pin]  # fmt: skip
     hits = [(b, block) for block in spec.blocks if (b := versions.parse_bound(block.from_below, spec.scheme))
             and cur.key < b.key <= max(v.key for v in pool)]  # fmt: skip
     blocked = None

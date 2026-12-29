@@ -1,0 +1,192 @@
+diff --git a/spore-smb/src/main.rs b/spore-smb/src/main.rs
+index fc6ef26..a00a3d7 100644
+--- a/spore-smb/src/main.rs
++++ b/spore-smb/src/main.rs
+@@ -394,7 +394,7 @@ impl AppState {
+     async fn fetch_range(&self, client: &reqwest::Client, url: &str, offset: i64, length: i64) -> Result<Bytes, SmbError> {
+         let resp = self.range_get_with_retry(client, url, offset, length).await?;
+         let status = resp.status();
+-        if status.as_u16() != 206 && status.as_u16() != 200 {
++        if !answers_range(status.as_u16(), offset) {
+             return Err(to_io_err(format!("range GET {url}: status {status}")));
+         }
+         resp.bytes().await.map(|b| b.slice(0..(b.len().min(length as usize)))).map_err(to_io_err)
+@@ -457,13 +457,18 @@ impl AppState {
+             return self.fetch_range(&self.client, &loc, offset, length).await;
+         }
+ 
+-        if status.as_u16() != 206 && status.as_u16() != 200 {
++        if !answers_range(status.as_u16(), offset) {
+             return Err(to_io_err(format!("range GET {token}: status {status}")));
+         }
+         resp.bytes().await.map(|b| b.slice(0..(b.len().min(length as usize)))).map_err(to_io_err)
+     }
+ }
+ 
++/// A plain 200 is the file from its first byte, so it only answers a read that starts there.
++fn answers_range(status: u16, offset: i64) -> bool {
++    status == 206 || (status == 200 && offset == 0)
++}
++
+ // ---- read-ahead ---------------------------------------------------------
+ 
+ const READ_AHEAD_SIZE: i64 = 16 << 20;
+@@ -519,6 +524,15 @@ impl ReadAheadSet {
+     }
+ 
+     fn store(&mut self, w: Window) {
++        // One window per grid cell. `find` takes the first one, so a short window left beside a
++        // longer one hid it, and every read behind its end fetched the whole cell again.
++        if let Some(old) = self.windows.iter_mut().flatten().find(|o| o.start == w.start) {
++            if old.data.len() < w.data.len() {
++                old.data = w.data;
++            }
++            old.used = old.used.max(w.used);
++            return;
++        }
+         let mut lru = 0;
+         let mut lru_used = i64::MAX;
+         for (i, slot) in self.windows.iter().enumerate() {
+@@ -619,7 +633,8 @@ async fn prefetch(state: Arc<AppState>, set: Arc<Mutex<ReadAheadSet>>, token: St
+     }
+ }
+ 
+-async fn buffered_read(state: &Arc<AppState>, token: &str, offset: i64, want: i64, file_size: i64) -> Result<Bytes, SmbError> {
++/// `asked` is what the client asked for in all; `want` is less when `read_full` fetches the rest.
++async fn buffered_read(state: &Arc<AppState>, token: &str, offset: i64, want: i64, asked: i64, file_size: i64) -> Result<Bytes, SmbError> {
+     let set = get_read_ahead_set(state, token).await;
+     let start = grid_start(offset);
+ 
+@@ -653,7 +668,7 @@ async fn buffered_read(state: &Arc<AppState>, token: &str, offset: i64, want: i6
+             // they don't time out waiting on it -- see spore-nfs's
+             // bufferedRead for the same reasoning.
+             let mut fetch_len = READ_AHEAD_SIZE;
+-            if want < SCAN_PROBE_THRESHOLD {
++            if asked < SCAN_PROBE_THRESHOLD {
+                 fetch_len = want.max(PROBE_MIN_FETCH);
+             }
+             if offset + want - start > fetch_len {
+@@ -694,13 +709,11 @@ async fn buffered_read(state: &Arc<AppState>, token: &str, offset: i64, want: i6
+                     drop(s);
+                     let _ = tokio::time::timeout(DEDUP_WAIT_STEP, notified).await;
+                     s = set.lock().await;
+-                    if let Some(w) = s.find(start) {
+-                        // Only usable if it covers our requested offset (see
+-                        // `covers` above) -- otherwise fall through and
+-                        // fetch our own correctly-sized window.
+-                        if covers(&w) {
+-                            waited_window = Some(w);
+-                        }
++                    // Only usable if it covers our requested offset (see
++                    // `covers` above). A shorter window that was there before
++                    // is no reason to stop waiting for the one being fetched.
++                    if let Some(w) = s.find(start).filter(covers) {
++                        waited_window = Some(w);
+                         break;
+                     }
+                     if !s.pending.contains(&start) {
+@@ -734,6 +747,9 @@ async fn buffered_read(state: &Arc<AppState>, token: &str, offset: i64, want: i6
+         }
+     };
+ 
++    if !covers(&window) {
++        return Err(to_io_err(format!("read {token}: nothing at {offset}, the file has {file_size} bytes")));
++    }
+     let rel = offset - window.start;
+     let mut end = rel + want;
+     if end > window.data.len() as i64 {
+@@ -755,6 +771,31 @@ async fn buffered_read(state: &Arc<AppState>, token: &str, offset: i64, want: i6
+     Ok(window.data.slice((rel.max(0) as usize)..(end.max(0) as usize)))
+ }
+ 
++/// Reads until `want` bytes are there. `buffered_read` stops at the end of its window, but a
++/// client takes a short answer for the end of the file: Linux then kept zeros in its page cache
++/// where the data belonged, and a film looked damaged until that memory was needed.
++async fn read_full<F, Fut>(offset: i64, want: i64, read: F) -> Result<Bytes, SmbError>
++where
++    F: Fn(i64, i64) -> Fut,
++    Fut: std::future::Future<Output = Result<Bytes, SmbError>>,
++{
++    let first = read(offset, want).await?;
++    if first.len() as i64 >= want {
++        return Ok(first);
++    }
++    let mut full = Vec::with_capacity(want as usize);
++    full.extend_from_slice(&first);
++    while (full.len() as i64) < want {
++        let done = full.len() as i64;
++        let part = read(offset + done, want - done).await?;
++        if part.is_empty() {
++            return Err(to_io_err(format!("read stopped after {done} of {want} bytes")));
++        }
++        full.extend_from_slice(&part);
++    }
++    Ok(full.into())
++}
++
+ // ---- ShareBackend / Handle ----------------------------------------------
+ 
+ struct SporeBackend {
+@@ -816,11 +857,11 @@ impl Handle for SporeHandle {
+         match &self.kind {
+             HandleKind::File { token, size } => {
+                 let offset = offset as i64;
+-                if offset >= *size {
++                if offset >= *size || len == 0 {
+                     return Ok(Bytes::new());
+                 }
+                 let want = (len as i64).min(size - offset);
+-                buffered_read(&self.state, token, offset, want, *size).await
++                read_full(offset, want, |at, len| buffered_read(&self.state, token, at, len, want, *size)).await
+             }
+             HandleKind::Dir(_) => Err(SmbError::IsDirectory),
+         }
+@@ -992,4 +1033,48 @@ mod tests {
+         make_room(&mut g);
+         assert!(g.contains_key("900") && !g.contains_key("901"));
+     }
++
++    fn window(start: i64, len: usize, used: i64) -> Window {
++        Window { data: Bytes::from(vec![1; len]), start, used }
++    }
++
++    #[test]
++    fn a_longer_window_replaces_the_short_one_of_its_cell() {
++        let mut set = ReadAheadSet::new();
++        set.store(window(0, 100, 1));
++        set.store(window(0, 500, 2));
++        assert_eq!(set.find(0).unwrap().data.len(), 500);
++        // a short one that arrives later takes nothing away
++        set.store(window(0, 100, 3));
++        assert_eq!(set.find(0).unwrap().data.len(), 500);
++        assert_eq!(set.windows.iter().flatten().count(), 1);
++    }
++
++    #[test]
++    fn a_whole_file_does_not_answer_a_later_read() {
++        assert!(answers_range(206, 16 << 20));
++        assert!(answers_range(200, 0));
++        assert!(!answers_range(200, 1));
++        assert!(!answers_range(429, 0));
++    }
++
++    #[tokio::test]
++    async fn a_short_answer_is_filled_up() {
++        let file: Vec<u8> = (0..1000).map(|n| (n % 251) as u8).collect();
++        let data = Bytes::from(file.clone());
++        // every answer stops at the next multiple of 300, like a window
++        let read = |at: i64, len: i64| {
++            let end = (at + len).min((at / 300 + 1) * 300).min(1000);
++            let part = data.slice(at as usize..end as usize);
++            async move { Ok(part) }
++        };
++        assert_eq!(read_full(100, 850, read).await.unwrap(), file[100..950]);
++        assert_eq!(read_full(0, 200, read).await.unwrap(), file[..200]);
++    }
++
++    #[tokio::test]
++    async fn missing_data_is_an_error_and_not_a_short_answer() {
++        let read = |at: i64, _len: i64| async move { Ok(Bytes::from(vec![1; if at == 0 { 10 } else { 0 }])) };
++        assert!(read_full(0, 20, read).await.is_err());
++    }
+ }

@@ -45,7 +45,7 @@ def service(manifest, *args, **options):
 
 def test_it_is_pinned_never_updates_by_itself_and_is_no_part_of_a_one_click_stack(manifest):
     main = manifest.containers.main
-    assert (main.image, main.tag) == ("ghcr.io/automationnexus/stackhull-mycelium", "0.6.3.2")
+    assert (main.image, main.tag) == ("ghcr.io/automationnexus/stackhull-mycelium", "0.6.3.4")
     assert manifest.auto_update.default is False and "mycelium" not in STACKS["media"].core
 
 

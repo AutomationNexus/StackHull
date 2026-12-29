@@ -694,10 +694,10 @@ def _add_copy(web, desk, have, title):
     return ""
 
 
-def _stream(ctx, desk, method, path, token):
+def _stream(ctx, desk, method, path, token, headers=None):
     """Ask for one title by its token, which must not get into an error; return the answer, or None after a rate limit."""
     try:
-        resp = ctx.http.request(method, f"{path}/{token}")
+        resp = ctx.http.request(method, f"{path}/{token}", headers=headers)
     except ConnectionRefusedError:  # Mycelium is restarting, and got nothing of it
         raise
     except (OSError, LookupError):
@@ -739,8 +739,9 @@ def _open_copy(web, desk, title, key, row):
         return False, closed
     desk.opening(title, key)
     before, ctx.http.cap = ctx.http.cap, OPEN_S
-    try:  # HEAD: Mycelium does all of its work for it, and sends nothing of the film
-        resp = _stream(ctx, desk, "HEAD", "/spore-stream", token)
+    # HEAD sends nothing of the film. The Range makes Mycelium open it: without one it can answer from a size it remembers.
+    try:
+        resp = _stream(ctx, desk, "HEAD", "/spore-stream", token, {"Range": "bytes=0-0"})
     except ConnectionRefusedError:
         desk.unopened(title, key)
         raise

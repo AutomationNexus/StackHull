@@ -49,6 +49,7 @@ APP = os.environ.get("HULL_RESTORE_APP") or "code-server"
 OLD_TAGS = {"code-server": "4.149.1-ls382", "immich": "v3.4.1"}  # the weekly run updates from these to the pin
 MARKER = "hull-test"  # beside the folders the app mounts, so only StackHull ever touches it
 STRANGER = 1234  # an owner that is neither root nor the media user
+TAKES_OVER = {"snappymail"}  # their image gives the whole app folder to its own user, with new folder modes, at every start
 JOB_WAIT = 900.0
 LIMIT_WAITS = (30, 60, 120)  # seconds before asking a registry again that said: too many requests
 # files of an app that need not be there after a restore, because the app makes them new:
@@ -361,6 +362,24 @@ def _change_marker(host: Host) -> None:
     os.chmod(base / "private" / "key", 0o644)
 
 
+def _settled(host: Host) -> dict[str, tuple[Any, ...]]:
+    """Return the marker files as every later start of the app must find and leave them: as they were written.
+
+    Only an image in ``TAKES_OVER`` may give them another owner and mode, and only here: it is started once more, and
+    from then on contents, owners and modes have to stay the same for it too.
+    """
+    written = _marker(host)
+    if APP not in TAKES_OVER:
+        return written
+    host.job(host.rt.runner.submit("app.restart", {"app": APP}, app_id=APP, actor="operator"))
+    host.healthy()
+    now = _marker(host)
+    assert {p: (kind, held) for p, (kind, _, _, _, held) in now.items()} \
+        == {p: (kind, held) for p, (kind, _, _, _, held) in written.items()}  # fmt: skip
+    assert now != written, f"{APP} leaves owners and modes alone now: take it out of TAKES_OVER"
+    return now
+
+
 def _owners(host: Host) -> dict[str, tuple[Any, ...]]:
     return _tree(host.folder, content=False)
 
@@ -414,17 +433,25 @@ def _replace(setdir: Path, content: bytes, *, fix_index: bool) -> None:
         (setdir / "index.json").write_text(json.dumps(index), encoding="utf-8")
 
 
-def _unstartable(archive: bytes, folder: str) -> bytes:
-    """Return the plain archive with a file where the app mounts ``folder``, so its container cannot start."""
+def _top_folders(archive: bytes) -> list[str]:
+    """Return the folders of the app itself at the top of a plain archive."""
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        tops = {m.name.split("/")[0] for m in tar if m.isdir() or "/" in m.name}
+    return sorted(tops - {MARKER, "."})
+
+
+def _unstartable(archive: bytes, folders: list[str]) -> bytes:
+    """Return the plain archive with a file in place of each of ``folders``, so the app cannot start."""
     out = io.BytesIO()
     with (tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as old,
           tarfile.open(fileobj=out, mode="w:gz", format=tarfile.PAX_FORMAT) as new):  # fmt: skip
         for member in old:
-            if member.name != folder and not member.name.startswith(f"{folder}/"):
+            if not any(member.name == f or member.name.startswith(f"{f}/") for f in folders):
                 new.addfile(member, old.extractfile(member) if member.isreg() else None)
-        blocker = tarfile.TarInfo(folder)
-        blocker.mode = 0o644
-        new.addfile(blocker, io.BytesIO())
+        for folder in folders:
+            blocker = tarfile.TarInfo(folder)
+            blocker.mode = 0o644
+            new.addfile(blocker, io.BytesIO())
     return out.getvalue()
 
 
@@ -437,16 +464,18 @@ def test_restore_brings_the_old_data_back(host):
     data = host.install()
     assert host.tags() == NEW
     _write_marker(host)
+    settled = _settled(host)
     data.add("known")
     rows, unused = data.rows(), data.unused_files()
     owners_before = _owners(host)
     set_id, setdir = host.backup(encrypted=True)
     old_marker, owners_after = _marker(host), _owners(host)
+    assert old_marker == settled
     plain_id, plain_dir = host.backup(encrypted=False)
 
     _change_marker(host)
     data.add("later")
-    later_marker = _marker(host)
+    later_marker = _settled(host)
     assert later_marker != old_marker
 
     def refused(which: str, expected: str) -> dict[str, str]:
@@ -470,11 +499,16 @@ def test_restore_brings_the_old_data_back(host):
     archive.write_bytes(good)
     index.write_bytes(good_index)
 
-    folders = [m.subpath for c in host.app.all_containers.values() for m in c.mounts if m.kind == "config"]
+    plain = (plain_dir / "apps" / f"{APP}.tar.gz").read_bytes()
+    mounted = [m.subpath for c in host.app.all_containers.values() for m in c.mounts if m.kind == "config"]
+    # Docker cannot mount a file where the app expects a folder. An app that mounts its app folder itself has no such
+    # place, so there every folder it keeps in it becomes a file, and the app fails when it starts.
+    folders = [f for f in mounted if f is not None] or _top_folders(plain)
+    assert folders, f"{APP} has no folder this test could replace"
     left_out = host.app.snapshot.exclude
     whole = [f for f in folders if not any(path == f or path.startswith(f"{f}/") for path in left_out)]
-    plain = (plain_dir / "apps" / f"{APP}.tar.gz").read_bytes()
-    _replace(plain_dir, _unstartable(plain, (whole or folders)[0]), fix_index=True)
+    blocked = whole or folders
+    _replace(plain_dir, _unstartable(plain, blocked[:1] if any(mounted) else blocked), fix_index=True)
     if whole:
         assert refused(plain_id, "the previous config was put back") != before, "this one fails after the app was stopped"
     else:  # what a backup leaves out is copied over from the live folder first, and it has no place in this archive
@@ -499,10 +533,11 @@ def test_update_and_the_way_back(host):
     data = host.install()
     assert host.tags() == OLD
     _write_marker(host)
+    old_marker = _settled(host)
     data.add("known")
     rows, unused = data.rows(), data.unused_files()
     old_refs, old_images = host.refs(), host.images()
-    old_marker, owners_before = _marker(host), _owners(host)
+    owners_before = _owners(host)
 
     host.open("new", NEW)
     data = data_of(host.rt, host.app)
