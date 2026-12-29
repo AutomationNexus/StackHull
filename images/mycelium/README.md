@@ -4,7 +4,7 @@ The app `mycelium` uses `ghcr.io/automationnexus/stackhull-mycelium`. It is the 
 [Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with three files replaced: `spore-smb`, the
 server of its network share, and `app.py` and `mp4_faststart.py` of Mycelium itself.
 
-**Why.** Three faults are corrected.
+**Why.** Four faults are corrected.
 
 1. The share gives every file the time 0, the year 1601. Plex then answers 404 when a player asks for the file
    itself (direct play). It is reported as [corveck79/mycelium#52](https://github.com/corveck79/mycelium/issues/52). Here every
@@ -16,6 +16,11 @@ server of its network share, and `app.py` and `mp4_faststart.py` of Mycelium its
    film. The share kept that for 30 minutes, and Mycelium itself could keep it for good, in `.fsh` files. The film could not be read
    for as long. Here a refusal is an error, nothing is kept, the next try asks again (with a new link, unless TorBox was only busy), and a wrong size that was
    kept earlier is ignored. Mycelium's WebDAV server (`webdav.py`) has the same fault and is not corrected: StackHull doesn't use it.
+4. The share answered a read with less than was asked for when its kept part of the file ended there. Linux takes that for the end
+   of the file and keeps zeros in memory in place of the missing data, so a film could look damaged or without sound until that memory
+   was needed for something else. The file at TorBox was fine. It also kept a short and a long part of the same place side by side,
+   found only the short one, and fetched the same 16 MB again for every read behind it. Here an answer is always complete or an
+   error, and the longer part replaces the shorter one.
 
 | File | What it is |
 |---|---|
@@ -23,13 +28,15 @@ server of its network share, and `app.py` and `mp4_faststart.py` of Mycelium its
 | `fixed-date.patch` | correction 1 |
 | `read-ahead.patch` | correction 2, with unit tests |
 | `size-check.patch` | correction 3 |
+| `full-read.patch` | correction 4, with unit tests; it applies after `read-ahead.patch` |
 | `cargo-lock.patch` | the seven crates that are missing in the `Cargo.lock` of v0.6.3, in the versions its published program was built with, so that `--locked` works |
 | `fake_mycelium.py` | stands in for Mycelium when the share is tested |
 | `check_size.py` | tests correction 3 in the image, with a file server that refuses |
+| `check_read.py` | tests correction 4 on the share as Linux mounts it |
 
 ## Numbers
 
-The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.2`. `IMAGE_VERSION` in the
+The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.3`. `IMAGE_VERSION` in the
 `Dockerfile` and `tag` in `src/stackhull/apps/mycelium/app.yml` are the same, and a unit test compares them.
 
 - A published number is never used again. Raise the fourth one for every change here, also in `docs/settings-catalog.yml` and in
@@ -42,7 +49,7 @@ The tag is Mycelium's version plus a fourth number for the build of this directo
 
 Do this before the release of StackHull that names the number, or Mycelium can't be installed or redeployed with it.
 
-1. Merge the change into `dev`. The pull request has built both architectures and checked the three corrections.
+1. Merge the change into `dev`. The pull request has built both architectures and checked the four corrections.
 2. Run the workflow **Mycelium image** on `dev`. It builds and checks again, publishes the number and attests it.
 3. The first time only: make the package public (its page, Package settings, Change visibility).
 4. Check it without being signed in to ghcr.io, with the number in place of `NUMBER`:
@@ -54,6 +61,6 @@ The tags that end in `-amd64`, `-arm64` and `-candidate` are steps of the workfl
 
 ## Back to Mycelium's own image
 
-When a Mycelium release has all three corrections, point `app.yml` at `ghcr.io/corveck79/mycelium` with that release (it must be
+When a Mycelium release has all four corrections, point `app.yml` at `ghcr.io/corveck79/mycelium` with that release (it must be
 above 0.6.3) and delete this directory, its workflow and the entry in `.claude/hooks/upstream-waits.json`. Leave the published
 packages: installs use them until they are redeployed.
