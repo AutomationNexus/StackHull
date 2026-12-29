@@ -40,7 +40,8 @@ For BetterDesk made-up devices also call each other, with the switch for shared 
 an app that cannot be on the domain with a login of its own, `4 passed` for BetterDesk).
 
 Its limits: the data is small and fresh, and only the apps in `tests/integration/_app_data.py` have data written
-through the app itself; for the others the test writes plain files. Behind the proxy it only sees that the app
+through the app itself; for the others the test writes plain files. An image that gives its whole folder to its own
+user at every start (`TAKES_OVER` in the test, today SnappyMail) hides which owners a restore gave its files. Behind the proxy it only sees that the app
 answers, and code-server's login; the certificate is Traefik's own. It runs no browser and tries no client app, public
 domain, VPN, GPU or arm64, so a change that the notes name there still needs the gate host.
 
