@@ -207,6 +207,13 @@ def test_only_a_full_version_is_compared(tag, expected):
     assert watch.pin_parts(SimpleNamespace(tag=tag, update=None)) == expected
 
 
+def test_a_build_of_stackhull_is_compared_as_the_release_it_is_made_from():
+    own = _container("10.2.3.4", image="ghcr.io/automationnexus/stackhull-app")
+    assert watch.pin_parts(own) == (10, 2, 3)
+    assert watch.affected(watch.pin_parts(own), "<= 10.2.3", "10.2.4") is True
+    assert watch.pin_parts(_container("10.2.3.4")) == (10, 2, 3, 4)  # another project's fourth number is its own
+
+
 # --- the check ------------------------------------------------------------------------------------
 
 

@@ -195,6 +195,12 @@ def test_settings_show_compacts_lists_and_json(world, capsys):
     assert list(out_json(capsys)) == ["edge"]
 
 
+def test_settings_show_keeps_a_value_of_two_lines_on_one(world, capsys):
+    world.rt.store.update("paths", {"virtual_ready_collection": "Old films\nOld shows"}, actor="operator")
+    assert world.run("settings", "show", "paths") == 0
+    assert 'paths.virtual_ready_collection = "Old films\\nOld shows"' in capsys.readouterr().out
+
+
 def test_settings_show_unknown_group(world, capsys):
     assert world.run("settings", "show", "nope") == 2
     assert "unknown settings group" in capsys.readouterr().err

@@ -4,6 +4,12 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.0
+
+- Changed: "Prepare titles from a collection" now takes two Maintainerr collections, one with films and one with series, each name on its own line. The daily number and the limit of 30 an hour count for both together. Before you go back to 2.11.0 or older, take one of the two names out.
+- Fixed: Plex could not direct play titles from Mycelium, because their files had no valid date. Redeploy Mycelium once after this update (`hull redeploy mycelium`). Plex then sees every streamed file as changed once and may analyse them again, and TorBox can refuse connections for a while. With many titles, first pause intro and credits detection in Plex and scan folder by folder: docs/storage.md, "Before you redeploy for the new file date".
+- Fixed: a title that StackHull was already preparing was given up for 90 days when Maintainerr could not check its rules once. It now goes on while it is in the collection.
+
 ## 2.11.0
 
 - New: StackHull can prepare titles for the tag `virtual-ready`, off by default. Name one Maintainerr collection under "Prepare titles from a collection"; StackHull then has Mycelium add a streamed copy of its largest titles, 5 a day unless you change it, and opens each copy once.

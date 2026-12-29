@@ -6,6 +6,19 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-28
+
+### Changed
+
+- Storage: **Prepare titles from a collection** (`paths.virtual_ready_collection`) now takes two Maintainerr collections, one with films and one with series, each name on its own line. Films and series take turns, and the titles a day, the limit of 30 an hour and the pause of a day count for both together. When one of the two can't be read, nothing is started from the other one. One name works as before. Before you go back to 2.11.0 or older, take one of the two names out. [docs/storage.md](docs/storage.md#prepare-titles-for-the-tag) explains it.
+
+### Fixed
+
+- Updates: when StackHull takes an app's image from another repository than the installed one, the check no longer offers versions from the old repository, and an update is refused with "redeploy the app first". Before, such an update pulled one image and started another, failed and was rolled back.
+- Clean-up of old images: images from a repository that StackHull used for an app earlier are now found too.
+- Mycelium: Plex answered 404 when a player asked for a file itself (direct play), because Mycelium's share gave every file the year 1601 as its date. StackHull now uses its own build of Mycelium 0.6.3, `ghcr.io/automationnexus/stackhull-mycelium`, in which every file is dated 2024-01-01, until Mycelium corrects it ([corveck79/mycelium#52](https://github.com/corveck79/mycelium/issues/52)). Redeploy Mycelium once to apply this (`hull redeploy mycelium`); it shows as pending until then, and its data and settings stay. Plex then sees a new date on every streamed file once and may analyse them again, which TorBox can answer by refusing connections for a while: read [docs/storage.md](docs/storage.md#before-you-redeploy-for-the-new-file-date) before the redeploy.
+- Storage: a title that StackHull was preparing for the tag `virtual-ready` was given up for 90 days as "no longer in the collection" when Maintainerr could not check its rules once, or when the name of the collection was emptied just as a run began. It now goes on while it is in the collection. New titles are still chosen only when Maintainerr could check them.
+
 ## [2.11.0] - 2026-12-28
 
 ### Added

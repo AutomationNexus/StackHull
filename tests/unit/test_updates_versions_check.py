@@ -167,7 +167,7 @@ def test_one_listing_per_repo(rt):
 
 def test_budget_defers_repos(rt):
     deploy(rt, "a", container())
-    deploy(rt, "b", container(), repo=OTHER)
+    deploy(rt, "b", container().model_copy(update={"image": OTHER}), repo=OTHER)
     client = FakeClient({REPO: ["6.14.0"], OTHER: ["6.14.0"]})
     run = series.TagRun(client, budget=1)
     check.check_app(rt, "a", client=client, tag_run=run)

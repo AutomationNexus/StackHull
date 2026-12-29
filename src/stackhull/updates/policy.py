@@ -62,6 +62,25 @@ def update_source(rt: Any, app_id: str, key: str, ref: dict[str, Any]) -> tuple[
     return ref["repo"], ref["tag"]
 
 
+def moved_to(rt: Any, app_id: str, key: str, ref: dict[str, Any]) -> str | None:
+    """Return the catalog's image when a versioned container still runs one from another repository, else ``None``.
+
+    An update pulls from the ref's repository, but the stack is rendered with the manifest's, so a release that only
+    the old repository has could never start. The redeploy resolves the running version in the new repository and
+    records it; until then the container has no update. A 1.x image (``v1``) is asked in the manifest's repository
+    already, and a container without an ``update:`` block follows no releases.
+    """
+    from stackhull.lifecycle.redeploy import _same_repo  # redeploy imports the updates package
+
+    try:
+        spec = manifest_for(rt, app_id).all_containers[key]
+    except (ValueError, KeyError, AttributeError):  # an app or container no longer in the catalog
+        return None
+    if spec.update is None or ref.get("v1") or _same_repo(ref.get("repo"), spec.image):
+        return None
+    return spec.image
+
+
 def ceiling_of(rt: Any, app_id: str, key: str) -> tuple[int, ...] | None:
     """Return the parsed tested ceiling of one container, read from its manifest each time.
 

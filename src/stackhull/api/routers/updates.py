@@ -37,6 +37,8 @@ REFUSALS = {  # the ``error_class`` of an apply refusal -> the sentence the oper
     "untested_requires_allow": "This version is newer than StackHull has tested: confirm it to apply it anyway.",
     "unverified_version": "The running version could not be identified, so this may be older than what runs now: "
                           "confirm it to apply it.",
+    "redeploy_first": "StackHull now takes this app's image from another place, so nothing was changed. "
+                      "Redeploy the app first, then update it.",
 }
 _NOTICE_ACTIONS = ("update.refused", "update.skipped", "update.applied")
 
@@ -53,7 +55,7 @@ class UpdateNotice(BaseModel):
 
     kind: str  # refused (a manual apply) or skipped (a scheduled run)
     at: str
-    error_class: str | None  # downgrade_refused, blocked, major_requires_allow, untested_requires_allow, unidentified, unverified_version
+    error_class: str | None  # downgrade_refused, blocked, major_requires_allow, untested_requires_allow, unidentified, unverified_version, redeploy_first
     message: str  # the mapped sentence for a known class, else the recorded text
 
 
@@ -67,7 +69,7 @@ class UpdateOut(BaseModel):
     current_digest: str | None
     available_digest: str | None
     checked_at: str | None
-    last_result: str | None  # up_to_date, available or error:<class>, per container
+    last_result: str | None  # up_to_date, available, redeploy_first or error:<class>, per container
     profile: str  # pinned, notify, safe or manual (derived when never set)
     auto_update_app: bool
     auto_update_effective: bool

@@ -445,6 +445,11 @@ Install one of the two; both together work, but [Local files first](storage.md#l
   Clyde comes first when both are new; choose the other one under Links on the Connections page.
 - **To delete local files that can be streamed too,** StackHull can tag them for your own Maintainerr rules; it is off by default. Read
   [A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed) first.
+- **The image is StackHull's own build** of Mycelium 0.6.3 (`ghcr.io/automationnexus/stackhull-mycelium`), until Mycelium
+  corrects [a fault in its share](https://github.com/corveck79/mycelium/issues/52): files had no valid date, and Plex then refused to
+  play them directly. Only the share's program differs; `images/mycelium` in StackHull's repository shows how it is made. **An
+  app installed before 2.12.0** gets it at its next redeploy: read
+  [Before you redeploy for the new file date](storage.md#before-you-redeploy-for-the-new-file-date) first.
 - **Updates** are off by default and stay within 0.6. A redeploy gives the container a new address; the mount follows
   within about a minute, and a film that plays at that moment stops.
 - Mycelium takes a title out of TorBox when nobody opened it for 7 days, and adds it again when it is opened. Its
@@ -637,8 +642,8 @@ is safe there: it only switches to the internal address.
 StackHull makes no rules in Maintainerr and deletes nothing through it. When you stream with Mycelium, your own rules can ask
 for the tag `virtual-ready`, which Radarr and Sonarr have only on titles with a good streamed copy. Use a delay of several days, run the rules
 more often than the deletions, and know that a second Radarr or Sonarr you entered in Maintainerr yourself is deleted from without this check:
-[A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed). StackHull can also read one collection you name and
-[prepare its titles](storage.md#prepare-titles-for-the-tag) for that tag.
+[A tag for titles that can be streamed](storage.md#a-tag-for-titles-that-can-be-streamed). StackHull can also read one collection you name, or one with films and one with series, and
+[prepare the titles](storage.md#prepare-titles-for-the-tag) for that tag.
 
 ## Remote desktop: three servers, one group
 

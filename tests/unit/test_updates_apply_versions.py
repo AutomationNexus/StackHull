@@ -695,3 +695,53 @@ def test_an_identified_floating_tags_digest_move_is_manual_only_in_the_app_badge
     assert status._manual_only(upd.rt, {"web"}) == {"web"}  # floating_tag is not patched
     set_row(upd, available_tag="1.2.4", bump="patch")
     assert status._manual_only(upd.rt, {"web"}) == set()  # a version offer applies by itself
+
+
+def moved(upd):
+    """The catalog takes main from another repository; the old one alone has a newer release."""
+    repin(upd, "1.2.3", image="example.com/web2")
+    upd.reg.tags["example.com/web"] = ["1.2.3", "1.2.4"]
+    upd.reg.answers["example.com/web:1.2.4"] = NEW
+
+
+@pytest.mark.parametrize("upd", [V], indirect=True)
+def test_a_check_offers_nothing_from_a_repository_the_catalog_has_left(upd):
+    assert row(upd)["available_tag"] == "1.2.4"  # offered before the move
+    moved(upd)
+    (r,) = [r for r in check.check_app(upd.rt, "web", client=upd.reg) if r.container == "main"]
+    assert (r.result, r.requested) == (check.REDEPLOY_FIRST, False)
+    assert (row(upd)["available_tag"], row(upd)["available_digest"]) == (None, None)
+    assert row(upd)["last_result"] == check.REDEPLOY_FIRST
+
+
+@pytest.mark.parametrize("upd", [V], indirect=True)
+@pytest.mark.parametrize("manual", [True, False])
+def test_an_update_waits_for_the_redeploy_after_a_repository_change(upd, manual):
+    """The stack is rendered with the new repository, so the old one's release could never start."""
+    moved(upd)
+    set_row(upd, available_tag="1.2.4", available_version="1.2.4", available_digest=NEW, bump="patch")
+    before = main_ref(upd)
+    rec = upd.run(manual=manual, actor="operator" if manual else "scheduler")
+    assert not [p for p in pulls(upd) if p.startswith("example.com/web@")]
+    assert main_ref(upd) == before
+    if manual:
+        assert rec.status == "failed" and "redeploy web first" in rec.error
+    redeploy_app(StubCtx(upd.rt), "web")
+    assert main_ref(upd)["repo"] == "example.com/web2"
+    upd.reg.tags["example.com/web2"] = ["1.2.3", "1.2.4"]
+    upd.reg.answers |= {"example.com/web2:1.2.3": main_ref(upd)["digest"], "example.com/web2:1.2.4": NEW}
+    check.check_app(upd.rt, "web", client=upd.reg)
+    rec = upd.run(manual=True)
+    assert rec.status == "succeeded", rec.error
+    assert main_ref(upd) == {"repo": "example.com/web2", "tag": "1.2.4", "digest": NEW}
+
+
+@pytest.mark.parametrize("upd", [V], indirect=True)
+def test_a_registry_that_refuses_is_not_reported_as_a_missing_tag(upd, monkeypatch):
+    def refuse(image, tag):
+        raise RegistryError("auth", "registry denied access")
+
+    monkeypatch.setattr(upd.rt.images, "resolve", refuse)
+    repin(upd, "1.2.2", image="example.com/web2")
+    with pytest.raises(redeploy.LifecycleError, match=r"1\.2\.3 \(auth\) could not be read"):
+        redeploy_app(StubCtx(upd.rt), "web")

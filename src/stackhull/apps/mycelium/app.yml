@@ -6,13 +6,14 @@ containers:
   main:
     # an alternative to Clyde, by one author (MIT); tags carry no v. Pinned: the hook uses the setup and sign-in calls of
     # 0.6, and the share's behaviour was tested on this build
-    image: ghcr.io/corveck79/mycelium
-    tag: 0.6.3
+    # Mycelium 0.6.3 with a valid file date in its share, without which Plex can't direct play (corveck79/mycelium#52): images/mycelium
+    image: ghcr.io/automationnexus/stackhull-mycelium
+    tag: 0.6.3.1
     update:
       ceiling: "0.6"
       scheme: semver
-      series: '^\d+\.\d+\.\d+$'
-      release_notes: https://github.com/corveck79/mycelium/releases/tag/v{version}
+      series: '^\d+\.\d+\.\d+(\.\d+)?$'  # the fourth number is StackHull's build
+      release_notes: https://github.com/AutomationNexus/StackHull/blob/dev/images/mycelium/README.md#{tag}
       notes:
         repo: corveck79/mycelium
     # the image has no other user, and its SMB server binds port 445

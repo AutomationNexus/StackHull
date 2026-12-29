@@ -84,6 +84,14 @@ ALLOW_V4 = {
     "tests/golden/paperless/compose.yml": {_v4(3, 3, 1, 0)},
     "tests/golden/paperless-vpn-shared/compose.yml": {_v4(3, 3, 1, 0)},
     "tests/unit/test_paperless_tika_pin.py": {_v4(3, 3, 0, 0), _v4(3, 3, 1, 0), _v4(3, 3, 3, 0), _v4(3, 3, 3, 1)},
+    # the number of StackHull's own Mycelium image: a four-part version, not an address
+    "images/mycelium/Dockerfile": {_v4(0, 6, 3, 1)},
+    "images/mycelium/README.md": {_v4(0, 6, 3, 1)},
+    "src/stackhull/apps/mycelium/app.yml": {_v4(0, 6, 3, 1)},
+    "docs/settings-catalog.yml": {_v4(0, 6, 3, 1)},
+    "docs/settings-catalog.md": {_v4(0, 6, 3, 1)},
+    "tests/golden/mycelium/compose.yml": {_v4(0, 6, 3, 1)},
+    "tests/unit/test_mycelium_app.py": {_v4(0, 6, 3, 1)},
 }
 _CF6 = _v6(0x2606, 0x4700)
 ALLOW_V6 = {

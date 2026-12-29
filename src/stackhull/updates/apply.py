@@ -43,7 +43,7 @@ from stackhull.lifecycle.remove import _refuse_mounts
 from stackhull.links import reconcile
 from stackhull.notify import emit
 from stackhull.updates import check, notes_link, rollback_network, running, series, versions
-from stackhull.updates.policy import above_ceiling, effective_auto_update, follows_release, update_source
+from stackhull.updates.policy import above_ceiling, effective_auto_update, follows_release, moved_to, update_source
 from stackhull.updates.running import UNKNOWN
 
 log = logging.getLogger(__name__)
@@ -86,8 +86,9 @@ class Refused(UpdateFailed):  # the job's failure message
 
     ``error_class``, like a ``RegistryError``'s: ``downgrade_refused`` (lower than the running version), ``blocked`` (at or past a manifest block),
     ``major_requires_allow`` (a manual major apply without ``allow_major``), ``untested_requires_allow`` (a manual
-    move above the tested ceiling without ``allow_untested``) or ``unverified_version`` (a manual
-    move of an unidentified floating tag onto the pin's track without ``allow_major``: it may be a downgrade).
+    move above the tested ceiling without ``allow_untested``), ``unverified_version`` (a manual
+    move of an unidentified floating tag onto the pin's track without ``allow_major``: it may be a downgrade) or
+    ``redeploy_first`` (the catalog moved the image to another repository, which only a redeploy records).
     """
 
     def __init__(self, error_class: str, message: str) -> None:
@@ -266,6 +267,8 @@ class _Update:
                 continue  # it moves with the container it follows, in the pass after this loop
             (repo, tag), pinned = update_source(self.rt, self.id, key, ref), ref["digest"]  # v1 repo -> manifest
             self._key, self._offer = key, None  # for the activity notes of this container
+            if self._moved(key, ref):
+                continue
             runs = running.tag_of(self.rt, self.id, key, ref)  # what the image is; not ``tag`` on a 1.x image
             try:
                 to = self._version_target(key, runs, pinned, rows.get(key))
@@ -322,6 +325,17 @@ class _Update:
         self._follow(sel, failed, client, limited, held)
         return sel, failed
 
+    def _moved(self, key: str, ref: dict[str, Any]) -> bool:
+        """Say whether ``key`` must be redeployed before it can be updated (``moved_to``); refuses a manual job."""
+        image = moved_to(self.rt, self.id, key, ref)
+        if image is None:
+            return False
+        message = f"{key}: the catalog moved to {image}; redeploy {self.id} first, then update it"
+        if self.manual:
+            self._refuse("redeploy_first", message)
+        self.ctx.log(message)
+        return True
+
     def _leaves_v1(self, key: str, tag: str, runs: str, pinned: str, row: Any) -> bool:
         """Say whether a container on its 1.x image moves to the pin ``tag`` without a version offer: by hand only.
 
@@ -358,6 +372,10 @@ class _Update:
         for key, ref in self.active.image_refs.items():
             spec = self.m.all_containers.get(key)
             if spec is None or spec.follows is None or spec.follows not in sel:
+                continue
+            self._key, self._offer = key, None
+            if self._moved(key, ref):
+                self._drop(sel, spec.follows)  # the pair never drifts: neither moves this run
                 continue
             (repo, _tag), pinned = update_source(self.rt, self.id, key, ref), ref["digest"]
             tag = sel[spec.follows][1]  # the tag the followed container will run after this update
