@@ -45,7 +45,7 @@ def service(manifest, *args, **options):
 
 def test_it_is_pinned_never_updates_by_itself_and_is_no_part_of_a_one_click_stack(manifest):
     main = manifest.containers.main
-    assert (main.image, main.tag) == ("ghcr.io/automationnexus/stackhull-mycelium", "0.6.3.1")
+    assert (main.image, main.tag) == ("ghcr.io/automationnexus/stackhull-mycelium", "0.6.3.2")
     assert manifest.auto_update.default is False and "mycelium" not in STACKS["media"].core
 
 
@@ -54,7 +54,8 @@ def test_the_image_is_the_one_this_repository_builds(manifest):
     assert re.search(r"^ARG IMAGE_VERSION=(.+)$", dockerfile, re.M)[1] == main.tag
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "mycelium-image.yml").read_text(encoding="utf-8"))
     assert workflow["env"]["IMAGE"] == main.image
-    assert "git apply" in dockerfile and "--locked" in dockerfile
+    assert "git apply" in dockerfile and "cargo test --release --locked" in dockerfile
+    assert all(dockerfile.count(p.name) == 2 for p in IMAGE_DIR.glob("*.patch"))  # copied and applied
     sources = re.findall(r"^FROM (\S+)", dockerfile, re.M)
     assert len(sources) == 3 and all(s == "scratch" or re.search(r"@sha256:[0-9a-f]{64}$", s) for s in sources)
 

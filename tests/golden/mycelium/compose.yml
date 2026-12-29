@@ -8,7 +8,7 @@ services:
     command:
     - sh
     - -c
-    - "moved() { awk '/:/ && !/lo:/ { sub(/.*:/, \"\"); s += $$1 + $$9 } END { print int(s / 1048576) }' /proc/net/dev; }\nfresh() {\n  quiet=0\n  before=$$(moved)\n  while sleep 30; kill -0 $$1 2>/dev/null; do\n    now=$$(moved)\n    held=$$(awk '/VmRSS/ { print int($$2 / 1024) }' /proc/$$1/status)\n    if [ $$((now - before)) -lt 2 ]; then quiet=$$((quiet + 1)); else quiet=0; fi\n    if [ \"$${held:-0}\" -gt 600 ] && [ $$quiet -ge 3 ]; then kill $$1; fi\n    before=$$now\n  done\n}\nshare() {\n  ulimit -v 1572864\n  ulimit -c 0\n  export MALLOC_ARENA_MAX=2 LISTEN_ADDR=0.0.0.0:445\n  while :; do\n    spore-smb & pid=$$!\n    fresh $$pid &\n    wait $$pid\n    echo \"spore-smb ended ($$?), starting it again\"\n    sleep 1\n  done\n}\nshare &\nexec gunicorn --bind 0.0.0.0:8088 --workers 1 --threads 16 --access-logfile - app:app\n"
+    - "moved() { awk '/:/ && !/lo:/ { sub(/.*:/, \"\"); s += $$1 + $$9 } END { print int(s / 1048576) }' /proc/net/dev; }\nfresh() {\n  quiet=0\n  before=$$(moved)\n  while sleep 30; kill -0 $$1 2>/dev/null; do\n    now=$$(moved)\n    held=$$(awk '/VmRSS/ { print int($$2 / 1024) }' /proc/$$1/status)\n    if [ $$((now - before)) -lt 2 ]; then quiet=$$((quiet + 1)); else quiet=0; fi\n    if [ \"$${held:-0}\" -gt 600 ] && [ $$quiet -ge 3 ]; then kill $$1; fi\n    before=$$now\n  done\n}\nshare() {\n  ulimit -v 1572864\n  ulimit -c 0\n  export MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 LISTEN_ADDR=0.0.0.0:445\n  while :; do\n    spore-smb & pid=$$!\n    fresh $$pid &\n    wait $$pid\n    echo \"spore-smb ended ($$?), starting it again\"\n    sleep 1\n  done\n}\nshare &\nexec gunicorn --bind 0.0.0.0:8088 --workers 1 --threads 16 --access-logfile - app:app\n"
     container_name: hull-mycelium
     environment:
       AUDIO_LANGUAGE_PREFERENCE: en
@@ -37,10 +37,10 @@ services:
       io.stackhull.app: mycelium
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:83b02aca04725ffe44bb9a73eabc4d4a342a7edb0f593bb2c239c886ecedc24e
+      io.stackhull.render-hash: sha256:ca30dc75a90e45f970081498c5e4ceaaf577597f1ed4bc4b519336e83d004a50
       io.stackhull.rev: '1'
       io.stackhull.service: mycelium
-      io.stackhull.tag: 0.6.3.1
+      io.stackhull.tag: 0.6.3.2
     logging:
       driver: json-file
       options:
