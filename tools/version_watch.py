@@ -59,6 +59,9 @@ RETRY_AFTER = 5  # seconds; one short break in the network is not worth a mail
 SEVERITIES = ("critical", "high", "medium", "low")
 RED = ("critical", "high")
 
+# Images StackHull builds from another project's release; a fourth number counts StackHull's own builds.
+OWN_IMAGES = "ghcr.io/automationnexus/"
+
 # The program's own repository where the manifest names none, or names the one that only packs the image.
 SOURCES = {
     "docker.io/apache/tika": "apache/tika",
@@ -340,6 +343,8 @@ def pin_parts(spec: Any) -> Parts | None:
         parts = tuple(int(p) for p in match[1].split("."))
     if security := re.search(r"-security-?(\d+)$", spec.tag):  # an image tag has no "+": 1.2.3-security-01
         return _pad(parts, 3) + (int(security[1]),)
+    if getattr(spec, "image", "").startswith(OWN_IMAGES):  # an advisory names the release without that number
+        return parts[:3]
     # 12.4.20261026 is release 12.4 built on that day; as a patch number the date would beat every fix
     return parts[:-1] if len(parts) > 2 and parts[-1] >= 20_000_000 else parts
 

@@ -6,5 +6,13 @@
     "release": "v0.6.3",
     "waiting_for": "Mycelium has no way to replace the release of a title it already has, or to delete one title.",
     "then": "Let StackHull use Mycelium's own function and remove StackHull's workaround, if it has one. Then delete this entry."
+  },
+  {
+    "repo": "corveck79/mycelium",
+    "issue": 52,
+    "comments": 0,
+    "release": "v0.6.3",
+    "waiting_for": "Mycelium's share gives every file the time 0, so Plex can't direct play; StackHull uses its own image with a fix.",
+    "then": "When a release gives files a valid date, go back to Mycelium's own image as images/mycelium/README.md says. Then delete this entry."
   }
 ]

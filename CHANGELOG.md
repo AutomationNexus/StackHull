@@ -14,6 +14,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
+- Mycelium: Plex answered 404 when a player asked for a file itself (direct play), because Mycelium's share gave every file the year 1601 as its date. StackHull now uses its own build of Mycelium 0.6.3, `ghcr.io/automationnexus/stackhull-mycelium`, in which every file is dated 2024-01-01, until Mycelium corrects it ([corveck79/mycelium#52](https://github.com/corveck79/mycelium/issues/52)). Redeploy Mycelium once to apply this (`hull redeploy mycelium`); it shows as pending until then, and its data and settings stay. Plex then sees a new date on every streamed file once and may analyse them again, which TorBox can answer by refusing connections for a while: read [docs/storage.md](docs/storage.md#before-you-redeploy-for-the-new-file-date) before the redeploy.
 - Storage: a title that StackHull was preparing for the tag `virtual-ready` was given up for 90 days as "no longer in the collection" when Maintainerr could not check its rules once, or when the name of the collection was emptied just as a run began. It now goes on while it is in the collection. New titles are still chosen only when Maintainerr could check them.
 
 ## [2.11.0] - 2026-12-28

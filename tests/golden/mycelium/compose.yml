@@ -32,15 +32,15 @@ services:
       TRENDING_PRECACHE_COUNT: '0'
       TRENDING_TV_COUNT: '0'
       TZ: Etc/UTC
-    image: ghcr.io/corveck79/mycelium@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    image: ghcr.io/automationnexus/stackhull-mycelium@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     labels:
       io.stackhull.app: mycelium
       io.stackhull.managed: 'true'
       io.stackhull.manifest-version: '1'
-      io.stackhull.render-hash: sha256:65896093743822f9264224ec81070c8543377811988e108782b38ff062adf02c
+      io.stackhull.render-hash: sha256:83b02aca04725ffe44bb9a73eabc4d4a342a7edb0f593bb2c239c886ecedc24e
       io.stackhull.rev: '1'
       io.stackhull.service: mycelium
-      io.stackhull.tag: 0.6.3
+      io.stackhull.tag: 0.6.3.1
     logging:
       driver: json-file
       options:

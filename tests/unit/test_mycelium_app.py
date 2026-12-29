@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 import yaml
@@ -12,7 +14,10 @@ from stackhull.apps.registry import Registry
 from stackhull.apps.stacks import STACKS
 from stackhull.render.compose import RenderError, render_app
 from stackhull.render.files import load_templates
+from stackhull.updates import versions
 
+ROOT = Path(__file__).resolve().parents[2]
+IMAGE_DIR = ROOT / "images" / "mycelium"
 LANGUAGES = {  # the choice in StackHull -> what Mycelium prefers, what it avoids
     "English": ("en", "ru,nl"),
     "Dutch": ("nl", "ru"),
@@ -40,8 +45,49 @@ def service(manifest, *args, **options):
 
 def test_it_is_pinned_never_updates_by_itself_and_is_no_part_of_a_one_click_stack(manifest):
     main = manifest.containers.main
-    assert (main.image, main.tag) == ("ghcr.io/corveck79/mycelium", "0.6.3")
+    assert (main.image, main.tag) == ("ghcr.io/automationnexus/stackhull-mycelium", "0.6.3.1")
     assert manifest.auto_update.default is False and "mycelium" not in STACKS["media"].core
+
+
+def test_the_image_is_the_one_this_repository_builds(manifest):
+    main, dockerfile = manifest.containers.main, (IMAGE_DIR / "Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"^ARG IMAGE_VERSION=(.+)$", dockerfile, re.M)[1] == main.tag
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "mycelium-image.yml").read_text(encoding="utf-8"))
+    assert workflow["env"]["IMAGE"] == main.image
+    assert "git apply" in dockerfile and "--locked" in dockerfile
+    sources = re.findall(r"^FROM (\S+)", dockerfile, re.M)
+    assert len(sources) == 3 and all(s == "scratch" or re.search(r"@sha256:[0-9a-f]{64}$", s) for s in sources)
+
+
+def test_a_pull_request_never_publishes_the_image():
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "mycelium-image.yml").read_text(encoding="utf-8"))
+    assert set(workflow[True]) == {"pull_request", "workflow_dispatch"}  # YAML reads the key "on" as true
+    assert workflow["permissions"] == {"contents": "read"}
+    build, publish = workflow["jobs"]["build"], workflow["jobs"]["publish"]
+    assert "permissions" not in build and publish["if"].startswith("github.event_name == 'workflow_dispatch' &&")
+
+
+def test_the_patch_gives_every_file_the_same_valid_date():
+    """Time 0 is the year 1601, and Plex then answers 404 to direct play."""
+    lines = (IMAGE_DIR / "fixed-date.patch").read_text(encoding="utf-8").splitlines()
+    added = "\n".join(line[1:] for line in lines if line.startswith("+") and not line.startswith("+++"))
+    fields = dict(re.findall(r"^\s+(\w+_time): (\w+),$", added, re.M))
+    assert fields == dict.fromkeys(("creation_time", "last_access_time", "last_write_time", "change_time"), "FIXED_TIME")
+    ticks = int(re.search(r"const FIXED_TIME: u64 = ([\d_]+);", added)[1])  # 100 ns since 1601
+    assert datetime(1601, 1, 1, tzinfo=UTC) + timedelta(microseconds=ticks // 10) == datetime(2024, 1, 1, tzinfo=UTC)
+
+
+def test_an_installed_mycelium_moves_to_the_corrected_image_and_back_to_a_later_release(manifest):
+    """A redeploy looks for the running tag in the new repository, and takes the pin when that is not older."""
+    main = manifest.containers.main
+
+    def key(tag):
+        return versions.parse(tag, main.update.scheme, main.update.series).key
+
+    assert key("0.6.3") < key(main.tag) < key("0.6.4")
+    # the tags the workflow makes on the way are no releases
+    assert all(versions.parse(f"{main.tag}-{s}", main.update.scheme, main.update.series) is None
+               for s in ("amd64", "arm64", "candidate"))
 
 
 def test_it_is_never_on_a_lan_port_and_always_behind_the_stackhull_sign_in_on_a_domain(manifest):
