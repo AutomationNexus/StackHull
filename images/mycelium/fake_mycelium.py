@@ -10,7 +10,7 @@ FILES |= {f"m{n}": f"movies/Many/{n}.mkv" for n in range(40)}
 
 
 class Handler(BaseHTTPRequestHandler):
-    """The list, the sizes and the content (zeros) of all files."""
+    """The list, the sizes and the content (ones, so that zeros are a fault) of all files."""
 
     def answer(self, status: int, length: int, body: bytes = b"") -> None:
         """Send a status, a Content-Length and the body."""
@@ -33,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(200, len(body), body)
         elif self.path.startswith("/spore-stream/"):
             start, end = map(int, re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers["Range"]).groups())
-            self.answer(206, end - start + 1, bytes(end - start + 1))
+            self.answer(206, end - start + 1, b"\1" * (end - start + 1))
         else:
             self.send_error(404)
 

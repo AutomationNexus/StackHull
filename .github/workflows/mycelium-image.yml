@@ -58,6 +58,17 @@ jobs:
         run: |
           docker run --rm --network none -v "$PWD/images/mycelium/check_size.py:/check_size.py:ro" -e PYTHONPATH=/app \
             --entrypoint python stackhull-mycelium:check /check_size.py
+      - name: a size is asked for once
+        run: |
+          docker run --rm --network none -v "$PWD/images/mycelium/check_remember.py:/check_remember.py:ro" -e PYTHONPATH=/app \
+            --entrypoint python stackhull-mycelium:check /check_remember.py
+      - name: Linux gets every byte of a file on the share
+        run: |
+          sudo apt-get install -y -qq cifs-utils
+          sudo mkdir /mnt/share
+          sudo mount -t cifs //127.0.0.1/media /mnt/share -o guest,ro,vers=3.0,port=10445,cache=loose,noserverino,rsize=1048576,rasize=16777216
+          python3 images/mycelium/check_read.py /mnt/share
+          sudo umount /mnt/share
       - name: 40 files read in a row do not fill the memory
         run: |
           for n in $(seq 0 39); do echo "get \"movies\\Many\\$n.mkv\" /dev/null"; done > many.txt

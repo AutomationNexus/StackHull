@@ -34,7 +34,7 @@ ceiling_report = _load_tool()
 
 
 def _update(*, ceiling=None, exempt=None, scheme="semver", series=r"^v?\d+\.\d+\.\d+$",
-            blocks=(), release_notes=None, notes=None):
+            blocks=(), release_notes=None, notes=None, min_parts=None):
     return SimpleNamespace(
         scheme=scheme,
         series=series,
@@ -43,6 +43,7 @@ def _update(*, ceiling=None, exempt=None, scheme="semver", series=r"^v?\d+\.\d+\
         blocks=[SimpleNamespace(from_below=bound) for bound in blocks],
         release_notes=release_notes,
         notes=notes,
+        min_parts=min_parts,
     )
 
 
@@ -217,6 +218,14 @@ def test_upstream_shows_the_newest_release_against_the_pin_and_the_ceiling():
         "c": (None, None, "current"), "d": (None, None, "no version rule"),
         "e": ("1.10.0", "1.10.0", "newer release"), "f": (None, None, "the pin is not a version")}
     assert sorted(asked) == ["example.com/a", "example.com/b", "example.com/c"]  # once per image, never without a rule
+
+
+def test_upstream_sees_a_shorter_release_after_a_longer_pin_only_with_min_parts():
+    four = r"^\d+\.\d+\.\d+(\.\d+)?$"
+    rows, _ = _upstream(
+        {"main": _image("a", "1.2.3.400", _update(ceiling="1.2", series=four, min_parts=3)),
+         "b": _image("a", "1.2.3.400", _update(ceiling="1.2", series=four))}, {"a": ["1.2.3", "1.2.4", "1.3.0"]})
+    assert rows == {"main": ("1.2.4", "1.3.0", "newer release above the ceiling"), "b": (None, None, "current")}
 
 
 def test_an_upstream_that_does_not_answer_is_a_line_and_never_a_failure(capsys):

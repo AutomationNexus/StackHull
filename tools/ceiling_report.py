@@ -165,10 +165,10 @@ def _against(app_id: str, generation: int, key: str, spec: Any, tags: list[str],
     ceiling = versions.parse_ceiling(update.ceiling, update.scheme) if update.ceiling else None
     if current is None:
         return Upstream(app_id, generation, key, spec.tag, update.ceiling, None, None, "the pin is not a version")
-    best = versions.newest(tags, current, update.scheme, update.series)
+    best = versions.newest(tags, current, update.scheme, update.series, update.min_parts)
     allowed = [t for t in tags if (v := versions.parse(t, update.scheme, update.series)) is not None
                and (ceiling is None or versions.within_ceiling(v, ceiling))]  # fmt: skip
-    inside = versions.newest(allowed, current, update.scheme, update.series)
+    inside = versions.newest(allowed, current, update.scheme, update.series, update.min_parts)
     if best is None:
         state = problem or "current"
     else:

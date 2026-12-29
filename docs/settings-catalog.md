@@ -352,7 +352,7 @@ Reviewed image: `3.33.0`.
 
 ## Mycelium (`mycelium`)
 
-Reviewed image: `0.6.3.2`.
+Reviewed image: `0.6.3.4`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|
@@ -572,7 +572,7 @@ Set by StackHull, not tunable:
 
 ## SnappyMail (`snappymail`)
 
-Reviewed image: `v3.2.1`.
+Reviewed image: `v3.3.3.1`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|

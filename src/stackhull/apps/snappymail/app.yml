@@ -5,12 +5,15 @@ manifest_version: 1
 containers:
   main:
     image: djmaze/snappymail
-    # v3.2.1 validated on the 2026-12-07 VM gate; earlier tags (v3.0.1.2) were pulled from Docker Hub
-    tag: v3.2.1
+    # v3.3.3.1 validated with the Docker tests: install, restore, update from v3.2.1 and rollback, behind the proxy;
+    # earlier tags (v3.0.1.2) were pulled from Docker Hub
+    tag: v3.3.3.1
     update:
-      ceiling: "3.2"
+      ceiling: "3.3"
       scheme: semver
       series: '^v\d+\.\d+\.\d+(\.\d+)?(-\d+)?$'
+      # releases have three numbers and now and then a fourth: v3.3.4 has to follow the four-part pin
+      min_parts: 3
       notes:
         repo: the-djmaze/snappymail
     runs_as: image

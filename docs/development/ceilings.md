@@ -10,6 +10,14 @@ Every `update:` block in a bundled `app.yml` carries exactly one of `ceiling` an
 - The pin must sit inside its own ceiling, a follower container (a database or redis sidecar) shares its main
   container's ceiling where the lint says so.
 
+## Releases with a different count of numbers
+
+A tag with fewer numbers than the running one is taken for a moving tag (`6.13` next to `6.13.9`) and is never offered.
+For an app that has three numbers and now and then a fourth, that would end the updates at the first four-part release.
+Such an app sets `min_parts` in its `update:` block (1 to 4, today SnappyMail and Mycelium with `min_parts: 3`): a tag with at least
+that many numbers is a full release, one with fewer a moving tag. The pin needs that many numbers itself. Leave the key
+out everywhere else.
+
 ## Raising a ceiling
 
 1. Validate the new line: read the upstream notes of every version in between, and prove the new one in one of two
@@ -40,9 +48,11 @@ For BetterDesk made-up devices also call each other, with the switch for shared 
 an app that cannot be on the domain with a login of its own, `4 passed` for BetterDesk).
 
 Its limits: the data is small and fresh, and only the apps in `tests/integration/_app_data.py` have data written
-through the app itself; for the others the test writes plain files. Behind the proxy it only sees that the app
-answers, and code-server's login; the certificate is Traefik's own. It runs no browser and tries no client app, public
-domain, VPN, GPU or arm64, so a change that the notes name there still needs the gate host.
+through the app itself; for the others the test writes plain files. An image that gives its whole folder to its own
+user at every start (`TAKES_OVER` in the test, today SnappyMail) hides which owners and folder modes a restore gave
+its files. Behind the proxy it only sees that the app answers, and code-server's login; the certificate is Traefik's
+own. It runs no browser and tries no client app, public domain, VPN, GPU or arm64, so a change that the notes name
+there still needs the gate host.
 
 ### Tried and not raised
 

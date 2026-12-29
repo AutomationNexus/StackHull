@@ -6,6 +6,18 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.12.2] - 2026-12-29
+
+### Changed
+
+- SnappyMail: a new install now gets version 3.3.3. Before, it got 3.2.1, which lacks the security fixes of 3.3.1, and StackHull held every 3.3 version back as "not yet validated". Installed ones are now offered the 3.3 versions, and automatic updates take them. Newer versions are found from there on too: this one has a fourth number, and StackHull would have skipped every later version with three. The link to Stalwart works as before. If you sign in with a plus address (user+tag@example.com), your settings and contacts look empty after the update: since 3.3.1 SnappyMail keeps them in a folder with a new name and does not move the old one, whose files stay where they are.
+- Mycelium: StackHull now offers three-part releases (0.6.4, 0.7.0) after its four-part build. Before, a newer release with fewer numbers counted as a moving tag and was never offered. Mycelium sets `min_parts: 3` in its update block.
+
+### Fixed
+
+- Mycelium: a TorBox film or episode could look damaged or without sound in Plex although the file was fine, because Mycelium's share answered some reads with less than was asked for and Linux kept zeros in place of the rest. The share now always answers in full. It also no longer fetches the same 16 MB again for every read after a short one. Update Mycelium to get the correction (`hull update mycelium`).
+- Mycelium: every scan by Plex asked TorBox's file servers for the size of each file again, and after thousands of these questions they refused all connections for hours. Mycelium now remembers a size for 7 days, also after a restart. Update Mycelium to get the correction (`hull update mycelium`).
+
 ## [2.12.1] - 2026-12-29
 
 ### Fixed
