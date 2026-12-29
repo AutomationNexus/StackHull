@@ -135,6 +135,25 @@ Mycelium offers its files as an SMB share, at its container's own address and on
 `hull doctor` says why it is away (`storage.virtual_mount`). Uninstalling only StackHull, while the apps stay, leaves the
 mount until the next restart of the host.
 
+#### Before you redeploy for the new file date
+
+Since 2.12.0 every file on the share is dated 2024-01-01. Before that it had no valid date, and Plex answered 404 when a player
+asked for the file itself (direct play). A Mycelium that was installed earlier shows as pending. `hull redeploy mycelium`,
+or any other redeploy of it, applies this; its data and settings stay.
+
+After that, Plex sees a new date on every file of the share, once, and may analyse them all again. That opens many files in a
+short time, and TorBox then refuses connections for a while, also for what you want to watch. So with more than some tens of
+titles:
+
+1. In Plex, before the redeploy, turn off the automatic library scans and, for these libraries, intro and credits detection
+   (also video preview thumbnails and loudness analysis, if they are on).
+2. Redeploy Mycelium, then scan folder by folder: a few titles at a time, and wait until Plex is done with them.
+3. When titles become unavailable in Plex, stop scanning and wait until they play again before you go on.
+4. Turn the scans on again at the end. Leave the detection off for streamed titles: it reads whole files.
+
+If you go back to StackHull 2.11.0, redeploy Mycelium there too. The files then lose their valid date again, so Plex sees a
+change once more: follow the same steps.
+
 ### Local files first
 
 Plex has no rule that a file on your disk comes before a streamed one: with both in a library it shows two versions.

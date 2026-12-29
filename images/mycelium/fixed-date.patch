@@ -1,0 +1,27 @@
+diff --git a/spore-smb/src/main.rs b/spore-smb/src/main.rs
+index f2ad9ea..c360dea 100644
+--- a/spore-smb/src/main.rs
++++ b/spore-smb/src/main.rs
+@@ -51,15 +51,18 @@ fn clean_path(p: &SmbPath) -> String {
+         .to_string()
+ }
+ 
++// 2024-01-01T00:00:00Z as a Windows FILETIME: one steady, valid date for every file
++const FIXED_TIME: u64 = 133_485_408_000_000_000;
++
+ fn file_info(name: &str, size: i64, is_dir: bool) -> FileInfo {
+     FileInfo {
+         name: name.to_string(),
+         end_of_file: size.max(0) as u64,
+         allocation_size: size.max(0) as u64,
+-        creation_time: 0,
+-        last_access_time: 0,
+-        last_write_time: 0,
+-        change_time: 0,
++        creation_time: FIXED_TIME,
++        last_access_time: FIXED_TIME,
++        last_write_time: FIXED_TIME,
++        change_time: FIXED_TIME,
+         is_directory: is_dir,
+         file_index: 0,
+     }

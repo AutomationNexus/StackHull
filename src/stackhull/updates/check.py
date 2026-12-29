@@ -22,12 +22,13 @@ from stackhull.docker.registry_client import RegistryClient, RegistryError, TagL
 from stackhull.lifecycle import records
 from stackhull.notify import emit
 from stackhull.updates import notes_link, running, series, versions
-from stackhull.updates.policy import ANNOUNCING, follows_release, profile_of, update_source
+from stackhull.updates.policy import ANNOUNCING, follows_release, moved_to, profile_of, update_source
 
 log = logging.getLogger(__name__)
 
 KIND = "update.check"
 BUSY = "skipped (busy)"
+REDEPLOY_FIRST = "redeploy_first"  # the catalog moved the image to another repository: only a redeploy records that
 JITTER_SECONDS = 300
 
 
@@ -39,7 +40,7 @@ class CheckFailed(RuntimeError):
 class CheckResult:
     """One container's outcome.
 
-    ``result`` is ``up_to_date``, ``available``, ``error:<class>``, ``skipped (busy)`` or
+    ``result`` is ``up_to_date``, ``available``, ``redeploy_first``, ``error:<class>``, ``skipped (busy)`` or
     ``discarded`` (the active deployment changed while checking).
     """
 
@@ -234,6 +235,9 @@ def _series_infos(rt: Any, app_id: str, dep: Any, run: series.TagRun, limited: s
         spec = specs.get(key)
         if spec is None or spec.update is None:
             continue
+        if moved_to(rt, app_id, key, ref):
+            infos[key] = series.SeriesInfo()  # clears an offer stored before the catalog moved
+            continue
         repo, tag = update_source(rt, app_id, key, ref)
         if ref.get("v1"):
             found = _adopted_release(rt, run, app_id, key, ref, spec, repo, (heads or {}).get(key, "error:"), limited)
@@ -288,6 +292,9 @@ def check_app(rt: Any, app_id: str, *, client: Any = None, limited: set[str] | N
     if dep is not None and app is not None and app.installed and not follows_release(rt, app_id):
         for key, ref in dep.image_refs.items():
             (repo, tag), pinned = update_source(rt, app_id, key, ref), ref["digest"]
+            if moved_to(rt, app_id, key, ref):  # nothing the old repository has can be applied before the redeploy
+                results.append(CheckResult(app_id, key, repo, tag, pinned, None, REDEPLOY_FIRST, False))
+                continue
             results.append(head(client, app_id, key, repo, tag, pinned, limited))
         heads = {r.container: r.result for r in results}
         infos = _series_infos(rt, app_id, dep, tag_run or series.TagRun(client), limited, heads, releases)

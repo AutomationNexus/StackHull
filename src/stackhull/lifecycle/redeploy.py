@@ -886,21 +886,25 @@ def _pin_or_running(ctx: JobContext, app_id: str, key: str, spec: Any, old: Mapp
                     "(a newer pin is applied as an update)")  # fmt: skip
         return old["tag"], old["digest"]
     tried: list[str] = []
+    absent = True
     for tag in [ident, old["tag"]] if ident else [old["tag"]]:  # the release the floating tag is, first
         try:
             digest = ctx.runtime.images.resolve(spec.image, tag).digest
         except ImageError as exc:
             tried.append(f"{tag} ({exc.error_class})")
+            absent = absent and exc.error_class == "not_found"
             continue
         ctx.log(f"{app_id}/{key}: the catalog moved to {spec.image}; resolved the running {tag} there")
         return tag, digest
+    # only "not found" says that a tag does not exist; a refused or failed request says nothing about it
+    missing = f"which has no {', '.join(tried)}" if absent else f"where {', '.join(tried)} could not be read"
     floor = running or (versions.parse(ident, u.scheme, u.series) if ident else None)
     pin = versions.parse(spec.tag, u.scheme, u.series)
     if floor is not None and (pin is None or pin.key < floor.key):
         raise LifecycleError(
-            f"{app_id}/{key}: the catalog moved to {spec.image}, which has no {', '.join(tried)}; "
+            f"{app_id}/{key}: the catalog moved to {spec.image}, {missing}; "
             f"its pin {spec.tag} is older than the running version, so nothing is downgraded")
-    ctx.log(f"{app_id}/{key}: the catalog moved to {spec.image}, which has no {', '.join(tried)}; "
+    ctx.log(f"{app_id}/{key}: the catalog moved to {spec.image}, {missing}; "
             f"using the pin {spec.tag}")  # fmt: skip
     return spec.tag, ctx.runtime.images.resolve(spec.image, spec.tag).digest
 
