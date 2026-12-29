@@ -445,6 +445,9 @@ class UpdateSpec(_Model):
     scheme: Literal["semver", "lsio", "calver", "build"] = "semver"
     series: str  # every candidate tag must fullmatch it; the container's tag must too
     bump: Literal["semver", "any_minor"] = "semver"
+    # a tag with at least this many numbers is a full release, one with fewer a moving tag that is never offered.
+    # Unset: as many as the running tag (or the pin) has. Only for an app whose releases differ in length.
+    min_parts: Annotated[int, Field(ge=1, le=4)] | None = None
     blocks: tuple[UpdateBlock, ...] = ()
     risks: tuple[UpdateRisk, ...] = ()  # red warnings a version move crosses; they warn, they never block
     # a release-notes URL template for the link: ``{tag}`` (the raw tag) and/or ``{version}`` (numeric)
@@ -673,6 +676,9 @@ class ContainerSpec(_Model):
             raise ValueError("docker_api and docker_socket are mutually exclusive")
         if self.update is not None and re.fullmatch(self.update.series, self.tag) is None:
             raise ValueError(f"tag {self.tag!r} does not match update.series")
+        if (self.update is not None and self.update.min_parts is not None
+                and len(_pin_parts(self) or ()) < self.update.min_parts):  # fmt: skip
+            raise ValueError(f"tag {self.tag!r} has fewer numbers than update.min_parts {self.update.min_parts}")
         if self.update is not None and self.update.ceiling is not None and not self._pin_within_ceiling():
             raise ValueError(f"tag {self.tag!r} is above update.ceiling {self.update.ceiling!r} "
                              "(or reads as no version)")

@@ -572,7 +572,7 @@ Set by StackHull, not tunable:
 
 ## SnappyMail (`snappymail`)
 
-Reviewed image: `v3.2.1`.
+Reviewed image: `v3.3.3.1`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|

@@ -110,13 +110,19 @@ def within_ceiling(version: Version, ceiling: tuple[int, ...]) -> bool:
     return (version.parts + (0,) * n)[:n] <= ceiling
 
 
+def is_floating(cand: Version, ref: Version, min_parts: int | None = None) -> bool:
+    """Return True for a moving tag: fewer numeric parts than ``min_parts``, or without it than ``ref`` has."""
+    return len(cand.parts) < (len(ref.parts) if min_parts is None else min_parts)
+
+
 def newest(
-    tags: list[str], current: Version | str, scheme: str, series: str
+    tags: list[str], current: Version | str, scheme: str, series: str, min_parts: int | None = None
 ) -> Version | None:
     """Return the highest release in ``tags`` strictly greater than ``current``, else ``None``.
 
     A tag with fewer numeric parts than ``current`` is a floating tag (``6.13`` for a
-    ``6.13.9`` pin) and is skipped. Never returns a lower version.
+    ``6.13.9`` pin) and is skipped. ``min_parts`` (``update.min_parts``) replaces that count for an
+    app whose releases differ in length. Never returns a lower version.
     """
     cur = current if isinstance(current, Version) else parse(current, scheme, series)
     if cur is None:
@@ -124,7 +130,7 @@ def newest(
     best: Version | None = None
     for tag in tags:
         cand = parse(tag, scheme, series)
-        if cand is None or len(cand.parts) < len(cur.parts) or cand.key <= cur.key:
+        if cand is None or is_floating(cand, cur, min_parts) or cand.key <= cur.key:
             continue
         if best is None or cand.key > best.key:
             best = cand

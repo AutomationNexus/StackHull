@@ -247,7 +247,7 @@ apps:
     reviewed_image: v2.8.0-alpine-slim
   snappymail:
     fixed: {}
-    reviewed_image: v3.2.1
+    reviewed_image: v3.3.3.1
   sonarr:
     fixed:
       PORT: the listen port its health probe and route expect

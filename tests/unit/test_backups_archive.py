@@ -359,7 +359,12 @@ def test_guard_chowns_a_side_file_back(tmp_path, monkeypatch):
         def __init__(self, uid):
             self.st_uid, self.st_gid = uid, 0
 
-    monkeypatch.setattr(archive.os, "lstat", lambda p: St(0) if str(p).endswith("app.db") else St(7))
+    def lstat(path, *args, **kwargs):  # only this test's files: coverage and pytest call os.lstat in between too
+        if not str(path).startswith(str(db)):
+            return real(path, *args, **kwargs)
+        return St(0) if str(path) == str(db) else St(7)
+
+    monkeypatch.setattr(archive.os, "lstat", lstat)
     monkeypatch.setattr(archive.os, "lchown", lambda p, u, g: calls.append((Path(p).name, u, g)), raising=False)
     archive._guard_side_files(str(db), lines.append)
     monkeypatch.setattr(archive.os, "lstat", real)
