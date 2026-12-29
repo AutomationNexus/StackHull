@@ -23,7 +23,8 @@ The tag is Mycelium's version plus a fourth number for the build of this directo
 - A published number is never used again. Raise the fourth one for every change here, also in `docs/settings-catalog.yml` and in
   `ALLOW_V4` of `tests/unit/test_repo_hygiene.py`, which takes four numbers for an address.
 - Never publish a plain `0.6.3`, and no suffix such as `0.6.3-1`. A redeploy looks for the running tag in the new repository
-  first, and a suffix counts as older than `0.6.3`, so installed apps would not move to it.
+  first, so a plain `0.6.3` there would be taken instead of the corrected build. `series` in `app.yml` accepts no suffix, so
+  StackHull would not know such a tag as a version.
 
 ## Publish
 
@@ -34,7 +35,8 @@ Do this before the release of StackHull that names the number, or Mycelium can't
 3. The first time only: make the package public (its page, Package settings, Change visibility).
 4. Check it without being signed in to ghcr.io, with the number in place of `NUMBER`:
    `docker buildx imagetools inspect ghcr.io/automationnexus/stackhull-mycelium:NUMBER` must list `linux/amd64` and `linux/arm64`,
-   and `gh attestation verify oci://ghcr.io/automationnexus/stackhull-mycelium:NUMBER --repo AutomationNexus/StackHull` must pass.
+   and `gh attestation verify oci://ghcr.io/automationnexus/stackhull-mycelium:NUMBER --repo AutomationNexus/StackHull
+   --signer-workflow AutomationNexus/StackHull/.github/workflows/mycelium-image.yml --source-ref refs/heads/dev` must pass.
 
 The tags that end in `-amd64`, `-arm64` and `-candidate` are steps of the workflow; StackHull ignores them.
 

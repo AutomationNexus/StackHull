@@ -84,6 +84,10 @@ def _managed_repos(rt: Any) -> set[str]:
     repos = {_split(h.ref)[0] for h in HELPER_IMAGES.values()}
     for m in rt.registry.all():
         repos |= {_split(c.image)[0] for c in m.all_containers.values()}
+    # a repository the catalog has left since; an adopted 1.x image is not StackHull's to delete
+    for row in rt.db.connection().execute("SELECT image_refs_json FROM deployments").fetchall():
+        repos |= {_split(ref["repo"])[0] for ref in json.loads(row["image_refs_json"]).values()
+                  if ref.get("repo") and not ref.get("v1")}
     return repos
 
 

@@ -151,6 +151,9 @@ titles:
 3. When titles become unavailable in Plex, stop scanning and wait until they play again before you go on.
 4. Turn the scans on again at the end. Leave the detection off for streamed titles: it reads whole files.
 
+If you go back to StackHull 2.11.0, redeploy Mycelium there too. The files then lose their valid date again, so Plex sees a
+change once more: follow the same steps.
+
 ### Local files first
 
 Plex has no rule that a file on your disk comes before a streamed one: with both in a library it shows two versions.

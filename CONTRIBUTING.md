@@ -77,6 +77,10 @@ prepared on `dev` first:
    branch, which cannot add a notes section — CI fails unless that section already
    exists, so releases use the prepare step.
 
+Before the tag, an image that StackHull builds itself (`images/`) must be published and its package on ghcr.io
+must be public: a new package starts out private. `release.yml` pulls its manifest without signing in and stops
+before PyPI when that fails.
+
 The matching `vX.Y.Z` tag is pushed on `main` by a maintainer, and `release.yml`
 publishes to PyPI.
 

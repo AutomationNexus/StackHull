@@ -77,8 +77,8 @@ def test_the_patch_gives_every_file_the_same_valid_date():
     assert datetime(1601, 1, 1, tzinfo=UTC) + timedelta(microseconds=ticks // 10) == datetime(2024, 1, 1, tzinfo=UTC)
 
 
-def test_an_installed_mycelium_moves_to_the_corrected_image_and_back_to_a_later_release(manifest):
-    """A redeploy looks for the running tag in the new repository, and takes the pin when that is not older."""
+def test_the_corrected_image_counts_as_newer_than_its_base_and_older_than_the_next_release(manifest):
+    """So a redeploy never sees the pin as a downgrade, and a later upstream release is an update again."""
     main = manifest.containers.main
 
     def key(tag):

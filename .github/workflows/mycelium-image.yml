@@ -57,8 +57,10 @@ jobs:
       - name: take the program out of the image that was checked
         if: github.event_name == 'workflow_dispatch'
         run: |
+          # from a container that never ran, so nothing in the check can change what is published
           mkdir program
-          docker cp mycelium-check:/usr/local/bin/spore-smb program/spore-smb
+          docker create --name mycelium-program stackhull-mycelium:check
+          docker cp mycelium-program:/usr/local/bin/spore-smb program/spore-smb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -73,6 +75,10 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+    # one at a time over all branches: two runs would share the candidate tags
+    concurrency:
+      group: mycelium-image-publish
+      cancel-in-progress: false
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -92,16 +98,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
       - name: read the number, and refuse one that is published
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^ARG IMAGE_VERSION=//p' images/mycelium/Dockerfile)
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::IMAGE_VERSION in the Dockerfile must be four numbers, not '$version'"
             exit 1
           fi
-          if docker buildx imagetools inspect "$IMAGE:$version" >/dev/null 2>&1; then
-            echo "::error::$IMAGE:$version is published already; raise the last number of IMAGE_VERSION"
-            exit 1
-          fi
+          # only a clear 404 means "not published"; after any other answer a published number could be overwritten
+          name=${IMAGE#ghcr.io/}
+          token=$(curl -sS --fail -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:$name:pull" \
+            <<<"user = \"$GITHUB_ACTOR:$GH_TOKEN\"" | jq -er .token)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -K - "https://ghcr.io/v2/$name/manifests/$version" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json' <<<"header = \"Authorization: Bearer $token\"")
+          case "$status" in
+            404) ;;
+            200) echo "::error::$IMAGE:$version is published already; raise the last number of IMAGE_VERSION"; exit 1 ;;
+            *) echo "::error::ghcr.io answered $status, so it is unknown if $IMAGE:$version is published; run this again"; exit 1 ;;
+          esac
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: push both architectures under a candidate tag
         id: candidate

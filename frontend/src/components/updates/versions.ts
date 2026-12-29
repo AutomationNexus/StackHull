@@ -51,6 +51,7 @@ export const REFUSED: Record<string, string> = {
   unidentified: 'Update refused: the version of this image could not be identified.',
   unverified_version: 'Update refused: the running version could not be identified, so it needs an explicit confirmation.',
   untested_requires_allow: 'Update refused: this version is newer than StackHull has tested, so it needs an explicit confirmation.',
+  redeploy_first: 'Update refused: StackHull now takes this image from another place. Redeploy the app first, then update it.',
 }
 
 /** The per-app note for a refused manual apply or a scheduled run that left a version move alone. */
