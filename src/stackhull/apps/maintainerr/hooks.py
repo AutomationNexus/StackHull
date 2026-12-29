@@ -79,6 +79,23 @@ def _ours(value, base):
 
 
 PLEX_ONLY = "media-server-plex-only"
+PLEX_REF = ManagedRef("config", "plex", "plex")
+
+
+def _rediscovered(ctx, cur, token):
+    """Return True when Maintainerr's own Plex re-discovery moved the slot, not the operator.
+
+    Started before Plex is reachable, Maintainerr asks plex.tv for its server and saves the address and port
+    it gets back, leaving the stored token as it is. So a slot that names another host is put back only while
+    the token is still ours (raw or masked), the slot is still Plex's, and the link holds our config ref:
+    StackHull wrote the slot before. A slot with another token, or one StackHull never linked, stays the
+    operator's.
+    """
+    if cur.get("plex_auth_token") not in (token, _masked(token)):
+        return False
+    if cur.get("media_server_type") != "plex":
+        return False
+    return PLEX_REF in ctx.link.managed_refs
 
 
 def link_media_server(ctx, provider):
@@ -92,14 +109,15 @@ def link_media_server(ctx, provider):
     ctx.remember(token)
     cur = _ok(ctx.http.get("/api/settings"), "GET /api/settings").json()
     host = str(cur.get("plex_hostname") or "").lower()
-    if host not in FREE + (provider.alias.lower(),) and not ctx.link.takeover:
+    if (host not in FREE + (provider.alias.lower(),) and not ctx.link.takeover
+            and not _rediscovered(ctx, cur, token)):  # fmt: skip
         raise SlotConflict(f"maintainerr's Plex slot points at {host}")
     if cur.get("plex_auth_token") not in (token, _masked(token)):  # Plex settings are refused until a token is stored
         _written(ctx.http.post("/api/settings/plex/token", json={"plex_auth_token": token}), "POST /api/settings/plex/token")
     want = {"media_server_type": "plex", "plex_hostname": provider.alias, "plex_port": provider.port, "plex_ssl": 0}
     if any(cur.get(k) != v for k, v in want.items()):  # only these keys: the body merges over the row, null is refused
         _written(ctx.http.request("PATCH", "/api/settings", json=want), "PATCH /api/settings")
-    return [ManagedRef("config", "plex", "plex")]
+    return [PLEX_REF]
 
 
 def unlink_media_server(ctx, provider):
