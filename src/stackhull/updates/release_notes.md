@@ -4,6 +4,11 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.3
+
+- Fixed: in Mycelium some season packs played the same wrong episode for every episode, because it did not recognise names such as `S03E01_Title` or `3x01` and took the largest file of the pack. It now finds these episodes, refuses one it can't find instead of playing another, and corrects earlier wrong picks by itself after its next start (`hull update mycelium`). A release whose episodes all share one file loses that pick at its next start. An episode that its release names only in a way Mycelium doesn't know, such as `Season 3/01 - Title`, no longer plays; a local file or a new search for that title is the way round it.
+- Fixed: Maintainerr could show its Plex link as a conflict after it started before Plex and looked the server up again. A sync now puts StackHull's address, port and SSL setting back when the stored Plex token is still the one StackHull wrote. A slot with another token, or one StackHull never linked, stays a conflict and is left alone.
+
 ## 2.12.2
 
 - Fixed: a streamed film or episode from Mycelium could look damaged or have no sound in Plex although the file was fine, because Mycelium's share sometimes answered a read with too little. Update Mycelium once after this update (`hull update mycelium`); a redeploy keeps the running version.

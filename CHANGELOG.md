@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.12.3] - 2026-12-30
+
 ### Fixed
 
 - Mycelium: all episodes of some season packs played the same wrong episode, because Mycelium did not recognise names such as `S03E01_Title` or `3x01` and took the largest file of the pack. It now finds these episodes, refuses one it can't find instead of playing another, and corrects earlier wrong picks by itself after its next start. An episode that its release names only in a way Mycelium doesn't know, such as `Season 3/01 - Title`, no longer plays, and a release whose episodes all share one file loses that pick at its next start. Update Mycelium to get the correction (`hull update mycelium`).
