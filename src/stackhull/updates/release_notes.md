@@ -4,6 +4,10 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.4
+
+- Fixed: a series you requested that had no release yet could be added by Mycelium as a film, and Plex then showed it as `tt1234567`. It now waits as a series, with the seasons you requested, and gets its real name. Update Mycelium once after this update (`hull update mycelium`). Films that were made of a series before stay until you remove them in Mycelium.
+
 ## 2.12.3
 
 - Fixed: in Mycelium some season packs played the same wrong episode for every episode, because it did not recognise names such as `S03E01_Title` or `3x01` and took the largest file of the pack. It now finds these episodes, refuses one it can't find instead of playing another, and corrects earlier wrong picks by itself after its next start (`hull update mycelium`). A release whose episodes all share one file loses that pick at its next start. An episode that its release names only in a way Mycelium doesn't know, such as `Season 3/01 - Title`, no longer plays; a local file or a new search for that title is the way round it.

@@ -1,0 +1,259 @@
+diff --git a/db.py b/db.py
+index 58e3977..dd53cc4 100755
+--- a/db.py
++++ b/db.py
+@@ -508,7 +508,8 @@ def insert_request(title: str, imdb_id: str, media_type: str, seasons: list[int]
+         conn.execute(
+             "INSERT INTO requests (title, imdb_id, media_type, seasons, tmdb_id) VALUES (?, ?, ?, ?, ?) "
+             "ON CONFLICT(imdb_id) DO UPDATE SET "
+-            "title=excluded.title, seasons=COALESCE(excluded.seasons, seasons), "
++            "title=excluded.title, media_type=excluded.media_type, "
++            "seasons=COALESCE(excluded.seasons, seasons), "
+             "tmdb_id=COALESCE(excluded.tmdb_id, tmdb_id), "
+             "updated_at=strftime('%Y-%m-%d %H:%M:%S', 'now')",
+             (title, imdb_id, media_type, seasons_str or None, tmdb_id),
+@@ -591,9 +592,19 @@ def reconcile_wanted_episodes() -> int:
+ # ── monitored_series ──────────────────────────────────────────────────────────
+ 
+ def upsert_monitored_series(imdb_id: str, tmdb_id: int | None, title: str,
+-                            seasons: list[int], monitor_mode: str = "all") -> None:
+-    seasons_str = ",".join(str(s) for s in seasons)
+-    with _connect() as conn:
++                            seasons: list[int], monitor_mode: str | None = None) -> None:
++    """Without a mode, a series that is known keeps its mode and its other seasons,
++    and a new one gets the mode "all"."""
++    with _connect() as conn:
++        if monitor_mode is None:
++            known = conn.execute(
++                "SELECT seasons, monitor_mode FROM monitored_series WHERE imdb_id=?", (imdb_id,)
++            ).fetchone()
++            monitor_mode = (known and known["monitor_mode"]) or "all"
++            if known:
++                have = {int(s) for s in (known["seasons"] or "").split(",") if s.strip().isdigit()}
++                seasons = sorted(have.union(seasons))
++        seasons_str = ",".join(str(s) for s in seasons)
+         conn.execute(
+             """INSERT INTO monitored_series (imdb_id, tmdb_id, title, seasons, monitor_mode, added_at_date)
+                VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%d','now'))
+@@ -1597,6 +1608,25 @@ def remove_wanted_movie(imdb_id: str) -> None:
+         conn.execute("DELETE FROM wanted_movies WHERE imdb_id=?", (imdb_id,))
+ 
+ 
++def get_series_on_wanted_movies() -> list[dict]:
++    """Return the requests of series that are on the list of wanted movies."""
++    with _connect() as conn:
++        rows = conn.execute(
++            "SELECT imdb_id, title, seasons FROM requests "
++            "WHERE media_type='series' AND imdb_id IN (SELECT imdb_id FROM wanted_movies)"
++        ).fetchall()
++        return [dict(r) for r in rows]
++
++
++def has_folder_named_by_id(imdb_id: str) -> bool:
++    """True if a file of this title is in a folder that is named by its IMDb id."""
++    with _connect() as conn:
++        return conn.execute(
++            "SELECT 1 FROM virtual_items WHERE imdb_id=? AND strm_path LIKE '%/' || imdb_id || '/%' LIMIT 1",
++            (imdb_id,),
++        ).fetchone() is not None
++
++
+ def touch_wanted_movie(imdb_id: str) -> None:
+     with _connect() as conn:
+         conn.execute(
+diff --git a/monitor.py b/monitor.py
+index 65ac3f3..1839311 100755
+--- a/monitor.py
++++ b/monitor.py
+@@ -42,6 +42,13 @@ def strm_exists_episode(title: str, season: int, episode: int) -> bool:
+     return any(s_ep in os.path.basename(f).lower() for f in glob.glob(pattern))
+ 
+ 
++def _have_episode(imdb_id: str, title: str, season: int, episode: int) -> bool:
++    """True if the library has the episode. A registered one is never written again, so
++    searching for it would only cost requests to the indexers and TorBox."""
++    return (db.get_virtual_item_by_episode(imdb_id, season, episode) is not None
++            or strm_exists_episode(title, season, episode))
++
++
+ def strm_exists_movie(title: str) -> bool:
+     base = os.path.join(MEDIA_PATH, "movies")
+     if not os.path.isdir(base):
+@@ -101,7 +108,7 @@ def _sync_wanted(imdb_id: str, tmdb_id: int, title: str, seasons: list[int],
+                 db.upsert_wanted_episode(imdb_id, tmdb_id, title, season, ep_num, air_date)
+                 db.mark_episode_status(imdb_id, season, ep_num, "not_aired")
+                 continue
+-            if strm_exists_episode(title, season, ep_num):
++            if _have_episode(imdb_id, title, season, ep_num):
+                 db.upsert_wanted_episode(imdb_id, tmdb_id, title, season, ep_num, air_date)
+                 db.mark_episode_status(imdb_id, season, ep_num, "found")
+             else:
+@@ -172,7 +179,7 @@ def run_series_check() -> None:
+         if air_date and air_date > today:
+             db.mark_episode_status(ep["imdb_id"], ep["season"], ep["episode"], "not_aired")
+             continue
+-        if strm_exists_episode(ep["title"], ep["season"], ep["episode"]):
++        if _have_episode(ep["imdb_id"], ep["title"], ep["season"], ep["episode"]):
+             db.mark_episode_status(ep["imdb_id"], ep["season"], ep["episode"], "found")
+             continue
+         if not catbox_mode:
+@@ -323,7 +330,7 @@ def search_episode_now(imdb_id: str, title: str, season: int, episode: int) -> b
+         fake = {"id": 0, "imdb_id": imdb_id, "title": title,
+                 "season": season, "episode": episode, "attempt_count": 0}
+         _retry_episode(fake)
+-    return strm_exists_episode(title, season, episode)
++    return _have_episode(imdb_id, title, season, episode)
+ 
+ 
+ def _search_and_add_season(imdb_id: str, title: str, seasons: list[int]) -> None:
+diff --git a/processor.py b/processor.py
+index 3cafa56..7bc1899 100755
+--- a/processor.py
++++ b/processor.py
+@@ -1,4 +1,5 @@
+ import logging
++import re
+ import time
+ from typing import Optional
+ 
+@@ -392,6 +393,7 @@ def _lazy_register_season(req: MediaRequest, season: int) -> tuple[bool, Optiona
+     pack_candidates = blacklist.filter_candidates(pack_candidates)
+     if not pack_candidates:
+         log.info("Lazy series: no candidates for %s S%02d  -  marking wanted", req.title, season)
++        _WANTED[req.imdb_id] = _LAST_FAIL_REASON[req.imdb_id] = "no release found yet"
+         return False, None
+ 
+     hashes = [s.info_hash for s in pack_candidates]
+@@ -585,6 +587,58 @@ def _process_season(req: MediaRequest, season: int) -> tuple[bool, Optional[Torr
+     return added > 0, first_winner
+ 
+ 
++def _is_id(title: Optional[str]) -> bool:
++    return bool(re.fullmatch(r"tt\d+", (title or "").strip()))
++
++
++def _monitored(imdb_id: str) -> Optional[dict]:
++    return next((s for s in db.get_all_monitored_series() if s["imdb_id"] == imdb_id), None)
++
++
++def _real_title(req: MediaRequest) -> str:
++    """Return a name for a request that only knows its IMDb id: media servers cannot
++    match a folder named tt1234567. If the title has such a folder already, the request
++    keeps the id, because "fix titles" finds the folder by it."""
++    if not _is_id(req.title) or db.has_folder_named_by_id(req.imdb_id):
++        return req.title
++    if not req.is_movie:
++        known = _monitored(req.imdb_id)
++        if known and not _is_id(known["title"]):
++            return known["title"]
++    import tmdb
++    title = tmdb.display_title(req.imdb_id, req.media_type)
++    if title and not req.is_movie:
++        # Folders of series have no year; a second one with it would be refused.
++        title = re.sub(r" \(\d{4}\)$", "", title)
++    return title or req.title
++
++
++def watch_series(imdb_id: str, title: str, seasons: list[int]) -> None:
++    """Let the series monitor look for these seasons and no others. A series that it
++    knows keeps its mode and its other seasons. Raises LookupError while TMDB does not
++    give what the monitor needs, so that the caller keeps the request."""
++    import tmdb
++    known = _monitored(imdb_id)
++    tmdb_id = (known and known["tmdb_id"]) or tmdb.find_by_imdb(imdb_id, kind="tv")
++    if not tmdb_id:
++        raise LookupError("TMDB does not know the series or does not answer")
++    if known:
++        title = known["title"]
++    if _is_id(title):
++        title = (tmdb.get_show_info(tmdb_id) or {}).get("name")
++        if not title:
++            raise LookupError("TMDB gave no name")
++    # The monitor returns to the seasons in its list only, for example when an episode airs.
++    db.upsert_monitored_series(imdb_id, tmdb_id, title, seasons,
++                               monitor_mode=None if known else "selected")
++    if known and known["monitor_mode"] == "future" and not all(
++        tmdb.get_season_episodes(tmdb_id, s) for s in seasons
++    ):
++        # In this mode the monitor never adds the episodes that aired already.
++        raise LookupError("TMDB gave no episodes")
++    monitor._sync_wanted(imdb_id, tmdb_id, title, seasons)
++
++
+ def process(req: MediaRequest, _retry_attempt: int = 0) -> bool:
+     with locks.imdb_mutex(req.imdb_id, blocking=False) as got:
+         if not got:
+@@ -607,6 +661,10 @@ def _process_locked(req: MediaRequest, _retry_attempt: int) -> bool:
+     log.info("Processing request: %s [%s] %s (attempt %d)",
+              req.title, req.media_type, req.imdb_id, _retry_attempt)
+     started = time.monotonic()
++    try:
++        req.title = _real_title(req)
++    except Exception as exc:
++        log.warning("No title found for %s: %s", req.imdb_id, exc)
+     row_id = db.insert_request(req.title, req.imdb_id, req.media_type, req.seasons,
+                                 tmdb_id=req.tmdb_id)
+ 
+@@ -730,12 +788,28 @@ def _process_locked(req: MediaRequest, _retry_attempt: int) -> bool:
+         reason = _WANTED.pop(req.imdb_id)
+         _LAST_FAIL_REASON.pop(req.imdb_id, None)
+         db.update_request(row_id, "wanted", error=reason)
+-        try:
+-            import tmdb
+-            tmdb_id = tmdb.find_by_imdb(req.imdb_id, kind="movie")
+-        except Exception:
+-            tmdb_id = None
+-        db.upsert_wanted_movie(req.imdb_id, tmdb_id, req.title, reason)
++        if req.is_movie:
++            try:
++                import tmdb
++                tmdb_id = tmdb.find_by_imdb(req.imdb_id, kind="movie")
++            except Exception:
++                tmdb_id = None
++            db.upsert_wanted_movie(req.imdb_id, tmdb_id, req.title, reason)
++        else:
++            # The wanted list is for movies: a series on it was searched for and added
++            # as a movie. The series monitor looks for missing episodes instead.
++            try:
++                watch_series(req.imdb_id, req.title, req.seasons)
++                db.remove_wanted_movie(req.imdb_id)
++            except Exception as exc:
++                # The next recheck of the list hands the series over again.
++                log.warning("Could not monitor %s yet: %s", req.title, exc)
++                db.upsert_wanted_movie(req.imdb_id, None, req.title, reason)
++                import tmdb
++                if not tmdb.find_by_imdb(req.imdb_id, kind="movie"):
++                    # TMDB may not know the series at all, so search for it again as well.
++                    import retry_queue
++                    retry_queue.schedule(req, _retry_attempt)
+         log.info("Marked %s as wanted  -  will recheck for an acceptable release", req.title)
+         db.log_activity("wanted", req.title, f"{reason} ({req.imdb_id})", False)
+     else:
+diff --git a/upgrader.py b/upgrader.py
+index f541191..a52b03c 100755
+--- a/upgrader.py
++++ b/upgrader.py
+@@ -243,7 +243,22 @@ def recheck_wanted() -> int:
+     release becomes available. Quota-aware: stops once the TorBox createtorrent
+     budget is low (RealDebrid fallback inside processor still applies)."""
+     import processor
+-    wanted = db.get_wanted_movies()
++    import tmdb
++    # An earlier version put series on this list. They are never searched for as a movie.
++    series = db.get_series_on_wanted_movies()
++    movies = set()
++    for s in series:
++        seasons = [int(n) for n in (s["seasons"] or "").split(",") if n.strip().isdigit()]
++        try:
++            processor.watch_series(s["imdb_id"], s["title"], seasons or [1])
++            db.remove_wanted_movie(s["imdb_id"])
++        except Exception as exc:
++            log.warning("Wanted: could not monitor %s yet: %s", s["title"], exc)
++            if (not tmdb.find_by_imdb(s["imdb_id"], kind="tv")
++                    and tmdb.find_by_imdb(s["imdb_id"], kind="movie")):
++                movies.add(s["imdb_id"])  # requested as a series by mistake
++    ids = {s["imdb_id"] for s in series} - movies
++    wanted = [w for w in db.get_wanted_movies() if w["imdb_id"] not in ids]
+     if not wanted:
+         return 0
+     log.info("Wanted: rechecking %d movie(s) for an acceptable release", len(wanted))
