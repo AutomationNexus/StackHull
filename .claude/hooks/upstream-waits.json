@@ -12,7 +12,7 @@
     "issue": 52,
     "comments": 0,
     "release": "v0.6.3",
-    "waiting_for": "Mycelium's share gives every file the time 0, so Plex can't direct play; StackHull uses its own image with this and five more corrections.",
-    "then": "When a release has all six corrections in images/mycelium/README.md, go back to Mycelium's own image as images/mycelium/README.md says. Then delete this entry."
+    "waiting_for": "Mycelium's share gives every file the time 0, so Plex can't direct play; StackHull uses its own image with this and six more corrections.",
+    "then": "When a release has all seven corrections in images/mycelium/README.md, go back to Mycelium's own image as images/mycelium/README.md says. Then delete this entry."
   }
 ]
