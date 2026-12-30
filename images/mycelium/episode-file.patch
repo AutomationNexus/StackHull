@@ -1,0 +1,280 @@
+diff --git a/app.py b/app.py
+index b5d2021..110a1b4 100755
+--- a/app.py
++++ b/app.py
+@@ -469,6 +469,7 @@ try:
+     import mp4_faststart
+     mp4_faststart.init(_fsh_cache_dir)
+     log.info("MP4 fast-start cache dir: %s", _fsh_cache_dir)
++    threading.Thread(target=strm_generator.forget_wrong_episode_files, daemon=True).start()
+ except Exception as _fsh_exc:
+     log.warning("MP4 fast-start init failed: %s", _fsh_exc)
+ 
+diff --git a/catbox.py b/catbox.py
+index ace8125..3a20b5e 100755
+--- a/catbox.py
++++ b/catbox.py
+@@ -538,7 +538,6 @@ def _materialize_locked(token: str, allow_readd: bool = True) -> str | None:
+     if not file_id:
+         live = torbox.find_by_id(torbox_id)
+         if live:
+-            import re as _re
+             import strm_generator
+             if item["media_type"] == "movie":
+                 main = strm_generator._pick_main_movie_file(live.get("files") or [])
+@@ -557,17 +556,15 @@ def _materialize_locked(token: str, allow_readd: bool = True) -> str | None:
+                           and not strm_generator._is_trailer(f)]
+                 s_num = item.get("season")
+                 e_num = item.get("episode")
+-                if s_num and e_num:
+-                    ep_re = _re.compile(rf'[Ss]0?{s_num}[Ee]0?{e_num}\b', _re.IGNORECASE)
+-                    matched = [f for f in videos if ep_re.search(f.get("name") or "")]
+-                    main = matched[0] if matched else (
+-                        max(videos, key=lambda f: f.get("size") or 0) if videos else None
+-                    )
++                if s_num is not None and e_num is not None:
++                    main = strm_generator._pick_episode_file(live.get("files") or [], s_num, e_num)
+                 else:
+                     main = max(videos, key=lambda f: f.get("size") or 0) if videos else None
+                 if main:
+                     file_id = main["id"]
+                     db.update_virtual_file_id(token, file_id)
++                elif live.get("files"):
++                    file_id = None  # a kept 0 would play the largest file
+ 
+     if file_id is None or (not file_id and file_id != 0):
+         log.error("Catbox: no playable file found for %s  -  keeping .strm, retry later", token)
+diff --git a/db.py b/db.py
+index 9fe667c..58e3977 100755
+--- a/db.py
++++ b/db.py
+@@ -1015,6 +1015,23 @@ def update_virtual_file_id(token: str, file_id: int) -> None:
+         conn.commit()
+ 
+ 
++def get_episode_files() -> list[dict]:
++    """The episodes that have a file of a release."""
++    with _connect() as conn:
++        rows = conn.execute(
++            """SELECT token, info_hash, file_id, season, episode FROM virtual_items
++               WHERE file_id IS NOT NULL AND season IS NOT NULL AND episode IS NOT NULL"""
++        ).fetchall()
++    return [dict(r) for r in rows]
++
++
++def forget_episode_file(token: str) -> None:
++    """Clear the file of an episode and what was probed from it."""
++    with _connect() as conn:
++        conn.execute("UPDATE virtual_items SET file_id=NULL, spore_tracks=NULL WHERE token=?", (token,))
++        conn.commit()
++
++
+ def update_virtual_item_imdb(token: str, imdb_id: str) -> None:
+     with _connect() as conn:
+         conn.execute("UPDATE virtual_items SET imdb_id=? WHERE token=?", (imdb_id, token))
+diff --git a/mp4_faststart.py b/mp4_faststart.py
+index 51fc7f9..6b87ab3 100644
+--- a/mp4_faststart.py
++++ b/mp4_faststart.py
+@@ -291,6 +291,12 @@ def remember_size(token: str, info_hash: str, size: int) -> None:
+         log.warning("FastStart: size of token=%s not kept: %s", token, exc)
+ 
+ 
++def forget(token: str) -> None:
++    """Drop everything kept about a title's file, because it gets another one."""
++    for suffix in (".fsh", ".size"):
++        _cache_path(token).with_suffix(suffix).unlink(missing_ok=True)
++
++
+ def known_size(token: str, info_hash: str) -> int | None:
+     """The kept size of this release, or None when the CDN has to be asked (again)."""
+     path = _cache_path(token).with_suffix(".size")
+diff --git a/strm_generator.py b/strm_generator.py
+index fc0f85c..c657fd2 100755
+--- a/strm_generator.py
++++ b/strm_generator.py
+@@ -23,6 +23,23 @@ log = logging.getLogger(__name__)
+ _VIDEO_EXTS = {'.mkv', '.mp4', '.avi', '.m4v', '.mov', '.wmv', '.flv', '.ts', '.m2ts', '.webm'}
+ 
+ _EP_RE = re.compile(r'[Ss](\d{1,2})[Ee](\d{1,2})', re.IGNORECASE)
++# S03E01_Title, S03EP01, S03E01E02, S03E01+E02, S03E01-E03, S03E01-03, S03E01_02
++_SXE_RE = re.compile(r'S(\d{1,4})([ ._-]*EP?\d{1,4}(?!\d)'
++                     r'(?:[ ._+&,~–-]*(?:S\1)?EP?\d{1,4}(?!\d)|[_~–-]\d{2,3}(?!\d|(?!v\d)[a-z]))*)', re.IGNORECASE)
++# 3x01, 3x01-02, 3x01-3x02, but not DDP5.1x264
++_NXN_RE = re.compile(r'(?<!\d)(\d{1,2})x(?!26[45](?!\d))(\d{1,3}(?!\d)'
++                     r'(?:[~–-](?:\1x)?\d{2,3}(?!\d|(?!v\d)[a-z]))*)', re.IGNORECASE)
++_CAP_RE = re.compile(r'\bCap[ ._]*(\d{1,2})(\d{2})(?!\d)', re.IGNORECASE)  # Cap.301
++_EP_PART_RE = re.compile(r'([ ._+&,~–-]*)(?:S\d+(?=E)|\d+x)?(EP?)?(\d+)', re.IGNORECASE)
++_NAMED_SEASON_RE = re.compile(r'(?<![a-z\d])(?:S|Season[ ._-]*)(\d{1,2})(?![\da-z])'
++                              r'|(?<!\d)(\d{1,2})(?:st|nd|rd|th)[ ._]Season', re.IGNORECASE)
++_TITLE_SEASON_RE = re.compile(r'(?<=[^-\d_ ][ _])([2-9])[ _]-[ _]')  # "Title 2 - 01"
++# "Title - 01", "Title - Ep01", "Title Episode 1", and only without those "Title 001"
++_PLAIN_EP_RE = re.compile(r'(?:(?<!\d)-[ _](?:Ep)?|\bEpisode[ ._-]*)(\d{1,4})(?!\d|\.\d(?!\d))', re.IGNORECASE)
++_PLAIN_3_RE = re.compile(r'(?<![\dx])(\d{3})(?![\dpi])', re.IGNORECASE)
++# "01 - Title" (another number may follow in the title) and "Title OVA - 01" aren't names of that kind
++_NOT_PLAIN_RE = re.compile(r'^\d{1,3}[ _]*[-.)][ _.-]|\b(?:OVA|OAD|Special)s?[ _]+-[ _]', re.IGNORECASE)
++_EXTRA_FOLDER_RE = re.compile(r'\b(?:OVAs?|OADs?|Specials?|Extras?)\b', re.IGNORECASE)
+ _SEASON_WORD_RE = re.compile(r'\b[Ss]eason\s+(\d{1,2})\b', re.IGNORECASE)
+ _SEASON_RE = re.compile(r'\b[Ss](\d{1,2})\b', re.IGNORECASE)
+ _YEAR_RE = re.compile(r'(?<!\d)((?:19|20)\d{2})(?!\d)')
+@@ -79,14 +96,137 @@ def _pick_main_movie_file(files: list[dict]) -> dict | None:
+     return max(big or non_trailer, key=lambda f: f.get('size') or 0)
+ 
+ 
++def _named_episodes(name: str) -> set[tuple[int, int]]:
++    """The (season, episode) pairs that a file or folder name states."""
++    found = {(int(m[1]), int(m[2])) for m in _CAP_RE.finditer(name)}
++    for m in [*_SXE_RE.finditer(name), *_NXN_RE.finditer(name)]:
++        last = None
++        for gap, mark, number in _EP_PART_RE.findall(m[2]):
++            episode = int(number)
++            first = episode
++            if last is not None:
++                if episode <= last:
++                    break
++                if not mark and episode > last + 3:
++                    break  # "S01E05-24 Hours": part of the title
++                if not mark or any(c in gap for c in '-~–'):
++                    first = last + 1
++                elif gap and episode != last + 1:
++                    break  # "S01E04.E9.Conference"
++            found.update((int(m[1]), n) for n in range(first, episode + 1))
++            last = episode
++    return found
++
++
++def _in_extra_folder(name: str) -> bool:
++    """An OVA, specials or extras folder beside the series is not the series itself.
++    A release name that only says "Special" in its title, or "S01 + Extras", is not such a folder."""
++    return any(_EXTRA_FOLDER_RE.search(part) and not _named_episodes(part) and not _NAMED_SEASON_RE.search(part)
++               for part in name.split('/')[:-1])
++
++
++def _plain_episode(name: str) -> tuple[int, set[int]] | None:
++    """The episode number and the season(s) a plain name such as 'Title - 01' states, or None."""
++    own = name.rsplit('/', 1)[-1]
++    if _NOT_PLAIN_RE.search(own):
++        return None
++    m = _PLAIN_EP_RE.search(own) or _PLAIN_3_RE.search(own)
++    if not m:
++        return None
++    seasons = {int(n) for n in _TITLE_SEASON_RE.findall(own)}
++    for part in reversed(name.split('/')):
++        seasons = seasons or {int(a or b) for a, b in _NAMED_SEASON_RE.findall(part)}
++    return int(m[1]), seasons or {1}
++
++
+ def _pick_episode_file(files: list[dict], season: int, episode: int) -> dict | None:
+-    """Find the file in a season pack matching SxxExx. Falls back to None if no match."""
+-    ep_re = re.compile(rf'[Ss]0?{season}[Ee]0?{episode}\b', re.IGNORECASE)
++    """
++    Find the file of one episode in a release, or None. Never a guess: the largest
++    file of a season pack is another episode, and every episode would play it.
++    """
+     videos = [f for f in files if _is_video(f.get('name') or '')]
+-    matched = [f for f in videos if ep_re.search(f.get('name') or '')]
++    if season != 0:  # specials are asked for by their own season
++        videos = [f for f in videos if not _in_extra_folder(f.get('name') or '')]
++    own = [(f, f['name'].rsplit('/', 1)[-1]) for f in videos]
++    wanted = (season, episode)
++    matched = [f for f, name in own if wanted in _named_episodes(name)]
+     if matched:
+-        return max(matched, key=lambda f: f.get('size') or 0)
+-    return None
++        # rather the episode than its sample, and rather its own file than one of several episodes
++        return max(matched, key=lambda f: (
++            not _is_trailer(f), -len(_named_episodes(f['name'].rsplit('/', 1)[-1])), f.get('size') or 0))
++    own = [(f, name) for f, name in own if not _is_trailer(f)] or own
++    # a folder may name one episode, but a folder "S03E01-E24" holds them all
++    matched = [f for f, name in own if not _named_episodes(name) and wanted in _named_episodes(f['name'])]
++    if matched:
++        alone = all(_named_episodes(f['name']) == {wanted} for f in matched)
++        return max(matched, key=lambda f: f.get('size') or 0) if alone or len(matched) == 1 else None
++    if any(_named_episodes(f['name']) for f in videos):
++        return None
++    # "Title - 01" counts from the first season on, unless "Season 3", "S3" or "Title 3 - 01" says otherwise
++    for f, name in own:
++        plain = _plain_episode(f['name'])
++        if plain and plain[0] == episode and plain[1] == {season}:
++            matched.append(f)
++    if len(matched) == 1:
++        return matched[0]
++    # a release of one episode may not say which one it is, but a plain number says another
++    return own[0][0] if len(own) == 1 and _plain_episode(own[0][0]['name']) is None else None
++
++
++def forget_wrong_episode_files() -> int:
++    """
++    Undo the wrong files that earlier versions gave to episodes, with all that was kept
++    about them. The next playback picks again. Asks TorBox once, for the list of torrents.
++    """
++    import catbox as _catbox
++    import mp4_faststart
++    items = db.get_episode_files()
++    if not items:
++        return 0
++    try:
++        releases = {(t.get("hash") or "").lower(): t.get("files") or [] for t in torbox_mod.list_torrents()}
++    except Exception as exc:
++        log.warning("Episode files: no list from TorBox: %s", exc)
++        releases = {}
++    users: dict[tuple, set] = {}
++    for vi in items:
++        users.setdefault((vi["info_hash"], vi["file_id"]), set()).add((vi["season"], vi["episode"]))
++    count = 0
++    for vi in items:
++        shared = len(users[(vi["info_hash"], vi["file_id"])]) > 1
++        files = releases.get((vi["info_hash"] or "").lower()) or []
++        right = _pick_episode_file(files, vi["season"], vi["episode"])
++        if right:
++            wrong = right.get("id") != vi["file_id"]
++        else:
++            # not in the release or the release is gone: keep it unless it is another episode's
++            path = next((f.get("name") or "" for f in files if f.get("id") == vi["file_id"]), "")
++            wanted = (vi["season"], vi["episode"])
++            own = path.rsplit("/", 1)[-1]
++            stated = _named_episodes(own)
++            plain = _plain_episode(path)
++            if vi["season"] != 0 and _in_extra_folder(path):
++                wrong = True
++            elif stated:
++                wrong = wanted not in stated
++            elif _named_episodes(path):
++                wrong = shared or wanted not in _named_episodes(path)
++            else:
++                wrong = shared or (plain is not None and (plain[0] != wanted[1] or wanted[0] not in plain[1]))
++        if not wrong:
++            continue
++        try:
++            # a playback that starts now must not keep the wrong file again
++            with _catbox._token_lock(vi["token"]), mp4_faststart._token_lock(vi["token"]):
++                mp4_faststart.forget(vi["token"])
++                db.forget_episode_file(vi["token"])
++                _catbox.invalidate_url_cache(vi["token"])
++            count += 1
++        except Exception as exc:
++            log.warning("Episode files: %s keeps its file: %s", vi["token"], exc)
++    if count:
++        log.info("Picking the file again for %d episodes that had a wrong one", count)
++    return count
+ 
+ 
+ def _clean_torrent_name(name: str) -> str:
+@@ -576,7 +716,7 @@ def _cache_cdn_url(info_hash: str, ready_item: dict, title: str) -> None:
+             episode = vi.get("episode")
+             if not token:
+                 continue
+-            if season and episode:
++            if season is not None and episode is not None:
+                 # Episode in a season pack: find the specific file by SxxExx
+                 f = _pick_episode_file(files, season, episode)
+                 if not f:
+@@ -1465,7 +1605,7 @@ def probe_pending_stubs() -> dict:
+                     skipped += 1
+                     continue
+ 
+-                if season and episode:
++                if season is not None and episode is not None:
+                     f = _pick_episode_file(files, season, episode)
+                     if not f:
+                         log.debug("Probe pending: no file for S%02dE%02d token=%s",
