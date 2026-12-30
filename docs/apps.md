@@ -448,7 +448,7 @@ Install one of the two; both together work, but [Local files first](storage.md#l
 - **The image is StackHull's own build** of Mycelium 0.6.3 (`ghcr.io/automationnexus/stackhull-mycelium`), until Mycelium
   corrects [a fault in its share](https://github.com/corveck79/mycelium/issues/52): files had no valid date, and Plex then refused to
   play them directly. It also corrects the memory of the share, titles that stayed unreadable after TorBox refused a request,
-  season packs whose episodes all played the same file, and series without a release that were later added as a film. Eight files differ from Mycelium's own image; `images/mycelium` in StackHull's repository shows how it is made. **An
+  season packs whose episodes all played the same file, and series without a release that were later added as a film. Nine files differ from Mycelium's own image; `images/mycelium` in StackHull's repository shows how it is made. **An
   app installed before 2.12.0** gets it at its next redeploy: read
   [Before you redeploy for the new file date](storage.md#before-you-redeploy-for-the-new-file-date) first. An app that already runs
   StackHull's build gets a newer one with `hull update mycelium`; a redeploy keeps the running version.

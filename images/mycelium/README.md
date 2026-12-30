@@ -1,9 +1,9 @@
 # The Mycelium image of StackHull
 
 The app `mycelium` uses `ghcr.io/automationnexus/stackhull-mycelium`. It is the image of
-[Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with eight files replaced: `spore-smb`, the
-server of its network share, and `app.py`, `catbox.py`, `db.py`, `mp4_faststart.py`, `processor.py`, `strm_generator.py` and
-`upgrader.py` of Mycelium itself.
+[Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with nine files replaced: `spore-smb`, the
+server of its network share, and `app.py`, `catbox.py`, `db.py`, `monitor.py`, `mp4_faststart.py`, `processor.py`,
+`strm_generator.py` and `upgrader.py` of Mycelium itself.
 
 **Why.** Seven faults are corrected.
 
@@ -38,15 +38,20 @@ server of its network share, and `app.py`, `catbox.py`, `db.py`, `mp4_faststart.
    has, it can only see a wrong pick when several episodes share one file. RealDebrid, which StackHull doesn't offer, still works as in Mycelium 0.6.3.
 7. Mycelium put a requested series it found no release for on its list of wanted films. The next search took it for a film, so
    the series could end up in the film folder, often with its IMDb number as the name, and Plex showed it as a film called
-   `tt1234567`. Here such a series is handed to Mycelium's series monitor, which looks for its episodes again; a series that is
-   monitored already keeps its settings, and the requested seasons are searched for as well. Series that are on the list of films
-   move to the monitor before the next search. A title that is known only by its IMDb number gets its name from TMDB first, unless
-   its folder has the number as its name already: Mycelium's own "fix titles" finds it by that and renames both. Films that were
-   made of a series before stay until you remove them.
+   `tt1234567`. Here such a series is handed to Mycelium's series monitor, which looks for the episodes of the requested seasons
+   and no others. A series that is monitored already keeps its mode and its seasons, also when Mycelium cleans its title
+   or adds another season, and the requested seasons are added to its own. While TMDB does not answer or does not know the series,
+   the request stays on the list and is handed over before a later search; it is not searched for as a film. A title
+   that is known only by its IMDb number gets its name from TMDB first. If it has a folder with the number as its name already, the
+   request keeps the number, because Mycelium's own "fix titles" finds the folder by it; episodes the monitor finds before you run
+   that get a second folder with the real name. Films that were made of a series before stay until you remove them.
+   The monitor also looked for episodes of the seasons 1 to 9 in `Season 1`, while Mycelium writes them to `Season 01`. It never
+   found them there and searched for them again at every check. Here an episode that Mycelium has registered with the series'
+   IMDb number counts as found; one taken over from the files at TorBox has no number and is still searched for.
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | fetches Mycelium's source at the commit of v0.6.3, applies the patches, tests and builds `spore-smb` and puts the eight files on Mycelium's own image; everything is pinned by commit, digest or `Cargo.lock` |
+| `Dockerfile` | fetches Mycelium's source at the commit of v0.6.3, applies the patches, tests and builds `spore-smb` and puts the nine files on Mycelium's own image; everything is pinned by commit, digest or `Cargo.lock` |
 | `fixed-date.patch` | correction 1 |
 | `read-ahead.patch` | correction 2, with unit tests |
 | `size-check.patch` | correction 3 |

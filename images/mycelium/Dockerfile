@@ -18,7 +18,7 @@ RUN cd spore-smb && cargo test --release --locked && cargo build --release --loc
 
 # only the corrected files: the publish job replaces this stage with the ones it checked (--build-context corrected=<folder>)
 FROM scratch AS corrected
-COPY --from=build /src/spore-smb/target/release/spore-smb /src/app.py /src/mp4_faststart.py /src/catbox.py /src/db.py /src/processor.py /src/strm_generator.py /src/upgrader.py /
+COPY --from=build /src/spore-smb/target/release/spore-smb /src/app.py /src/mp4_faststart.py /src/catbox.py /src/db.py /src/monitor.py /src/processor.py /src/strm_generator.py /src/upgrader.py /
 
 # ghcr.io/corveck79/mycelium:0.6.3
 FROM ghcr.io/corveck79/mycelium@sha256:2e3262e85fdba3d5c7ad537a6f47fbaf5c3930595c92439e93bcd64608a5c8de
@@ -29,5 +29,5 @@ LABEL org.opencontainers.image.title="mycelium for StackHull" \
       org.opencontainers.image.source="https://github.com/AutomationNexus/StackHull" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=corrected --chmod=0755 /spore-smb /usr/local/bin/spore-smb
-COPY --from=corrected --chmod=0755 /app.py /catbox.py /db.py /processor.py /strm_generator.py /upgrader.py /app/
+COPY --from=corrected --chmod=0755 /app.py /catbox.py /db.py /monitor.py /processor.py /strm_generator.py /upgrader.py /app/
 COPY --from=corrected --chmod=0644 /mp4_faststart.py /app/mp4_faststart.py

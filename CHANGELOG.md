@@ -8,7 +8,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
-- Mycelium: a requested series without a release was put on the list of wanted films and later added as a film, often with its IMDb number (`tt1234567`) as its name in Plex. It now waits as a monitored series, and a title that is known only by its number gets its name from TMDB. Films that were made of a series before stay until you remove them in Mycelium. Update Mycelium to get the correction (`hull update mycelium`).
+- Mycelium: a requested series without a release was put on the list of wanted films and later added as a film, often with its IMDb number (`tt1234567`) as its name in Plex. It now waits as a monitored series with the requested seasons only, and a title that is known only by its number gets its name from TMDB. Mycelium also no longer searches again and again for episodes of the seasons 1 to 9 that it has registered already. Films that were made of a series before stay until you remove them in Mycelium. Update Mycelium to get the correction (`hull update mycelium`).
 
 ## [2.12.3] - 2026-12-30
 

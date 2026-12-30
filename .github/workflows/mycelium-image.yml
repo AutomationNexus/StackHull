@@ -1,6 +1,6 @@
 name: Mycelium image
 
-# Builds images/mycelium: the upstream image with eight corrected files. A pull request builds it for both
+# Builds images/mycelium: the upstream image with nine corrected files. A pull request builds it for both
 # architectures and tests the corrections; it publishes nothing. Started by hand on dev or main, the
 # run also publishes the number in the Dockerfile to ghcr.io. On any other branch a run by hand only builds and checks.
 #
@@ -98,7 +98,7 @@ jobs:
           mkdir corrected
           docker create --name mycelium-corrected stackhull-mycelium:check
           for file in /usr/local/bin/spore-smb /app/app.py /app/mp4_faststart.py /app/catbox.py /app/db.py \
-            /app/processor.py /app/strm_generator.py /app/upgrader.py; do
+            /app/monitor.py /app/processor.py /app/strm_generator.py /app/upgrader.py; do
             docker cp "mycelium-corrected:$file" corrected/
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
