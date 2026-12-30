@@ -74,6 +74,60 @@ def test_a_foreign_arr_or_plex_host_is_a_slot_conflict_and_untouched(pilot):
     assert [s["serverName"] for s in env.maintainerr.servers["sonarr"].values()] == ["Mine"]
 
 
+def test_a_plex_slot_rediscovered_by_maintainerr_is_put_back_keeping_the_stored_token(pilot):
+    # started before Plex answers at our alias, Maintainerr looks it up again and saves the address it found
+    env = pilot(*APPS)
+    run(env)
+    env.maintainerr.settings.update(plex_hostname="192.168.1.50", plex_port=64209, plex_ssl=1)
+    env.maintainerr.requests.clear()
+    mine, writes = run(env)
+    assert status(mine)["media-server"] == "ok" and writes == 1
+    s = env.maintainerr.settings
+    assert (s["plex_hostname"], s["plex_port"], s["plex_ssl"]) == ("plex", 32400, 0)
+    assert_literal_secret(s["plex_auth_token"])
+    assert [r for r in env.maintainerr.requests if r[0] != "GET"] == [("PATCH", "/api/settings")]
+
+
+def test_a_rediscovered_plex_slot_with_another_token_is_still_a_conflict(pilot):
+    env = pilot(*APPS)
+    run(env)
+    env.maintainerr.settings.update(plex_hostname="192.168.1.50", plex_port=64209, plex_ssl=1,
+                                    plex_auth_token="someone-elses-token")  # fmt: skip
+    env.maintainerr.requests.clear()
+    before = env.maintainerr.writes
+    mine, writes = run(env)
+    assert status(mine)["media-server"] == "conflict" and writes == 0 and env.maintainerr.writes == before
+    s = env.maintainerr.settings
+    assert (s["plex_hostname"], s["plex_port"], s["plex_ssl"]) == ("192.168.1.50", 64209, 1)
+    assert [r for r in env.maintainerr.requests if r[0] != "GET"] == []
+
+
+def test_a_moved_slot_that_is_no_longer_plexs_with_our_token_is_a_conflict(pilot):
+    env = pilot(*APPS)
+    run(env)
+    env.maintainerr.settings.update(plex_hostname="192.168.1.50", plex_port=64209, plex_ssl=1,
+                                    media_server_type="jellyfin")  # fmt: skip
+    env.maintainerr.requests.clear()
+    before = env.maintainerr.writes
+    mine, writes = run(env)
+    assert status(mine)["media-server"] == "conflict" and writes == 0 and env.maintainerr.writes == before
+    s = env.maintainerr.settings
+    assert (s["media_server_type"], s["plex_hostname"], s["plex_port"], s["plex_ssl"]) == (
+        "jellyfin", "192.168.1.50", 64209, 1)
+    assert [r for r in env.maintainerr.requests if r[0] != "GET"] == []
+
+
+def test_a_plex_slot_that_names_another_host_with_our_token_before_any_link_is_a_conflict(pilot):
+    # the token alone does not make the slot ours: StackHull must have linked it and written our config ref
+    env = pilot(*APPS)
+    env.maintainerr.settings.update(plex_hostname="plex.example.com", plex_port=32400, plex_ssl=1,
+                                    media_server_type="plex", plex_auth_token=env.key("plex", "token"))  # fmt: skip
+    mine, _ = run(env)
+    assert status(mine)["media-server"] == "conflict"
+    assert [r for r in env.maintainerr.requests if r[1] == "/api/settings" and r[0] != "GET"] == []
+    assert env.maintainerr.settings["plex_hostname"] == "plex.example.com"
+
+
 def test_take_over_rewrites_the_plex_host_and_adds_our_arr_entry_beside_the_operators(pilot):
     env = pilot(*APPS)
     env.maintainerr.settings["plex_hostname"] = "172.17.0.5"
