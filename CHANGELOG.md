@@ -8,7 +8,7 @@ All notable changes to StackHull are documented here. The format follows
 
 ### Fixed
 
-- Links: when Maintainerr starts before Plex, it looks the server up again and saves the address and port it found. A sync now puts StackHull's address, port and SSL setting back when the stored Plex token is still the one StackHull wrote and StackHull linked the slot before, so the link stays ok instead of showing a conflict. A slot with another token, or one StackHull never linked, is still left alone as a conflict.
+- Links: when Maintainerr starts before Plex, it looks the server up again and saves the address and port it found. A sync now puts StackHull's address, port and SSL setting back when the stored Plex token is still the one StackHull wrote and StackHull linked the slot before, so the link stays ok instead of showing a conflict. A slot with another token, or one StackHull never linked, is still left alone as a conflict. This also applies if you point Maintainerr at another Plex server yourself while it keeps the token StackHull stored: the link is put back to the address StackHull wrote. Set the link to manual or off first if you want Maintainerr to keep your own server.
 
 ## [2.12.2] - 2026-12-29
 

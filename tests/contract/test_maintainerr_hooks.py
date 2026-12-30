@@ -102,6 +102,21 @@ def test_a_rediscovered_plex_slot_with_another_token_is_still_a_conflict(pilot):
     assert [r for r in env.maintainerr.requests if r[0] != "GET"] == []
 
 
+def test_a_moved_slot_that_is_no_longer_plexs_with_our_token_is_a_conflict(pilot):
+    env = pilot(*APPS)
+    run(env)
+    env.maintainerr.settings.update(plex_hostname="192.168.1.50", plex_port=64209, plex_ssl=1,
+                                    media_server_type="jellyfin")  # fmt: skip
+    env.maintainerr.requests.clear()
+    before = env.maintainerr.writes
+    mine, writes = run(env)
+    assert status(mine)["media-server"] == "conflict" and writes == 0 and env.maintainerr.writes == before
+    s = env.maintainerr.settings
+    assert (s["media_server_type"], s["plex_hostname"], s["plex_port"], s["plex_ssl"]) == (
+        "jellyfin", "192.168.1.50", 64209, 1)
+    assert [r for r in env.maintainerr.requests if r[0] != "GET"] == []
+
+
 def test_a_plex_slot_that_names_another_host_with_our_token_before_any_link_is_a_conflict(pilot):
     # the token alone does not make the slot ours: StackHull must have linked it and written our config ref
     env = pilot(*APPS)

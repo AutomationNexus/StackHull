@@ -6,6 +6,9 @@ Maintainerr has no API key and no login (SSO fronts it), so ``ctx.http`` needs n
 single: it is ours when empty or when it names the provider alias; anything else is the operator's
 (``SlotConflict``) unless the link is taken over: then the media-server, media-stats and request-manager slots are
 rewritten as ours, and a Sonarr/Radarr entry of ours is added next to the operator's, which stay untouched.
+The Plex slot has one more case: Maintainerr started before Plex is reachable looks its server up again and
+saves the address and port it found, keeping the stored token. Such a slot (another host, but still our token,
+still Plex, and our config ref from an earlier link) is put back to the provider alias, port and no SSL.
 Shapes (sources: Maintainerr ``apps/server/src/modules/settings/*``; a real host proved
 the create envelope against the pinned 3.x image):
 
@@ -65,7 +68,12 @@ def _written(r, what):
 
 
 def _masked(token):
-    """Return what ``GET /api/settings`` shows for a stored Plex token."""
+    """Return what ``GET /api/settings`` shows for a stored Plex token (3 chars, ``...``, 3 chars).
+
+    This is Maintainerr 3.x's masking. A version that masks differently makes a stored token stop
+    matching: a moved slot then stays the old conflict, and a slot at our alias has our token posted
+    again; both are safe.
+    """
     return f"{token[:3]}...{token[-3:]}"
 
 
@@ -99,7 +107,11 @@ def _rediscovered(ctx, cur, token):
 
 
 def link_media_server(ctx, provider):
-    """Fill the Plex slot with the provider; a slot that names another host is the operator's."""
+    """Fill the Plex slot with the provider; a slot that names another host is the operator's.
+
+    The exception is a slot Maintainerr's own Plex re-discovery moved: the token is still ours, the slot is
+    still Plex and the link holds our config ref (StackHull wrote the slot before). That slot is put back.
+    """
     if provider.id != "plex":
         # ``plex_*`` settings and the token StackHull posts are Plex's (Jellyfin has no ``token`` secret here); the
         # operator wires another server in Maintainerr's own settings, and this note says so instead of crashing
