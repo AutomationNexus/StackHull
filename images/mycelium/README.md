@@ -1,10 +1,11 @@
 # The Mycelium image of StackHull
 
 The app `mycelium` uses `ghcr.io/automationnexus/stackhull-mycelium`. It is the image of
-[Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with six files replaced: `spore-smb`, the
-server of its network share, and `app.py`, `catbox.py`, `db.py`, `mp4_faststart.py` and `strm_generator.py` of Mycelium itself.
+[Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with nine files replaced: `spore-smb`, the
+server of its network share, and `app.py`, `catbox.py`, `db.py`, `monitor.py`, `mp4_faststart.py`, `processor.py`,
+`strm_generator.py` and `upgrader.py` of Mycelium itself.
 
-**Why.** Six faults are corrected.
+**Why.** Seven faults are corrected.
 
 1. The share gives every file the time 0, the year 1601. Plex then answers 404 when a player asks for the file
    itself (direct play). It is reported as [corveck79/mycelium#52](https://github.com/corveck79/mycelium/issues/52). Here every
@@ -35,26 +36,40 @@ server of its network share, and `app.py`, `catbox.py`, `db.py`, `mp4_faststart.
    for the names of all files and lets go of wrong picks, except a file whose own name says another episode than the one it is
    picked for; the next playback picks again. It waits while the same episode is being opened. For a release that TorBox no longer
    has, it can only see a wrong pick when several episodes share one file. RealDebrid, which StackHull doesn't offer, still works as in Mycelium 0.6.3.
+7. Mycelium put a requested series it found no release for on its list of wanted films. The next search took it for a film, so
+   the series could end up in the film folder, often with its IMDb number as the name, and Plex showed it as a film called
+   `tt1234567`. Here such a series is handed to Mycelium's series monitor, which looks for the episodes of the requested seasons
+   and no others. A series that is monitored already keeps its mode and its seasons, also when Mycelium cleans its title
+   or adds another season, and the requested seasons are added to its own. While TMDB does not answer or does not know the series,
+   the request stays on the list and is handed over before a later search; it is not searched for as a film. A title
+   that is known only by its IMDb number gets its name from TMDB first. If it has a folder with the number as its name already, the
+   request keeps the number, because Mycelium's own "fix titles" finds the folder by it; episodes the monitor finds before you run
+   that get a second folder with the real name. Films that were made of a series before stay until you remove them.
+   The monitor also looked for episodes of the seasons 1 to 9 in `Season 1`, while Mycelium writes them to `Season 01`. It never
+   found them there and searched for them again at every check. Here an episode that Mycelium has registered with the series'
+   IMDb number counts as found; one taken over from the files at TorBox has no number and is still searched for.
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | fetches Mycelium's source at the commit of v0.6.3, applies the patches, tests and builds `spore-smb` and puts the six files on Mycelium's own image; everything is pinned by commit, digest or `Cargo.lock` |
+| `Dockerfile` | fetches Mycelium's source at the commit of v0.6.3, applies the patches, tests and builds `spore-smb` and puts the nine files on Mycelium's own image; everything is pinned by commit, digest or `Cargo.lock` |
 | `fixed-date.patch` | correction 1 |
 | `read-ahead.patch` | correction 2, with unit tests |
 | `size-check.patch` | correction 3 |
 | `full-read.patch` | correction 4, with unit tests; it applies after `read-ahead.patch` |
 | `remember-size.patch` | correction 5; it applies after `size-check.patch` |
 | `episode-file.patch` | correction 6; it applies after `remember-size.patch` |
+| `wanted-series.patch` | correction 7; it applies after `episode-file.patch` |
 | `cargo-lock.patch` | the seven crates that are missing in the `Cargo.lock` of v0.6.3, in the versions its published program was built with, so that `--locked` works |
 | `fake_mycelium.py` | stands in for Mycelium when the share is tested |
 | `check_size.py` | tests correction 3 in the image, with a file server that refuses |
 | `check_remember.py` | tests correction 5 in the image, with a file server that refuses the second question |
 | `check_episode.py` | tests correction 6 in the image, with names of real season packs |
+| `check_wanted.py` | tests correction 7 in the image, with a search that finds nothing |
 | `check_read.py` | tests correction 4 on the share as Linux mounts it |
 
 ## Numbers
 
-The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.5`. `IMAGE_VERSION` in the
+The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.6`. `IMAGE_VERSION` in the
 `Dockerfile` and `tag` in `src/stackhull/apps/mycelium/app.yml` are the same, and a unit test compares them.
 
 - A published number is never used again. Raise the fourth one for every change here, also in `docs/settings-catalog.yml` and in
@@ -79,6 +94,6 @@ The tags that end in `-amd64`, `-arm64` and `-candidate` are steps of the workfl
 
 ## Back to Mycelium's own image
 
-When a Mycelium release has all six corrections, point `app.yml` at `ghcr.io/corveck79/mycelium` with that release (it must be
+When a Mycelium release has all seven corrections, point `app.yml` at `ghcr.io/corveck79/mycelium` with that release (it must be
 above 0.6.3) and delete this directory, its workflow and the entry in `.claude/hooks/upstream-waits.json`. Leave the published
 packages: installs use them until they are redeployed.
