@@ -352,7 +352,7 @@ Reviewed image: `3.33.0`.
 
 ## Mycelium (`mycelium`)
 
-Reviewed image: `0.6.3.4`.
+Reviewed image: `0.6.3.5`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|

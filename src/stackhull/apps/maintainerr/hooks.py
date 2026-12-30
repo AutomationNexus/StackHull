@@ -6,6 +6,9 @@ Maintainerr has no API key and no login (SSO fronts it), so ``ctx.http`` needs n
 single: it is ours when empty or when it names the provider alias; anything else is the operator's
 (``SlotConflict``) unless the link is taken over: then the media-server, media-stats and request-manager slots are
 rewritten as ours, and a Sonarr/Radarr entry of ours is added next to the operator's, which stay untouched.
+The Plex slot has one more case: Maintainerr started before Plex is reachable looks its server up again and
+saves the address and port it found, keeping the stored token. Such a slot (another host, but still our token,
+still Plex, and our config ref from an earlier link) is put back to the provider alias, port and no SSL.
 Shapes (sources: Maintainerr ``apps/server/src/modules/settings/*``; a real host proved
 the create envelope against the pinned 3.x image):
 
@@ -65,7 +68,12 @@ def _written(r, what):
 
 
 def _masked(token):
-    """Return what ``GET /api/settings`` shows for a stored Plex token."""
+    """Return what ``GET /api/settings`` shows for a stored Plex token (3 chars, ``...``, 3 chars).
+
+    This is Maintainerr 3.x's masking. A version that masks differently makes a stored token stop
+    matching: a moved slot then stays the old conflict, and a slot at our alias has our token posted
+    again; both are safe.
+    """
     return f"{token[:3]}...{token[-3:]}"
 
 
@@ -79,10 +87,31 @@ def _ours(value, base):
 
 
 PLEX_ONLY = "media-server-plex-only"
+PLEX_REF = ManagedRef("config", "plex", "plex")
+
+
+def _rediscovered(ctx, cur, token):
+    """Return True when Maintainerr's own Plex re-discovery moved the slot, not the operator.
+
+    Started before Plex is reachable, Maintainerr asks plex.tv for its server and saves the address and port
+    it gets back, leaving the stored token as it is. So a slot that names another host is put back only while
+    the token is still ours (raw or masked), the slot is still Plex's, and the link holds our config ref:
+    StackHull wrote the slot before. A slot with another token, or one StackHull never linked, stays the
+    operator's.
+    """
+    if cur.get("plex_auth_token") not in (token, _masked(token)):
+        return False
+    if cur.get("media_server_type") != "plex":
+        return False
+    return PLEX_REF in ctx.link.managed_refs
 
 
 def link_media_server(ctx, provider):
-    """Fill the Plex slot with the provider; a slot that names another host is the operator's."""
+    """Fill the Plex slot with the provider; a slot that names another host is the operator's.
+
+    The exception is a slot Maintainerr's own Plex re-discovery moved: the token is still ours, the slot is
+    still Plex and the link holds our config ref (StackHull wrote the slot before). That slot is put back.
+    """
     if provider.id != "plex":
         # ``plex_*`` settings and the token StackHull posts are Plex's (Jellyfin has no ``token`` secret here); the
         # operator wires another server in Maintainerr's own settings, and this note says so instead of crashing
@@ -92,14 +121,15 @@ def link_media_server(ctx, provider):
     ctx.remember(token)
     cur = _ok(ctx.http.get("/api/settings"), "GET /api/settings").json()
     host = str(cur.get("plex_hostname") or "").lower()
-    if host not in FREE + (provider.alias.lower(),) and not ctx.link.takeover:
+    if (host not in FREE + (provider.alias.lower(),) and not ctx.link.takeover
+            and not _rediscovered(ctx, cur, token)):  # fmt: skip
         raise SlotConflict(f"maintainerr's Plex slot points at {host}")
     if cur.get("plex_auth_token") not in (token, _masked(token)):  # Plex settings are refused until a token is stored
         _written(ctx.http.post("/api/settings/plex/token", json={"plex_auth_token": token}), "POST /api/settings/plex/token")
     want = {"media_server_type": "plex", "plex_hostname": provider.alias, "plex_port": provider.port, "plex_ssl": 0}
     if any(cur.get(k) != v for k, v in want.items()):  # only these keys: the body merges over the row, null is refused
         _written(ctx.http.request("PATCH", "/api/settings", json=want), "PATCH /api/settings")
-    return [ManagedRef("config", "plex", "plex")]
+    return [PLEX_REF]
 
 
 def unlink_media_server(ctx, provider):

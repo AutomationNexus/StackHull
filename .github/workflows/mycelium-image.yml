@@ -1,6 +1,6 @@
 name: Mycelium image
 
-# Builds images/mycelium: the upstream image with three corrected files. A pull request builds it for both
+# Builds images/mycelium: the upstream image with six corrected files. A pull request builds it for both
 # architectures and tests the corrections; it publishes nothing. Started by hand on dev or main, the
 # run also publishes the number in the Dockerfile to ghcr.io. On any other branch a run by hand only builds and checks.
 #
@@ -62,6 +62,10 @@ jobs:
         run: |
           docker run --rm --network none -v "$PWD/images/mycelium/check_remember.py:/check_remember.py:ro" -e PYTHONPATH=/app \
             --entrypoint python stackhull-mycelium:check /check_remember.py
+      - name: every episode gets its own file of a release
+        run: |
+          docker run --rm --network none -v "$PWD/images/mycelium/check_episode.py:/check_episode.py:ro" -e PYTHONPATH=/app \
+            --entrypoint python stackhull-mycelium:check /check_episode.py
       - name: Linux gets every byte of a file on the share
         run: |
           sudo apt-get install -y -qq cifs-utils
@@ -89,7 +93,7 @@ jobs:
           # from a container that never ran, so nothing in the check can change what is published
           mkdir corrected
           docker create --name mycelium-corrected stackhull-mycelium:check
-          for file in /usr/local/bin/spore-smb /app/app.py /app/mp4_faststart.py; do
+          for file in /usr/local/bin/spore-smb /app/app.py /app/mp4_faststart.py /app/catbox.py /app/db.py /app/strm_generator.py; do
             docker cp "mycelium-corrected:$file" corrected/
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
