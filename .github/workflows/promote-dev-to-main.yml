@@ -12,10 +12,11 @@ on:
         options: [patch, minor, major, none]
         default: none
 
+# The shared workflow only reads with this token. It pushes its branch and opens the
+# pull request with the token of the CI-Bot.
 permissions:
-  actions: write
-  contents: write
-  pull-requests: write
+  actions: read
+  contents: read
 
 concurrency:
   group: promote-dev-to-main
@@ -31,6 +32,9 @@ jobs:
       # public-repo-ci-github-hosted). The rest of StackHull's workflows pin
       # ubuntu-26.04; none uses a floating label.
       strip-dev-only-paths: true
+      # The checks on dev can still run when a promote starts: wait for them, not only the
+      # usual 5 minutes.
+      dev-ci-wait-minutes: 60
       bump-type: ${{ inputs.bump-type }}
     secrets:
       ci-bot-app-id: ${{ secrets.CI_BOT_APP_ID }}
