@@ -1,6 +1,6 @@
 name: Mycelium image
 
-# Builds images/mycelium: the upstream image with nine corrected files. A pull request builds it for both
+# Builds images/mycelium: the upstream image with ten corrected files. A pull request builds it for both
 # architectures and tests the corrections; it publishes nothing. Started by hand on dev or main, the
 # run also publishes the number in the Dockerfile to ghcr.io. On any other branch a run by hand only builds and checks.
 #
