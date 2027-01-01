@@ -70,6 +70,10 @@ jobs:
         run: |
           docker run --rm --network none -v "$PWD/images/mycelium/check_wanted.py:/check_wanted.py:ro" -e PYTHONPATH=/app \
             --entrypoint python stackhull-mycelium:check /check_wanted.py
+      - name: the daily clean-up keeps episodes above 99
+        run: |
+          docker run --rm --network none -v "$PWD/images/mycelium/check_long_series.py:/check_long_series.py:ro" -e PYTHONPATH=/app \
+            --entrypoint python stackhull-mycelium:check /check_long_series.py
       - name: Linux gets every byte of a file on the share
         run: |
           sudo apt-get install -y -qq cifs-utils
@@ -97,7 +101,7 @@ jobs:
           # from a container that never ran, so nothing in the check can change what is published
           mkdir corrected
           docker create --name mycelium-corrected stackhull-mycelium:check
-          for file in /usr/local/bin/spore-smb /app/app.py /app/mp4_faststart.py /app/catbox.py /app/db.py \
+          for file in /usr/local/bin/spore-smb /app/app.py /app/mp4_faststart.py /app/catbox.py /app/cleanup.py /app/db.py \
             /app/monitor.py /app/processor.py /app/strm_generator.py /app/upgrader.py; do
             docker cp "mycelium-corrected:$file" corrected/
           done
