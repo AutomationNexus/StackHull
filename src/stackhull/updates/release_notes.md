@@ -4,6 +4,11 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.5
+
+- Fixed: Mycelium's daily clean-up removed episodes above 99 of long seasons, and Plex then showed them as unavailable. It now keeps them. Update Mycelium with `hull update mycelium`. Episodes that are already gone come back when you request the season again.
+- Fixed: Heimdall 2.8.10 and newer loaded its pages without styles behind StackHull, and signing in could fail. An installed Heimdall gets the fix with `hull redeploy heimdall`, or with its next update that brings a new image.
+
 ## 2.12.4
 
 - Fixed: a series you requested that had no release yet could be added by Mycelium as a film, and Plex then showed it as `tt1234567`. It now waits as a series, with the seasons you requested, and gets its real name. Update Mycelium once after this update (`hull update mycelium`). Films that were made of a series before stay until you remove them in Mycelium.

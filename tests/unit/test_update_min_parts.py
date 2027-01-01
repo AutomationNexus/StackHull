@@ -104,7 +104,7 @@ def test_the_bundled_snappymail_is_offered_the_release_after_its_four_part_pin()
 def test_the_bundled_mycelium_is_offered_a_three_part_release_after_its_four_part_build():
     main = Registry.load().get("mycelium").all_containers["main"]
     assert main.update.min_parts == 3
-    got = series.pick(["0.6.3", "0.6.3.6", "0.6.4"], ["0.6.3.6"], main.update)
+    got = series.pick(["0.6.3", "0.6.3.7", "0.6.4"], ["0.6.3.7"], main.update)
     assert got.tag == "0.6.4"
 
 

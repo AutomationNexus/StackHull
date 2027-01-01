@@ -6,6 +6,13 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.12.5] - 2027-01-01
+
+### Fixed
+
+- Heimdall: with version 2.8.10 and newer, pages behind StackHull loaded without styles and scripts and signing in could fail, because Heimdall no longer trusts a proxy by itself. StackHull now tells it which networks Traefik reaches it from (`TRUSTED_PROXIES`). An installed Heimdall gets this with `hull redeploy heimdall`, or with its next update that brings a new image.
+- Mycelium: its daily clean-up took the episodes 110 to 119 of a season for copies of episode 11 and removed all but one, and the same for every other number above 99. Plex then showed them as unavailable. It now reads the whole number. Episodes that are gone already come back when you request the season again.
+
 ## [2.12.4] - 2026-12-30
 
 ### Fixed

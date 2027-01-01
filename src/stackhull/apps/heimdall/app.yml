@@ -18,6 +18,10 @@ containers:
     # the LinuxServer nginx base also serves HTTPS on 443, and php-fpm listens on 127.0.0.1:9000 (nginx's
     # fastcgi_pass). Both are set in files, not env, so they cannot move: one loopback per namespace
     listens: [443, 9000]
+    # since 2.8.10 Heimdall believes forwarded headers only from the proxies named here: without Traefik's
+    # networks its pages load without styles and scripts and signing in may fail
+    env:
+      TRUSTED_PROXIES: "{{ network.trusted_cidrs }}"
     mounts:
       - { kind: config, subpath: config, target: /config }
 settings:
