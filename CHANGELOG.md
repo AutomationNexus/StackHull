@@ -6,6 +6,14 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Mycelium: a new setting, `ONLY_ORIGINAL_OR_PREFERRED` ("Languages" in Mycelium's settings, off by default), takes a title only in its original language, in a language you prefer, or in both. A release with any other language is only accepted when it has the original and a preferred one as well. Mycelium looks at the names of the releases and, after adding a title, at its real audio tracks; a wrong one is removed, blocked and searched for again. Titles added before you switch it on stay.
+
+### Fixed
+
+- Mycelium: a telecine copy (`TC`) counts as a cinema recording, the series monitor and the upgrades no longer take a release that is blocked, and the audio tracks are read again when another release takes the place of a file.
+
 ## [2.12.5] - 2027-01-01
 
 ### Fixed
