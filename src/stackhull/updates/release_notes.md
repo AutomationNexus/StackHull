@@ -4,6 +4,11 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.6
+
+- New: Mycelium can take only titles in their original language or in a language you prefer. The setting `ONLY_ORIGINAL_OR_PREFERRED` ("Languages") is off by default. When it is on, a release in any other language is not taken, and a title already added in a wrong language is removed, blocked and searched for again. Update Mycelium with `hull update mycelium`.
+- Fixed: Mycelium counted a telecine copy as a cinema recording, could take a blocked release for a new episode, and kept an old audio track list after another release replaced a file.
+
 ## 2.12.5
 
 - Fixed: Mycelium's daily clean-up removed episodes above 99 of long seasons, and Plex then showed them as unavailable. It now keeps them. Update Mycelium with `hull update mycelium`. Episodes that are already gone come back when you request the season again.
