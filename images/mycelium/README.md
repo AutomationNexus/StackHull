@@ -1,11 +1,12 @@
 # The Mycelium image of StackHull
 
 The app `mycelium` uses `ghcr.io/automationnexus/stackhull-mycelium`. It is the image of
-[Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with ten files replaced: `spore-smb`, the
-server of its network share, and `app.py`, `catbox.py`, `cleanup.py`, `db.py`, `monitor.py`, `mp4_faststart.py`, `processor.py`,
-`strm_generator.py` and `upgrader.py` of Mycelium itself.
+[Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with seventeen files replaced: `spore-smb`, the
+server of its network share, and `app.py`, `catbox.py`, `cleanup.py`, `config.py`, `db.py`, `language_rule.py` (new), `mediafusion.py`,
+`monitor.py`, `mp4_faststart.py`, `processor.py`, `prowlarr.py`, `settings.py`, `strm_generator.py`, `torrentio.py`, `upgrader.py`
+and `zilean.py` of Mycelium itself.
 
-**Why.** Eight faults are corrected.
+**Why.** Nine faults are corrected.
 
 1. The share gives every file the time 0, the year 1601. Plex then answers 404 when a player asks for the file
    itself (direct play). It is reported as [corveck79/mycelium#52](https://github.com/corveck79/mycelium/issues/52). Here every
@@ -51,10 +52,21 @@ server of its network share, and `app.py`, `catbox.py`, `cleanup.py`, `db.py`, `
 8. Mycelium read two digits of an episode number at most, so it took the episodes 110 to 119 for episode 11. Its daily clean-up
    then removed all but one of them as duplicates, and Plex showed the others as unavailable. Here it reads up to four digits.
    Episodes that were removed before don't come back by themselves: request the season again.
+9. Mycelium could only prefer a language, so a title could come in a language nobody chose: a German film in Spanish only. Here
+   the setting `ONLY_ORIGINAL_OR_PREFERRED` ("Languages" in Mycelium's settings, off by default) makes it a rule. A release may hold
+   the title's original language, which TMDB tells, a language of `AUDIO_LANGUAGE_PREFERENCE`, or both. Any other language is only
+   accepted next to the original **and** a preferred one. The names of releases are looked at in every search. The names often say
+   nothing, so every 15 minutes Mycelium also looks at the audio tracks of what it added since the rule was switched on: a file that
+   breaks the rule is removed, its release is blocked for every later search, and the title is searched for again. Files from before, files
+   added while the rule was off, files with a track whose language isn't known, files without an IMDb number, files Mycelium hasn't read the
+   tracks of, files last opened less than four hours ago, and titles whose original language TMDB doesn't tell stay. Three smaller faults
+   went with it, and these corrections work with the rule off too: a telecine copy (`TC`) now counts as a cinema recording, the series
+   monitor and the upgrades no longer take a release that is blocked, and when another release takes the place of a file, its audio
+   tracks are read again.
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | fetches Mycelium's source at the commit of v0.6.3, applies the patches, tests and builds `spore-smb` and puts the ten files on Mycelium's own image; everything is pinned by commit, digest or `Cargo.lock` |
+| `Dockerfile` | fetches Mycelium's source at the commit of v0.6.3, applies the patches, tests and builds `spore-smb` and puts the seventeen files on Mycelium's own image; everything is pinned by commit, digest or `Cargo.lock` |
 | `fixed-date.patch` | correction 1 |
 | `read-ahead.patch` | correction 2, with unit tests |
 | `size-check.patch` | correction 3 |
@@ -63,6 +75,7 @@ server of its network share, and `app.py`, `catbox.py`, `cleanup.py`, `db.py`, `
 | `episode-file.patch` | correction 6; it applies after `remember-size.patch` |
 | `wanted-series.patch` | correction 7; it applies after `episode-file.patch` |
 | `long-series.patch` | correction 8; it applies after `wanted-series.patch` |
+| `language.patch` | correction 9; it applies after `long-series.patch` |
 | `cargo-lock.patch` | the seven crates that are missing in the `Cargo.lock` of v0.6.3, in the versions its published program was built with, so that `--locked` works |
 | `fake_mycelium.py` | stands in for Mycelium when the share is tested |
 | `check_size.py` | tests correction 3 in the image, with a file server that refuses |
@@ -70,11 +83,12 @@ server of its network share, and `app.py`, `catbox.py`, `cleanup.py`, `db.py`, `
 | `check_episode.py` | tests correction 6 in the image, with names of real season packs |
 | `check_wanted.py` | tests correction 7 in the image, with a search that finds nothing |
 | `check_long_series.py` | tests correction 8 in the image, with a season of more than 1,000 episodes |
+| `check_language.py` | tests correction 9 in the image, with names of real releases and made-up audio tracks |
 | `check_read.py` | tests correction 4 on the share as Linux mounts it |
 
 ## Numbers
 
-The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.7`. `IMAGE_VERSION` in the
+The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.8`. `IMAGE_VERSION` in the
 `Dockerfile` and `tag` in `src/stackhull/apps/mycelium/app.yml` are the same, and a unit test compares them.
 
 - A published number is never used again. Raise the fourth one for every change here, also in `docs/settings-catalog.yml` and in
@@ -99,6 +113,6 @@ The tags that end in `-amd64`, `-arm64` and `-candidate` are steps of the workfl
 
 ## Back to Mycelium's own image
 
-When a Mycelium release has all seven corrections, point `app.yml` at `ghcr.io/corveck79/mycelium` with that release (it must be
+When a Mycelium release has all nine corrections, point `app.yml` at `ghcr.io/corveck79/mycelium` with that release (it must be
 above 0.6.3) and delete this directory, its workflow and the entry in `.claude/hooks/upstream-waits.json`. Leave the published
 packages: installs use them until they are redeployed.
