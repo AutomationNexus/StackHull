@@ -1,11 +1,11 @@
 # The Mycelium image of StackHull
 
 The app `mycelium` uses `ghcr.io/automationnexus/stackhull-mycelium`. It is the image of
-[Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with nine files replaced: `spore-smb`, the
-server of its network share, and `app.py`, `catbox.py`, `db.py`, `monitor.py`, `mp4_faststart.py`, `processor.py`,
+[Mycelium](https://github.com/corveck79/mycelium) 0.6.3 (MIT, by corveck79) with ten files replaced: `spore-smb`, the
+server of its network share, and `app.py`, `catbox.py`, `cleanup.py`, `db.py`, `monitor.py`, `mp4_faststart.py`, `processor.py`,
 `strm_generator.py` and `upgrader.py` of Mycelium itself.
 
-**Why.** Seven faults are corrected.
+**Why.** Eight faults are corrected.
 
 1. The share gives every file the time 0, the year 1601. Plex then answers 404 when a player asks for the file
    itself (direct play). It is reported as [corveck79/mycelium#52](https://github.com/corveck79/mycelium/issues/52). Here every
@@ -48,10 +48,13 @@ server of its network share, and `app.py`, `catbox.py`, `db.py`, `monitor.py`, `
    The monitor also looked for episodes of the seasons 1 to 9 in `Season 1`, while Mycelium writes them to `Season 01`. It never
    found them there and searched for them again at every check. Here an episode that Mycelium has registered with the series'
    IMDb number counts as found; one taken over from the files at TorBox has no number and is still searched for.
+8. Mycelium read two digits of an episode number at most, so it took the episodes 110 to 119 for episode 11. Its daily clean-up
+   then removed all but one of them as duplicates, and Plex showed the others as unavailable. Here it reads up to four digits.
+   Episodes that were removed before don't come back by themselves: request the season again.
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | fetches Mycelium's source at the commit of v0.6.3, applies the patches, tests and builds `spore-smb` and puts the nine files on Mycelium's own image; everything is pinned by commit, digest or `Cargo.lock` |
+| `Dockerfile` | fetches Mycelium's source at the commit of v0.6.3, applies the patches, tests and builds `spore-smb` and puts the ten files on Mycelium's own image; everything is pinned by commit, digest or `Cargo.lock` |
 | `fixed-date.patch` | correction 1 |
 | `read-ahead.patch` | correction 2, with unit tests |
 | `size-check.patch` | correction 3 |
@@ -59,17 +62,19 @@ server of its network share, and `app.py`, `catbox.py`, `db.py`, `monitor.py`, `
 | `remember-size.patch` | correction 5; it applies after `size-check.patch` |
 | `episode-file.patch` | correction 6; it applies after `remember-size.patch` |
 | `wanted-series.patch` | correction 7; it applies after `episode-file.patch` |
+| `long-series.patch` | correction 8; it applies after `wanted-series.patch` |
 | `cargo-lock.patch` | the seven crates that are missing in the `Cargo.lock` of v0.6.3, in the versions its published program was built with, so that `--locked` works |
 | `fake_mycelium.py` | stands in for Mycelium when the share is tested |
 | `check_size.py` | tests correction 3 in the image, with a file server that refuses |
 | `check_remember.py` | tests correction 5 in the image, with a file server that refuses the second question |
 | `check_episode.py` | tests correction 6 in the image, with names of real season packs |
 | `check_wanted.py` | tests correction 7 in the image, with a search that finds nothing |
+| `check_long_series.py` | tests correction 8 in the image, with a season of more than 1,000 episodes |
 | `check_read.py` | tests correction 4 on the share as Linux mounts it |
 
 ## Numbers
 
-The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.6`. `IMAGE_VERSION` in the
+The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.7`. `IMAGE_VERSION` in the
 `Dockerfile` and `tag` in `src/stackhull/apps/mycelium/app.yml` are the same, and a unit test compares them.
 
 - A published number is never used again. Raise the fourth one for every change here, also in `docs/settings-catalog.yml` and in
