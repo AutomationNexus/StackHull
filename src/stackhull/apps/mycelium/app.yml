@@ -10,7 +10,7 @@ containers:
     # (corveck79/mycelium#52), bounded memory, no error page's length taken for
     # a film's size, and each size asked for once
     image: ghcr.io/automationnexus/stackhull-mycelium
-    tag: 0.6.3.7
+    tag: 0.6.3.8
     update:
       ceiling: "0.6"
       scheme: semver

@@ -1,0 +1,730 @@
+diff --git a/app.py b/app.py
+index 110a1b4..24774dd 100755
+--- a/app.py
++++ b/app.py
+@@ -418,6 +418,11 @@ def _start_scheduler() -> BackgroundScheduler:
+                        id="zilean_native_sync", next_run_time=None, max_instances=1)
+     log.info("Scheduled Zilean native index sync every 6h (no-op unless ZILEAN_MODE=native)")
+ 
++    # Does nothing unless ONLY_ORIGINAL_OR_PREFERRED is on.
++    import language_rule
++    scheduler.add_job(language_rule.sweep, trigger="interval", minutes=15,
++                       id="language_sweep", next_run_time=None, max_instances=1)
++
+     # Watchdogs + maintenance
+     scheduler.add_job(watchdog.deadman_check, trigger="interval", hours=2,
+                        id="deadman", next_run_time=None, max_instances=1)
+@@ -725,7 +730,7 @@ _SETUP_ALLOWED_KEYS = frozenset({
+     "QUALITY_PREFERENCE", "ALLOW_4K", "EXCLUDE_REMUX", "EXCLUDE_BLURAY",
+     "EXCLUDE_CAM", "STRICT_NO_CAM", "PREFER_WEBDL", "PREFER_HEVC",
+     "MIN_SEEDERS", "MAX_SIZE_GB",
+-    "AUDIO_LANGUAGE_PREFERENCE", "EXCLUDE_LANGUAGES",
++    "AUDIO_LANGUAGE_PREFERENCE", "EXCLUDE_LANGUAGES", "ONLY_ORIGINAL_OR_PREFERRED",
+     "CATBOX_MODE", "CATBOX_HOST", "CATBOX_IDLE_MINUTES",
+     "CATBOX_GC_INTERVAL_MINUTES", "CATBOX_LAZY_ADD", "CATBOX_PRELOAD",
+     "DISCORD_WEBHOOK_URL",
+@@ -1602,11 +1607,12 @@ def spore_stream_proxy(token: str):
+             subs    = [s for s in streams if s.get("codec_type") == "subtitle"]
+             dur     = float(data.get("format", {}).get("duration", 0) or 0)
+             preferred_idx = _sg._preferred_audio_index(audio)
+-            _db.save_spore_tracks(tok, {
++            if not _db.save_spore_tracks(tok, {
+                 "audio": audio, "subs": subs, "duration_s": dur,
+                 "video_extradata_hex": v_extra_hex,
+                 "preferred_audio_idx": preferred_idx,
+-            })
++            }, item["info_hash"] if item else None):
++                return  # another release took its place meanwhile
+             if audio or subs or dur or v_extra_hex:
+                 _sg.update_stub_from_probe(tok, audio, subs, duration_s=dur or None)
+             if preferred_idx > 0:
+diff --git a/config.py b/config.py
+index 9b055e6..2a5d042 100755
+--- a/config.py
++++ b/config.py
+@@ -115,6 +115,10 @@ AUDIO_LANGUAGE_PREFERENCE = [l.strip().lower() for l in _env("AUDIO_LANGUAGE_PRE
+ # exclusively in a blocked language are filtered out before sorting.
+ EXCLUDE_LANGUAGES = [l.strip().lower() for l in _env("EXCLUDE_LANGUAGES", "").split(",") if l.strip()]
+ 
++# Accept only releases in the original language of a title or a preferred one
++# (AUDIO_LANGUAGE_PREFERENCE). A release with more languages has to hold both.
++ONLY_ORIGINAL_OR_PREFERRED = _env("ONLY_ORIGINAL_OR_PREFERRED", "false").lower() in ("1", "true", "yes")
++
+ # How long to wait for Torbox to make the torrent available before triggering Jellyfin scan.
+ TORBOX_POLL_INTERVAL_SEC = _env_int("TORBOX_POLL_INTERVAL_SEC", 2)
+ TORBOX_POLL_TIMEOUT_SEC = _env_int("TORBOX_POLL_TIMEOUT_SEC", 600)
+diff --git a/db.py b/db.py
+index dd53cc4..09fb9a2 100755
+--- a/db.py
++++ b/db.py
+@@ -925,14 +925,16 @@ def insert_virtual_item(token: str, info_hash: str, magnet: str, title: str,
+ def update_virtual_item_upgrade(token: str, info_hash: str, magnet: str,
+                                  quality: str | None, source: str | None) -> None:
+     """Swap in a better torrent for an existing virtual item (upgrade). Clears the
+-    cached torbox_id and file_id so next playback re-materializes with new hash."""
++    cached torbox_id and file_id so next playback re-materializes with new hash, and
++    what was probed from the old file."""
+     with _connect() as conn:
+         conn.execute(
+             """UPDATE virtual_items
+-               SET info_hash=?, magnet=?, quality=?, source=?,
++               SET spore_tracks=CASE WHEN LOWER(info_hash)=LOWER(?) THEN spore_tracks END,
++                   info_hash=?, magnet=?, quality=?, source=?,
+                    torbox_id=NULL, file_id=NULL
+                WHERE token=?""",
+-            (info_hash, magnet, quality, source, token),
++            (info_hash, info_hash, magnet, quality, source, token),
+         )
+         conn.commit()
+ 
+@@ -1081,15 +1083,18 @@ def update_virtual_item_strm_path(old_path: str, new_path: str) -> int:
+         return cur.rowcount
+ 
+ 
+-def save_spore_tracks(token: str, tracks: dict) -> None:
+-    """Persist audio/subtitle track info from ffprobe so stub regeneration can reuse it."""
++def save_spore_tracks(token: str, tracks: dict, info_hash: str | None = None) -> bool:
++    """Persist audio/subtitle track info from ffprobe so stub regeneration can reuse it.
++
++    With info_hash, only as long as the item still has the release that was probed; False when it hasn't."""
+     import json as _json
+     with _connect() as conn:
+-        conn.execute(
+-            "UPDATE virtual_items SET spore_tracks=? WHERE token=?",
+-            (_json.dumps(tracks), token),
++        saved = conn.execute(
++            "UPDATE virtual_items SET spore_tracks=? WHERE token=? AND info_hash=COALESCE(?, info_hash)",
++            (_json.dumps(tracks), token, info_hash),
+         )
+         conn.commit()
++        return saved.rowcount > 0
+ 
+ 
+ def load_spore_tracks(token: str) -> dict | None:
+diff --git a/language_rule.py b/language_rule.py
+new file mode 100644
+index 0000000..b5102e0
+--- /dev/null
++++ b/language_rule.py
+@@ -0,0 +1,349 @@
++"""Accept only releases in a title's original language or the preferred one.
++
++With ONLY_ORIGINAL_OR_PREFERRED on, a release may hold the original language,
++a preferred language (AUDIO_LANGUAGE_PREFERENCE) or both. Any other language is
++only accepted in a release that holds the original and a preferred one as well.
++
++Two steps: filter_streams() looks at the names a search returns, and sweep()
++looks at the real audio of what was registered, once a file has been probed.
++"""
++import logging
++import re
++import threading
++import time
++from datetime import datetime, timedelta
++
++import config as cfg
++import db
++import locks
++import settings
++
++log = logging.getLogger(__name__)
++
++# word in a release name -> language
++_WORDS = {
++    "en": "english eng",
++    "fr": "french truefrench francais français fre fra vff vfq vfi vf2",
++    "de": "german deutsch ger deu",
++    "it": "italian italiano ita",
++    "es": "spanish espanol español castellano latino esp",
++    "pt": "portuguese portugues português dublado",
++    "ru": "russian rus rudub",
++    "uk": "ukrainian ukr",
++    "pl": "polish polski lektor",
++    "nl": "dutch nederlands flemish",
++    "cs": "czech cze ces",
++    "sk": "slovak slovensky slk",
++    "hu": "hungarian magyar",
++    "ro": "romanian",
++    "tr": "turkish turkce türkçe tur",
++    "el": "greek",
++    "sv": "swedish swe",
++    "no": "norwegian",
++    "da": "danish",
++    "fi": "finnish",
++    "is": "icelandic",
++    "ar": "arabic",
++    "he": "hebrew heb",
++    "fa": "persian farsi",
++    "hi": "hindi hin",
++    "ta": "tamil",
++    "te": "telugu",
++    "ml": "malayalam",
++    "kn": "kannada",
++    "bn": "bengali bangla",
++    "pa": "punjabi",
++    "mr": "marathi",
++    "ur": "urdu",
++    "ja": "japanese jpn jap",
++    "ko": "korean kor",
++    "zh": "chinese mandarin cantonese zho",
++    "th": "thai tha",
++    "vi": "vietnamese vie",
++    "id": "indonesian",
++    "ms": "malay",
++    "tl": "tagalog filipino",
++}
++_LANG_OF = {word: code for code, words in _WORDS.items() for word in words.split()}
++# only a language in capitals, because they are also words and names; IT, ES and DE are left out altogether
++_LANG_OF_CAPITALS = {
++    "PL": "pl", "FR": "fr", "RU": "ru", "UA": "uk", "CZ": "cs", "HU": "hu", "NL": "nl", "POL": "pl",
++    "HUN": "hu", "SPA": "es", "POR": "pt", "NOR": "no", "DAN": "da", "FIN": "fi", "TAM": "ta",
++    "TEL": "te", "CHI": "zh",
++}
++
++# country of a flag -> language
++_FLAGS = {
++    "GB": "en", "US": "en", "AU": "en", "FR": "fr", "DE": "de", "AT": "de", "IT": "it",
++    "ES": "es", "MX": "es", "AR": "es", "PT": "pt", "BR": "pt", "RU": "ru", "UA": "uk",
++    "PL": "pl", "NL": "nl", "CZ": "cs", "SK": "sk", "SI": "sl", "HU": "hu", "RO": "ro",
++    "TR": "tr", "GR": "el", "SE": "sv", "NO": "no", "DK": "da", "FI": "fi", "IS": "is",
++    "SA": "ar", "AE": "ar", "EG": "ar", "IL": "he", "IR": "fa", "BD": "bn", "PK": "ur",
++    "JP": "ja", "KR": "ko", "CN": "zh", "TW": "zh", "HK": "zh", "TH": "th", "VN": "vi",
++    "ID": "id", "MY": "ms", "PH": "tl", "LT": "lt", "LV": "lv", "EE": "et", "HR": "hr",
++    "RS": "sr", "BG": "bg",
++}
++_INDIAN = {"hi", "ta", "te", "ml", "kn", "bn", "pa", "mr", "gu", "ur", "or", "as"}
++_CYRILLIC = {"ru", "uk", "bg", "sr", "mk", "be", "kk"}
++
++# label of an audio track -> language (ISO 639)
++_THREE = dict(pair.split(":") for pair in """
++    aar:aa abk:ab afr:af aka:ak alb:sq amh:am ara:ar arg:an arm:hy asm:as ava:av ave:ae aym:ay aze:az
++    bak:ba bam:bm baq:eu bel:be ben:bn bis:bi bod:bo bos:bs bre:br bul:bg bur:my cat:ca ces:cs cha:ch che:ce chi:zh
++    chv:cv cor:kw cos:co cre:cr cym:cy cze:cs dan:da deu:de div:dv dut:nl dzo:dz ell:el eng:en epo:eo est:et eus:eu
++    ewe:ee fao:fo fas:fa fij:fj fin:fi fra:fr fre:fr fry:fy ful:ff geo:ka ger:de gla:gd gle:ga glg:gl glv:gv gre:el
++    grn:gn guj:gu hat:ht hau:ha heb:he her:hz hin:hi hmo:ho hrv:hr hun:hu hye:hy ibo:ig ice:is ido:io iku:iu ile:ie
++    ina:ia ind:id ipk:ik isl:is ita:it jav:jv jpn:ja kal:kl kan:kn kas:ks kat:ka kau:kr kaz:kk khm:km kik:ki kin:rw
++    kir:ky kom:kv kon:kg kor:ko kua:kj kur:ku lao:lo lat:la lav:lv lim:li lin:ln lit:lt ltz:lb lub:lu lug:lg mac:mk
++    mah:mh mal:ml mao:mi mar:mr may:ms mkd:mk mlg:mg mlt:mt mon:mn mri:mi msa:ms mya:my nau:na nav:nv nbl:nr nde:nd
++    ndo:ng nep:ne nld:nl nno:no nob:no nor:no nya:ny oci:oc oji:oj ori:or orm:om oss:os pan:pa per:fa pli:pi pol:pl
++    por:pt pus:ps que:qu roh:rm ron:ro rum:ro run:rn rus:ru sag:sg san:sa sin:si slk:sk slo:sk slv:sl sme:se smo:sm
++    sna:sn snd:sd som:so sot:st spa:es sqi:sq srd:sc srp:sr ssw:ss sun:su swa:sw swe:sv tah:ty tam:ta tat:tt tel:te
++    tgk:tg tgl:tl tha:th tib:bo tir:ti ton:to tsn:tn tso:ts tuk:tk tur:tr twi:tw uig:ug ukr:uk urd:ur uzb:uz ven:ve
++    vie:vi vol:vo wel:cy wln:wa wol:wo xho:xh yid:yi yor:yo zha:za zho:zh zul:zu
++    fil:tl cmn:zh yue:zh gsw:de zsm:ms swh:sw npi:ne arb:ar pes:fa ekk:et lvs:lv khk:mn kmr:ku ckb:ku azj:az uzn:uz
++""".split())
++# what TMDB still says for some languages
++_SAME = {"cn": "zh", "nb": "no", "nn": "no", "iw": "he", "in": "id", "mo": "ro"}
++_TWO = set(_THREE.values()) | set(_SAME)
++
++_WORD = "|".join(sorted(map(re.escape, _LANG_OF), key=len, reverse=True))
++_ANY = rf"{_WORD}|{'|'.join(_LANG_OF_CAPITALS)}"
++_GAP = r"[\s._\-+/&,]+"
++_SUBS = r"(?:(?:soft|hard)?sub(?:s|bed|title[sd]?|titulado)?|napisy|titulky|untertitel|sottotitoli|legendado)"
++# subtitles say nothing about the audio. First "Sub Ita Eng", then "GERMAN SUBBED" and "VOSTFR",
++# so that in "German Sub Ita" the German stays
++_SUBTITLES = (
++    re.compile(rf"\b{_SUBS}{_GAP}(?:{_ANY})\b(?:{_GAP}(?:{_ANY})\b)*", re.IGNORECASE),
++    re.compile(rf"\b(?:{_ANY})[\s._\-]?{_SUBS}\b|\bvost(?:fr|a)?\b", re.IGNORECASE),
++)
++_WORDS_RE = re.compile(rf"(?<![^\W_])(?:{_WORD})(?![^\W_])", re.IGNORECASE)
++_CAPITALS_RE = re.compile(rf"(?<![^\W_])(?:{'|'.join(_LANG_OF_CAPITALS)})(?![^\W_])")
++_FLAG_RE = re.compile("[\U0001F1E6-\U0001F1FF]{2}")
++_CYRILLIC_RE = re.compile("[\u0400-\u04FF]{4,}")
++
++_MAX_REMOVED_PER_SWEEP = 20
++# a file is never taken away from somebody who watches it
++_QUIET_MINUTES = 240
++_KEEP_TITLE_SECONDS = 24 * 3600
++_titles: dict[tuple, tuple[float, dict]] = {}
++_sweeping = threading.Lock()
++
++
++def enabled() -> bool:
++    return bool(settings.get("ONLY_ORIGINAL_OR_PREFERRED", False))
++
++
++def _code(raw: str | None) -> str | None:
++    """A label as a two-letter code, or None if it names no language known here."""
++    label = re.split(r"[-_]", (raw or "").strip().lower())[0]
++    label = _SAME.get(label) or _THREE.get(label) or _LANG_OF.get(label) or label
++    return label if label in _TWO else None
++
++
++def preferred() -> set[str]:
++    wanted = settings.get("AUDIO_LANGUAGE_PREFERENCE", cfg.AUDIO_LANGUAGE_PREFERENCE) or []
++    return {c for c in (_code(w) for w in wanted if w.lower() != "multi") if c}
++
++
++def _about(imdb_id: str, season: int | None = None, episode: int | None = None) -> dict:
++    """What TMDB says about a title: original language, its names and its id.
++
++    Empty when TMDB has no answer; that is asked again the next time.
++    """
++    key = (imdb_id, season, episode)
++    known = _titles.get(key)
++    if known and time.time() - known[0] < _KEEP_TITLE_SECONDS:
++        return known[1]
++    import tmdb
++    found = tmdb._get(f"/find/{imdb_id}", params={"external_source": "imdb_id"}) or {}
++    hits = (found.get("tv_results") or []) + (found.get("movie_results") or [])
++    if season is None:
++        hits.reverse()
++    if not hits or not hits[0].get("original_language"):
++        return {}
++    hit = hits[0]
++    names = [hit.get(k) for k in ("title", "name", "original_title", "original_name")]
++    if season is not None and episode is not None:
++        part = tmdb._get(f"/tv/{hit.get('id')}/season/{season}") or {}
++        names += [e.get("name") for e in part.get("episodes") or []
++                  if e.get("episode_number") == episode]
++    answer = {"original": _code(hit["original_language"]), "tmdb_id": hit.get("id"),
++              "names": [n for n in names if n]}
++    if len(_titles) > 5000:
++        _titles.clear()
++    _titles[key] = (time.time(), answer)
++    return answer
++
++
++def allowed(languages: set[str], original: str | None, wanted: set[str]) -> bool:
++    """The rule itself. No language known means nothing speaks against it."""
++    if not languages:
++        return True
++    good = wanted | ({original} if original else set())
++    if languages <= good:
++        return True
++    return bool(original) and original in languages and bool(
++        not wanted or languages & wanted)
++
++
++def named_languages(text: str, names: list[str], original: str | None) -> set[str]:
++    """The audio languages a release name speaks of, without the words of the title."""
++    for name in names:
++        words = [re.escape(w) for w in re.findall(r"\w+", name)]
++        if len(words) > 2 and words[0].lower() in ("the", "a", "an"):
++            words[0] = rf"(?:{words[0]}[\W_]+)?{words.pop(1)}"  # often left out
++        if words:
++            text = re.sub(rf"(?<![^\W_]){r'[\W_]+'.join(words)}(?![^\W_])", " ", text,
++                          flags=re.IGNORECASE)
++    for subtitles in _SUBTITLES:
++        text = subtitles.sub(" ", text)
++    found = {_LANG_OF[w.lower()] for w in _WORDS_RE.findall(text)}
++    found |= {_LANG_OF_CAPITALS[w] for w in _CAPITALS_RE.findall(text)}
++    for flag in _FLAG_RE.findall(text):
++        country = "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in flag)
++        if country == "IN":
++            # one flag for all languages of India: the original one, if it is from there
++            if not found & _INDIAN:
++                found.add(original if original in _INDIAN else "hi")
++        elif country in _FLAGS:
++            found.add(_FLAGS[country])
++    if _CYRILLIC_RE.search(text) and original not in _CYRILLIC and not found & _CYRILLIC:
++        found.add("ru")
++    return found
++
++
++def filter_streams(streams: list, imdb_id: str, season: int | None = None,
++                   episode: int | None = None) -> list:
++    """Drop the releases whose name speaks of a language that is not accepted.
++
++    Without an answer from TMDB only the preferred languages are known to be right.
++    """
++    if not streams or not enabled():
++        return streams
++    try:
++        about = _about(imdb_id, season, episode)
++        original, wanted = about.get("original"), preferred()
++        kept = []
++        for s in streams:
++            text = s.title if s.title == s.name else f"{s.name}\n{s.title}"
++            named = named_languages(text, about.get("names", []), original)
++            if allowed(named, original, wanted):
++                kept.append(s)
++            else:
++                log.debug("Language: dropped '%s' (%s)", s.title, ", ".join(sorted(named)))
++        if len(kept) < len(streams):
++            log.info("Language: dropped %d of %d releases of %s (original %s)",
++                     len(streams) - len(kept), len(streams), imdb_id, original or "unknown")
++        return kept
++    except Exception as exc:
++        log.warning("Language: could not check the releases of %s: %s", imdb_id, exc)
++        return []
++
++
++def heard_languages(audio: list[dict]) -> set[str | None]:
++    """The languages of the audio tracks of a file; None for a track that doesn't tell."""
++    labels = ({k.lower(): v for k, v in (t.get("tags") or {}).items()}.get("language")
++              for t in audio)
++    return {_code(label) for label in labels}
++
++
++def _remove(item: dict, about: dict, heard: set[str]) -> None:
++    """Take a file out, block its release and search for another one.
++
++    The entry goes last, so that a stop halfway is done again and never loses the title."""
++    from pathlib import Path
++
++    import catbox
++    import strm_generator
++    import torbox
++
++    path = item.get("strm_path")
++    if path:
++        catbox._remove_strm(item)
++        if Path(path).exists():
++            raise OSError(f"{path} can't be removed")
++        strm_generator._delete_spore_stubs(Path(path))
++    why = f"language: {', '.join(sorted(heard))}"
++    for _ in range(max(1, int(settings.get("BLACKLIST_FAIL_THRESHOLD", 3)))):
++        db.record_failed_hash(item["info_hash"], why)
++    imdb_id, title = item["imdb_id"], item["title"]
++    season, episode = item.get("season"), item.get("episode")
++    if item["media_type"] == "movie":
++        db.upsert_wanted_movie(imdb_id, about.get("tmdb_id"), title, why)
++        request = db.get_request_by_imdb(imdb_id)
++        if request:
++            db.update_request(request["id"], "wanted", error=why)
++    else:
++        series = re.sub(r"\s+S\d+E\d+.*$", "", title, flags=re.IGNORECASE)
++        db.upsert_wanted_episode(imdb_id, about.get("tmdb_id"), series, season, episode, None)
++        db.mark_episode_status(imdb_id, season, episode, "wanted")
++    db.delete_virtual_item(item["token"])
++    if item["media_type"] != "movie":
++        # the series monitor may have seen the entry in between and called it found
++        db.mark_episode_status(imdb_id, season, episode, "wanted")
++    log.warning("Language: removed %s%s (%s, original %s), searching another release",
++                title, "" if season is None else f" S{season}E{episode}", why, about.get("original"))
++
++    shared = any(o["info_hash"] == item["info_hash"] for o in db.get_all_virtual_items())
++    if item.get("torbox_id") and not shared:
++        try:
++            torbox.delete_torrent(item["torbox_id"])
++        except Exception as exc:
++            log.warning("Language: could not release %s: %s", item["torbox_id"], exc)
++
++
++def sweep() -> int:
++    """Check the real audio of what was registered since the rule is on.
++
++    Files from before that are left alone: they were accepted under other rules.
++    """
++    if not enabled():
++        # switched off in .env; settings.set does the same for the settings page
++        if db.get_setting("LANGUAGE_RULE_SINCE"):
++            db.set_setting("LANGUAGE_RULE_SINCE", None)
++        return 0
++    if not _sweeping.acquire(blocking=False):
++        return 0
++    try:
++        since = db.get_setting("LANGUAGE_RULE_SINCE")
++        if not since:
++            since = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
++            db.set_setting("LANGUAGE_RULE_SINCE", since)
++            return 0
++        quiet = (datetime.utcnow() - timedelta(minutes=_QUIET_MINUTES)).strftime("%Y-%m-%d %H:%M:%S")
++        removed = 0
++        for item in db.get_all_virtual_items():
++            if removed >= _MAX_REMOVED_PER_SWEEP:
++                log.warning("Language: %d files removed, the rest waits for the next check", removed)
++                break
++            if (item["created_at"] or "") < since or not item.get("imdb_id") or not item.get("spore_tracks"):
++                continue
++            if item["media_type"] != "movie" and (item.get("season") is None or item.get("episode") is None):
++                continue  # nobody could search for it again
++            try:
++                tracks = db.load_spore_tracks(item["token"]) or {}
++                if tracks.get("language_checked") == item["info_hash"]:
++                    continue
++                heard = heard_languages(tracks.get("audio") or [])
++                about = _about(item["imdb_id"], item.get("season")) if any(heard) else {}
++                if any(heard) and not about.get("original"):
++                    continue  # TMDB has no answer, or the film has no language
++                now = db.get_virtual_item(item["token"])
++                if not now or now["info_hash"] != item["info_hash"] or not now.get("spore_tracks"):
++                    continue  # another release took its place meanwhile
++                item = now
++                # a track that doesn't tell its language may be the right one
++                if None in heard or allowed(heard, about.get("original"), preferred()):
++                    db.save_spore_tracks(item["token"], {**tracks, "language_checked": item["info_hash"]},
++                                         item["info_hash"])
++                elif (item.get("last_played") or "") < quiet:
++                    with locks.imdb_mutex(item["imdb_id"]) as free:
++                        if free:  # otherwise it is being searched for right now
++                            _remove(item, about, heard)
++                            removed += 1
++            except Exception as exc:
++                log.warning("Language: could not check %s: %s", item.get("title"), exc)
++        return removed
++    finally:
++        _sweeping.release()
+diff --git a/mediafusion.py b/mediafusion.py
+index 51c1c97..48502f7 100644
+--- a/mediafusion.py
++++ b/mediafusion.py
+@@ -17,6 +17,7 @@ import logging
+ 
+ import requests
+ 
++import language_rule
+ from config import MEDIAFUSION_BASE_URL, MEDIAFUSION_ENABLED
+ from torrentio import (
+     TorrentioStream,
+@@ -94,5 +95,6 @@ def fetch_streams(
+     payload = resp.json() or {}
+     raw_streams = payload.get("streams", []) or []
+     parsed = [s for s in (_to_stream(r, season) for r in raw_streams) if s is not None]
++    parsed = language_rule.filter_streams(parsed, imdb_id, season, episode)
+     log.info("MediaFusion returned %d streams (%d parsed)", len(raw_streams), len(parsed))
+     return parsed
+diff --git a/monitor.py b/monitor.py
+index 1839311..7b96638 100755
+--- a/monitor.py
++++ b/monitor.py
+@@ -5,6 +5,7 @@ import logging
+ import os
+ from datetime import date
+ 
++import blacklist
+ import db
+ import seerr
+ import tmdb
+@@ -257,7 +258,7 @@ def _retry_episode(ep: dict) -> bool:
+             seen_hashes.add(s.info_hash)
+             streams.append(s)
+ 
+-    candidates = torrentio.rank_streams(streams)
++    candidates = blacklist.filter_candidates(torrentio.rank_streams(streams))
+     if not candidates:
+         log.info("Monitor: no acceptable candidates for %s S%02dE%02d (still wanted)",
+                  title, season, episode)
+@@ -352,7 +353,7 @@ def _search_and_add_season(imdb_id: str, title: str, seasons: list[int]) -> None
+         for s in _pa.fetch_streams("series", imdb_id, season=season, episode=1):
+             if s.info_hash not in seen_pack:
+                 seen_pack.add(s.info_hash); streams.append(s)
+-        candidates = torrentio.rank_streams(streams, prefer_season_pack=True)
++        candidates = blacklist.filter_candidates(torrentio.rank_streams(streams, prefer_season_pack=True))
+         if not candidates:
+             continue
+         cached_hashes = torbox.check_cached([s.info_hash for s in candidates])
+diff --git a/prowlarr.py b/prowlarr.py
+index 1558525..dc3d63d 100644
+--- a/prowlarr.py
++++ b/prowlarr.py
+@@ -22,6 +22,7 @@ import re
+ 
+ import requests
+ 
++import language_rule
+ from config import PROWLARR_API_KEY, PROWLARR_BASE_URL, PROWLARR_ENABLED
+ from torrentio import (
+     TorrentioStream,
+@@ -138,5 +139,6 @@ def fetch_streams(
+         log.warning("Prowlarr unexpected response shape: %s", type(rows).__name__)
+         return []
+     parsed = [s for s in (_to_stream(r, season) for r in rows) if s is not None]
++    parsed = language_rule.filter_streams(parsed, imdb_id, season, episode)
+     log.info("Prowlarr returned %d raw rows (%d parsed magnets)", len(rows), len(parsed))
+     return parsed
+diff --git a/settings.py b/settings.py
+index 2df9400..7878eb7 100755
+--- a/settings.py
++++ b/settings.py
+@@ -9,6 +9,7 @@ UI keys are grouped via SETTING_GROUPS for the Settings tab.
+ from __future__ import annotations
+ 
+ import logging
++from datetime import datetime
+ 
+ import config as _config
+ import db
+@@ -25,6 +26,7 @@ _BOOL_KEYS = {
+     "EXCLUDE_BLURAY",
+     "EXCLUDE_CAM",
+     "STRICT_NO_CAM",
++    "ONLY_ORIGINAL_OR_PREFERRED",
+     "PREFER_WEBDL",
+     "PREFER_HEVC",
+     "ZILEAN_ENABLED",
+@@ -119,6 +121,7 @@ HOT_RELOAD = {
+     "EXCLUDE_BLURAY",
+     "EXCLUDE_CAM",
+     "STRICT_NO_CAM",
++    "ONLY_ORIGINAL_OR_PREFERRED",
+     "EXCLUDE_UNDERSIZED_RELEASES",
+     "PREFER_WEBDL",
+     "PREFER_HEVC",
+@@ -205,7 +208,8 @@ SETTING_GROUPS = [
+     {
+         "id": "languages",
+         "title": "Languages & subtitles",
+-        "keys": ["AUDIO_LANGUAGE_PREFERENCE", "EXCLUDE_LANGUAGES", "OPENSUBTITLES_LANGUAGES",
++        "keys": ["AUDIO_LANGUAGE_PREFERENCE", "ONLY_ORIGINAL_OR_PREFERRED", "EXCLUDE_LANGUAGES",
++                 "OPENSUBTITLES_LANGUAGES",
+                  "OPENSUBTITLES_API_KEY", "OPENSUBTITLES_USER_AGENT"],
+     },
+     {
+@@ -310,6 +314,16 @@ def get(key: str, default=None):
+ 
+ 
+ def set(key: str, value) -> None:
++    rule = key == "ONLY_ORIGINAL_OR_PREFERRED"
++    was_on = rule and get(key)
++    _store(key, value)
++    if rule and bool(get(key)) != bool(was_on):
++        # what is added while the rule is off is left alone when it comes back on
++        db.set_setting("LANGUAGE_RULE_SINCE", None if was_on else
++                       datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"))
++
++
++def _store(key: str, value) -> None:
+     if value is None or value == "":
+         db.set_setting(key, None)
+         return
+diff --git a/strm_generator.py b/strm_generator.py
+index 6ea6bde..fae1cd6 100755
+--- a/strm_generator.py
++++ b/strm_generator.py
+@@ -731,8 +731,10 @@ def _cache_cdn_url(info_hash: str, ready_item: dict, title: str) -> None:
+             cdn_url = _get_stream_url(torrent_id, file_id)
+             if not cdn_url:
+                 continue
++            if (db.get_virtual_item(token) or {}).get("info_hash") != vi["info_hash"]:
++                continue  # another release took its place meanwhile
+             _catbox.cache_url(token, cdn_url)
+-            _preload_spore(cdn_url, token)
++            _preload_spore(cdn_url, token, vi["info_hash"])
+             cached_count += 1
+ 
+         log.info("Preload: %s CDN URLs cached (%d/%d tokens)", title, cached_count, len(all_items))
+@@ -794,7 +796,7 @@ def update_minfo_preferred_audio(token: str, audio_index: int) -> None:
+         log.warning("Spore: could not update .minfo for token=%s: %s", token, exc)
+ 
+ 
+-def _preload_spore(cdn_url: str, token: str, build_fsh: bool = True) -> None:
++def _preload_spore(cdn_url: str, token: str, info_hash: str, build_fsh: bool = True) -> None:
+     """Probe CDN tracks and optionally build fast-start cache for a Plex stub.
+ 
+     build_fsh=True  -- full preload path: build .fsh cache + ffprobe (used on first play / preload)
+@@ -832,11 +834,12 @@ def _preload_spore(cdn_url: str, token: str, build_fsh: bool = True) -> None:
+         subs    = [s for s in streams if s.get("codec_type") == "subtitle"]
+         dur     = float(data.get("format", {}).get("duration", 0) or 0)
+         preferred_idx = _preferred_audio_index(audio)
+-        db.save_spore_tracks(token, {
++        if not db.save_spore_tracks(token, {
+             "audio": audio, "subs": subs, "duration_s": dur,
+             "video_extradata_hex": v_extra_hex,
+             "preferred_audio_idx": preferred_idx,
+-        })
++        }, info_hash):
++            return  # another release took its place meanwhile
+         update_stub_from_probe(token, audio, subs, duration_s=dur or None)
+         if preferred_idx > 0:
+             update_minfo_preferred_audio(token, preferred_idx)
+@@ -1622,8 +1625,12 @@ def probe_pending_stubs() -> dict:
+                     skipped += 1
+                     continue
+ 
++                if (db.get_virtual_item(token) or {}).get("info_hash") != vi["info_hash"]:
++                    skipped += 1  # another release took its place meanwhile
++                    continue
++
+                 _catbox.cache_url(token, cdn_url)
+-                _preload_spore(cdn_url, token, build_fsh=False)
++                _preload_spore(cdn_url, token, vi["info_hash"], build_fsh=False)
+                 probed += 1
+                 time.sleep(0.3)
+ 
+diff --git a/torrentio.py b/torrentio.py
+index 871c6a3..54c7f52 100755
+--- a/torrentio.py
++++ b/torrentio.py
+@@ -4,6 +4,7 @@ from dataclasses import dataclass
+ 
+ import requests
+ 
++import language_rule
+ from config import (
+     ALLOW_4K,
+     AUDIO_LANGUAGE_PREFERENCE,
+@@ -39,7 +40,7 @@ _QUALITY_PATTERNS = {
+ 
+ _REMUX_RE = re.compile(r"\b(remux|bdremux)\b", re.IGNORECASE)
+ _BLURAY_RE = re.compile(r"\b(bluray|blu-ray|bdrip|brrip)\b", re.IGNORECASE)
+-_CAM_RE = re.compile(r"\b(cam|camrip|hdcam|ts|telesync|hdts|scr|screener|dvdscr|workprint|r5)\b", re.IGNORECASE)
++_CAM_RE = re.compile(r"\b(cam|camrip|hdcam|ts|telesync|hdts|(?<=[ ._\[(])tc|telecine|hdtc|scr|screener|dvdscr|workprint|r5)\b", re.IGNORECASE)
+ _WEBDL_RE = re.compile(r"\b(web-?dl|webrip|web)\b", re.IGNORECASE)
+ _HEVC_RE  = re.compile(r"\b(hevc|x265|h\.?265)\b", re.IGNORECASE)
+ # Dolby Vision without an HDR10 base layer (Profile 5). The release name has
+@@ -207,6 +208,7 @@ def fetch_streams(
+     raw_streams = payload.get("streams", []) or []
+     parsed = [s for s in (_to_stream(r, season) for r in raw_streams) if s is not None]
+     parsed = _filter_wrong_year(parsed, media_type, imdb_id, season, episode)
++    parsed = language_rule.filter_streams(parsed, imdb_id, season, episode)
+     log.info("Torrentio returned %d streams (%d parsed)", len(raw_streams), len(parsed))
+     return parsed
+ 
+diff --git a/upgrader.py b/upgrader.py
+index a52b03c..65b837d 100755
+--- a/upgrader.py
++++ b/upgrader.py
+@@ -10,6 +10,7 @@ import logging
+ from collections import defaultdict
+ from pathlib import Path
+ 
++import blacklist
+ import db
+ import jellyfin
+ import settings as _settings
+@@ -52,22 +53,24 @@ def _fetch_movie_candidates(imdb_id: str) -> list:
+     override = _movie_runtime_override(imdb_id)
+     if _settings.get("ZILEAN_ENABLED", False):
+         streams = zilean.fetch_streams(imdb_id)
+-        candidates = torrentio.rank_streams(streams, override=override)
++        candidates = blacklist.filter_candidates(torrentio.rank_streams(streams, override=override))
+         if candidates:
+             return candidates
+     streams = torrentio.fetch_streams("movie", imdb_id)
+-    return torrentio.rank_streams(streams, override=override)
++    return blacklist.filter_candidates(torrentio.rank_streams(streams, override=override))
+ 
+ 
+ def _fetch_season_candidates(imdb_id: str, season: int) -> list:
+     override = _episode_runtime_override(imdb_id, season)
+     if _settings.get("ZILEAN_ENABLED", False):
+         streams = zilean.fetch_streams(imdb_id, season=season, episode=1)
+-        candidates = torrentio.rank_streams(streams, prefer_season_pack=True, override=override)
++        candidates = blacklist.filter_candidates(
++            torrentio.rank_streams(streams, prefer_season_pack=True, override=override))
+         if candidates:
+             return candidates
+     streams = torrentio.fetch_streams("series", imdb_id, season=season, episode=1)
+-    return torrentio.rank_streams(streams, prefer_season_pack=True, override=override)
++    return blacklist.filter_candidates(
++        torrentio.rank_streams(streams, prefer_season_pack=True, override=override))
+ 
+ 
+ def _better_cached(candidates: list, current_quality: str, current_hash: str) -> object | None:
+diff --git a/zilean.py b/zilean.py
+index d8d302f..1486cc0 100755
+--- a/zilean.py
++++ b/zilean.py
+@@ -2,6 +2,7 @@ import logging
+ 
+ import requests
+ 
++import language_rule
+ import settings as _settings
+ from config import ZILEAN_URL as _ZILEAN_URL_DEFAULT
+ from torrentio import TorrentioStream, _looks_like_season_pack
+@@ -79,8 +80,10 @@ def fetch_streams(
+ ) -> list[TorrentioStream]:
+     mode = _settings.get("ZILEAN_MODE", "external")
+     if mode == "native":
+-        return _fetch_streams_native(imdb_id, season, episode)
+-    return _fetch_streams_external(imdb_id, season, episode, timeout)
++        found = _fetch_streams_native(imdb_id, season, episode)
++    else:
++        found = _fetch_streams_external(imdb_id, season, episode, timeout)
++    return language_rule.filter_streams(found, imdb_id, season, episode)
+ 
+ 
+ def _fetch_streams_native(imdb_id: str, season: int | None, episode: int | None) -> list[TorrentioStream]:
