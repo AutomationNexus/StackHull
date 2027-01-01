@@ -6,6 +6,10 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Heimdall: with version 2.8.10 and newer, pages behind StackHull loaded without styles and scripts and signing in could fail, because Heimdall no longer trusts a proxy by itself. StackHull now tells it which networks Traefik reaches it from (`TRUSTED_PROXIES`). An installed Heimdall gets this with `hull redeploy heimdall`, or with its next update that brings a new image.
+
 ## [2.12.4] - 2026-12-30
 
 ### Fixed

@@ -109,7 +109,8 @@ apps:
       GF_SERVER_ROOT_URL: the route's public URL, so links and redirects stay on it
     reviewed_image: 13.3.2
   heimdall:
-    fixed: {}
+    fixed:
+      TRUSTED_PROXIES: the edge is the only proxy allowed to set the client address
     reviewed_image: v2.8.5-ls376
   homepage:
     fixed:
