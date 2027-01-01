@@ -7,6 +7,7 @@ run. One `## X.Y.Z` heading per release, newest first. The full notes are in the
 ## 2.12.5
 
 - Fixed: Mycelium's daily clean-up removed episodes above 99 of long seasons, and Plex then showed them as unavailable. It now keeps them. Update Mycelium with `hull update mycelium`. Episodes that are already gone come back when you request the season again.
+- Fixed: Heimdall 2.8.10 and newer loaded its pages without styles behind StackHull, and signing in could fail. An installed Heimdall gets the fix with `hull redeploy heimdall`, or with its next update that brings a new image.
 
 ## 2.12.4
 
