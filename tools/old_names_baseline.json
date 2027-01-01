@@ -15,6 +15,7 @@
   "frontend/src/pages/setup/Wizard.tsx": 1,
   "frontend/src/pages/system/Migration.test.tsx": 2,
   "hatch_build.py": 3,
+  "images/mycelium/language.patch": 5,
   "install.sh": 8,
   "pyproject.toml": 3,
   "src/stackhull/adopt/__init__.py": 1,
