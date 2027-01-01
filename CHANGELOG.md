@@ -6,6 +6,8 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.12.5] - 2027-01-01
+
 ### Fixed
 
 - Mycelium: its daily clean-up took the episodes 110 to 119 of a season for copies of episode 11 and removed all but one, and the same for every other number above 99. Plex then showed them as unavailable. It now reads the whole number. Episodes that are gone already come back when you request the season again.
