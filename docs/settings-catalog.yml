@@ -109,7 +109,8 @@ apps:
       GF_SERVER_ROOT_URL: the route's public URL, so links and redirects stay on it
     reviewed_image: 13.3.2
   heimdall:
-    fixed: {}
+    fixed:
+      TRUSTED_PROXIES: the edge is the only proxy allowed to set the client address
     reviewed_image: v2.8.5-ls376
   homepage:
     fixed:
@@ -166,7 +167,7 @@ apps:
       STRICT_NO_CAM: the tested value; its own settings page can change it
       TRENDING_PRECACHE_COUNT: off, so nothing fills the TorBox account by itself
       TRENDING_TV_COUNT: off, so nothing fills the TorBox account by itself
-    reviewed_image: 0.6.3.6
+    reviewed_image: 0.6.3.7
   ntfy:
     fixed:
       NTFY_BASE_URL: the internal base URL the metrics store links with

@@ -266,6 +266,10 @@ Reviewed image: `v2.8.5-ls376`.
 | Allow lookups to private addresses | `ALLOW_INTERNAL_REQUESTS` | bool | false | Heimdall blocks icon and metadata lookups to private or reserved addresses. Enable only when it must reach LAN services; it widens what the app may fetch. |
 | Application locale | `APP_LOCALE` | string | `en` | The app's language. Keep en unless the language code is known to ship with this release. |
 
+Set by StackHull, not tunable:
+
+- `TRUSTED_PROXIES` — the edge is the only proxy allowed to set the client address
+
 ## Homepage (`homepage`)
 
 Reviewed image: `v2.9.1`.
@@ -352,7 +356,7 @@ Reviewed image: `3.33.0`.
 
 ## Mycelium (`mycelium`)
 
-Reviewed image: `0.6.3.6`.
+Reviewed image: `0.6.3.7`.
 
 | Setting | Variable | Type | Default | Notes |
 |---|---|---|---|---|
