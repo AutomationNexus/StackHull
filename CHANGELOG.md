@@ -6,6 +6,12 @@ All notable changes to StackHull are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.12.7] - 2027-01-02
+
+### Changed
+
+- Mycelium: with `ONLY_ORIGINAL_OR_PREFERRED` on, the original language is now enough, also next to other languages; until now a release with a third language had to hold a preferred one as well. Of releases in the same quality Mycelium takes the original alone first, then the original with a preferred language. A release without the original is only taken when no other can be had, whatever its quality, or when the others are cinema recordings or too small to be the film. Upgrades keep the original language as far as the name of a release tells. Releases that were blocked for a third language stay blocked until you take them off Mycelium's blacklist page.
+
 ## [2.12.6] - 2027-01-01
 
 ### Added
