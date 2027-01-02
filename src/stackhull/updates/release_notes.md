@@ -4,6 +4,10 @@ The panel and `hull self-update` show the sections between the version you updat
 run. One `## X.Y.Z` heading per release, newest first. The full notes are in the project changelog
 (`CHANGELOG.md`).
 
+## 2.12.7
+
+- Changed: with `ONLY_ORIGINAL_OR_PREFERRED` on, Mycelium now takes a title in its original language first, then one that also has a language you prefer, and a dub without the original only when nothing else can be had. The original language is enough, also next to other languages. Update Mycelium with `hull update mycelium`.
+
 ## 2.12.6
 
 - New: Mycelium can take only titles in their original language or in a language you prefer. The setting `ONLY_ORIGINAL_OR_PREFERRED` ("Languages") is off by default. When it is on, a release in any other language is not taken, and a title already added in a wrong language is removed, blocked and searched for again. Update Mycelium with `hull update mycelium`.
