@@ -55,14 +55,21 @@ and `zilean.py` of Mycelium itself.
 9. Mycelium could only prefer a language, so a title could come in a language nobody chose: a German film in Spanish only. Here
    the setting `ONLY_ORIGINAL_OR_PREFERRED` ("Languages" in Mycelium's settings, off by default) makes it a rule. A release may hold
    the title's original language, which TMDB tells, a language of `AUDIO_LANGUAGE_PREFERENCE`, or both. Any other language is only
-   accepted next to the original **and** a preferred one. The names of releases are looked at in every search. The names often say
-   nothing, so every 15 minutes Mycelium also looks at the audio tracks of what it added since the rule was switched on: a file that
-   breaks the rule is removed, its release is blocked for every later search, and the title is searched for again. Files from before, files
-   added while the rule was off, files with a track whose language isn't known, files without an IMDb number, files Mycelium hasn't read the
-   tracks of, files last opened less than four hours ago, and titles whose original language TMDB doesn't tell stay. Three smaller faults
-   went with it, and these corrections work with the rule off too: a telecine copy (`TC`) now counts as a cinema recording, the series
-   monitor and the upgrades no longer take a release that is blocked, and when another release takes the place of a file, its audio
-   tracks are read again.
+   accepted next to the original. A better quality goes first. Within the same quality the original alone is taken first, then a
+   name without a language, then the original with a preferred language, then the original with others. A release without the
+   original is taken only when no other can be had, in any quality: in CatBox mode when no other is cached at TorBox. It is not
+   replaced by itself once one with the original turns up in the same quality. A good copy without the original still goes before
+   a recording from a cinema while `EXCLUDE_CAM` is on, and before a file too small to be the film. When the cached packs of a
+   season don't hold the original, its episodes are looked up one by one first, at most 50; one whose search fails is left for
+   later. An upgrade is only taken when its name tells that the original language stays. What an earlier version blocked for its
+   language stays blocked until it is taken off the blacklist page. The names of releases are looked at in every search. The names
+   often say nothing, so every 15 minutes Mycelium also looks at the audio tracks of what it added since the rule was switched on:
+   a file that breaks the rule is removed, its release is blocked for every later search, and the title is searched for again.
+   Files from before, files added while the rule was off, files with a track whose language isn't known, files without an IMDb
+   number, files Mycelium hasn't read the tracks of, files last opened less than four hours ago, and titles whose original
+   language TMDB doesn't tell stay. Three smaller faults went with it, and these corrections work with the rule off too: a
+   telecine copy (`TC`) now counts as a cinema recording, the series monitor and the upgrades no longer take a release that is
+   blocked, and when another release takes the place of a file, its audio tracks are read again.
 
 | File | What it is |
 |---|---|
@@ -88,7 +95,7 @@ and `zilean.py` of Mycelium itself.
 
 ## Numbers
 
-The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.8`. `IMAGE_VERSION` in the
+The tag is Mycelium's version plus a fourth number for the build of this directory: `0.6.3.9`. `IMAGE_VERSION` in the
 `Dockerfile` and `tag` in `src/stackhull/apps/mycelium/app.yml` are the same, and a unit test compares them.
 
 - A published number is never used again. Raise the fourth one for every change here, also in `docs/settings-catalog.yml` and in

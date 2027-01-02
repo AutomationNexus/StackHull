@@ -1,7 +1,7 @@
 # Mycelium with corrections: valid file dates, bounded memory and whole answers in its share, no error page taken for a film, sizes asked for once, every episode its own file, a waiting series stays a series, no episode above 99 removed, and on request only the original language or a preferred one. README.md says why and how to publish it.
 
 # The number StackHull publishes: Mycelium's version, then the build of this directory. A published number is never reused.
-ARG IMAGE_VERSION=0.6.3.8
+ARG IMAGE_VERSION=0.6.3.9
 
 # The compiler Mycelium 0.6.3 was built with, on the Debian release (and so the glibc) of its image.
 FROM rust:1.98-trixie@sha256:a8a5f0a1e5fe7dfe1d352591e4a1c7dd2c08fd70475cae872cf3458ba0df0546 AS build
